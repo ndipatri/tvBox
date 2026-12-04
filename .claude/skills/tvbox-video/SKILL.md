@@ -35,7 +35,8 @@ Cost ledger (each generation, credits from which pack, USD). Add a row for every
 | Fall dusk (15 s) | 240 | 500 top-up | $14.12 |
 | Fall dusk night extension (10 s) | 160 | 500 top-up | $9.41 |
 | Mochi, Santa's helper (160 credits back as cashback) | 320 | Plus | $13.07 |
-| **Total** | | | **$155.80** |
+| Snowy village (160 credits back as cashback) | 320 | Plus | $13.07 |
+| **Total** | | | **$168.87** |
 
 ## 2. Write the prompt
 
@@ -91,6 +92,7 @@ Settings each current video was finished with:
 | The woman | yes | yes | two clips joined by `video/build_loop.sh` |
 | Neon monster | yes | yes | top edge faded |
 | Fuzzy creatures, Mochi ghost-dog, Mochi pilgrim | no | no | |
+| Snowy village | no | no | fade in 1 s / out 1.5 s (scenery that doesn't start or end on black) |
 | Mochi, Santa's helper | no | no | the raw clip opens on the lights and the window ledge and cuts to black: trimmed to 19.5 s, fade in 1.2 s, fade out 1.6 s from 17.1 s |
 | Jump scare | no | no | |
 | Fall dusk | no | no | 14% crop (drawn frame), joined with its night extension, fade in 1 s / out 1.5 s |
