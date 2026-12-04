@@ -388,6 +388,10 @@ echo "   $(post /api/address-code '{"show":true}')"
 check "switched back on, it is drawn again within seconds" within 6 code_up
 echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
 check "on a black screen, the code is taken away" within 5 bash -c "! code_up"
+echo "   $(post /api/address-code '{"onDark":true}')"
+check "with Keep the address up when the screen is dark, it is drawn on that black" within 8 code_up
+echo "   $(post /api/address-code '{"onDark":false}')"
+check "and switched off again, it goes" within 5 bash -c "! code_up"
 echo "   $(post /api/schedule '{}')"
 
 echo "== The easy page: a visitor adds a photo under their name"

@@ -611,14 +611,23 @@ function createWebsite(options) {
   // address. POST { show }: switches it, with no PIN, like the TV buttons.
   function addressCode() {
     const address = options.readAddress ? options.readAddress() : null;
-    return { show: logic.addressCodeOn(), url: addressUrl(address, config.box.webPort) };
+    return { show: logic.addressCodeOn(), onDark: logic.addressCodeOnDark(), url: addressUrl(address, config.box.webPort) };
   }
+  // POST { show } and/or { onDark }: each true or false; the other is kept.
   function switchAddressCode(body) {
-    const show = body && body.show;
-    if (show !== true && show !== false) return fail('Say true or false.');
-    writeText(logic.ADDRESS_CODE_PATH, JSON.stringify({ show }) + '\n');
-    log('Address code on the TV: ' + (show ? 'on' : 'off') + ' (from the website).');
-    return ok(show ? 'The TV shows the address as each item starts.' : "The TV doesn't show the address.");
+    const given = (k) => body && Object.prototype.hasOwnProperty.call(body, k);
+    if (!given('show') && !given('onDark')) return fail('Say true or false.');
+    for (const k of ['show', 'onDark']) {
+      if (given(k) && body[k] !== true && body[k] !== false) return fail('Say true or false.');
+    }
+    const saved = { show: given('show') ? body.show : logic.addressCodeOn(), onDark: given('onDark') ? body.onDark : logic.addressCodeOnDark() };
+    writeText(logic.ADDRESS_CODE_PATH, JSON.stringify(saved) + '\n');
+    if (given('show')) log('Address code on the TV: ' + (saved.show ? 'on' : 'off') + ' (from the website).');
+    if (given('onDark')) log('Address code on a dark screen: ' + (saved.onDark ? 'on' : 'off') + ' (from the website).');
+    if (given('onDark') && !given('show')) {
+      return ok(saved.onDark ? 'The address stays up when the screen is dark.' : 'The address goes when the screen is dark.');
+    }
+    return ok(saved.show ? 'The TV shows the address.' : "The TV doesn't show the address.");
   }
 
   async function handle({ method, path, headers, body }) {
@@ -912,6 +921,7 @@ const PAGE = `<!DOCTYPE html>
     <label class="switch"><input id="tilt" type="checkbox"> This TV has a tilt switch, so the box notices by itself when it's turned</label>
     <label class="switch"><input id="tiltwrong" type="checkbox"> The tilt switch gets it the wrong way round</label>
     <label class="switch"><input id="addresscode" type="checkbox"> Show the box's address on the TV</label>
+    <label class="switch"><input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark</label>
     <div class="hint" id="address"></div>
   </div>
 
@@ -1036,6 +1046,7 @@ const PAGE = `<!DOCTYPE html>
 
   // The address code switch, and the address written beside it.
   $('addresscode').onchange = () => post('/api/address-code', { show: $('addresscode').checked });
+  $('addresscodedark').onchange = () => post('/api/address-code', { onDark: $('addresscodedark').checked });
   async function refresh() {
     try {
       flips = await (await fetch('/api/flip')).json();
@@ -1043,6 +1054,7 @@ const PAGE = `<!DOCTYPE html>
       markScreen((await (await fetch('/api/screen')).json()).orientation);
       const a = await (await fetch('/api/address-code')).json();
       $('addresscode').checked = a.show;
+      $('addresscodedark').checked = a.onDark;
       setText($('address'), a.url ? 'The address: ' + a.url + ' (a QR code of it shows in the corner of the TV as each item starts).' : 'No network address.');
     } catch (e) { /* the status line says when the box can't be reached */ }
     try {

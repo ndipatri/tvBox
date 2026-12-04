@@ -679,6 +679,18 @@ function createScheduler(io) {
     }
   }
 
+  // Whether the code stays up on a dark screen too (nothing scheduled, black
+  // chosen, the clock not set): only when switched so on the website.
+  function addressCodeOnDark() {
+    const text = readText(ADDRESS_CODE_PATH);
+    if (text === null) return false;
+    try {
+      return JSON.parse(text).onDark === true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Which ways the picture is turned over: { portrait, landscape }, each
   // true or false (neither when nothing is saved, or what is saved can't be read).
   function readFlip() {
@@ -978,7 +990,7 @@ function createScheduler(io) {
 
   return {
     CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
-    readScreen, addressCodeOn, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
+    readScreen, addressCodeOn, addressCodeOnDark, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,

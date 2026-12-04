@@ -834,6 +834,31 @@ test('no address code on a black screen chosen on the website or by the schedule
   assert.equal(c.overlay(), null, 'nothing scheduled');
 });
 
+test('the address code stays up on a dark screen when the box is set to', async () => {
+  const b = await codeBox();
+  b.files[ROOT + '/address-code.json'] = JSON.stringify({ show: true, onDark: true });
+  delete b.files[ROOT + '/override.json'];
+  b.files[ROOT + '/github-filters.json'] = JSON.stringify({ filters: [] });
+  await b.tick(); // nothing scheduled
+  assert.equal(b.mpv.playing(), null);
+  assert.deepEqual(b.overlay(), [1920 - 116 - 24, 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464], 'up on the dark screen');
+  assert.equal(b.state().url, 'http://10.0.0.25/');
+  // Black chosen under Play: still up, never redrawn.
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: +b.now, expires: null, untilCleared: true });
+  for (let s = 0; s < 10; s++) { b.later(1); await b.tick(); assert.ok(b.overlay(), 'up at ' + s); }
+  assert.equal(b.adds, 1, 'drawn once');
+  // Turned: the new corner straight away.
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
+  await b.tick();
+  if (!b.overlay()) { b.later(1); await b.tick(); }
+  assert.deepEqual(b.overlay().slice(0, 2), [1920 - 116 - 24, 1080 - 116 - 24], 'landscape corner');
+  // Switched off: gone.
+  b.files[ROOT + '/address-code.json'] = JSON.stringify({ show: false, onDark: true });
+  b.later(1);
+  await b.tick();
+  assert.equal(b.overlay(), null);
+});
+
 test('the address code stays up on a black screen when nothing fits', async () => {
   // Turning the TV with nothing its shape: black, and the code back in the new corner straight away.
   const b = await codeBox();
