@@ -37,6 +37,11 @@ class FakeMpv {
       this.overlays[rest[0]] = rest.slice(1);
     } else if (name === 'overlay-remove') {
       delete this.overlays[rest[0]];
+    } else if (name === 'screenshot-to-file') {
+      // Like mpv: saves what's drawn to the file (through onScreenshot), or
+      // fails when told to (screenshotError).
+      if (this.screenshotError) throw new Error(this.screenshotError);
+      if (this.onScreenshot) this.onScreenshot(rest[0], rest[1]);
     } else if (name === 'stop') {
       this.entries = [];
       this.pos = -1;

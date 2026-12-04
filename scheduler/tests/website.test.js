@@ -69,6 +69,7 @@ function site(dirs = {}, extra = {}) {
     log: extra.log,
     filtersChanged: extra.filtersChanged,
     readAddress: 'address' in extra ? () => extra.address : () => '10.0.0.25',
+    snapshot: extra.snapshot,
   });
   const call = async (method, path, body, headers = {}) => {
     const r = await w.handle({ method, path, headers, body: body === undefined ? '' : JSON.stringify(body) });
@@ -252,6 +253,36 @@ async function pageFunction(name) {
   require('vm').runInNewContext(code + '\nthis.' + name + ' = ' + name + ';', context);
   return context[name];
 }
+
+// ---- A picture of the TV ----
+
+test('the website answers with a picture of the TV', async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const s = site({}, { snapshot: async () => ({ jpeg, turned: 270 }) });
+  const r = await s.call('GET', '/api/tv');
+  assert.equal(r.status, 200);
+  assert.equal(r.type, 'image/jpeg');
+  assert.ok(Buffer.isBuffer(r.body) && r.body.equals(jpeg));
+  assert.deepEqual(r.headers, { 'X-Turned': '270' });
+});
+
+test("the website says when it can't see the TV", async () => {
+  for (const s of [site({}, { snapshot: async () => null }), site()]) {
+    const r = await s.call('GET', '/api/tv');
+    assert.equal(r.status, 503);
+    assert.deepEqual(r.json, { error: "Can't see the TV right now." });
+  }
+});
+
+test('the page offers See the TV', async () => {
+  const page = (await site().call('GET', '/advanced')).body;
+  const tv = page.slice(page.indexOf('<h2>TV</h2>'), page.indexOf('<h2>Photos and videos</h2>'));
+  assert.ok(tv.includes('<button id="seetv">See the TV</button>'), 'the button is under TV');
+  assert.ok(tv.includes('<canvas id="tvpicture" hidden>'), 'a place for the picture');
+  assert.ok(/\$\('seetv'\)\.onclick[\s\S]*?fetch\('\/api\/tv'[\s\S]*?uprightTurn\(r\.headers\.get\('X-Turned'\)\)[\s\S]*?g\.rotate/.test(page), 'it fetches the picture and draws it upright');
+  const uprightTurn = await pageFunction('uprightTurn');
+  assert.deepEqual([270, 0, 90, 180, '270', null].map(uprightTurn), [90, 0, 270, 180, 90, 0]);
+});
 
 test('the page works out which tags are playing from the status', async () => {
   const playingChoices = await pageFunction('playingChoices');

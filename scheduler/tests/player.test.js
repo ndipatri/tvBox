@@ -41,6 +41,7 @@ function box(dirs = {}, extra = {}) {
     now: () => b.now,
     clockIsSet: () => b.clockSet,
     readText: (p) => (p in files ? files[p] : null),
+    readBytes: (p) => (p in files ? Buffer.from(files[p]) : null),
     writeText: (p, text) => { files[p] = text; },
     removeFile: (p) => {
       delete files[p];
@@ -887,6 +888,40 @@ test('the address code stays up on a black screen when nothing fits', async () =
   assert.equal(c.mpv.playing(), null);
   assert.ok(c.overlay(), 'up with nothing to play');
   assert.equal(c.state().url, 'http://10.0.0.25/');
+});
+
+// ---- A picture of the TV ----
+
+test('the box takes a picture of what is on the TV', async () => {
+  const b = box({ halloween: ['fuzzy.mp4'] });
+  b.mpv.onScreenshot = (file) => { b.files[file] = 'the TV ' + b.mpv.props['video-rotate']; };
+  await b.tick();
+  let shot = await b.player.snapshot();
+  assert.deepEqual(b.mpv.commands.filter((c) => c[0] === 'screenshot-to-file').pop(), ['screenshot-to-file', '/run/tvbox/tv.jpg', 'window']);
+  assert.ok(Buffer.isBuffer(shot.jpeg));
+  assert.equal(shot.turned, 270);
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
+  await b.tick();
+  shot = await b.player.snapshot();
+  assert.equal(shot.jpeg.toString(), 'the TV 0');
+  assert.equal(shot.turned, 0);
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'portrait' });
+  b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true, landscape: false });
+  await b.tick();
+  shot = await b.player.snapshot();
+  assert.equal(shot.jpeg.toString(), 'the TV 90');
+  assert.equal(shot.turned, 90);
+});
+
+test("no picture of the TV when mpv can't take one", async () => {
+  const b = box({ halloween: ['fuzzy.mp4'] });
+  await b.tick();
+  b.mpv.screenshotError = 'error running command';
+  assert.equal(await b.player.snapshot(), null);
+  assert.ok(b.logs.includes("WARNING: Couldn't take a picture of the TV: mpv screenshot-to-file: error running command") ||
+    b.logs.some((l) => l.startsWith("WARNING: Couldn't take a picture of the TV: ") && l.includes('error running command')), b.logs.join('\n'));
+  b.mpv.screenshotError = null; // saved nothing
+  assert.equal(await b.player.snapshot(), null);
 });
 
 (async () => {

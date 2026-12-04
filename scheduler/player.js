@@ -30,6 +30,30 @@ function createPlayer(options) {
   let facing; // which way the picture is turned for: undefined until the first tick
   let turned = options.config.box.rotate; // how far mpv turns the picture: it starts at `rotate` (mpv.js)
 
+  // A picture of the TV: mpv saves what it draws (turned for the TV, the
+  // address code included) next to its socket, in memory under /run. The
+  // answer is { jpeg, turned } (how far mpv turns the picture, so it can be
+  // turned back upright), or null. One at a time, so two askers don't
+  // overwrite each other's file.
+  const SNAPSHOT_PATH = path.dirname(options.config.box.mpvSocket) + '/tv.jpg';
+  let snapping = Promise.resolve();
+  function snapshot() {
+    const run = snapping.then(async () => {
+      try {
+        if (options.removeFile) options.removeFile(SNAPSHOT_PATH);
+        await mpv.command('screenshot-to-file', SNAPSHOT_PATH, 'window');
+        const jpeg = options.readBytes(SNAPSHOT_PATH);
+        if (!jpeg) throw new Error('mpv saved nothing');
+        return { jpeg, turned };
+      } catch (e) {
+        log("WARNING: Couldn't take a picture of the TV: " + e.message);
+        return null;
+      }
+    });
+    snapping = run;
+    return run;
+  }
+
   // The tilt switch, while it is switched on for this box on the website:
   // the way it says is saved once it has held a new position for
   // TILT_SETTLE_MS (a switch rattles while the TV turns). A way chosen on the
@@ -301,6 +325,7 @@ function createPlayer(options) {
       refilterWaiting = serially(() => { refilterWaiting = null; return refilterNow(); });
       return refilterWaiting;
     },
+    snapshot,
     logic,
   };
 }
@@ -320,6 +345,9 @@ function realIo() {
   return {
     readText(p) {
       try { return fs.readFileSync(p, 'utf8'); } catch (e) { return null; }
+    },
+    readBytes(p) {
+      try { return fs.readFileSync(p); } catch (e) { return null; }
     },
     writeText(p, text) {
       const tmp = p + '.tmp.' + process.pid;
@@ -398,6 +426,7 @@ async function main() {
     now: () => new Date(),
     beforeRemove: player.dropFile,
     filtersChanged: player.refilter,
+    snapshot: player.snapshot, // a picture of the TV for See the TV
   }), box.webPort);
 
   for (;;) {
