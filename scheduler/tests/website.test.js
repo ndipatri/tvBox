@@ -403,8 +403,8 @@ test('the page offers the tilt switch', async () => {
 
 test('the address code is on until switched off', async () => {
   const s = site();
-  assert.deepEqual((await s.call('GET', '/api/address-code')).json, { show: true, url: 'http://10.0.0.25/' });
-  assert.deepEqual((await site({}, { address: null }).call('GET', '/api/address-code')).json, { show: true, url: null });
+  assert.deepEqual((await s.call('GET', '/api/address-code')).json, { show: true, onDark: false, url: 'http://10.0.0.25/' });
+  assert.deepEqual((await site({}, { address: null }).call('GET', '/api/address-code')).json, { show: true, onDark: false, url: null });
   // Unreadable counts as on.
   assert.equal((await site({}, { files: { [ROOT + '/address-code.json']: 'nonsense' } }).call('GET', '/api/address-code')).json.show, true);
 });
@@ -414,17 +414,37 @@ test('the address code is switched off and on with no PIN', async () => {
   const s = site({}, { log: (m) => logs.push(m) });
   let r = await s.call('POST', '/api/address-code', { show: false });
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false });
+  assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false, onDark: false });
   assert.equal((await s.call('GET', '/api/address-code')).json.show, false);
   assert.ok(logs.includes('Address code on the TV: off (from the website).'), logs.join('\n'));
   r = await s.call('POST', '/api/address-code', { show: true });
   assert.equal(r.status, 200);
   assert.equal((await s.call('GET', '/api/address-code')).json.show, true);
-  for (const bad of [{ show: 'no' }, {}, { show: 1 }]) {
+  for (const bad of [{ show: 'no' }, {}, { show: 1 }, { onDark: 'yes' }]) {
     r = await s.call('POST', '/api/address-code', bad);
     assert.equal(r.status, 400, JSON.stringify(bad));
   }
-  assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: true });
+  assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: true, onDark: false });
+});
+
+test('the address code is kept up on a dark screen when switched so', async () => {
+  const logs = [];
+  const s = site({}, { log: (m) => logs.push(m), files: { [ROOT + '/address-code.json']: JSON.stringify({ show: false }) } });
+  let r = await s.call('POST', '/api/address-code', { onDark: true });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false, onDark: true }, 'the code\'s own switch is kept');
+  assert.equal((await s.call('GET', '/api/address-code')).json.onDark, true);
+  assert.ok(logs.includes('Address code on a dark screen: on (from the website).'), logs.join('\n'));
+  r = await s.call('POST', '/api/address-code', { onDark: false });
+  assert.equal(r.status, 200);
+  assert.equal((await s.call('GET', '/api/address-code')).json.onDark, false);
+  for (const bad of [{ onDark: 'yes' }, { onDark: 1 }, { onDark: null }]) {
+    r = await s.call('POST', '/api/address-code', bad);
+    assert.equal(r.status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false, onDark: false });
+  // Unreadable or never set: off.
+  assert.equal((await site({}, { files: { [ROOT + '/address-code.json']: 'nonsense' } }).call('GET', '/api/address-code')).json.onDark, false);
 });
 
 test('the page has the address code switch under TV', async () => {
@@ -438,6 +458,9 @@ test('the page has the address code switch under TV', async () => {
   assert.ok(refresh.includes("fetch('/api/address-code')") && refresh.includes("$('addresscode').checked = a.show"), 'ticked as the box has it');
   assert.ok(refresh.includes("'No network address.'"), 'says when there is none');
   assert.ok(page.includes("post('/api/address-code', { show: $('addresscode').checked })"), 'the checkbox saves it');
+  assert.ok(section.includes('<input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark'), section);
+  assert.ok(refresh.includes("$('addresscodedark').checked = a.onDark"), 'ticked as the box has it');
+  assert.ok(page.includes("post('/api/address-code', { onDark: $('addresscodedark').checked })"), 'it saves it');
   assertScriptCompiles(page);
 });
 

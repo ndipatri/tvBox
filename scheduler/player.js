@@ -132,11 +132,13 @@ function createPlayer(options) {
   // entry for a moment) it is left as it is.
   const CODE_RETRY_MS = 3000; // with no address or no code, try again this often
   async function followCode() {
-    if (!active || !logic.addressCodeOn()) {
+    if (!logic.addressCodeOn() || (!active && !logic.addressCodeOnDark())) {
       code.entry = null;
       return hideCode();
     }
-    if (!logic.playlistItems(active).items.length) {
+    // Black: nothing in what plays is there or fits, or (when switched so)
+    // nothing plays at all. The code stays up, drawn only when needed.
+    if (!active || !logic.playlistItems(active).items.length) {
       code.entry = null;
       const url = addressUrl(options.readAddress(), options.config.box.webPort);
       if (!url) return hideCode();
