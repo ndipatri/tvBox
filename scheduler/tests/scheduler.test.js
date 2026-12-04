@@ -192,9 +192,9 @@ test("the GitHub filters are today's seasons", () => {
   const f = fn(t, 'readFilters')();
   assert.ok(f.every((x) => x.source === 'github'), 'they come from GitHub');
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
-  assert.deepEqual(f.map((x) => x.name), ['Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  assert.deepEqual(f.map((x) => x.name), ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
   const raw = starting();
-  assert.deepEqual(raw.map((x) => x.anyOf), [['halloween', 'halloween-kid'], ['halloween', 'halloween-grownup'], ['thanksgiving']]);
+  assert.deepEqual(raw.map((x) => x.anyOf), [['halloween', 'halloween-kid'], ['halloween', 'halloween-grownup'], ['thanksgiving'], ['christmas']]);
   const times = (x) => (x.schedule || []).map((e) => [e.from, e.to, (e.weekdays || []).join('/'), (e.also || []).join('/'),
     (e.times || []).map((w) => w.start + '-' + w.stop).join(',')].join(' '));
   assert.deepEqual(times(raw[0]), ['10-01 10-31   05:00-07:00,17:00-19:30']);
@@ -301,6 +301,21 @@ test('Thanksgiving: Fridays and Saturdays until Thanksgiving, then the day befor
   assert.deepEqual(days(2026), [6, 7, 13, 14, 20, 21, 25, 26]);
   assert.deepEqual(days(2027), [5, 6, 12, 13, 19, 20, 24, 25]);
   assert.deepEqual(days(2025), [1, 7, 8, 14, 15, 21, 22, 26, 27]);
+});
+
+test('Christmas: every evening in December, 5 to 11 pm', () => {
+  const { T: t } = startingBox();
+  const filters = fn(t, 'readFilters')();
+  const all = Array.from({ length: 31 }, (_, i) => i + 1);
+  for (const year of [2026, 2027]) {
+    const days = (h, m = 0) => all.filter((d) => scheduled(t, filters, new Date(year, 11, d, h, m)) === 'Christmas');
+    assert.deepEqual(days(20), all, `every evening in December ${year}`);
+    assert.ok(days(20).includes(24) && days(20).includes(25), 'Christmas Eve and Christmas Day');
+    assert.deepEqual(days(16), [], 'not at 4 PM');
+    assert.deepEqual(days(23, 30), [], 'not at 11:30 PM');
+  }
+  assert.notEqual(scheduled(t, filters, new Date(2026, 10, 30, 20)), 'Christmas', 'not on Nov 30');
+  assert.notEqual(scheduled(t, filters, new Date(2027, 0, 1, 20)), 'Christmas', 'not on Jan 1');
 });
 
 test('a time that crosses midnight belongs to the day it starts', () => {
@@ -470,8 +485,8 @@ test('custom filters come before the GitHub filters', () => {
   assert.equal(r.filter, 'Party');
   assert.equal(r.status, 'Party (scheduled until 11:00 PM)');
   const f = t.readFilters();
-  assert.deepEqual(f.map((x) => x.name), ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
-  assert.deepEqual(f.map((x) => x.source), ['custom', 'github', 'github', 'github']);
+  assert.deepEqual(f.map((x) => x.name), ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
+  assert.deepEqual(f.map((x) => x.source), ['custom', 'github', 'github', 'github', 'github']);
 });
 
 test('a custom filter named like a GitHub filter is left out and logged', () => {

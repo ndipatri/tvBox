@@ -72,8 +72,9 @@ What plays is chosen by **filters**. These come from GitHub, so every box has th
 | Halloween kid | The fuzzy creatures and Mochi the ghost-dog | Every day in October, 5–7 am and 5–7:30 pm |
 | Halloween grownup | Those two plus the monster, the jump scare and the woman | Every day in October, 7:30–11 pm |
 | Thanksgiving | The fall sunset, Mochi the pilgrim and the steady fall sun | Fridays and Saturdays in November until Thanksgiving, then the day before and Thanksgiving Day itself, 5–11 pm |
+| Christmas | Mochi, Santa's helper | Every day in December, 5–11 pm |
 
-At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the photos you've starred, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, …) aren't offered as tags: play those videos with their filter. There's no Christmas filter yet, as there are no Christmas videos.
+At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the photos you've starred, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags: play those videos with their filter.
 
 ## The videos
 
@@ -95,6 +96,12 @@ At any other time the screen stays black. You can also play your own **tags** wh
 | **Mochi the pilgrim:** Mochi trots up in a little pilgrim hat, gazes out at the street, then spots a floating roast drumstick and chases it out of frame | All evening | 0:20 |
 | **Steady fall sun:** the same sunset, but calm: the sun stays just above the hills, the light never changes, and red and orange leaves keep drifting past the window the whole time | All evening | 0:23 |
 
+**Christmas**
+
+| Video | Plays | Length |
+|---|---|---|
+| **Mochi, Santa's helper:** Mochi trots up through the Christmas lights in a little Santa hat with a present in his mouth, sets it down on the window ledge, grins out at the street as snow drifts past, then bounds off into the dark | All evening | 0:20 |
+
 The videos play one after another and start over, each fading in from black and back out, so there's no visible jump between them.
 
 ### How they were made
@@ -112,6 +119,10 @@ What was asked for, word for word. The woman's video is two clips joined togethe
 **Fall dusk, continuing into night (10 s)**, carrying on from the end of the dusk clip
 
 > Continue the same shot exactly: the same static locked-off camera, the same autumn landscape with the red maples, the rolling golden field and the distant hills, the same framing. The sun keeps sinking and slips completely below the hills; the last sliver of orange disappears. The red-orange glow on the horizon fades to a thin band of deep amber, then to dusky purple and finally deep navy blue night. The trees and hills turn into dark silhouettes against the sky. Stars slowly appear and twinkle across the darkening sky, and a soft pale moon glows low in the sky, casting faint silver light on the field. The wind keeps blowing: branches sway, and leaves keep drifting and tumbling through the air, now catching faint moonlight. Ends on a calm, peaceful, dark autumn night. Smooth, gradual, photorealistic, no people, no animals, no buildings, no text, no camera movement.
+
+**Mochi, Santa's helper (20 s)**, with a photo of Mochi
+
+> The dog is the small white fluffy dog from the reference image: curly bright white coat, round fluffy head, floppy ears, dark round eyes, black button nose, plumed curly tail. Keep his exact look and breed. Ignore the room, couch and poster in the reference. Static locked-off camera, vertical frame, pure black background, no environment, no floor. The camera is right at a window looking into a dark room. The video begins on an empty, fully black frame. The little white dog appears far back in the darkness, warmly lit by a soft glow of red and green Christmas lights, wearing a small red Santa hat with a white fluffy trim and a white pom-pom, carrying a small wrapped present with a shiny red bow in his mouth, and happily trots toward the window, tail wagging, ears bouncing, the pom-pom bouncing. He arrives right at the glass, extremely close to camera, his fluffy face filling most of the frame under the little Santa hat, the present held proudly in his mouth. He sets the present down just below the glass, looks out at the street with big happy eyes, tilts his head, wags excitedly and gives a goofy happy grin, nose squishing against the glass and fogging it with a breath. A few soft snowflakes drift past in front of him. Then he spins around and bounds off back into the darkness, the pom-pom bouncing, shrinking until he dissolves completely into the black. The final seconds are an empty, fully black frame, identical to the opening. Warm cozy Christmas mood, playful and funny, kid-friendly, warm red, green and golden light on pure black, high contrast, no text, no humans, no other animals, no camera movement.
 
 **Mochi the pilgrim (20 s)**, with a photo of Mochi
 
