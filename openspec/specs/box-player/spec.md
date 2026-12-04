@@ -2,7 +2,9 @@
 
 ## Purpose
 Puts the right videos on the TV from the Raspberry Pi box through mpv, keeps the screen black when nothing should play, and reports what it shows, so the tvBox runs on its own.
+
 ## Requirements
+
 ### Requirement: Black until the clock is set
 The box SHALL show black and play nothing until the system says its clock has been set from the network, and SHALL then follow the schedule.
 
@@ -271,7 +273,7 @@ When none of the picked items is the TV's shape, the box SHALL show black, and l
 - **AND** turned back to portrait, they play again
 
 ### Requirement: Keeps its address on the TV while something plays
-While something plays and the address code is switched on, the box SHALL keep a QR code of its website's address (`http://<its IPv4 address>/`) on top of the picture in the viewer's bottom-right corner, left up from item to item without being redrawn. It SHALL also keep it up while the screen is black because nothing in what is playing (an override or a scheduled filter) is there or fits the TV, redrawing it there only for a new address. It SHALL take it away only when switched off, with no address, or on a black chosen on the website or by the schedule (nothing playing), and put it back straight away after a turn or being switched back on.
+While something plays and the address code is switched on, the box SHALL keep a QR code of its website's address (`http://<its IPv4 address>/`) on top of the picture in the viewer's bottom-right corner, left up from item to item without being redrawn. It SHALL also keep it up while the screen is black because nothing in what is playing (an override or a scheduled filter) is there or fits the TV, redrawing it there only for a new address. It SHALL take it away only when switched off, with no address, or on a black chosen on the website or by the schedule (nothing playing) unless the box is set to keep it up on a dark screen, and put it back straight away after a turn or being switched back on.
 
 #### Scenario: the address code stays up while items play
 - **GIVEN** the box at 10.0.0.25 with the address code on, playing the uploads a and b, 10 seconds each
@@ -303,7 +305,7 @@ While something plays and the address code is switched on, the box SHALL keep a 
 
 #### Scenario: no address code on a black screen chosen on the website or by the schedule
 - **GIVEN** the box showing the address code
-- **WHEN** black is chosen under Play, or nothing is scheduled
+- **WHEN** black is chosen under Play, or nothing is scheduled, with the dark-screen switch off
 - **THEN** the screen is black and the code is taken away straight away, and stays away
 
 #### Scenario: the address code stays up on a black screen when nothing fits
@@ -317,6 +319,12 @@ While something plays and the address code is switched on, the box SHALL keep a 
 - **GIVEN** a fresh box
 - **WHEN** setup runs
 - **THEN** it installs `qrencode`
+
+#### Scenario: the address code stays up on a dark screen when the box is set to
+- **GIVEN** the box at 10.0.0.25 with the address code on and "keep the address up when the screen is dark" on
+- **WHEN** nothing is scheduled, and then black is chosen under Play
+- **THEN** the code of `http://10.0.0.25/` is drawn on the black screen and stays up without being redrawn
+- **AND** it moves to the new corner when the TV is turned, and goes when the address code is switched off
 
 ### Requirement: Turns the picture over when it is flipped
 The box SHALL turn the picture 180 degrees more than `rotate` (portrait) or `landscapeRotate` (landscape) while the picture is turned over for the way the TV faces, as saved from the website, separately for portrait and for landscape; with nothing saved, neither is turned over. When that changes, the box SHALL turn the picture straight away without restarting, keep the item on screen, and log `Screen: <way>, turned over (the picture turned <degrees> degrees).` A box started with the picture turned over SHALL turn it before anything plays. A saved setting that can't be read SHALL be logged once and treated as nothing turned over.
@@ -369,3 +377,17 @@ The box SHALL show a JPEG stored mirrored (EXIF orientation 2, 4, 5 or 7) the wa
 - **THEN** mpv is given the mirrored photo with `vf=%13%lavfi=[vflip]` after its `panscan`
 - **AND** the other photo without it
 
+### Requirement: Takes a picture of the TV
+The player SHALL, when asked, have mpv save what it draws on the TV (the picture as turned for the TV, with the address code) as a JPEG in `/run/tvbox/tv.jpg`, and answer with its bytes and how far mpv turns the picture. When mpv can't take one or the file can't be read, it SHALL answer nothing and log `WARNING: Couldn't take a picture of the TV: <why>`.
+
+#### Scenario: the box takes a picture of what is on the TV
+- **GIVEN** a box playing with the TV portrait
+- **WHEN** it is asked for a picture of the TV
+- **THEN** mpv is told `screenshot-to-file /run/tvbox/tv.jpg window`
+- **AND** the answer is that file's bytes, turned 270
+- **AND** with the TV landscape it is turned 0, and with portrait turned over it is turned 90
+
+#### Scenario: no picture of the TV when mpv can't take one
+- **GIVEN** mpv refuses to take a screenshot
+- **WHEN** the box is asked for a picture of the TV
+- **THEN** it answers nothing and logs `WARNING: Couldn't take a picture of the TV: ` with mpv's reason

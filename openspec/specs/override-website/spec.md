@@ -2,7 +2,9 @@
 
 ## Purpose
 Lets anyone on the home network see what the TV is showing and change it for a while from a phone or laptop, replacing the Mac's `show` command.
+
 ## Requirements
+
 ### Requirement: Back to the schedule
 The website SHALL remove the override when asked to go back to the schedule.
 
@@ -208,12 +210,12 @@ The page SHALL mark the thumbnail of each upload that has neither a `portrait` n
 - **THEN** it marks each upload's thumbnail with the shape from the website's items, or `?` when there is none, unless the upload is tagged `portrait` or `landscape`
 
 ### Requirement: Switches the address code on the TV
-The website SHALL let anyone on the box's network switch the address code on the TV on or off, with no PIN, saved on the box (on when never set), and SHALL show the box's address as text beside the switch.
+The website SHALL let anyone on the box's network switch the address code on the TV on or off, and switch whether it stays up when the screen is dark, with no PIN, each saved on the box without changing the other (the code on, and off on a dark screen, when never set), and SHALL show the box's address as text beside the switches.
 
 #### Scenario: the address code is on until switched off
 - **GIVEN** a box where the address code was never switched
 - **WHEN** the page asks for `GET /api/address-code`
-- **THEN** it answers `{ show: true, url: "http://10.0.0.25/" }`
+- **THEN** it answers `{ show: true, onDark: false, url: "http://10.0.0.25/" }`
 
 #### Scenario: the address code is switched off and on with no PIN
 - **WHEN** `POST /api/address-code { show: false }` is sent with no PIN
@@ -222,8 +224,13 @@ The website SHALL let anyone on the box's network switch the address code on the
 
 #### Scenario: the page has the address code switch under TV
 - **WHEN** the page loads
-- **THEN** under TV there is a checkbox "Show the box's address on the TV", ticked as the box has it
+- **THEN** under TV there is a checkbox "Show the box's address on the TV", ticked as the box has it, and one "Keep the address up when the screen is dark", ticked as the box has it
 - **AND** the address is written beside it, or "No network address" when there is none
+
+#### Scenario: the address code is kept up on a dark screen when switched so
+- **WHEN** `POST /api/address-code { onDark: true }` is sent with no PIN
+- **THEN** the box saves it, keeping the code's own switch, and `GET /api/address-code` answers `onDark: true`
+- **AND** the log says `Address code on a dark screen: on (from the website).`, `{ onDark: false }` turns it off again, and anything but true or false is refused
 
 ### Requirement: The advanced page is at /advanced
 The website SHALL serve the full page (Play, TV, tags, uploads, filters, the log) at `/advanced`, titled tvBox, with a link to the easy page at `/`.
@@ -288,3 +295,20 @@ The website SHALL let anyone on the home network, without the PIN, switch the bo
 - **THEN** its TV section has the two tilt switch switches, filled from `/api/tilt` as the page refreshes
 - **AND** changing either posts both to `/api/tilt`
 
+### Requirement: Shows a picture of the TV
+The website SHALL let anyone on the home network, without the PIN, see a picture of what the TV shows: `GET /api/tv` SHALL answer the player's JPEG with how far it is turned (`X-Turned`), or 503 `Can't see the TV right now.` when there is none. The advanced page's TV section SHALL have a See the TV button that shows the picture turned back upright, as the TV looks to someone in front of it.
+
+#### Scenario: the website answers with a picture of the TV
+- **GIVEN** the player has a picture of the TV, turned 270
+- **WHEN** someone asks for `GET /api/tv`
+- **THEN** the answer is 200, `image/jpeg`, the picture's bytes, with `X-Turned: 270`
+
+#### Scenario: the website says when it can't see the TV
+- **GIVEN** the player has no picture of the TV, or no player to ask
+- **WHEN** someone asks for `GET /api/tv`
+- **THEN** the answer is 503 `Can't see the TV right now.`
+
+#### Scenario: the page offers See the TV
+- **WHEN** someone opens the advanced page
+- **THEN** its TV section has a See the TV button that fetches `/api/tv` and draws it on the page turned back upright
+- **AND** a picture turned 270 is turned 90 more, one turned 0 not at all, 90 by 270, and 180 by 180
