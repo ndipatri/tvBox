@@ -143,6 +143,12 @@ check "the broken video is left out and logged once" \
   bash -c "[ \$(grep -c 'WARNING: Leaving out broken.mp4 in Halloween grownup' '$LOG') -eq 1 ]"
 frame="$(ls -t "$E/frames"/*.png 2>/dev/null | head -1)"
 check "mpv draws frames" test -n "$frame"
+# The rehearsal's mpv has no picture output, so it can't take a picture of
+# the TV: the website says so (not a 500) and the warning is logged.
+check "with no picture output, See the TV says it can't see the TV" bash -c "
+  [ \"\$(curl -s -o /dev/null -w '%{http_code}' $SITE/api/tv)\" = 503 ] &&
+  curl -s $SITE/api/tv | grep -qF \"Can't see the TV right now.\""
+check "and the warning is logged" logged "WARNING: Couldn't take a picture of the TV: "
 if [ -n "$frame" ]; then
   size="$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$frame")"
   colour="$(ffmpeg -loglevel error -i "$frame" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | xargs)"

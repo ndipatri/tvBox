@@ -214,6 +214,8 @@ Some phones and computers (many Android phones among them) can't open names endi
 
 The router can give the box a new number now and then (the code always shows the current one). To keep it the same, so a bookmark keeps working, reserve the box's address in your router's settings (often called a DHCP reservation or reserved IP).
 
+To see what the TV is showing without being in front of it, open the advanced page and, under **TV**, tap **See the TV**. It shows a picture of the screen right now, QR code and all, turned the way the TV looks; tap it again for a new one.
+
 Changes show on the TV within a couple of seconds. **For how long** starts on "Until switched back", so whatever you choose stays on until you press **Back to schedule**, even overnight. To have it end by itself, pick "Until the schedule changes" or a number of minutes first.
 
 ### Favorites and tags
@@ -365,7 +367,7 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | Recent activity says `Couldn't read the tilt switch` | Check its two wires (pins 11 and 9), then run setup again. No switch on this TV? Switch **This TV has a tilt switch** off under **TV** |
 | The TV keeps going to landscape by itself | **This TV has a tilt switch** is on under **TV** but there's no switch, or it's loose: switch it off, or check the switch |
 | The picture is upside down with the TV landscape | Tap **Flip the picture** while the TV is landscape |
-| The screen is black but the page says something is playing | Check the TV's input and brightness, and that the curtain isn't too thick |
+| The screen is black but the page says something is playing | Tap **See the TV** under **TV**: if the picture there isn't black, check the TV's input and brightness, and that the curtain isn't too thick |
 | The TV turns itself off in the evening | Turn off the TV's auto power-off |
 | A photo is refused as not a JPEG or PNG | The phone sent it as HEIC. On an iPhone: Settings → Camera → Formats → Most Compatible, then add it again |
 | A video of yours stutters on the TV | Share or save it at 1080p (not 4K) and add it again |

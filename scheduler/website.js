@@ -643,6 +643,13 @@ function createWebsite(options) {
     if (route === 'GET /api/items') return json(200, listItems());
     if (route === 'GET /api/filters') return json(200, logic.readRawFilters());
     if (route === 'GET /api/screen') return json(200, { orientation: logic.readScreen() });
+    if (route === 'GET /api/tv') {
+      // A picture of the TV from the player, and how far it's turned (the
+      // page turns it back upright).
+      const shot = options.snapshot ? await options.snapshot() : null;
+      if (!shot || !shot.jpeg) return json(503, { error: "Can't see the TV right now." });
+      return { status: 200, type: 'image/jpeg', body: shot.jpeg, headers: { 'X-Turned': String(shot.turned) } };
+    }
     if (route === 'GET /api/flip') return json(200, logic.readFlip());
     if (route === 'GET /api/tilt') return json(200, logic.readTilt());
     if (route === 'GET /api/address-code') return json(200, addressCode());
@@ -731,7 +738,8 @@ function startWebsite(options, port) {
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
     const send = (r) => {
       if (res.headersSent || res.destroyed) return;
-      res.writeHead(r.status, { 'Content-Type': r.type + '; charset=utf-8', 'Cache-Control': 'no-store' });
+      const type = /^(text\/|application\/json)/.test(r.type) ? r.type + '; charset=utf-8' : r.type;
+      res.writeHead(r.status, Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, r.headers));
       res.end(r.body);
     };
     const failed = (e) => {
@@ -857,6 +865,9 @@ const PAGE = `<!DOCTYPE html>
   .group:first-child { margin-top: 0; }
   .hint { font-size: 14px; color: var(--dim); margin-bottom: 10px; }
   .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; }
+  #seetv { margin-top: 14px; }
+  #tvpicture { display: block; max-width: 100%; max-height: 70vh; margin: 8px auto 0; border-radius: 6px; }
+  #tvpicture[hidden] { display: none; }
   .switch input { width: 20px; height: 20px; }
   .note { font-size: 14px; color: var(--accent); margin-top: 8px; }
   .note:empty { display: none; }
@@ -923,6 +934,9 @@ const PAGE = `<!DOCTYPE html>
     <label class="switch"><input id="addresscode" type="checkbox"> Show the box's address on the TV</label>
     <label class="switch"><input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark</label>
     <div class="hint" id="address"></div>
+    <button id="seetv">See the TV</button>
+    <div class="hint" id="tvsays">Shows what the TV is showing right now, the way it looks in front of it.</div>
+    <canvas id="tvpicture" hidden></canvas>
   </div>
 
   <h2>Photos and videos</h2>
@@ -1047,6 +1061,33 @@ const PAGE = `<!DOCTYPE html>
   // The address code switch, and the address written beside it.
   $('addresscode').onchange = () => post('/api/address-code', { show: $('addresscode').checked });
   $('addresscodedark').onchange = () => post('/api/address-code', { onDark: $('addresscodedark').checked });
+
+  // See the TV: the picture as mpv draws it on the panel, drawn here turned
+  // back upright (uprightTurn), the way the TV looks in front of it.
+  $('seetv').onclick = async () => {
+    setText($('tvsays'), 'Looking at the TV…');
+    try {
+      const r = await fetch('/api/tv', { cache: 'no-store' });
+      if (!r.ok) {
+        setText($('tvsays'), (await r.json()).error || "Can't see the TV right now.");
+        return;
+      }
+      const turn = uprightTurn(r.headers.get('X-Turned'));
+      const picture = await createImageBitmap(await r.blob());
+      const canvas = $('tvpicture');
+      const sideways = turn % 180 !== 0;
+      canvas.width = sideways ? picture.height : picture.width;
+      canvas.height = sideways ? picture.width : picture.height;
+      const g = canvas.getContext('2d');
+      g.translate(canvas.width / 2, canvas.height / 2);
+      g.rotate((turn * Math.PI) / 180);
+      g.drawImage(picture, -picture.width / 2, -picture.height / 2);
+      canvas.hidden = false;
+      setText($('tvsays'), 'The TV at ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) + '. Tap See the TV again for a new picture.');
+    } catch (e) {
+      setText($('tvsays'), "Couldn't reach the box.");
+    }
+  };
   async function refresh() {
     try {
       flips = await (await fetch('/api/flip')).json();
@@ -1570,6 +1611,14 @@ const PAGE = `<!DOCTYPE html>
     const moved = out.splice(i, 1)[0];
     out.splice(j, 0, moved);
     return out;
+  }
+
+  // A picture of the TV comes as mpv draws it on the panel, turned "turned"
+  // degrees clockwise for the TV; turning it this much more (clockwise)
+  // puts it upright, the way the TV looks in front of it.
+  function uprightTurn(turned) {
+    const t = Number(turned) || 0;
+    return (((360 - t) % 360) + 360) % 360;
   }
 </script>
 </body>
