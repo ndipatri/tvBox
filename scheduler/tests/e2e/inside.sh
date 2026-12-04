@@ -128,7 +128,7 @@ sed -i -e "s|webPort: 80,|webPort: 8080,|" -e "s|clockFile: '/run/systemd/timesy
 sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$LOG" 2>&1 &
 player=$!
 
-check "the player starts and logs its filters" within 90 logged "Filters: Halloween kid, Halloween grownup, Thanksgiving"
+check "the player starts and logs its filters" within 90 logged "Filters: Halloween kid, Halloween grownup, Thanksgiving, Christmas"
 check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS $SITE/api/status 2>/dev/null)\" ]"
 check "the advanced page loads at /advanced" bash -c "curl -fsS $SITE/advanced | grep -q 'Back to schedule'"
 check "the easy page loads at the box's address" bash -c "curl -fsS $SITE/ | grep -q 'Put them on the TV'"
@@ -321,7 +321,7 @@ echo "   $saved"
 check "a saved custom filter comes first among the choices" bash -c "
   curl -fsS $SITE/api/choices | node -e '
     const d = JSON.parse(require(\"fs\").readFileSync(0));
-    process.exit(d.filters.join() === \"Rehearsal,Halloween kid,Halloween grownup,Thanksgiving\" ? 0 : 1);'"
+    process.exit(d.filters.join() === \"Rehearsal,Halloween kid,Halloween grownup,Thanksgiving,Christmas\" ? 0 : 1);'"
 clash_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[{"name":"Thanksgiving","anyOf":["favorites"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' "$SITE/api/filters")"
 check "a custom filter can't take a GitHub filter's name" test "$clash_code" = 400
 check "a filter scheduled all year plays" within 20 bash -c '[ "$(status)" = "Rehearsal (scheduled all day)" ]'

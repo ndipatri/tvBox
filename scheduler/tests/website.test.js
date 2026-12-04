@@ -205,8 +205,8 @@ test('the website lists the tags as choices', async () => {
   const s = site({ halloween: ['fuzzy.mp4'], 'halloween/grownup': ['jump.mp4'], thanksgiving: ['dusk.mp4'], christmas: ['tree.mp4'], photos: ['00001-a.jpg'] },
     { tags: { 'photos/00001-a.jpg': ['favorites'] }, github: JSON.parse(STARTING).filters });
   const r = await s.call('GET', '/api/choices');
-  assert.deepEqual(r.json.tags, ['christmas', 'favorites', 'upload']);
-  assert.deepEqual(r.json.filters, ['Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  assert.deepEqual(r.json.tags, ['favorites', 'upload']);
+  assert.deepEqual(r.json.filters, ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
 });
 
 test('the page offers each tag under Play, to pick several and play', async () => {
@@ -1226,7 +1226,7 @@ test('a custom filter without days and times is dropped when the website starts'
 test('the choices list custom filters before the GitHub ones', async () => {
   const s = site({}, { filters: [{ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }], github: JSON.parse(STARTING).filters });
   const r = await s.call('GET', '/api/choices');
-  assert.deepEqual(r.json.filters, ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  assert.deepEqual(r.json.filters, ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
 });
 
 test('custom copies are only dropped once, so a later clash keeps the custom filter', async () => {

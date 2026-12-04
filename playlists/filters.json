@@ -24,6 +24,14 @@
         { "from": "11-01", "to": "11-4thu", "weekdays": ["fri", "sat"], "also": ["11-4thu-1", "11-4thu"],
           "times": [{ "start": "17:00", "stop": "23:00" }] }
       ]
+    },
+    {
+      "name": "Christmas",
+      "anyOf": ["christmas"],
+      "except": [],
+      "schedule": [
+        { "from": "12-01", "to": "12-31", "times": [{ "start": "17:00", "stop": "23:00" }] }
+      ]
     }
   ]
 }
