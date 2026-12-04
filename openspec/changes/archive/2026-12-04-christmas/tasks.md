@@ -9,4 +9,4 @@
 
 ## Workflow follow-up
 
-- [ ] 3.1 On a box: pick Christmas under Play and see Mochi on the TV
+- [x] 3.1 On a box: pick Christmas under Play and see Mochi on the TV

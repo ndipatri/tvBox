@@ -10,4 +10,4 @@
 
 ## Workflow follow-up
 
-- [ ] 3.1 On tvbox2: switch it on and see the code with nothing scheduled
+- [x] 3.1 On tvbox2: switch it on and see the code with nothing scheduled

@@ -10,4 +10,4 @@
 
 ## Workflow follow-up
 
-- [ ] 3.1 On tvbox2: See the TV shows what's on it, upright
+- [x] 3.1 On tvbox2: See the TV shows what's on it, upright
