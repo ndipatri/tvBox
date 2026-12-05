@@ -5,6 +5,8 @@ One folder per season (`halloween`, `thanksgiving`, `christmas`, …). Each fold
 ```
 halloween/            tag: halloween
 └── grownup/          tag: halloween-grownup
+christmas/            tag: christmas
+└── village/          tag: christmas-village (the snowy village, so a box can leave it out)
 filters.json          the filters every box shares: which tags play on which days and at which times
 ```
 

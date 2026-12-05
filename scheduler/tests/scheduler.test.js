@@ -194,7 +194,7 @@ test("the GitHub filters are today's seasons", () => {
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
   assert.deepEqual(f.map((x) => x.name), ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
   const raw = starting();
-  assert.deepEqual(raw.map((x) => x.anyOf), [['halloween', 'halloween-kid'], ['halloween', 'halloween-grownup'], ['thanksgiving'], ['christmas']]);
+  assert.deepEqual(raw.map((x) => x.anyOf), [['halloween', 'halloween-kid'], ['halloween', 'halloween-grownup'], ['thanksgiving'], ['christmas', 'christmas-village']]);
   const times = (x) => (x.schedule || []).map((e) => [e.from, e.to, (e.weekdays || []).join('/'), (e.also || []).join('/'),
     (e.times || []).map((w) => w.start + '-' + w.stop).join(',')].join(' '));
   assert.deepEqual(times(raw[0]), ['10-01 10-31   05:00-07:00,17:00-19:30']);
@@ -301,6 +301,23 @@ test('Thanksgiving: Fridays and Saturdays until Thanksgiving, then the day befor
   assert.deepEqual(days(2026), [6, 7, 13, 14, 20, 21, 25, 26]);
   assert.deepEqual(days(2027), [5, 6, 12, 13, 19, 20, 24, 25]);
   assert.deepEqual(days(2025), [1, 7, 8, 14, 15, 21, 22, 26, 27]);
+});
+
+test('Christmas plays the village from its own folder', async () => {
+  const { T: t } = startingBox({ dirs: { christmas: ['mochi.mp4'], 'christmas/village': ['snow.mp4'] } });
+  fn(t, 'readFilters');
+  assert.deepEqual(await play(t, 'Christmas', 3), ['christmas/mochi.mp4', 'christmas/village/snow.mp4', 'christmas/mochi.mp4']);
+});
+
+test('a box can leave the village out of Christmas', async () => {
+  const { T: t } = startingBox({
+    dirs: { christmas: ['mochi.mp4'], 'christmas/village': ['snow.mp4'] },
+    filters: [{ name: 'Christmas no village', anyOf: ['christmas'], except: ['christmas-village'],
+      schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] }],
+  });
+  const filters = fn(t, 'readFilters')();
+  assert.equal(scheduled(t, filters, at(12, 10, 20)), 'Christmas no village');
+  assert.deepEqual(await play(t, 'Christmas no village', 2), ['christmas/mochi.mp4', 'christmas/mochi.mp4']);
 });
 
 test('Christmas: every evening in December, 5 to 11 pm', () => {
