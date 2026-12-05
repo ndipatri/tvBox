@@ -27,7 +27,7 @@
     },
     {
       "name": "Christmas",
-      "anyOf": ["christmas"],
+      "anyOf": ["christmas", "christmas-village"],
       "except": [],
       "schedule": [
         { "from": "12-01", "to": "12-31", "times": [{ "start": "17:00", "stop": "23:00" }] }

@@ -103,6 +103,8 @@ At any other time the screen stays black. You can also play your own **tags** wh
 | **Mochi, Santa's helper:** Mochi trots up through the Christmas lights in a little Santa hat with a present in his mouth, sets it down on the window ledge, grins out at the street as snow drifts past, then bounds off into the dark | All evening | 0:20 |
 | **Snowy village:** a little New England village on a snowy night, its cottages glowing with Christmas lights, a church steeple and a lit tree in the square, chimney smoke rising and big snowflakes falling under a full moon | All evening | 0:20 |
 
+The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, add a filter on that box's website (under Filters), say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm. A box's own filters come first, so it plays only Mochi.
+
 The videos play one after another and start over, each fading in from black and back out, so there's no visible jump between them.
 
 ### How they were made
