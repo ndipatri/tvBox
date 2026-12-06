@@ -568,8 +568,8 @@ function createWebsite(options) {
       const unknownFilter = picked.find((n) => !logic.findFilter(filters, n));
       if (unknownFilter !== undefined) return fail('No filter called ' + String(unknownFilter) + ' on the box.');
       // A page fills the screen: it isn't mixed with anything.
-      const site = picked.some((n) => logic.findFilter(filters, n).website);
-      if (site && tags.length + picked.length > 1) return fail('A website filter plays on its own.');
+      const hasWebsite = picked.some((n) => logic.findFilter(filters, n).website);
+      if (hasWebsite && tags.length + picked.length > 1) return fail('A website filter plays on its own.');
     }
 
     const until = body.until === undefined ? 'schedule' : body.until;
@@ -1531,9 +1531,9 @@ const PAGE = `<!DOCTYPE html>
   function readEditor(ed) {
     const words = (text) => text.split(',').map((x) => x.trim()).filter(Boolean);
     const chosen = (sel) => Array.from(ed.querySelectorAll(sel + ' input:checked')).map((x) => x.dataset.tag);
-    const site = ed.querySelector('.shows input:checked').value === 'website';
+    const showsWebsite = ed.querySelector('.shows input:checked').value === 'website';
     const every = ed.querySelector('.refresh').value.trim();
-    const shows = site
+    const shows = showsWebsite
       ? { website: { url: ed.querySelector('.url').value.trim(), refreshMinutes: every === '' ? 1 : Number(every) } }
       : {
         anyOf: Array.from(new Set(chosen('.any').concat(words(ed.querySelector('.anymore').value)))),
@@ -1584,14 +1584,14 @@ const PAGE = `<!DOCTYPE html>
       '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1"></div>' +
       '<label>Days and times</label><div class="entries"></div>';
     ed.querySelector('.fname').value = f.name;
-    const site = Boolean(f.website);
-    ed.querySelector('.shows input[value="' + (site ? 'website' : 'tags') + '"]').checked = true;
-    ed.querySelector('.url').value = site ? f.website.url : '';
-    ed.querySelector('.refresh').value = site && f.website.refreshMinutes ? String(f.website.refreshMinutes) : '';
+    const showsWebsite = Boolean(f.website);
+    ed.querySelector('.shows input[value="' + (showsWebsite ? 'website' : 'tags') + '"]').checked = true;
+    ed.querySelector('.url').value = showsWebsite ? f.website.url : '';
+    ed.querySelector('.refresh').value = showsWebsite && f.website.refreshMinutes ? String(f.website.refreshMinutes) : '';
     const showSide = () => {
-      const web = ed.querySelector('.shows input:checked').value === 'website';
-      ed.querySelector('.tagside').hidden = web;
-      ed.querySelector('.siteside').hidden = !web;
+      const website = ed.querySelector('.shows input:checked').value === 'website';
+      ed.querySelector('.tagside').hidden = website;
+      ed.querySelector('.siteside').hidden = !website;
     };
     for (const r of ed.querySelectorAll('.shows input')) r.onchange = showSide;
     showSide();
@@ -1702,7 +1702,7 @@ const PAGE = `<!DOCTYPE html>
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
-  // What a filter plays, for its row: its tags, or its page.
+  // What a filter shows, for its row: its tags, or its page.
   function whatItShows(f) {
     if (f.website) {
       const every = f.website.refreshMinutes || 1;

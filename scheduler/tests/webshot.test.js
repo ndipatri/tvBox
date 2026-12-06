@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { takePicture } = require('../webshot.js');
+const { takePicture, run } = require('../webshot.js');
 
 let passed = 0;
 const tests = [];
@@ -21,26 +21,52 @@ test("the box takes a picture of a page at the TV's size", async () => {
     const shot = args.find((a) => a.startsWith('--screenshot=')).slice('--screenshot='.length);
     fs.writeFileSync(shot, 'png');
   };
-  const portrait = await takePicture('https://example.com/weather', 1080, 1920, { dir, run: chromium });
-  const landscape = await takePicture('https://example.com/weather', 1920, 1080, { dir, run: chromium });
+  const portrait = await takePicture('https://example.com/weather', 1080, 1920, { dir, runChromium: chromium });
+  const landscape = await takePicture('https://example.com/weather', 1920, 1080, { dir, runChromium: chromium });
   assert.notEqual(portrait, landscape, 'a new file each time');
-  for (const [file, size, run] of [[portrait, '1080,1920', runs[0]], [landscape, '1920,1080', runs[1]]]) {
+  for (const [file, size, call] of [[portrait, '1080,1920', runs[0]], [landscape, '1920,1080', runs[1]]]) {
     assert.equal(path.dirname(file), dir);
     assert.ok(fs.existsSync(file));
-    assert.equal(run.cmd, 'chromium');
-    assert.equal(run.args[run.args.length - 1], 'https://example.com/weather');
+    assert.equal(call.cmd, 'chromium');
+    assert.equal(call.args[call.args.length - 1], 'https://example.com/weather');
     for (const a of ['--headless', '--hide-scrollbars', '--window-size=' + size, '--screenshot=' + file]) {
-      assert.ok(run.args.includes(a), a + ' in ' + run.args.join(' '));
+      assert.ok(call.args.includes(a), a + ' in ' + call.args.join(' '));
     }
-    const profile = run.args.find((a) => a.startsWith('--user-data-dir='));
+    const profile = call.args.find((a) => a.startsWith('--user-data-dir='));
     assert.ok(profile, 'a fresh profile');
     assert.ok(!fs.existsSync(profile.slice('--user-data-dir='.length)), 'the profile is removed afterwards');
-    assert.equal(run.opts.timeout, 60000, 'stopped after 60 seconds');
+    assert.equal(call.opts.timeout, 60000, 'stopped after 60 seconds');
   }
   assert.notEqual(runs[0].args.find((a) => a.startsWith('--user-data-dir=')), runs[1].args.find((a) => a.startsWith('--user-data-dir=')));
-  // Over 60 seconds, a failure, or no picture saved: it fails.
-  await assert.rejects(takePicture('https://example.com', 1080, 1920, { dir, run: async () => { throw new Error('timed out after 60 seconds'); } }), /60 seconds/);
-  await assert.rejects(takePicture('https://example.com', 1080, 1920, { dir, run: async () => {} }), /no picture/);
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+});
+
+test('a picture that fails leaves nothing behind', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'webshot-test-')) + '/web';
+  let profile;
+  // Stopped partway, after saving half a picture.
+  const stopped = async (cmd, args) => {
+    profile = args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+    fs.writeFileSync(args.find((a) => a.startsWith('--screenshot=')).slice('--screenshot='.length), 'pn');
+    throw new Error('it took over 60 seconds');
+  };
+  await assert.rejects(takePicture('https://example.com', 1080, 1920, { dir, runChromium: stopped }), /over 60 seconds/);
+  assert.deepEqual(fs.readdirSync(dir), [], 'no half picture');
+  assert.ok(!fs.existsSync(profile), 'no profile');
+  await assert.rejects(takePicture('https://example.com', 1080, 1920, { dir, runChromium: async () => {} }), /Chromium saved no picture/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+});
+
+test('a Chromium run over its time is killed with what it started', async () => {
+  // A stand-in for Chromium that starts a child of its own and never ends.
+  const forever = 'require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); setInterval(() => {}, 1000);';
+  const started = Date.now();
+  await assert.rejects(run(process.execPath, ['-e', forever], { timeout: 500 }), /it took over 0.5 seconds/);
+  assert.ok(Date.now() - started < 5000);
+  // Why a run failed, from its errors, not Chromium's other log lines.
+  const failing = 'console.error("[123:456:INFO:x.cc(1)] noise"); console.error("[123:456:ERROR:y.cc(2)] no such page"); process.exit(1)';
+  await assert.rejects(run(process.execPath, ['-e', failing], { timeout: 5000 }), /ERROR:y.cc\(2\)\] no such page/);
 });
 
 (async () => {

@@ -211,15 +211,16 @@ function createScheduler(io) {
     return null;
   }
 
-  // A website filter's page: { url, refreshMinutes } (1 when left out).
-  function websiteError(w) {
-    if (!w || typeof w !== 'object' || Array.isArray(w)) return 'its website should be { url, refreshMinutes }';
-    if (typeof w.url !== 'string' || !w.url) return 'it has no website address';
-    if (!/^https?:\/\/[^\s]+$/i.test(w.url)) {
-      return 'a website address starts with http:// or https://, not ' + JSON.stringify(w.url.slice(0, 100));
+  // What is wrong with a website filter's page, { url, refreshMinutes }
+  // (refreshed every minute when left out), or null.
+  function websiteError(site) {
+    if (!site || typeof site !== 'object' || Array.isArray(site)) return 'its website should be { url, refreshMinutes }';
+    if (typeof site.url !== 'string' || !site.url) return 'it has no website address';
+    if (!/^https?:\/\/[^\s]+$/i.test(site.url)) {
+      return 'a website address starts with http:// or https://, not ' + JSON.stringify(site.url.slice(0, 100));
     }
-    if (w.url.length > 2000) return 'a website address is at most 2000 characters';
-    const r = w.refreshMinutes;
+    if (site.url.length > 2000) return 'a website address is at most 2000 characters';
+    const r = site.refreshMinutes;
     if (r !== undefined && !(Number.isInteger(r) && r >= 1 && r <= 1440)) return 'a refresh is a whole number of minutes from 1 to 1440';
     return null;
   }

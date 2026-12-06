@@ -9,7 +9,7 @@ REPO=/home/pi/tvBox
 VIDEOS=/home/pi/video-scheduler
 LOG=$VIDEOS/scheduler.log
 SITE=http://localhost:8080
-mkdir -p "$E/frames" && chmod 777 "$E" "$E/frames" && : > "$E/calls"
+mkdir -p "$E/frames" && chmod 777 "$E" "$E/frames" && : > "$E/calls" && chmod 666 "$E/calls" # the fakes run as pi too
 
 passed=0
 failed=0
@@ -464,23 +464,27 @@ check "the website lists Christmas as edited" bash -c "curl -fsS $SITE/api/filte
 echo "== A website filter"
 export E; export -f post frames_like
 check "setup installs Chromium, for website filters" bash -c "command -v chromium >/dev/null && test -f /opt/tvbox/webshot.js"
-# A page served inside the container: green, with a word on it.
+# A page served inside the container: magenta (a colour nothing before uses), with a word on it.
 mkdir -p "$E/site"
 cat > "$E/site/index.html" <<'HTML'
-<!doctype html><html><body style="margin:0;background:#00a000;color:#fff;font:200px sans-serif">Weather</body></html>
+<!doctype html><html><body style="margin:0;background:#ff00ff;color:#fff;font:200px sans-serif">Weather</body></html>
 HTML
+rm -f "$E/frames"/*.png # only frames from here on
 (cd "$E/site" && exec python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1) &
 pageserver=$!
 within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/
 with_weather=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
-  d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [{ from: "01-01", to: "12-31" }] });
+  d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [{ from: "01-01", to: "01-02" }] }); // off now: played under Play
   process.stdout.write(JSON.stringify({ filters: d.filters }));')
 echo "   $(post /api/filters "$with_weather")"
 check "the website saves the website filter" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json'"
 check "Play refuses a website filter with something else" bash -c "post /api/show '{\"filters\":[\"Weather\",\"Rehearsal\"]}' | grep -qF 'A website filter plays on its own.'"
 echo "   $(post /api/show '{"filters":["Weather"],"until":"cleared"}')"
 check "the box shows the page, logged" within 120 logged "Weather: showing http://127.0.0.1:8099/"
+on_page() { case "$(mpv_get path)" in /run/tvbox/web/*.png) true;; *) false;; esac; }
+export -f on_page
+within 10 on_page
 page_png="$(mpv_get path)"
 echo "   on screen: $page_png"
 check "mpv holds the page's picture from /run/tvbox/web" \
@@ -488,12 +492,13 @@ check "mpv holds the page's picture from /run/tvbox/web" \
 check "the picture is the portrait TV's size, 1080 x 1920" \
   test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$page_png")" = "1080,1920"
 check "Chromium ran headless at that size" bash -c "grep -q 'chromium .*--headless.*--window-size=1080,1920' $E/calls"
-check "the TV shows the page (green frames)" within 10 bash -c "[ -n \"\$(frames_like 0 160 0)\" ]"
+check "the TV shows the page (magenta frames)" within 10 bash -c "[ -n \"\$(frames_like 255 0 255)\" ]"
 check "a minute on, the page is loaded again and the old picture deleted" \
   within 100 bash -c "[ \"\$(mpv_get path)\" != '$page_png' ] && [ ! -e '$page_png' ] && [ \"\$(ls /run/tvbox/web | wc -l)\" = 1 ]"
+kept_png="$(mpv_get path)"
 kill $pageserver 2>/dev/null
 check "a page that can't be loaded keeps the last picture, warned" \
-  within 100 bash -c "logged \"WARNING: Couldn't load http://127.0.0.1:8099/ for Weather\" && [ \"\$(mpv_get playlist-count)\" = 1 ]"
+  within 100 bash -c "logged \"WARNING: Couldn't load http://127.0.0.1:8099/ for Weather\" && [ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get path)\" = '$kept_png' ] && [ -e '$kept_png' ]"
 echo "   $(post /api/schedule '{}')"
 check "back to the schedule, the page's picture is deleted" within 10 bash -c "[ -z \"\$(ls -A /run/tvbox/web)\" ]"
 

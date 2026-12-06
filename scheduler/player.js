@@ -187,12 +187,20 @@ function createPlayer(options) {
 
   // A website filter shows a picture of its page (options.webshot(url,
   // width, height) -> promise of the picture's path), taken at the TV's size
-  // and held on screen, taken again every refreshMinutes and at once when
-  // the TV is turned. A picture is taken in the background (up to a minute)
-  // and put up on the tick after; a page that can't be loaded leaves what
-  // is on screen as it is.
+  // and held on screen, taken again every refreshMinutes, and as soon as
+  // Chromium is free when the TV is turned or the address changes. One
+  // Chromium runs at a time, in the background (up to a minute), and its
+  // picture is put up on the tick after. A page that can't be loaded leaves
+  // what is on screen as it is, and is tried again on the refresh.
   const PAGE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
+  let pageLoading = false; // Chromium is running
 
+  function removeFile(file) {
+    try { if (options.removeFile) options.removeFile(file); } catch (e) { /* gone already */ }
+  }
+
+  // The filter is no longer showing its page: its picture goes, and so does
+  // one still being taken, once it arrives.
   function dropPage(playlist) {
     const page = playlist.page;
     if (!page) return;
@@ -202,8 +210,53 @@ function createPlayer(options) {
     if (page.done && page.done.file) removeFile(page.done.file);
   }
 
-  function removeFile(file) {
-    try { if (options.removeFile) options.removeFile(file); } catch (e) { /* gone already */ }
+  // A picture that has arrived: put up (in place of the one on screen,
+  // with no black between) if still wanted, otherwise deleted; a failure
+  // is warned about once until a load works again.
+  async function putUpPicture(playlist, page, site, shape) {
+    const { file, error, url, shape: takenFor } = page.done;
+    page.done = null;
+    if (error) {
+      if (!page.failing) log("WARNING: Couldn't load " + url + ' for ' + playlist.name + ': ' + error);
+      page.failing = true;
+      return;
+    }
+    if (url !== site.url || takenFor !== shape) {
+      removeFile(file); // taken for an address or a shape gone meanwhile
+      return;
+    }
+    if (page.failing) log('Loaded ' + url + ' for ' + playlist.name + ' again.');
+    page.failing = false;
+    await mpv.command('loadfile', file, 'append-play', -1, 'image-display-duration=inf');
+    let entries = (await mpv.getProperty('playlist')) || [];
+    while (entries.length > 1) {
+      await mpv.command('playlist-remove', 0);
+      entries = (await mpv.getProperty('playlist')) || [];
+    }
+    if (page.file) removeFile(page.file);
+    if (page.url !== url) log(playlist.name + ': showing ' + url);
+    page.file = file;
+    page.url = url;
+  }
+
+  // Starts Chromium on the page at the TV's shape; what it gives is kept in
+  // page.done for the next tick.
+  function takeNextPicture(page, site, shape, at) {
+    pageLoading = true;
+    page.tried = { url: site.url, shape };
+    page.nextAt = at + site.refreshMinutes * 60 * 1000;
+    const [width, height] = PAGE_SIZE[shape] || PAGE_SIZE.portrait;
+    const finish = (result) => {
+      pageLoading = false;
+      if (page.dropped) {
+        if (result.file) removeFile(result.file);
+        return;
+      }
+      page.done = Object.assign(result, { url: site.url, shape });
+    };
+    Promise.resolve()
+      .then(() => options.webshot(site.url, width, height))
+      .then((file) => finish({ file }), (e) => finish({ error: e.message }));
   }
 
   // Returns whether there is a picture on screen.
@@ -212,47 +265,14 @@ function createPlayer(options) {
     const shape = logic.readScreen();
     const at = now().getTime();
     const page = playlist.page || (playlist.page = {
-      file: null, url: null, shape: null, nextAt: 0, loading: false, done: null, failing: false, dropped: false,
+      file: null, url: null, tried: null, nextAt: 0, done: null, failing: false, dropped: false,
     });
-    if (page.done) {
-      const { file, error, url, shape: takenFor } = page.done;
-      page.done = null;
-      if (error) {
-        if (!page.failing) log("WARNING: Couldn't load " + url + ' for ' + playlist.name + ': ' + error);
-        page.failing = true;
-      } else if (url !== site.url || takenFor !== shape) {
-        removeFile(file); // taken for an address or a shape gone meanwhile
-      } else {
-        if (page.failing) log('Loaded ' + url + ' for ' + playlist.name + ' again.');
-        page.failing = false;
-        // Put up behind what's on screen, then take that away: no black between.
-        await mpv.command('loadfile', file, 'append-play', -1, 'image-display-duration=inf');
-        let entries = (await mpv.getProperty('playlist')) || [];
-        while (entries.length > 1) {
-          await mpv.command('playlist-remove', 0);
-          entries = (await mpv.getProperty('playlist')) || [];
-        }
-        if (page.file) removeFile(page.file);
-        if (page.url !== url) log(playlist.name + ': showing ' + url);
-        page.file = file;
-        page.url = url;
-        page.shape = shape;
-      }
-    }
-    const due = page.url !== site.url || page.shape !== shape || at >= page.nextAt;
-    if (!page.loading && due) {
-      page.loading = true;
-      page.nextAt = at + site.refreshMinutes * 60 * 1000;
-      const [width, height] = PAGE_SIZE[shape] || PAGE_SIZE.portrait;
-      const finish = (result) => {
-        page.loading = false;
-        if (page.dropped) { if (result.file) removeFile(result.file); return; }
-        page.done = Object.assign(result, { url: site.url, shape });
-      };
-      Promise.resolve()
-        .then(() => options.webshot(site.url, width, height))
-        .then((file) => finish({ file }), (e) => finish({ error: e.message }));
-    }
+    if (page.done) await putUpPicture(playlist, page, site, shape);
+    // Due on its refresh, or at once for an address or shape not yet tried
+    // (a failed try waits for the refresh like any other).
+    const tried = page.tried;
+    const due = !tried || tried.url !== site.url || tried.shape !== shape || at >= page.nextAt;
+    if (due && !pageLoading && !page.done) takeNextPicture(page, site, shape, at);
     return page.file !== null;
   }
 
@@ -327,7 +347,12 @@ function createPlayer(options) {
     }
 
     const site = active && options.webshot ? logic.websiteOf(active) : null;
-    if (active && !site && active.page) { dropPage(active); await blank(); idle = false; }
+    if (active && !site && active.page) {
+      // A website filter changed to tags: its picture goes, and the tags'
+      // items are queued afresh below.
+      dropPage(active);
+      await blank();
+    }
     if (site) {
       idle = !(await showPage(active, site));
     } else if (active) {

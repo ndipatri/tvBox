@@ -661,6 +661,17 @@ test('a website filter with a bad address or refresh is skipped', () => {
   assert.deepEqual(t.readFilters()[0].website, { url: 'http://example.com/w', refreshMinutes: 1 });
 });
 
+test('a website filter at the limits, or in the wrong form', () => {
+  const usable = (f) => load({ filters: [f] }).T.readFilters().length === 1;
+  assert.ok(usable(weather({ website: { url: 'https://example.com/' + 'x'.repeat(2000 - 20) } })), '2000 characters');
+  assert.ok(usable(weather({ website: { url: 'https://example.com', refreshMinutes: 1440 } })), 'a day');
+  for (const website of [{ url: 'https://example.com', refreshMinutes: 1441 }, { url: 'https://example.com', refreshMinutes: '5' },
+    {}, [], null, { url: '' }]) {
+    assert.ok(!usable(weather({ website })), JSON.stringify(website));
+  }
+  assert.ok(!usable(weather({ except: ['scary'] })), 'except with a website');
+});
+
 (async () => {
   for (const [name, f] of tests) {
     try { await f(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + e.message); process.exitCode = 1; }

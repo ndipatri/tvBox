@@ -240,14 +240,14 @@ Under **Filters** is one list of every filter on this box. A filter puts tags on
 
 Some filters are **From GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it says **From GitHub, changed on this box**: it's this box's from then on, and changes in GitHub no longer reach it. **Use GitHub's version** puts it back, and then it follows GitHub again. A GitHub filter keeps its name and can't be deleted, but you can untick **Plays on its schedule on this box** to keep it from playing on its schedule here (you can still pick it under Play). A new filter added in GitHub shows up at the bottom of the list.
 
-- **Edit** a filter to change its tags or its days and times (and the name, for your own):
+- **Edit** a filter to change what it shows, or its days and times (and the name, for your own):
+  - **Shows** picks what a filter puts on the TV: **Tags** (the items with its tags) or **A website**. For a website, type its address (starting `http://` or `https://`) and how often to load it again, **Refresh every N minutes** (every minute if left empty). The TV shows a picture of the page, sized for the TV, and loaded again on each refresh and whenever the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the weather, a clock or a dashboard. A page that can't be loaded leaves the last picture up (or black). A website filter plays on its own under **Play**: picking it unpicks everything else.
   - days are written like `10-01` (October 1) or `11-4thu` (the 4th Thursday in November);
   - **Only on** picks weekdays;
   - **Extra days** can be things like `11-4thu-1` (the day before Thanksgiving);
   - times look like `17:00-23:00`; leave times empty for all day.
 - **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
 - **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
-- **Shows** picks what a filter puts on the TV: **Tags** (the items with its tags) or **A website**. For a website, type its address (starting `http://` or `https://`) and how often to load it again, **Refresh every N minutes** (every minute if left empty). The TV shows a picture of the page, sized for the TV and loaded again on that refresh, and when the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the weather, a clock or a dashboard. A page that can't be loaded leaves the last picture up (or black). A website filter plays on its own under **Play**: picking it unpicks everything else.
 - **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why.
 
 Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
