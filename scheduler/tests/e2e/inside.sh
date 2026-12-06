@@ -495,6 +495,23 @@ check "Chromium ran headless at that size" bash -c "grep -q 'chromium .*--headle
 check "the TV shows the page (magenta frames)" within 10 bash -c "[ -n \"\$(frames_like 255 0 255)\" ]"
 check "a minute on, the page is loaded again and the old picture deleted" \
   within 100 bash -c "[ \"\$(mpv_get path)\" != '$page_png' ] && [ ! -e '$page_png' ] && [ \"\$(ls /run/tvbox/web | wc -l)\" = 1 ]"
+# A site that won't let the box in (here a page the server doesn't have: 404) gets a note.
+weather_at() { # url -> the filters with Weather's address changed, saved
+  post /api/filters "$(curl -fsS $SITE/api/filters | node -e '
+    const d = JSON.parse(require("fs").readFileSync(0));
+    for (const f of d.filters) if (f.name === "Weather") f.website.url = process.argv[1];
+    process.stdout.write(JSON.stringify({ filters: d.filters }));' "$1")"
+}
+before_note="$(mpv_get path)"
+echo "   $(weather_at http://127.0.0.1:8099/nothing-here)"
+check "a site that refuses the box gets a note on the TV, warned" \
+  within 60 bash -c "logged \"WARNING: 127.0.0.1:8099 won't let the box show it (it answered 404 File not found); showing a note on the TV instead.\" && [ \"\$(mpv_get path)\" != '$before_note' ]"
+note_png="$(mpv_get path)"
+check "the note is a picture at the TV's size, not the site's error page" bash -c "
+  [ \"\$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 '$note_png')\" = 1080,1920 ] &&
+  [ \"\$(ffmpeg -loglevel error -i '$note_png' -vf scale=1:1 -f rawvideo -pix_fmt gray - | od -An -tu1 | xargs)\" -lt 80 ]" # dark, not a white error page
+echo "   $(weather_at http://127.0.0.1:8099/)"
+within 60 bash -c "[ \"\$(mpv_get path)\" != '$note_png' ] && on_page"
 kept_png="$(mpv_get path)"
 kill $pageserver 2>/dev/null
 check "a page that can't be loaded keeps the last picture, warned" \

@@ -186,7 +186,9 @@ function createPlayer(options) {
   // ---------- Website filters ----------
 
   // A website filter shows a picture of its page (options.webshot(url,
-  // width, height, signal) -> promise of the picture's path; signal stops it), taken at the TV's size
+  // width, height, signal, filterName) -> promise of the picture's path, or
+  // of { file, refused } when it is a note for a site that refused the box;
+  // signal stops it), taken at the TV's size
   // and held on screen, taken again every refreshMinutes, and as soon as
   // Chromium is free when the TV is turned or the address changes. One
   // Chromium runs at a time, in the background (up to a minute), and its
@@ -194,6 +196,10 @@ function createPlayer(options) {
   // what is on screen as it is, and is tried again on the refresh.
   const PAGE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
   let pageLoading = false; // Chromium is running
+
+  function hostOf(url) {
+    try { return new URL(url).host; } catch (e) { return url; }
+  }
 
   function removeFile(file) {
     try { if (options.removeFile) options.removeFile(file); } catch (e) { /* gone already */ }
@@ -215,7 +221,7 @@ function createPlayer(options) {
   // with no black between) if still wanted, otherwise deleted; a failure
   // is warned about once until a load works again.
   async function putUpPicture(playlist, page, site, shape) {
-    const { file, error, url, shape: takenFor } = page.done;
+    const { file, error, refused, url, shape: takenFor } = page.done;
     page.done = null;
     if (url !== site.url || takenFor !== shape) {
       if (file) removeFile(file); // for an address or a shape gone meanwhile: neither shown nor warned about
@@ -226,7 +232,16 @@ function createPlayer(options) {
       page.failing = true;
       return;
     }
-    if (page.failing) log('Loaded ' + url + ' for ' + playlist.name + ' again.');
+    if (refused) {
+      // A note in place of the site, which won't let the box in.
+      if (page.refusedUrl !== url) {
+        log('WARNING: ' + hostOf(url) + " won't let the box show it (" + refused + '); showing a note on the TV instead.');
+      }
+      page.refusedUrl = url;
+    } else if (page.failing || page.refusedUrl === url) {
+      log('Loaded ' + url + ' for ' + playlist.name + ' again.');
+    }
+    if (!refused) page.refusedUrl = null;
     page.failing = false;
     try {
       await mpv.command('loadfile', file, 'append-play', -1, 'image-display-duration=inf');
@@ -240,9 +255,9 @@ function createPlayer(options) {
       throw e;
     }
     if (page.file) removeFile(page.file);
-    if (page.url !== url) log(playlist.name + ': showing ' + url);
+    if (!refused && page.url !== url) log(playlist.name + ': showing ' + url);
     page.file = file;
-    page.url = url;
+    page.url = refused ? null : url; // the address whose picture is up (not a note's)
   }
 
   // Starts Chromium on the page at the TV's shape; what it gives is kept in
@@ -250,6 +265,7 @@ function createPlayer(options) {
   function takeNextPicture(page, site, shape, at) {
     pageLoading = true;
     if (page.tried && page.tried.url !== site.url) page.failing = false; // a new address hasn't failed yet
+    const filterName = page.name;
     page.tried = { url: site.url, shape, at };
     const [width, height] = PAGE_SIZE[shape] || PAGE_SIZE.portrait;
     page.stop = new AbortController();
@@ -263,8 +279,8 @@ function createPlayer(options) {
       page.done = Object.assign(result, { url: site.url, shape });
     };
     Promise.resolve()
-      .then(() => options.webshot(site.url, width, height, page.stop.signal))
-      .then((file) => finish({ file }), (e) => finish({ error: e.message }));
+      .then(() => options.webshot(site.url, width, height, page.stop.signal, filterName))
+      .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }
 
   // Returns whether there is a picture on screen.
@@ -273,7 +289,7 @@ function createPlayer(options) {
     const shape = logic.readScreen();
     const at = now().getTime();
     const page = playlist.page || (playlist.page = {
-      file: null, url: null, tried: null, done: null, failing: false, dropped: false,
+      name: playlist.name, file: null, url: null, tried: null, done: null, failing: false, refusedUrl: null, dropped: false,
     });
     if (page.done) await putUpPicture(playlist, page, site, shape);
     // Due on its refresh (as the filter has it now), or at once for an
@@ -511,7 +527,7 @@ async function main() {
   const { readMediaSize } = require('./media_size.js');
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
-  const { takePicture, clearLeftovers } = require('./webshot.js');
+  const { takePagePicture, clearLeftovers } = require('./webshot.js');
   const box = config.box;
   const io = realIo();
   const videoRoot = box.videoRoot || path.join(os.homedir(), 'video-scheduler');
@@ -532,7 +548,9 @@ async function main() {
     readTilt: readTiltSwitch,
     readAddress: () => boxAddress(),
     makeAddressCode,
-    webshot: (url, width, height, signal) => takePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal }),
+    // A picture of the page, or a note when the site won't let the box in.
+    webshot: (url, width, height, signal, filterName) =>
+      takePagePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal, filterName }),
   }));
   io.log('Started. Videos: ' + videoRoot);
   const filters = player.logic.readFilters();

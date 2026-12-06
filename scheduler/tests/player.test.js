@@ -1146,6 +1146,58 @@ test('a failure for an address since changed is not warned about', async () => {
   assert.ok(b.logs.includes('Weather: showing https://example.com/new'), b.logs.join('\n'));
 });
 
+// A box with the website filter CNN, whose site refuses the box while
+// `b.refuse` says why; then its pictures are notes.
+function cnnBox() {
+  let n = 0;
+  const b = box({}, {
+    webshot: async (url, width, height) => {
+      b.shots.push([url, width, height]);
+      const file = '/run/tvbox/web/' + (b.refuse ? 'note-' : 'page-') + (++n) + '.png';
+      b.files[file] = 'png';
+      return b.refuse ? { file, refused: b.refuse } : { file };
+    },
+  });
+  b.shots = [];
+  b.refuse = 'it answered only "Unknown Error"';
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'CNN', website: { url: 'http://cnn.com' } }] });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: [], filters: ['CNN'], setAt: +b.now, expires: null, untilCleared: true });
+  return b;
+}
+const REFUSED = 'WARNING: cnn.com won\'t let the box show it (it answered only "Unknown Error"); showing a note on the TV instead.';
+
+test('a site that refuses the box gets a note on the TV', async () => {
+  const b = cnnBox();
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.shots, [['http://cnn.com', 1080, 1920]]);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/note-1.png');
+  for (let i = 0; i < 3; i++) {
+    b.now = new Date(+b.now + 60 * 1000);
+    await b.tick();
+    await b.tick();
+  }
+  assert.equal(b.shots.length, 4, 'checked again on each refresh');
+  assert.equal(b.logs.filter((l) => l === REFUSED).length, 1, b.logs.join('\n'));
+  assert.ok(!b.logs.some((l) => l.startsWith('CNN: showing')), 'not logged as showing the site');
+  assert.deepEqual(b.mpv.files(), ['/run/tvbox/web/note-4.png'], 'one note held, the old ones gone');
+  assert.ok(!('/run/tvbox/web/note-1.png' in b.files));
+});
+
+test('a site that lets the box in again is shown', async () => {
+  const b = cnnBox();
+  await b.tick();
+  await b.tick();
+  b.refuse = null;
+  b.now = new Date(+b.now + 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-2.png');
+  assert.ok(b.logs.includes('Loaded http://cnn.com for CNN again.'), b.logs.join('\n'));
+  assert.ok(b.logs.includes('CNN: showing http://cnn.com'), b.logs.join('\n'));
+  assert.ok(!('/run/tvbox/web/note-1.png' in b.files));
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + e.message); process.exitCode = 1; }

@@ -6,7 +6,7 @@ TBD - created by archiving change website-filters. Update Purpose after archive.
 ## Requirements
 
 ### Requirement: A filter can show a website instead of tags
-A filter SHALL have either "any of" tags (and optionally "except" tags) or a website, `{ "url": …, "refreshMinutes": … }`, never both, and days and times either way. The address SHALL start with `http://` or `https://` and be at most 2000 characters; `refreshMinutes` SHALL be a whole number from 1 to 1440, and 1 when left out. The box SHALL skip a filter that breaks these, logged once like any bad filter, and the website SHALL refuse to save one.
+A filter SHALL have either "any of" tags (and optionally "except" tags) or a website, `{ "url": …, "refreshMinutes": … }`, never both. Like any filter, it may have days and times or none (then it plays only when picked under Play). The address SHALL start with `http://` or `https://` and be at most 2000 characters; `refreshMinutes` SHALL be a whole number from 1 to 1440, and 1 when left out. The box SHALL skip a filter that breaks these, logged once like any bad filter, and the website SHALL refuse to save one.
 
 #### Scenario: a website filter is usable
 - **GIVEN** `filters.json` holding Weather: the website `https://example.com/weather`, refreshed every 5 minutes, every day from 07:00 to 09:00
