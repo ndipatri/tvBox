@@ -266,12 +266,18 @@ function createScheduler(io) {
     };
   }
 
-  // The box's filters: its custom ones (filters.json, edited on the website,
-  // in the person's order), then the GitHub ones (github-filters.json, copied
-  // from the repo's playlists/filters.json by sync, in that file's order).
-  // A custom filter with a GitHub filter's name is left out. Reread when
-  // either file changes; what's wrong is logged once per version of them.
+  // The box's filters, in one order: filters.json (edited on the website)
+  // holds the box's own filters and GitHub filters, each GitHub one either a
+  // marker ({ github: name }: GitHub's filter of that name, from
+  // github-filters.json, which sync copies from the repo) or the box's edit
+  // of it (in full, with `github`: kept as saved whatever GitHub does).
+  // GitHub filters not in filters.json come after it, in GitHub's order. A
+  // marker whose GitHub filter is gone is skipped. A box's own filter with a
+  // GitHub filter's name is left out. Reread when either file changes;
+  // what's wrong is logged once per version of them.
   let filtersCache = { key: undefined, filters: [], clean: true };
+  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf === undefined;
+  const isGithubEdit = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf !== undefined;
   function readFilters() {
     const customText = readText(FILTERS_PATH);
     const githubText = readText(GITHUB_FILTERS_PATH);
@@ -279,8 +285,8 @@ function createScheduler(io) {
     const key = JSON.stringify([customText, githubText, off]);
     if (key === filtersCache.key) return filtersCache.filters;
     let clean = true;
-    // One file's usable filters (what's wrong is logged, and makes it not clean).
-    const parse = (text, path, label) => {
+    // A file's list of filters, or [] (logged) when it isn't one.
+    const list = (text, path) => {
       if (text === null) return [];
       let raw;
       try { raw = JSON.parse(text); } catch (e) { raw = null; }
@@ -289,33 +295,72 @@ function createScheduler(io) {
         clean = false;
         return [];
       }
-      const checked = checkFilters(raw.filters);
-      for (const e of checked.errors) {
-        log('ERROR: Ignoring ' + label + ' ' + (e.index + 1) + (e.name ? ' (' + e.name + ')' : '') + ': ' + e.error + '.');
-      }
-      if (checked.errors.length) clean = false;
-      return checked.filters;
+      return raw.filters;
     };
-    const github = parse(githubText, GITHUB_FILTERS_PATH, 'GitHub filter').map((f) => Object.assign(f, { source: 'github', off: off.includes(f.name) }));
-    const githubNames = new Map(github.map((f) => [f.name.toLowerCase(), f.name]));
-    const custom = [];
-    parse(customText, FILTERS_PATH, 'filter').forEach((f) => {
-      f.source = 'custom';
-      const clash = githubNames.get(f.name.toLowerCase());
-      if (clash) {
-        const index = rawIndex(customText, f.name);
-        log('ERROR: Ignoring filter ' + index + ' (' + f.name + '): GitHub has a filter called ' + clash + '.');
+    const checkedGithub = checkFilters(list(githubText, GITHUB_FILTERS_PATH));
+    for (const e of checkedGithub.errors) {
+      log('ERROR: Ignoring GitHub filter ' + (e.index + 1) + (e.name ? ' (' + e.name + ')' : '') + ': ' + e.error + '.');
+      clean = false;
+    }
+    const github = checkedGithub.filters.map((f) => Object.assign(f, { source: 'github', edited: false, off: off.includes(f.name) }));
+    const githubByName = new Map(github.map((f) => [f.name.toLowerCase(), f]));
+    const filters = [];
+    const seen = new Set();
+    list(customText, FILTERS_PATH).forEach((e, i) => {
+      const skip = (name, error) => {
+        log('ERROR: Ignoring filter ' + (i + 1) + (name ? ' (' + name + ')' : '') + ': ' + error + '.');
         clean = false;
+      };
+      if (isMarker(e)) {
+        const f = githubByName.get(e.github.toLowerCase());
+        if (f && !seen.has(f.name.toLowerCase())) { seen.add(f.name.toLowerCase()); filters.push(f); }
         return;
       }
-      custom.push(f);
+      let error = filterError(e);
+      const name = e && typeof e.name === 'string' && e.name.trim() ? e.name : null;
+      if (!error && seen.has(e.name.toLowerCase())) error = 'two filters are called ' + e.name;
+      if (!error && isGithubEdit(e) && e.github.toLowerCase() !== e.name.toLowerCase()) error = 'a GitHub filter keeps its name, ' + e.github;
+      if (!error && !isGithubEdit(e) && githubByName.has(e.name.toLowerCase())) error = 'GitHub has a filter called ' + githubByName.get(e.name.toLowerCase()).name;
+      if (error) return skip(name, error);
+      seen.add(e.name.toLowerCase());
+      const f = compileFilter(e);
+      if (isGithubEdit(e)) Object.assign(f, { source: 'github', edited: true, off: off.includes(f.name) });
+      else f.source = 'custom';
+      filters.push(f);
     });
-    const filters = custom.concat(github);
+    for (const f of github) if (!seen.has(f.name.toLowerCase())) filters.push(f);
     if (customText === null && githubText === null) {
       log('No filters on this box yet, so nothing is scheduled. Add one on the website.');
     }
     filtersCache = { key, filters, clean };
     return filters;
+  }
+
+  // The box's filters as saved, for the website, in the same order as
+  // readFilters: each a filter as written, GitHub ones with `github` (their
+  // GitHub name) and `edited`; markers are filled in with GitHub's filter.
+  function listFilters() {
+    const { custom, github } = readRawFilters();
+    const githubByName = new Map(github.filter((f) => f && typeof f.name === 'string').map((f) => [f.name.toLowerCase(), f]));
+    const out = [];
+    const placed = new Set();
+    for (const e of custom) {
+      if (isMarker(e)) {
+        const f = githubByName.get(e.github.toLowerCase());
+        if (!f || placed.has(f.name.toLowerCase())) continue;
+        placed.add(f.name.toLowerCase());
+        out.push(Object.assign({}, f, { github: f.name, edited: false }));
+      } else if (isGithubEdit(e)) {
+        placed.add(e.github.toLowerCase());
+        out.push(Object.assign({}, e, { edited: true }));
+      } else if (e && typeof e === 'object') {
+        out.push(e);
+      }
+    }
+    for (const f of github) {
+      if (f && typeof f.name === 'string' && !placed.has(f.name.toLowerCase())) out.push(Object.assign({}, f, { github: f.name, edited: false }));
+    }
+    return out;
   }
 
   // The names of the GitHub filters turned off on this box; none when
@@ -1009,7 +1054,7 @@ function createScheduler(io) {
     CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
     readScreen, addressCodeOn, addressCodeOnDark, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
-    isFilterName, checkFilters, readFilters, readRawFilters, readGithubOff, findFilter, filterItems,
+    isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };

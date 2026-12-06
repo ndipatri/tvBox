@@ -9,4 +9,4 @@
 
 ## Workflow follow-up
 
-- [ ] 3.1 On tvbox2: sync, add the custom filter Christmas no village, and see only Mochi on the TV
+- [x] 3.1 On tvbox2: sync, add the custom filter Christmas no village, and see only Mochi on the TV

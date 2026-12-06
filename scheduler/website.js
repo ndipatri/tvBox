@@ -207,7 +207,7 @@ function createWebsite(options) {
     writeText(COPIES_DROPPED, 'done\n');
     try {
       const { custom } = logic.readRawFilters();
-      const kept = custom.filter((f) => !(f && typeof f.name === 'string' && github.has(f.name.toLowerCase())));
+      const kept = custom.filter((f) => !(f && typeof f.name === 'string' && f.github === undefined && github.has(f.name.toLowerCase())));
       if (kept.length === custom.length) return;
       for (const f of custom) {
         if (!kept.includes(f)) log('Dropping the custom filter ' + f.name + ': GitHub has a filter of that name.');
@@ -234,38 +234,60 @@ function createWebsite(options) {
     }
   })();
 
-  // POST /api/filters { filters }: replaces the box's filters, after
-  // checking every one. No PIN, like the rest of the website.
+  // A filter as saved: only the fields a filter has, its entries tidied.
+  function tidyFilter(f) {
+    const out = { name: f.name, anyOf: f.anyOf, except: f.except || [], schedule: [] };
+    for (const e of f.schedule || []) {
+      const entry = {};
+      if (e.from) { entry.from = e.from; entry.to = e.to; }
+      if (e.weekdays && e.weekdays.length) entry.weekdays = e.weekdays;
+      if (e.also && e.also.length) entry.also = e.also;
+      if (e.times && e.times.length) entry.times = e.times.map((w) => ({ start: w.start, stop: w.stop }));
+      out.schedule.push(entry);
+    }
+    return out;
+  }
+
+  // POST /api/filters { filters }: replaces the box's filters, in order,
+  // after checking every one: its own, and GitHub ones (with `github`, their
+  // GitHub name), saved as a marker when the same as GitHub's and in full
+  // (the box's) when not. No PIN, like the rest of the website.
   async function saveFilters(body) {
     if (!body || !Array.isArray(body.filters)) return fail('Bad request.');
-    const checked = logic.checkFilters(body.filters);
+    const githubRaw = new Map(logic.readRawFilters().github
+      .filter((f) => f && typeof f.name === 'string').map((f) => [f.name.toLowerCase(), f]));
+    // A GitHub filter GitHub no longer has, sent unchanged (no tags of its own), is left out.
+    const given = body.filters.filter((f) => !(f && typeof f.github === 'string' && f.anyOf === undefined && !githubRaw.has(f.github.toLowerCase())));
+    // A marker sent as is stands for GitHub's filter.
+    const full = given.map((f) => (f && typeof f.github === 'string' && f.anyOf === undefined
+      ? Object.assign({}, githubRaw.get(f.github.toLowerCase()), { github: githubRaw.get(f.github.toLowerCase()).name }) : f));
+    const checked = logic.checkFilters(full);
     if (checked.errors.length) {
       const e = checked.errors[0];
       return fail((e.name || 'Filter ' + (e.index + 1)) + ': ' + e.error + '.');
     }
-    // Custom filters can't take a GitHub filter's name.
     const github = githubNames();
-    for (const f of body.filters) {
-      const clash = github.get(f.name.toLowerCase());
-      if (clash) return fail(f.name + ': GitHub has a filter called ' + clash + '; pick another name.');
-    }
-    const clean = body.filters.map((f) => {
-      const out = { name: f.name, anyOf: f.anyOf, except: f.except || [], schedule: [] };
-      for (const e of f.schedule || []) {
-        const entry = {};
-        if (e.from) { entry.from = e.from; entry.to = e.to; }
-        if (e.weekdays && e.weekdays.length) entry.weekdays = e.weekdays;
-        if (e.also && e.also.length) entry.also = e.also;
-        if (e.times && e.times.length) entry.times = e.times.map((w) => ({ start: w.start, stop: w.stop }));
-        out.schedule.push(entry);
+    for (const f of full) {
+      if (typeof f.github === 'string') {
+        if (f.name !== f.github) return fail(f.name + ': a GitHub filter keeps its name, ' + f.github + '.');
+      } else {
+        // The box's own filters can't take a GitHub filter's name.
+        const clash = github.get(f.name.toLowerCase());
+        if (clash) return fail(f.name + ': GitHub has a filter called ' + clash + '; pick another name.');
       }
-      return out;
+    }
+    const saved = full.map((f) => {
+      const tidy = tidyFilter(f);
+      if (typeof f.github !== 'string') return tidy;
+      const theirs = githubRaw.get(f.github.toLowerCase());
+      if (theirs && JSON.stringify(tidyFilter(theirs)) === JSON.stringify(tidy)) return { github: f.github };
+      return Object.assign(tidy, { github: f.github });
     });
-    writeText(logic.FILTERS_PATH, JSON.stringify({ filters: clean }, null, 2) + '\n');
-    const names = clean.map((f) => f.name).join(', ');
+    writeText(logic.FILTERS_PATH, JSON.stringify({ filters: saved }, null, 2) + '\n');
+    const names = full.map((f) => f.name).join(', ');
     log('Filters changed (from the website): ' + (names || 'none') + '.');
     await filtersChanged();
-    return ok('Saved ' + clean.length + (clean.length === 1 ? ' filter.' : ' filters.'));
+    return ok('Saved ' + saved.length + (saved.length === 1 ? ' filter.' : ' filters.'));
   }
 
   // ---------- Uploads ----------
@@ -657,7 +679,9 @@ function createWebsite(options) {
     if (route === 'GET /api/choices') return json(200, choices());
     if (route === 'GET /api/uploads') return json(200, listUploads());
     if (route === 'GET /api/items') return json(200, listItems());
-    if (route === 'GET /api/filters') return json(200, logic.readRawFilters());
+    if (route === 'GET /api/filters') {
+      return json(200, { filters: logic.listFilters(), github: logic.readRawFilters().github, off: logic.readGithubOff() });
+    }
     if (route === 'GET /api/screen') return json(200, { orientation: logic.readScreen() });
     if (route === 'GET /api/tv') {
       // A picture of the TV from the player, and how far it's turned (the
@@ -910,6 +934,7 @@ const PAGE = `<!DOCTYPE html>
   .filterrow .name { flex: 1; font-weight: 600; }
   .filterrow button, .editor button { width: auto; padding: 6px 10px; font-size: 14px; margin: 4px 4px 0 0; }
   .filterrow .what { font-size: 13px; color: var(--dim); }
+  .filterrow .from { font-size: 13px; color: var(--dim); }
   .editor { border: 1px solid #3a3a3a; border-radius: 10px; padding: 10px; margin: 8px 0; }
   .editor label { display: block; font-size: 14px; color: var(--dim); margin: 8px 0 4px; }
   .editor .ticks label { display: inline-flex; align-items: center; gap: 4px; margin: 2px 10px 2px 0; color: var(--text); }
@@ -972,16 +997,12 @@ const PAGE = `<!DOCTYPE html>
 
   <h2>Filters</h2>
   <div class="card">
-    <div class="hint">A filter plays everything with any of its tags, except its "except" tags. Your own filters come first: where schedules overlap, the higher filter wins. Changes need Save filters.</div>
-    <div class="group">Yours</div>
+    <div class="hint">A filter plays everything with any of its tags, except its "except" tags. Where schedules overlap, the higher filter wins. Filters from GitHub come with the videos and follow GitHub until you change them here; a changed one is this box's from then on. Changes need Save filters.</div>
     <div id="filterlist">Loading…</div>
     <div id="filter-editor" class="editor" hidden></div>
     <button id="filter-new">New filter</button>
     <button class="primary" id="filter-save">Save filters</button>
     <div id="filter-note" class="note" role="status" aria-live="polite"></div>
-    <div class="group">From GitHub</div>
-    <div class="hint">The same on every box, and changed there: they come with the videos, within the hour. Untick one to keep it from playing on its schedule on this box; it still plays when picked under Play.</div>
-    <div id="githubfilters">Loading…</div>
   </div>
 
   <h2>Schedule</h2>
@@ -1407,13 +1428,16 @@ const PAGE = `<!DOCTYPE html>
     setText($('filter-note'), text);
   }
 
+  let githubFilters = []; // GitHub's filters as GitHub has them, for Use GitHub's version
+  let githubOff = []; // the GitHub filters turned off on this box
+
   function drawFilters() {
     const list = $('filterlist');
     list.textContent = filters.length ? '' : 'None yet: New filter makes one.';
     filters.forEach((f, i) => {
       const row = document.createElement('div');
       row.className = 'filterrow';
-      row.innerHTML = '<div class="top"><span class="name"></span></div><div class="what"></div>';
+      row.innerHTML = '<div class="top"><span class="name"></span></div><div class="from" hidden></div><div class="what"></div>';
       row.querySelector('.name').textContent = f.name;
       row.querySelector('.what').textContent = describe(f);
       const top = row.querySelector('.top');
@@ -1421,7 +1445,29 @@ const PAGE = `<!DOCTYPE html>
       act('↑', 'Move up', () => { filters = moveFilter(filters, i, -1); changed(); });
       act('↓', 'Move down', () => { filters = moveFilter(filters, i, 1); changed(); });
       act('Edit', 'Edit', () => openEditor(i));
-      act('Delete', 'Delete', () => { filters = filters.filter((x, j) => j !== i); changed(); });
+      if (f.github === undefined) {
+        act('Delete', 'Delete', () => { filters = filters.filter((x, j) => j !== i); changed(); });
+      } else {
+        // A GitHub filter: where it's from, back to GitHub's version, and whether it plays here.
+        const from = row.querySelector('.from');
+        from.hidden = false;
+        from.textContent = f.edited ? 'From GitHub, changed on this box' : 'From GitHub';
+        if (f.edited && githubFilters.some((g) => g.name === f.github)) {
+          act("Use GitHub's version", "Use GitHub's version of", () => { filters = githubVersion(filters, githubFilters, i); changed(); });
+        }
+        const sw = document.createElement('label');
+        sw.className = 'switch';
+        sw.innerHTML = '<input type="checkbox" class="plays"> Plays on its schedule on this box';
+        const plays = sw.querySelector('.plays');
+        plays.checked = !githubOff.includes(f.github);
+        plays.onchange = async () => {
+          const r = await post('/api/github-filters', { name: f.github, on: plays.checked }, true);
+          noteFilters(r.ok ? '✓ ' + r.message : r.error, !r.ok);
+          if (r.ok) githubOff = plays.checked ? githubOff.filter((n) => n !== f.github) : githubOff.concat([f.github]);
+          load();
+        };
+        row.appendChild(sw);
+      }
       list.appendChild(row);
     });
   }
@@ -1506,12 +1552,15 @@ const PAGE = `<!DOCTYPE html>
       '<label>Any of</label><div class="any"></div><input type="text" class="anymore" placeholder="other tags, with commas">' +
       '<label>Except</label><div class="except"></div><label>Days and times</label><div class="entries"></div>';
     ed.querySelector('.fname').value = f.name;
+    // A GitHub filter keeps its name.
+    ed.querySelector('.fname').readOnly = f.github !== undefined;
     ed.querySelector('.any').appendChild(ticks(f.anyOf));
     ed.querySelector('.except').appendChild(ticks(f.except || []));
     for (const e of f.schedule || []) ed.querySelector('.entries').appendChild(entryForm(e));
     ed.appendChild(button('Add days and times', () => ed.querySelector('.entries').appendChild(entryForm({}))));
     ed.appendChild(button('Done', () => {
       const next = readEditor(ed);
+      if (f.github !== undefined) Object.assign(next, { github: f.github, edited: true });
       filters = editing === -1 ? filters.concat([next]) : filters.map((x, j) => (j === editing ? next : x));
       changed();
     }));
@@ -1519,35 +1568,13 @@ const PAGE = `<!DOCTYPE html>
     ed.scrollIntoView({ block: 'nearest' });
   }
 
-  // The GitHub filters, shown as they are: they're changed in GitHub. Each
-  // can be turned off on this box.
-  function drawGithubFilters(list, off) {
-    const box = $('githubfilters');
-    box.textContent = list.length ? '' : 'None.';
-    for (const f of list) {
-      const row = document.createElement('div');
-      row.className = 'filterrow';
-      row.innerHTML = '<div class="top"><span class="name"></span></div><div class="what"></div>' +
-        '<label class="switch"><input type="checkbox" class="plays"> Plays on its schedule on this box</label>';
-      row.querySelector('.name').textContent = f.name;
-      row.querySelector('.what').textContent = describe(f);
-      const plays = row.querySelector('.plays');
-      plays.checked = !(off || []).includes(f.name);
-      plays.onchange = async () => {
-        const r = await post('/api/github-filters', { name: f.name, on: plays.checked }, true);
-        noteFilters(r.ok ? '✓ ' + r.message : r.error, !r.ok);
-        loadFilters(); load();
-      };
-      box.appendChild(row);
-    }
-  }
-
   async function loadFilters() {
     try {
       const d = await (await fetch('/api/filters')).json();
-      filters = d.custom;
+      filters = d.filters;
+      githubFilters = d.github;
+      githubOff = d.off;
       drawFilters();
-      drawGithubFilters(d.github, d.off);
     } catch (e) { /* the status line already says the box can't be reached */ }
   }
 
@@ -1631,6 +1658,14 @@ const PAGE = `<!DOCTYPE html>
     if (tag === 'upload') return 'Uploads';
     const words = tag.replace(/-/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // The filters with filter i, a GitHub one changed on this box, back to
+  // GitHub's version: it follows GitHub again once saved.
+  function githubVersion(list, github, i) {
+    const theirs = github.find((g) => g.name === list[i].github);
+    if (!theirs) return list.slice();
+    return list.map((f, j) => (j === i ? Object.assign({}, theirs, { github: theirs.name, edited: false }) : f));
   }
 
   // The list with item i moved by step (-1 up, 1 down), staying in bounds.

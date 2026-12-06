@@ -118,7 +118,7 @@ The first time the website starts with GitHub filters on the box, it SHALL drop 
 - **AND** the log says `Dropping the custom filter Halloween kid: GitHub has a filter of that name.` and the same for Thanksgiving
 
 ### Requirement: The GitHub filters are today's seasons
-The repo's GitHub filters (`playlists/filters.json`; "the starting filters" in other scenarios) SHALL be Halloween kid and grownup at today's days and times, Thanksgiving on its days in the evening only, and Christmas every evening in December.
+The repo's GitHub filters (`playlists/filters.json`; "the starting filters" in other scenarios) SHALL be Halloween kid and grownup at today's days and times, Thanksgiving on its days in the evening only, and Christmas every evening in December. The snowy village SHALL have its own tag, `christmas-village`, so a box can leave it out with a filter of its own.
 
 #### Scenario: the GitHub filters are today's seasons
 - **GIVEN** the repo's `playlists/filters.json`
@@ -127,13 +127,24 @@ The repo's GitHub filters (`playlists/filters.json`; "the starting filters" in o
   - Halloween kid: any of `halloween`, `halloween-kid`; Oct 1–31, 05:00–07:00 and 17:00–19:30;
   - Halloween grownup: any of `halloween`, `halloween-grownup`; Oct 1–31, 19:30–23:00;
   - Thanksgiving: any of `thanksgiving`; Fridays and Saturdays from Nov 1 to `11-4thu`, plus `11-4thu-1` and `11-4thu`; 17:00–23:00
-  - Christmas: any of `christmas`; Dec 1–31, 17:00–23:00
+  - Christmas: any of `christmas`, `christmas-village`; Dec 1–31, 17:00–23:00
 
 #### Scenario: Christmas: every evening in December, 5 to 11 pm
 - **GIVEN** the starting Christmas filter
 - **WHEN** the scheduler checks each day of December in 2026 and 2027, and Nov 30 and Jan 1
 - **THEN** Christmas is scheduled at 8 PM on every December day, Dec 24 and 25 included
 - **AND** not at 4 PM or 11:30 PM, and not on Nov 30 or Jan 1
+
+#### Scenario: Christmas plays the village from its own folder
+- **GIVEN** the starting filters, `christmas/mochi.mp4` and `christmas/village/snow.mp4`
+- **WHEN** Christmas plays three items
+- **THEN** they are `christmas/mochi.mp4`, `christmas/village/snow.mp4`, then `christmas/mochi.mp4` again
+
+#### Scenario: a box can leave the village out of Christmas
+- **GIVEN** the starting filters, `christmas/mochi.mp4`, `christmas/village/snow.mp4`, and the custom filter Christmas no village (any of `christmas`, except `christmas-village`; Dec 1–31, 17:00–23:00)
+- **WHEN** the scheduler checks Dec 10 at 8 PM, and Christmas no village plays two items
+- **THEN** Christmas no village is scheduled
+- **AND** both items are `christmas/mochi.mp4`
 
 ### Requirement: A filter needs days and times
 A filter SHALL have at least one schedule entry with days. The website SHALL refuse one without (`<name>: a filter needs days and times; to play tags any time, pick them under Play.`), and the box SHALL skip one in a file, logged once.
@@ -175,3 +186,25 @@ Asked by anyone on the home network, with no PIN, the website SHALL replace the 
   - one whose times run from `25:00`
 - **THEN** each request is refused with a message naming the filter and what is wrong
 - **AND** `filters.json` still holds only Late
+
+### Requirement: A box can turn a GitHub filter off
+A box SHALL keep the names of the GitHub filters turned off on it in `github-filters-off.json` (`{"off": [names]}`). A GitHub filter turned off SHALL NOT play on its schedule on that box, and SHALL NOT count when working out when the schedule next changes, but SHALL still play when picked under Play. When the file can't be read, no filter SHALL be turned off, and the box SHALL log `WARNING: Couldn't read <path>: every GitHub filter plays on its schedule.` once.
+
+#### Scenario: a GitHub filter turned off on a box doesn't play on its schedule
+- **GIVEN** the starting filters, after the custom filter Christmas no village (Fridays, Saturdays and Sundays in December, and every day Dec 20–26; 17:00–23:00)
+- **AND** Christmas plays on Monday Dec 7 at 8 PM
+- **WHEN** Christmas is turned off on the box
+- **THEN** on Monday Dec 7 at 8 PM the screen is black, nothing scheduled
+- **AND** Christmas no village plays on Friday Dec 11 and Tuesday Dec 22 at 8 PM
+- **AND** at 4 PM on Friday Dec 11 the status is `black (nothing scheduled until 5:00 PM)`
+
+#### Scenario: a GitHub filter turned off still plays when picked under Play
+- **GIVEN** the starting filters, with Christmas turned off on the box
+- **WHEN** Christmas is picked under Play until cleared
+- **THEN** Christmas plays, and the status is `Christmas (override until cleared)`
+
+#### Scenario: an unreadable list of turned-off GitHub filters turns none off
+- **GIVEN** the starting filters and a `github-filters-off.json` that isn't JSON
+- **WHEN** the box checks Monday Dec 7 at 8 PM, and again at 9 PM
+- **THEN** Christmas plays
+- **AND** the warning is logged once

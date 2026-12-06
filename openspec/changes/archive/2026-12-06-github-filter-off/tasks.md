@@ -14,4 +14,4 @@
 
 ## Workflow follow-up
 
-- [ ] 4.1 Update both boxes; on tvbox2 turn Christmas off and check Monday nights are dark
+- [x] 4.1 Update tvbox2 (tvbox at its next update); on tvbox2 turn Christmas off and check Monday nights are dark

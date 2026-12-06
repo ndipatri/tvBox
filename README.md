@@ -236,23 +236,20 @@ Under **Photos and videos** on the page are the photos and videos you've added f
 
 ### Change what plays when: filters
 
-Under **Filters** are two lists. A filter puts tags on a schedule: it plays everything with **any of** its tags, leaving out anything with one of its **except** tags, on its days and times. Every filter needs days and times; to play tags whenever you like, pick them under Play instead.
+Under **Filters** is one list of every filter on this box. A filter puts tags on a schedule: it plays everything with **any of** its tags, leaving out anything with one of its **except** tags, on its days and times. Every filter needs days and times; to play tags whenever you like, pick them under Play instead.
 
-- **From GitHub:** the filters every box shares (the ones in the table above). They're shown with their days and times but can't be changed on the website: they're changed in GitHub, and every box picks the change up within the hour. You can turn one off on this box by unticking **Plays on its schedule on this box** under it: it then doesn't play on its schedule here (other boxes aren't affected), but you can still pick it under Play. That's how a box with its own Christmas filter stays dark on the nights its filter leaves out, instead of the shared Christmas taking over.
-- **Yours:** filters you make on this box. They come first among the Play buttons, and where their times overlap a GitHub filter's, yours wins, which is handy for a special evening. They can't have the same name as a GitHub filter.
+Some filters are **From GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it says **From GitHub, changed on this box**: it's this box's from then on, and changes in GitHub no longer reach it. **Use GitHub's version** puts it back, and then it follows GitHub again. A GitHub filter keeps its name and can't be deleted, but you can untick **Plays on its schedule on this box** to keep it from playing on its schedule here (you can still pick it under Play). A new filter added in GitHub shows up at the bottom of the list.
 
-For your own filters:
-
-- **Edit** a filter to change its name, its tags, or its days and times:
+- **Edit** a filter to change its tags or its days and times (and the name, for your own):
   - days are written like `10-01` (October 1) or `11-4thu` (the 4th Thursday in November);
   - **Only on** picks weekdays;
   - **Extra days** can be things like `11-4thu-1` (the day before Thanksgiving);
   - times look like `17:00-23:00`; leave times empty for all day.
-- **↑** and **↓** change the order: where two filters' times overlap, the higher one plays.
-- **New filter** adds one, and **Delete** removes one.
+- **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
+- **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
 - Nothing changes until you tap **Save filters**. If something can't be used, it says which filter and why.
 
-Your own filters are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
+Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
 
 ### Put your own photos and videos on the TV
 
@@ -340,7 +337,7 @@ The `ssh tvbox.local` commands below log in to the box. They work as written whe
 | Get the latest version of the box's software | `ssh tvbox.local`, then `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh` |
 | Show your own photos and videos | On the page: **Add photos or videos**, then pick **Uploads** and tap **Play** (see above) |
 | Play just the photos and videos you choose | On the page: star them under **Photos and videos**, then pick **Favorites** and tap **Play** (see above) |
-| Change the dates or times | For every box: in `playlists/filters.json` in GitHub. For one box only: add your own filter under **Filters** on its page (see above) |
+| Change the dates or times | For every box: in `playlists/filters.json` in GitHub. For one box only: edit the filter under **Filters** on its page, or add your own (see above) |
 | Turn it off | Unplug the box. It starts again when plugged back in |
 | See what it's been doing | **Recent activity** on the page. For more: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log` |
 | See what it did last week | `ssh tvbox.local`, then `less ~/video-scheduler/scheduler.log.1` (the box keeps about a month of logs) |

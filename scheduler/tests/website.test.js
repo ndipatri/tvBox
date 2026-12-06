@@ -447,9 +447,9 @@ test("the website refuses to turn off a filter that isn't from GitHub", async ()
 test('the page offers turning GitHub filters off', async () => {
   const page = (await site().call('GET', '/advanced')).body;
   assert.ok(page.includes('<input type="checkbox" class="plays"> Plays on its schedule on this box'), 'a switch on each GitHub filter');
-  assert.ok(page.includes('plays.checked = !(off || []).includes(f.name);'), 'ticked unless turned off');
-  assert.ok(page.includes("post('/api/github-filters', { name: f.name, on: plays.checked }, true)"), 'changing it saves it');
-  assert.ok(page.includes('drawGithubFilters(d.github, d.off);'), 'filled from /api/filters');
+  assert.ok(page.includes('plays.checked = !githubOff.includes(f.github);'), 'ticked unless turned off');
+  assert.ok(page.includes("post('/api/github-filters', { name: f.github, on: plays.checked }, true)"), 'changing it saves it');
+  assert.ok(page.includes('githubOff = d.off;'), 'filled from /api/filters');
   assertScriptCompiles(page);
 });
 
@@ -676,9 +676,10 @@ test('the website lists the filters', async () => {
   const kid = { name: 'Halloween kid', anyOf: ['halloween', 'halloween-kid'], except: [],
     schedule: [{ from: '10-01', to: '10-31', times: [{ start: '05:00', stop: '07:00' }] }] };
   const thanks = { name: 'Thanksgiving', anyOf: ['thanksgiving'], except: [], schedule: [{ from: '11-01', to: '11-30' }] };
-  const s = site({}, { filters: [late, party], github: [kid, thanks] });
+  const s = site({}, { filters: [late, { github: 'Thanksgiving' }, party], github: [kid, thanks] });
   const r = await s.call('GET', '/api/filters');
-  assert.deepEqual(r.json.custom, [late, party]);
+  const gh = (f) => Object.assign({}, f, { github: f.name, edited: false });
+  assert.deepEqual(r.json.filters, [late, gh(thanks), party, gh(kid)]);
   assert.deepEqual(r.json.github, [kid, thanks]);
 });
 
@@ -702,6 +703,7 @@ test("the website refuses a filter it can't use", async () => {
     [[f({ name: 'Black' })], 'Black'],
     [[f({ name: 'Kid' }), f({ name: 'kid' })], 'kid'],
     [[f({ name: 'halloween KID' })], 'halloween KID'],
+    [[{ name: 'Kid', github: 'Halloween kid', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }], 'Kid'],
     [[f({ name: 'Kid (old)' })], 'Kid (old)'],
     [[f({ anyOf: [] })], 'Christmas'],
     [[f({ schedule: [] })], 'Christmas'],
@@ -715,6 +717,24 @@ test("the website refuses a filter it can't use", async () => {
     assert.ok(r.json.error.startsWith(named + ':') && r.json.error.length > named.length + 3, r.json.error);
   }
   assert.deepEqual(saved(s).map((x) => x.name), ['Late']);
+});
+
+test("the website saves a GitHub filter as GitHub's or the box's", async () => {
+  const logs = [];
+  const s = site({}, { log: (m) => logs.push(m), filters: [late], github: JSON.parse(STARTING).filters });
+  const githubBefore = s.files[GITHUB];
+  const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
+  const asGithub = Object.assign({}, theirs, { github: 'Christmas', edited: false });
+  let r = await s.call('POST', '/api/filters', { filters: [late, asGithub] });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(saved(s)[1], { github: 'Christmas' }, 'a marker: it follows GitHub');
+  const fridays = Object.assign({}, asGithub, { edited: true, schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'], times: [{ start: '17:00', stop: '23:00' }] }] });
+  r = await s.call('POST', '/api/filters', { filters: [fridays, late] });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(saved(s)[0], { name: 'Christmas', anyOf: theirs.anyOf, except: theirs.except, schedule: fridays.schedule, github: 'Christmas' });
+  assert.equal(saved(s)[1].name, 'Late');
+  assert.ok(logs.includes('Filters changed (from the website): Christmas, Late.'), logs.join('\n'));
+  assert.equal(s.files[GITHUB], githubBefore, 'github-filters.json unchanged');
 });
 
 // ---- The page tags items and edits filters ----
@@ -733,11 +753,22 @@ test('the website page offers editing filters with no PIN', async () => {
   const page = (await site().call('GET', '/advanced')).body;
   for (const text of ['<h2>Filters</h2>', 'id="filterlist"', "fetch('/api/filters')", "'/api/filters'",
     'id="filter-note"', 'New filter', 'Save filters', 'moveFilter(', '↑', '↓', 'Edit', 'Delete', 'Any of', 'Except', 'Times',
-    'id="githubfilters"', 'From GitHub', 'changed there']) {
+    "'From GitHub, changed on this box'", "'From GitHub'", "Use GitHub's version", 'githubVersion(filters, githubFilters, i)',
+    "if (f.github === undefined) {", ".readOnly = f.github !== undefined", 'filters = d.filters;']) {
     assert.ok(page.includes(text), 'page has ' + text);
   }
+  assert.ok(!page.includes('id="githubfilters"'), 'no separate GitHub list');
   for (const text of ['id="filter-pin"', 'X-Upload-Pin', 'Type the PIN first.']) assert.ok(!page.includes(text), 'no PIN: ' + text);
   assertScriptCompiles(page);
+});
+
+test("the page puts a GitHub filter back to GitHub's version", async () => {
+  const githubVersion = await pageFunction('githubVersion');
+  const party = { name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
+  const theirs = { name: 'Christmas', anyOf: ['christmas'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
+  const mine = Object.assign({}, theirs, { github: 'Christmas', edited: true, schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
+  const out = JSON.parse(JSON.stringify(githubVersion([party, mine], [theirs], 1)));
+  assert.deepEqual(out, [party, Object.assign({}, theirs, { github: 'Christmas', edited: false })]);
 });
 
 test('the page moves a filter up and down', async () => {
@@ -1275,8 +1306,9 @@ test('custom copies of the GitHub filters are dropped when the website starts', 
   const logs = [];
   const raw = JSON.parse(STARTING).filters;
   const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const s = site({}, { log: (m) => logs.push(m), github: raw, filters: [raw[0], party, raw[2]] });
-  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters.map((f) => f.name), ['Party']);
+  const edited = Object.assign({}, raw[3], { github: 'Christmas', schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
+  const s = site({}, { log: (m) => logs.push(m), github: raw, filters: [raw[0], party, raw[2], edited] });
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [party, edited], 'Party and the edited Christmas stay');
   for (const name of ['Halloween kid', 'Thanksgiving']) {
     assert.ok(logs.includes('Dropping the custom filter ' + name + ': GitHub has a filter of that name.'), logs.join('\n'));
   }
