@@ -604,19 +604,21 @@ test('a GitHub filter GitHub drops leaves the box unless edited there', () => {
   assert.ok(!box.logs.some((l) => /ERROR/.test(l)), box.logs.join('\n'));
 });
 
-test('a filter without days and times is refused and skipped', async () => {
-  const late = { name: 'Late', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', weekdays: ['fri'], times: [{ start: '22:00', stop: '01:00' }] }] };
-  const { T: t, logs } = load({ filters: [{ name: 'Favorites', anyOf: ['favorites'] }, late] });
-  assert.deepEqual(t.readFilters().map((f) => f.name), ['Late']);
-  assert.ok(logs.some((l) => l.startsWith('ERROR: Ignoring filter 1 (Favorites): a filter needs days and times')), logs.join('\n'));
-  // The website refuses to save one.
-  const { createWebsite } = require('../website.js');
-  const files = { [ROOT + '/filters.json']: JSON.stringify({ filters: [late] }) };
-  const w = createWebsite({ config, videoRoot: ROOT, now: () => at(10, 20, 18), readText: (p) => (p in files ? files[p] : null),
-    writeText: (p, x) => { files[p] = x; }, removeFile: (p) => { delete files[p]; }, listFolder: () => null, readTail: () => null, startSync: () => true });
-  const r = await w.handle({ method: 'POST', path: '/api/filters', headers: {},
-    body: JSON.stringify({ filters: [{ name: 'Party', anyOf: ['halloween'] }] }) });
-  assert.equal(JSON.parse(r.body).error, 'Party: a filter needs days and times; to play tags any time, pick them under Play.');
+test('a filter without days and times plays only when picked', async () => {
+  const favorites = { name: 'Favorites', anyOf: ['favorites'] };
+  const site = { name: 'Weather', website: { url: 'https://example.com/weather' } };
+  const { T: t, logs, files } = load({ filters: [favorites, site], dirs: { photos: ['00001-a.jpg', '00002-b.jpg'] },
+    tags: { 'photos/00001-a.jpg': ['favorites'] } });
+  assert.deepEqual(t.readFilters().map((f) => f.name), ['Favorites', 'Weather']);
+  assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
+  for (let h = 0; h < 24; h++) {
+    assert.equal(scheduled(t, t.readFilters(), at(12, 7, h)), null, h + ':00');
+    assert.equal(show(t, at(12, 7, h)).filter, null, 'black at ' + h + ':00');
+  }
+  files[t.OVERRIDE_PATH] = JSON.stringify({ tags: [], filters: ['Favorites'], setAt: +at(12, 7, 8), expires: null, untilCleared: true });
+  const r = show(t, at(12, 7, 9));
+  assert.equal(r.status, 'Favorites (override until cleared)');
+  assert.deepEqual(await play(t, r.filter, 2), ['photos/00001-a.jpg', 'photos/00001-a.jpg']);
 });
 
 // ---- website filters ----

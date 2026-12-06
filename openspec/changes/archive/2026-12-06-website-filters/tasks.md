@@ -19,4 +19,4 @@
 
 ## Workflow follow-up
 
-- [ ] 5.1 Update both boxes; add a website filter on one and see it on the TV
+- [x] 5.1 Update both boxes (done: Chromium 156 on both). Seeing a website filter on the TV moved to filters-without-days 3.1, as saving one without days was refused

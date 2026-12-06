@@ -236,7 +236,7 @@ Under **Photos and videos** on the page are the photos and videos you've added f
 
 ### Change what plays when: filters
 
-Under **Filters** is one list of every filter on this box. A filter puts tags on a schedule: it plays everything with **any of** its tags, leaving out anything with one of its **except** tags, on its days and times. Every filter needs days and times; to play tags whenever you like, pick them under Play instead.
+Under **Filters** is one list of every filter on this box. A filter plays everything with **any of** its tags, leaving out anything with one of its **except** tags (or shows a website, see **Shows** below), on its days and times. A filter with no days and times never plays by itself: it's for picking under Play whenever you like, and its row says **Only when picked under Play**.
 
 Some filters are **From GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it says **From GitHub, changed on this box**: it's this box's from then on, and changes in GitHub no longer reach it. **Use GitHub's version** puts it back, and then it follows GitHub again. A GitHub filter keeps its name and can't be deleted, but you can untick **Plays on its schedule on this box** to keep it from playing on its schedule here (you can still pick it under Play). A new filter added in GitHub shows up at the bottom of the list.
 
@@ -245,7 +245,8 @@ Some filters are **From GitHub**: the ones every box shares (in the table above)
   - days are written like `10-01` (October 1) or `11-4thu` (the 4th Thursday in November);
   - **Only on** picks weekdays;
   - **Extra days** can be things like `11-4thu-1` (the day before Thanksgiving);
-  - times look like `17:00-23:00`; leave times empty for all day.
+  - times look like `17:00-23:00`; leave times empty for all day;
+  - leave out days and times altogether (or tap **Remove these days**) for a filter you'll only pick under Play.
 - **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
 - **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
 - **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why.

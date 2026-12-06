@@ -706,7 +706,7 @@ test("the website refuses a filter it can't use", async () => {
     [[{ name: 'Kid', github: 'Halloween kid', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }], 'Kid'],
     [[f({ name: 'Kid (old)' })], 'Kid (old)'],
     [[f({ anyOf: [] })], 'Christmas'],
-    [[f({ schedule: [] })], 'Christmas'],
+    [[f({ schedule: [{ times: [{ start: '17:00', stop: '23:00' }] }] })], 'Christmas'], // an entry still needs days
     [[f({ anyOf: ['Fav Orites'] })], 'Christmas'],
     [[f({ schedule: [{ from: '13-01', to: '12-31' }] })], 'Christmas'],
     [[f({ schedule: [{ from: '12-01', to: '12-31', times: [{ start: '25:00', stop: '23:00' }] }] })], 'Christmas'],
@@ -1329,12 +1329,26 @@ test('custom copies of the GitHub filters are dropped when the website starts', 
   }
 });
 
-test('a custom filter without days and times is dropped when the website starts', async () => {
+test('the website saves a filter without days and times', async () => {
   const logs = [];
-  const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const s = site({}, { log: (m) => logs.push(m), github: JSON.parse(STARTING).filters, filters: [{ name: 'Favorites', anyOf: ['favorites'] }, party] });
-  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters.map((f) => f.name), ['Party']);
-  assert.ok(logs.includes('Dropping the custom filter Favorites: a filter needs days and times now; pick its tags under Play instead.'), logs.join('\n'));
+  const s = site({}, { log: (m) => logs.push(m), github: JSON.parse(STARTING).filters, filters: [] });
+  const r = await s.call('POST', '/api/filters', { filters: [{ name: 'Party', anyOf: ['halloween'] }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const saved = () => JSON.parse(s.files[FILTERS]).filters.find((f) => f.name === 'Party');
+  assert.deepEqual(saved().schedule, []);
+  // Started again: still there.
+  const again = site({}, { log: (m) => logs.push(m), files: s.files });
+  assert.deepEqual(JSON.parse(again.files[FILTERS]).filters.find((f) => f.name === 'Party').schedule, []);
+  assert.ok(!logs.some((l) => l.startsWith('Dropping')), logs.join('\n'));
+});
+
+test('the page describes a filter without days and times', async () => {
+  const describeFilter = await pageFunction('describeFilter');
+  assert.equal(describeFilter({ name: 'Favorites', anyOf: ['favorites'], except: [], schedule: [] }), 'Any of favorites. Only when picked under Play.');
+  assert.equal(describeFilter({ name: 'Weather', website: { url: 'https://example.com/w', refreshMinutes: 5 } }),
+    'Shows https://example.com/w, refreshed every 5 minutes. Only when picked under Play.');
+  assert.equal(describeFilter({ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] }),
+    'Any of halloween. 12-01 to 12-31: 17:00-23:00');
 });
 
 test('the choices list custom filters before the GitHub ones', async () => {
