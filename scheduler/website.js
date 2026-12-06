@@ -1543,6 +1543,14 @@ const PAGE = `<!DOCTYPE html>
     };
   }
 
+  let editingFilter = null; // the filter open in the editor as it was, or null for a new one
+
+  // Puts what's in the editor into the list (Done editing, and Save with the editor open).
+  function keepEdit() {
+    filters = applyEdit(filters, editing, readEditor($('filter-editor')), editingFilter);
+    changed();
+  }
+
   function openEditor(i) {
     editing = i;
     const f = i === -1 ? { name: '', anyOf: [], except: [], schedule: [] } : filters[i];
@@ -1558,12 +1566,10 @@ const PAGE = `<!DOCTYPE html>
     ed.querySelector('.except').appendChild(ticks(f.except || []));
     for (const e of f.schedule || []) ed.querySelector('.entries').appendChild(entryForm(e));
     ed.appendChild(button('Add days and times', () => ed.querySelector('.entries').appendChild(entryForm({}))));
-    ed.appendChild(button('Done', () => {
-      const next = readEditor(ed);
-      if (f.github !== undefined) Object.assign(next, { github: f.github, edited: true });
-      filters = editing === -1 ? filters.concat([next]) : filters.map((x, j) => (j === editing ? next : x));
-      changed();
-    }));
+    editingFilter = i === -1 ? null : f;
+    const done = button('Done editing', keepEdit);
+    done.className = 'primary';
+    ed.appendChild(done);
     ed.appendChild(button('Cancel', () => { editing = -1; ed.hidden = true; }));
     ed.scrollIntoView({ block: 'nearest' });
   }
@@ -1580,6 +1586,7 @@ const PAGE = `<!DOCTYPE html>
 
   $('filter-new').onclick = () => openEditor(-1);
   $('filter-save').onclick = async () => {
+    if (!$('filter-editor').hidden) keepEdit(); // an edit still open is saved too
     noteFilters('Saving…');
     try {
       const r = await fetch('/api/filters', {
@@ -1658,6 +1665,15 @@ const PAGE = `<!DOCTYPE html>
     if (tag === 'upload') return 'Uploads';
     const words = tag.replace(/-/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // The list with the editor's filter (next) put in: at the end for a new
+  // one (i -1), otherwise in place of filter i (original), a GitHub one
+  // keeping its GitHub name and marked as changed on this box.
+  function applyEdit(list, i, next, original) {
+    if (i === -1) return list.concat([next]);
+    const kept = original && original.github !== undefined ? Object.assign({}, next, { github: original.github, edited: true }) : next;
+    return list.map((x, j) => (j === i ? kept : x));
   }
 
   // The filters with filter i, a GitHub one changed on this box, back to

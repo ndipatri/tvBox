@@ -247,7 +247,7 @@ Some filters are **From GitHub**: the ones every box shares (in the table above)
   - times look like `17:00-23:00`; leave times empty for all day.
 - **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
 - **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
-- Nothing changes until you tap **Save filters**. If something can't be used, it says which filter and why.
+- **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why.
 
 Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
 

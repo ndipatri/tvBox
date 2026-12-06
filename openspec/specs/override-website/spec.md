@@ -241,18 +241,24 @@ The website SHALL serve the full page (Play, TV, tags, uploads, filters, the log
 - **AND** a link to `/`
 
 ### Requirement: The page edits filters with no PIN
-The page SHALL offer a Filters section listing the box\'s custom filters in order, to move up or down, edit, delete and add, and apart from them the GitHub filters, read-only, saying they come from GitHub. Its editor SHALL cover the name, "any of" and "except" tags chosen from the tags in use, and schedule entries (days, weekdays, extra days, times). Saving SHALL send the custom filters, with no PIN, and show the answer there.
+The page SHALL offer a Filters section listing all the box's filters in one list, in order: its own and the GitHub ones, each to move up or down and edit, and its own to delete, plus adding a new one. Each GitHub filter SHALL say "From GitHub", or "From GitHub, changed on this box" with **Use GitHub's version** when it is the box's version, and keep its name in the editor. Its editor SHALL cover the name, "any of" and "except" tags chosen from the tags in use, and schedule entries (days, weekdays, extra days, times). Saving SHALL send the whole list, with no PIN, and show the answer there.
 
 #### Scenario: the website page offers editing filters with no PIN
 - **GIVEN** the website running
 - **WHEN** the page is opened
-- **THEN** it has a Filters section filled from the website's filters: the custom ones with up, down, edit and delete, and new filter, an editor for the name, tags and schedule entries, and a save that sends the custom filters, with no PIN field, and shows the answer in the section
-- **AND** a read-only list of the GitHub filters, saying they come from GitHub and are changed there
+- **THEN** it has a Filters section filled from the website's filters in one list: each with up, down and edit, delete only for the box's own, new filter, an editor for the name (read-only for a GitHub filter), tags and schedule entries, and a save that sends the whole list, with no PIN field, and shows the answer in the section
+- **AND** GitHub filters marked "From GitHub", or "From GitHub, changed on this box" with Use GitHub's version
+- **AND** no separate read-only list of GitHub filters
 
 #### Scenario: the page moves a filter up and down
 - **GIVEN** the page with the filters Halloween kid, Christmas and Favorites
 - **WHEN** the person moves Favorites up, then Halloween kid down
 - **THEN** the list is first Halloween kid, Favorites, Christmas, then Favorites, Halloween kid, Christmas
+
+#### Scenario: the page puts a GitHub filter back to GitHub's version
+- **GIVEN** the page's list Party, then Christmas edited on the box (Fridays only), and GitHub's Christmas (every day in December)
+- **WHEN** the person taps Use GitHub's version on Christmas
+- **THEN** the list is Party, then GitHub's Christmas, marked as GitHub's and not edited
 
 ### Requirement: Turns the picture over
 The website SHALL let anyone on the home network say, without the PIN, that the picture comes out upside down (or no longer does) for a way the TV faces. It SHALL save that on the box, apart from which way the TV faces and for portrait and landscape separately, log it, answer `GET /api/flip` with both, and offer a Flip the picture button in the page's TV section that turns the picture over, or back, for the way the box has the TV facing and is marked while it is turned over.
