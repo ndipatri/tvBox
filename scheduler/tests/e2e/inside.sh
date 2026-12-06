@@ -445,6 +445,22 @@ check "turning Christmas off on the box saves it and logs it" bash -c "
 check "the website lists Christmas as off" bash -c "curl -fsS $SITE/api/filters | grep -qF '\"off\":[\"Christmas\"]'"
 echo "   $(post /api/github-filters '{"name":"Christmas","on":true}')"
 check "turning it back on is logged" logged 'GitHub filter Christmas: on (from the website).'
+echo "== A GitHub filter edited on this box"
+# The box's list as the website gives it, with Christmas on Fridays only, saved back.
+edited=$(curl -fsS $SITE/api/filters | node -e '
+  const d = JSON.parse(require("fs").readFileSync(0));
+  for (const f of d.filters) if (f.name === "Christmas") f.schedule = [{ from: "12-01", to: "12-31", weekdays: ["fri"], times: [{ start: "17:00", stop: "23:00" }] }];
+  process.stdout.write(JSON.stringify({ filters: d.filters }));')
+echo "   $(post /api/filters "$edited")"
+check "the edited Christmas is saved as the box's, the other GitHub filters as markers" bash -c "
+  node -e '
+    const f = JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters;
+    const c = f.find((x) => x.github === \"Christmas\");
+    const ok = c && c.anyOf && c.schedule[0].weekdays[0] === \"fri\" && f.some((x) => x.github === \"Thanksgiving\" && !x.anyOf);
+    process.exit(ok ? 0 : 1);'"
+check "the website lists Christmas as edited" bash -c "curl -fsS $SITE/api/filters | node -e '
+  const d = JSON.parse(require(\"fs\").readFileSync(0));
+  process.exit(d.filters.some((f) => f.name === \"Christmas\" && f.edited === true) ? 0 : 1);'"
 echo "== mpv stops"
 pkill -x mpv
 check "the player exits with code 1, so systemd would restart it" bash -c "

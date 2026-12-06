@@ -560,6 +560,50 @@ test('an unreadable list of turned-off GitHub filters turns none off', () => {
   assert.equal(box.logs.filter((l) => l === msg).length, 1, box.logs.join('\n'));
 });
 
+// ---- GitHub filters edited and placed on a box ----
+
+const fridaysChristmas = { name: 'Christmas', github: 'Christmas', anyOf: ['christmas'], except: ['christmas-village'],
+  schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'], times: [{ start: '17:00', stop: '23:00' }] }] };
+const partyFor = (from, to) => ({ name: 'Party', anyOf: ['halloween'], schedule: [{ from, to, times: [{ start: '17:00', stop: '23:00' }] }] });
+
+test("a GitHub filter edited on a box keeps the box's version", () => {
+  const box = startingBox({ filters: [fridaysChristmas] });
+  const f = box.T.readFilters();
+  assert.deepEqual(f.map((x) => x.name), ['Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  assert.equal(f[0].source, 'github');
+  assert.equal(f[0].edited, true);
+  assert.deepEqual(f[0].except, ['christmas-village']);
+  assert.equal(show(box.T, at(12, 11, 20)).filter, 'Christmas', 'Friday');
+  assert.equal(show(box.T, at(12, 7, 20)).filter, null, 'not Monday');
+  const changed = JSON.parse(STARTING).filters.map((x) => (x.name === 'Christmas' ? Object.assign({}, x, { schedule: [{ from: '12-15', to: '12-31' }] }) : x));
+  box.files[ROOT + '/github-filters.json'] = JSON.stringify({ filters: changed });
+  assert.equal(show(box.T, at(12, 7, 20)).filter, null, 'GitHub changing its Christmas changes nothing here');
+  assert.equal(show(box.T, at(12, 18, 20)).filter, 'Christmas', 'still Fridays');
+  assert.equal(show(box.T, at(12, 21, 20)).filter, null, 'still not Mondays');
+});
+
+test("a GitHub filter can sit anywhere in the box's order", () => {
+  const box = startingBox({ filters: [{ github: 'Thanksgiving' }, partyFor('11-01', '11-30')] });
+  assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Thanksgiving', 'Party', 'Halloween kid', 'Halloween grownup', 'Christmas']);
+  assert.equal(show(box.T, at(11, 20, 20)).filter, 'Thanksgiving');
+});
+
+test('a new GitHub filter arrives at the bottom', () => {
+  const raw = JSON.parse(STARTING).filters;
+  const easter = { name: 'Easter', anyOf: ['easter'], schedule: [{ from: '04-01', to: '04-30' }] };
+  const box = load({ filters: [partyFor('12-01', '12-31'), { github: 'Christmas' }], github: [raw[0], raw[3], easter] });
+  assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Party', 'Christmas', 'Halloween kid', 'Easter']);
+});
+
+test('a GitHub filter GitHub drops leaves the box unless edited there', () => {
+  const raw = JSON.parse(STARTING).filters;
+  const box = load({ filters: [{ github: 'Easter' }, fridaysChristmas, partyFor('12-01', '12-31')], github: [raw[0]] });
+  const f = box.T.readFilters();
+  assert.deepEqual(f.map((x) => x.name), ['Christmas', 'Party', 'Halloween kid']);
+  assert.equal(f[0].edited, true);
+  assert.ok(!box.logs.some((l) => /ERROR/.test(l)), box.logs.join('\n'));
+});
+
 test('a filter without days and times is refused and skipped', async () => {
   const late = { name: 'Late', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', weekdays: ['fri'], times: [{ start: '22:00', stop: '01:00' }] }] };
   const { T: t, logs } = load({ filters: [{ name: 'Favorites', anyOf: ['favorites'] }, late] });
