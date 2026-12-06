@@ -9,4 +9,4 @@
 
 ## Workflow follow-up
 
-- [ ] 3.1 Update both boxes
+- [x] 3.1 Update both boxes
