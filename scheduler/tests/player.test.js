@@ -1098,6 +1098,54 @@ test('only one Chromium runs at a time', async () => {
   assert.equal(b.mpv.playing(), null);
 });
 
+test('a tag filter changed to a website stops playing its items for the page', async () => {
+  const b = webBox(5);
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.folders[ROOT].push('halloween');
+  b.folders[ROOT + '/halloween'] = ['a.mp4', 'b.mp4'];
+  await b.tick();
+  assert.equal(b.mpv.playing(), ROOT + '/halloween/a.mp4');
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
+    website: { url: 'https://example.com/weather', refreshMinutes: 5 }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  await b.player.refilter(); // saved on the website
+  await b.tick();
+  assert.equal(b.mpv.playing(), null, 'its items are gone while the page loads');
+  await b.tick();
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]]);
+  assert.ok(!b.logs.some((l) => l.startsWith('Nothing in Weather')), b.logs.join('\n'));
+});
+
+test('a shorter refresh takes effect at once', async () => {
+  const b = webBox(1440);
+  await b.tick();
+  await b.tick();
+  const saved = JSON.parse(b.files[ROOT + '/filters.json']);
+  saved.filters[0].website.refreshMinutes = 5;
+  b.files[ROOT + '/filters.json'] = JSON.stringify(saved);
+  b.now = new Date(+b.now + 5 * 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 2, 'loaded again 5 minutes after the last, not a day');
+});
+
+test('a failure for an address since changed is not warned about', async () => {
+  let finish;
+  const b = box({}, { webshot: (url) => (url.endsWith('old') ? new Promise((r, reject) => { finish = reject; }) : Promise.resolve(add())) });
+  let n = 0;
+  const add = () => { const f = '/run/tvbox/web/new-' + (++n) + '.png'; b.files[f] = 'png'; return f; };
+  const weather = (url) => JSON.stringify({ filters: [{ name: 'Weather', website: { url }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.files[ROOT + '/filters.json'] = weather('https://example.com/old');
+  await b.tick();
+  b.files[ROOT + '/filters.json'] = weather('https://example.com/new');
+  finish(new Error('net::ERR_FAILED'));
+  await b.tick();
+  await b.tick();
+  await b.tick();
+  assert.ok(!b.logs.some((l) => l.includes("Couldn't load")), b.logs.join('\n'));
+  assert.ok(!b.logs.some((l) => l.includes(' again.')), b.logs.join('\n'));
+  assert.ok(b.logs.includes('Weather: showing https://example.com/new'), b.logs.join('\n'));
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + e.message); process.exitCode = 1; }

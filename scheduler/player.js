@@ -217,13 +217,13 @@ function createPlayer(options) {
   async function putUpPicture(playlist, page, site, shape) {
     const { file, error, url, shape: takenFor } = page.done;
     page.done = null;
+    if (url !== site.url || takenFor !== shape) {
+      if (file) removeFile(file); // for an address or a shape gone meanwhile: neither shown nor warned about
+      return;
+    }
     if (error) {
       if (!page.failing) log("WARNING: Couldn't load " + url + ' for ' + playlist.name + ': ' + error);
       page.failing = true;
-      return;
-    }
-    if (url !== site.url || takenFor !== shape) {
-      removeFile(file); // taken for an address or a shape gone meanwhile
       return;
     }
     if (page.failing) log('Loaded ' + url + ' for ' + playlist.name + ' again.');
@@ -249,8 +249,8 @@ function createPlayer(options) {
   // page.done for the next tick.
   function takeNextPicture(page, site, shape, at) {
     pageLoading = true;
-    page.tried = { url: site.url, shape };
-    page.nextAt = at + site.refreshMinutes * 60 * 1000;
+    if (page.tried && page.tried.url !== site.url) page.failing = false; // a new address hasn't failed yet
+    page.tried = { url: site.url, shape, at };
     const [width, height] = PAGE_SIZE[shape] || PAGE_SIZE.portrait;
     page.stop = new AbortController();
     const finish = (result) => {
@@ -273,13 +273,15 @@ function createPlayer(options) {
     const shape = logic.readScreen();
     const at = now().getTime();
     const page = playlist.page || (playlist.page = {
-      file: null, url: null, tried: null, nextAt: 0, done: null, failing: false, dropped: false,
+      file: null, url: null, tried: null, done: null, failing: false, dropped: false,
     });
     if (page.done) await putUpPicture(playlist, page, site, shape);
-    // Due on its refresh, or at once for an address or shape not yet tried
-    // (a failed try waits for the refresh like any other).
+    // Due on its refresh (as the filter has it now), or at once for an
+    // address or shape not yet tried (a failed try waits for the refresh
+    // like any other).
     const tried = page.tried;
-    const due = !tried || tried.url !== site.url || tried.shape !== shape || at >= page.nextAt;
+    const due = !tried || tried.url !== site.url || tried.shape !== shape ||
+      at >= tried.at + site.refreshMinutes * 60 * 1000;
     if (due && !pageLoading && !page.done) takeNextPicture(page, site, shape, at);
     return page.file !== null;
   }
@@ -362,6 +364,11 @@ function createPlayer(options) {
       await blank();
     }
     if (site) {
+      if (!active.page) {
+        // A filter changed from tags to a website: what it had queued goes.
+        idle = false;
+        await blank();
+      }
       idle = !(await showPage(active, site));
     } else if (active) {
       const hasVideo = await logic.keepPlaying(active, mpv);
@@ -388,7 +395,7 @@ function createPlayer(options) {
   // it rather than going black.
   let refilterWaiting = null;
   async function refilterNow() {
-    if (!active || active.page) return; // a page is redone by the tick
+    if (!active || active.page || logic.websiteOf(active)) return; // a page is redone by the tick
     // What it plays is gone (a filter renamed or deleted): the next tick sorts it out.
     if (!logic.playlistItems(active).known) return;
     const entries = (await mpv.getProperty('playlist')) || [];

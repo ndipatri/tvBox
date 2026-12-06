@@ -40,6 +40,8 @@ function run(cmd, args, { timeout, signal }) {
       signal.addEventListener('abort', onAbort);
     }
     child.on('error', (e) => settle(reject, e));
+    // Done: any helper it left behind goes too.
+    child.on('exit', () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* none left */ } });
     child.on('close', (code, signal2) => {
       if (code === 0) return settle(resolve);
       // Chromium's own log lines start "[pid:tid:…]"; of those, only errors say why.
