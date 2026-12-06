@@ -201,9 +201,7 @@ function createScheduler(io) {
       }
     }
     if (f.schedule !== undefined && !Array.isArray(f.schedule)) return 'its schedule should be a list';
-    if (!f.schedule || f.schedule.length === 0) {
-      return 'a filter needs days and times; to play tags any time, pick them under Play';
-    }
+    // No entries is fine: the filter plays only when picked under Play.
     for (const [i, e] of (f.schedule || []).entries()) {
       const error = entryError(e);
       if (error) return 'schedule entry ' + (i + 1) + ': ' + error;

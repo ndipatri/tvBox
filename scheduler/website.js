@@ -222,22 +222,6 @@ function createWebsite(options) {
     }
   })();
 
-  // Custom filters saved without days and times (allowed before tags could be
-  // played) are dropped when the website starts: their tags play from Play now.
-  (function dropUnscheduled() {
-    try {
-      const { custom } = logic.readRawFilters();
-      const kept = custom.filter((f) => !(f && typeof f.name === 'string' && (!Array.isArray(f.schedule) || !f.schedule.length)));
-      if (kept.length === custom.length) return;
-      for (const f of custom) {
-        if (!kept.includes(f)) log('Dropping the custom filter ' + f.name + ': a filter needs days and times now; pick its tags under Play instead.');
-      }
-      writeText(logic.FILTERS_PATH, JSON.stringify({ filters: kept }, null, 2) + '\n');
-    } catch (e) {
-      log("ERROR: Couldn't drop the custom filters without days and times: " + e.message);
-    }
-  })();
-
   // A filter as saved: only the fields a filter has, its entries tidied.
   function tidyFilter(f) {
     const out = f.website
@@ -1423,17 +1407,6 @@ const PAGE = `<!DOCTYPE html>
   let editing = -1; // the filter open in the editor, or -1 for a new one
   const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const timesText = (times) => (times || []).map((w) => w.start + '-' + w.stop).join(', ');
-  function describe(f) {
-    const text = whatItShows(f);
-    const entries = (f.schedule || []).map((e) => {
-      let days = e.from ? e.from + ' to ' + e.to : '';
-      if ((e.weekdays || []).length) days += ' (' + e.weekdays.join('/') + ')';
-      if ((e.also || []).length) days += (days ? ' plus ' : '') + e.also.join(', ');
-      return days + ': ' + (timesText(e.times) || 'all day');
-    });
-    return text + '. ' + (entries.length ? entries.join('; ') : 'Not scheduled: only when chosen.');
-  }
-
   function noteFilters(text, error) {
     $('filter-note').className = 'note' + (error ? ' error' : '');
     setText($('filter-note'), text);
@@ -1450,7 +1423,7 @@ const PAGE = `<!DOCTYPE html>
       row.className = 'filterrow';
       row.innerHTML = '<div class="top"><span class="name"></span></div><div class="from" hidden></div><div class="what"></div>';
       row.querySelector('.name').textContent = f.name;
-      row.querySelector('.what').textContent = describe(f);
+      row.querySelector('.what').textContent = describeFilter(f);
       const top = row.querySelector('.top');
       const act = (text, label, fn) => { const b = button(text, fn); b.setAttribute('aria-label', label + ' ' + f.name); top.appendChild(b); };
       act('↑', 'Move up', () => { filters = moveFilter(filters, i, -1); changed(); });
@@ -1700,6 +1673,19 @@ const PAGE = `<!DOCTYPE html>
     if (tag === 'upload') return 'Uploads';
     const words = tag.replace(/-/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // A filter's row: what it shows, then its days and times, or that it plays
+  // only when picked (a filter with no days and times).
+  function describeFilter(f) {
+    const times = (list) => (list || []).map((w) => w.start + '-' + w.stop).join(', ');
+    const entries = (f.schedule || []).map((e) => {
+      let days = e.from ? e.from + ' to ' + e.to : '';
+      if ((e.weekdays || []).length) days += ' (' + e.weekdays.join('/') + ')';
+      if ((e.also || []).length) days += (days ? ' plus ' : '') + e.also.join(', ');
+      return days + ': ' + (times(e.times) || 'all day');
+    });
+    return whatItShows(f) + '. ' + (entries.length ? entries.join('; ') : 'Only when picked under Play.');
   }
 
   // What a filter shows, for its row: its tags, or its page.

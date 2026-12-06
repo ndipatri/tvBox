@@ -475,10 +475,10 @@ pageserver=$!
 within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/
 with_weather=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
-  d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [{ from: "01-01", to: "01-02" }] }); // off now: played under Play
+  d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [] }); // no days and times: played under Play
   process.stdout.write(JSON.stringify({ filters: d.filters }));')
 echo "   $(post /api/filters "$with_weather")"
-check "the website saves the website filter" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json'"
+check "the website saves the website filter, with no days and times" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json' && node -e 'process.exit(JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\").schedule.length === 0 ? 0 : 1)'"
 check "Play refuses a website filter with something else" bash -c "post /api/show '{\"filters\":[\"Weather\",\"Rehearsal\"]}' | grep -qF 'A website filter plays on its own.'"
 echo "   $(post /api/show '{"filters":["Weather"],"until":"cleared"}')"
 check "the box shows the page, logged" within 120 logged "Weather: showing http://127.0.0.1:8099/"
