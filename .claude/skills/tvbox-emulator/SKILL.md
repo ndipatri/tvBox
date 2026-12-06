@@ -15,6 +15,7 @@ For ndipatri/tvBox. `scheduler/tests/e2e/emulate.sh` runs the box's own software
 - **Clock:** the Mac's, in `TVBOX_TIMEZONE` (default America/New_York), so today's schedule applies. To see another season, play its filter under Play.
 - **Container:** `tvbox-emulator`, run with `--rm`. Nothing is kept outside it.
 - **Can't show:** smooth motion, sound, the real TV's colours, booting, Wi‑Fi. Those stay checks on the real box.
+- **Website filters:** Chromium is in the image (run without its sandbox there, through the rehearsal's fake). A page must be reachable from inside the container: serve one there (`docker exec tvbox-emulator python3 -m http.server 8099`), or use a public address.
 
 ## Start it
 

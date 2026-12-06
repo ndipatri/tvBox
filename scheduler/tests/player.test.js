@@ -36,6 +36,7 @@ function box(dirs = {}, extra = {}) {
     readTilt: extra.readTilt,
     readAddress: extra.readAddress,
     makeAddressCode: extra.makeAddressCode,
+    webshot: extra.webshot,
     videoRoot: ROOT,
     mpv,
     now: () => b.now,
@@ -922,6 +923,227 @@ test("no picture of the TV when mpv can't take one", async () => {
     b.logs.some((l) => l.startsWith("WARNING: Couldn't take a picture of the TV: ") && l.includes('error running command')), b.logs.join('\n'));
   b.mpv.screenshotError = null; // saved nothing
   assert.equal(await b.player.snapshot(), null);
+});
+
+// ---- Website filters ----
+
+// A box with the website filter Weather on all day, and a fake Chromium:
+// b.shots lists what it was asked for; b.pageFails makes the next loads fail.
+function webBox(refreshMinutes = 5) {
+  let n = 0;
+  const shots = [];
+  const extra = {
+    webshot: async (url, width, height) => {
+      shots.push([url, width, height]);
+      if (b.pageFails) throw new Error('net::ERR_NAME_NOT_RESOLVED');
+      const file = '/run/tvbox/web/page-' + (++n) + '.png';
+      b.files[file] = 'png';
+      return file;
+    },
+  };
+  const b = box({}, extra);
+  b.shots = shots;
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
+    website: { url: 'https://example.com/weather', refreshMinutes }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.screen = () => b.mpv.entries.map((e) => [e.filename, e.options]);
+  return b;
+}
+const HELD = 'image-display-duration=inf';
+
+test('a website filter shows its page', async () => {
+  const b = webBox();
+  await b.tick();
+  await b.tick(); // the picture is put up once taken
+  assert.deepEqual(b.shots, [['https://example.com/weather', 1080, 1920]]);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]]);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  assert.ok(b.logs.includes('Weather: showing https://example.com/weather'), b.logs.join('\n'));
+  for (let i = 0; i < 3; i++) await b.tick();
+  assert.equal(b.shots.length, 1, 'not loaded again before its refresh');
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'held, not reloaded');
+  assert.ok(!b.logs.some((l) => /ERROR|WARNING/.test(l)), b.logs.join('\n'));
+});
+
+test('the page is loaded again on its refresh', async () => {
+  const b = webBox(5);
+  await b.tick();
+  await b.tick();
+  b.now = new Date(+b.now + 4 * 60 * 1000 + 59 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 1, 'no new picture before 5 minutes');
+  b.now = new Date(+b.now + 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 2);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]]);
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files), 'the old picture is deleted');
+  assert.equal(b.logs.filter((l) => l === 'Weather: showing https://example.com/weather').length, 1, b.logs.join('\n'));
+});
+
+test('turning the TV loads the page at its new shape', async () => {
+  const b = webBox(60);
+  await b.tick();
+  await b.tick();
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.shots.map((s) => s.slice(1)), [[1080, 1920], [1920, 1080]]);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]]);
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files));
+});
+
+test('a page that stops loading keeps its last picture', async () => {
+  const b = webBox(1);
+  await b.tick();
+  await b.tick();
+  b.pageFails = true;
+  for (let i = 0; i < 2; i++) {
+    b.now = new Date(+b.now + 60 * 1000);
+    await b.tick();
+    await b.tick();
+    assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'the first picture stays');
+  }
+  assert.equal(b.shots.length, 3);
+  const warning = "WARNING: Couldn't load https://example.com/weather for Weather: net::ERR_NAME_NOT_RESOLVED";
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+  b.pageFails = false;
+  b.now = new Date(+b.now + 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]], 'the new picture replaces the old');
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files), 'and the old one is deleted');
+  assert.equal(b.shots.length, 4);
+  assert.ok(b.logs.includes('Loaded https://example.com/weather for Weather again.'), b.logs.join('\n'));
+});
+
+test('a page that never loads leaves the screen black', async () => {
+  const b = webBox(1);
+  b.pageFails = true;
+  for (let i = 0; i < 4; i++) await b.tick();
+  assert.equal(b.mpv.playing(), null);
+  assert.deepEqual(b.screen(), []);
+  assert.equal(b.shots.length, 1, 'tried again only on the refresh, not every tick');
+  b.now = new Date(+b.now + 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 2, 'tried again on the refresh');
+  const warning = "WARNING: Couldn't load https://example.com/weather for Weather: net::ERR_NAME_NOT_RESOLVED";
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+});
+
+test('a website filter that stops playing takes its picture down', async () => {
+  const b = webBox();
+  await b.tick();
+  await b.tick();
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, setAt: +b.now, expires: null, untilCleared: true });
+  await b.tick();
+  assert.equal(b.mpv.playing(), null);
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files), 'its picture is deleted');
+});
+
+test('a picture that arrives after its filter stopped is deleted', async () => {
+  let finish;
+  let stopSignal;
+  // A Chromium that finishes when told (even if told to stop, as a late one would).
+  const slow = box({}, { webshot: (url, w, h, signal) => { stopSignal = signal; return new Promise((resolve) => { finish = resolve; }); } });
+  slow.files[ROOT + '/filters.json'] = webBox().files[ROOT + '/filters.json'];
+  await slow.tick(); // Chromium starts
+  slow.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, setAt: +slow.now, expires: null, untilCleared: true });
+  await slow.tick(); // black chosen meanwhile
+  assert.ok(stopSignal && stopSignal.aborted, 'Chromium is told to stop');
+  slow.files['/run/tvbox/web/late.png'] = 'png';
+  finish('/run/tvbox/web/late.png');
+  await slow.tick();
+  await slow.tick();
+  assert.equal(slow.mpv.playing(), null);
+  assert.ok(!('/run/tvbox/web/late.png' in slow.files), 'the late picture is deleted');
+  assert.ok(!slow.logs.some((l) => l.includes(': showing ')), slow.logs.join('\n'));
+});
+
+test('a new address for a website filter is loaded at once', async () => {
+  const b = webBox(60);
+  await b.tick();
+  await b.tick();
+  const saved = JSON.parse(b.files[ROOT + '/filters.json']);
+  saved.filters[0].website.url = 'https://example.com/clock';
+  b.files[ROOT + '/filters.json'] = JSON.stringify(saved);
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.shots.map((s) => s[0]), ['https://example.com/weather', 'https://example.com/clock']);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]]);
+  assert.ok(b.logs.includes('Weather: showing https://example.com/clock'), b.logs.join('\n'));
+});
+
+test('only one Chromium runs at a time', async () => {
+  let running = 0;
+  let most = 0;
+  const waiting = [];
+  const b = box({}, { webshot: () => { running++; most = Math.max(most, running); return new Promise((r) => waiting.push(r)); } });
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
+    website: { url: 'https://example.com/weather' }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  await b.tick();
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' }); // turned while loading
+  await b.tick();
+  await b.tick();
+  assert.equal(most, 1);
+  assert.equal(waiting.length, 1, 'the landscape picture waits for the portrait one');
+  b.files['/run/tvbox/web/p.png'] = 'png';
+  running--;
+  waiting[0]('/run/tvbox/web/p.png');
+  await b.tick();
+  await b.tick();
+  assert.equal(waiting.length, 2, 'then the landscape one is taken at once');
+  assert.ok(!('/run/tvbox/web/p.png' in b.files), 'the portrait picture, no longer the TV\'s shape, is deleted');
+  assert.equal(b.mpv.playing(), null);
+});
+
+test('a tag filter changed to a website stops playing its items for the page', async () => {
+  const b = webBox(5);
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.folders[ROOT].push('halloween');
+  b.folders[ROOT + '/halloween'] = ['a.mp4', 'b.mp4'];
+  await b.tick();
+  assert.equal(b.mpv.playing(), ROOT + '/halloween/a.mp4');
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
+    website: { url: 'https://example.com/weather', refreshMinutes: 5 }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  await b.player.refilter(); // saved on the website
+  await b.tick();
+  assert.equal(b.mpv.playing(), null, 'its items are gone while the page loads');
+  await b.tick();
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]]);
+  assert.ok(!b.logs.some((l) => l.startsWith('Nothing in Weather')), b.logs.join('\n'));
+});
+
+test('a shorter refresh takes effect at once', async () => {
+  const b = webBox(1440);
+  await b.tick();
+  await b.tick();
+  const saved = JSON.parse(b.files[ROOT + '/filters.json']);
+  saved.filters[0].website.refreshMinutes = 5;
+  b.files[ROOT + '/filters.json'] = JSON.stringify(saved);
+  b.now = new Date(+b.now + 5 * 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 2, 'loaded again 5 minutes after the last, not a day');
+});
+
+test('a failure for an address since changed is not warned about', async () => {
+  let finish;
+  const b = box({}, { webshot: (url) => (url.endsWith('old') ? new Promise((r, reject) => { finish = reject; }) : Promise.resolve(add())) });
+  let n = 0;
+  const add = () => { const f = '/run/tvbox/web/new-' + (++n) + '.png'; b.files[f] = 'png'; return f; };
+  const weather = (url) => JSON.stringify({ filters: [{ name: 'Weather', website: { url }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.files[ROOT + '/filters.json'] = weather('https://example.com/old');
+  await b.tick();
+  b.files[ROOT + '/filters.json'] = weather('https://example.com/new');
+  finish(new Error('net::ERR_FAILED'));
+  await b.tick();
+  await b.tick();
+  await b.tick();
+  assert.ok(!b.logs.some((l) => l.includes("Couldn't load")), b.logs.join('\n'));
+  assert.ok(!b.logs.some((l) => l.includes(' again.')), b.logs.join('\n'));
+  assert.ok(b.logs.includes('Weather: showing https://example.com/new'), b.logs.join('\n'));
 });
 
 (async () => {

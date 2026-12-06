@@ -1607,6 +1607,59 @@ test('done says the pictures won\'t show until the TV is turned', async () => {
   assert.deepEqual(g.said.pop(), ['Done! Your pictures are on the TV now.', false]);
 });
 
+// ---- Website filters ----
+
+const WEATHER = { name: 'Weather', website: { url: 'https://example.com/weather', refreshMinutes: 5 },
+  schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] };
+
+test('the website saves a website filter', async () => {
+  const s = site({}, { filters: [], github: [] });
+  const r = await s.call('POST', '/api/filters', { filters: [WEATHER] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER]);
+  const bad = Object.assign({}, WEATHER, { website: { url: 'example.com', refreshMinutes: 5 } });
+  const refused = await s.call('POST', '/api/filters', { filters: [bad] });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.json.error, 'Weather: a website address starts with http:// or https://, not "example.com".');
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER], 'nothing changed');
+  const mixed = Object.assign({}, WEATHER, { anyOf: ['christmas'] });
+  assert.equal((await s.call('POST', '/api/filters', { filters: [mixed] })).json.error, 'Weather: a filter shows tags or a website, not both.');
+});
+
+test('the website plays a website filter only on its own', async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [WEATHER], github: JSON.parse(STARTING).filters, tags: { 'photos/00001-a.jpg': ['favorites'] } });
+  const choices = (await s.call('GET', '/api/choices')).json;
+  assert.ok(choices.tags.includes('favorites') && choices.filters.includes('Weather'), JSON.stringify(choices));
+  assert.deepEqual(choices.websites, ['Weather'], 'Play is told which filters are websites');
+  for (const body of [{ tags: ['favorites'], filters: ['Weather'] }, { filters: ['Weather', 'Christmas'] }]) {
+    const r = await s.call('POST', '/api/show', body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(r.json.error, 'A website filter plays on its own.');
+    assert.equal(s.override(), null, 'nothing changed');
+  }
+  const r = await s.call('POST', '/api/show', { filters: ['Weather'] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(s.override().filters, ['Weather']);
+});
+
+test('the page offers website filters', async () => {
+  const page = (await site().call('GET', '/advanced')).body;
+  assert.ok(page.includes('<label>Shows</label>'), 'a Shows choice');
+  assert.ok(page.includes('value="tags"> Tags') && page.includes('value="website"> A website'), 'tags or a website');
+  assert.ok(page.includes('class="url"') && page.includes('Refresh every') && page.includes('class="refresh"'), 'an address and its refresh');
+  const whatItShows = await pageFunction('whatItShows');
+  assert.equal(whatItShows(WEATHER), 'Shows https://example.com/weather, refreshed every 5 minutes');
+  assert.equal(whatItShows({ name: 'W', website: { url: 'https://example.com' } }), 'Shows https://example.com, refreshed every minute');
+  assert.equal(whatItShows({ name: 'K', anyOf: ['halloween'], except: ['scary'] }), 'Any of halloween, except scary');
+  const pickWith = await pageFunction('pickWith');
+  const websites = ['Weather'];
+  assert.deepEqual(Array.from(pickWith(['#favorites', 'Christmas'], 'Weather', websites)), ['Weather'], 'a website filter unpicks the rest');
+  assert.deepEqual(Array.from(pickWith(['Weather'], '#favorites', websites)), ['#favorites'], 'and is unpicked by anything else');
+  assert.deepEqual(Array.from(pickWith(['#favorites'], 'Christmas', websites)), ['#favorites', 'Christmas']);
+  assert.deepEqual(Array.from(pickWith(['#favorites', 'Christmas'], 'Christmas', websites)), ['#favorites'], 'tapping a pick unpicks it');
+  assertScriptCompiles(page);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + e.message); process.exitCode = 1; }

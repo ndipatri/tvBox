@@ -240,7 +240,8 @@ Under **Filters** is one list of every filter on this box. A filter puts tags on
 
 Some filters are **From GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it says **From GitHub, changed on this box**: it's this box's from then on, and changes in GitHub no longer reach it. **Use GitHub's version** puts it back, and then it follows GitHub again. A GitHub filter keeps its name and can't be deleted, but you can untick **Plays on its schedule on this box** to keep it from playing on its schedule here (you can still pick it under Play). A new filter added in GitHub shows up at the bottom of the list.
 
-- **Edit** a filter to change its tags or its days and times (and the name, for your own):
+- **Edit** a filter to change what it shows, or its days and times (and the name, for your own):
+  - **Shows** picks what a filter puts on the TV: **Tags** (the items with its tags) or **A website**. For a website, type its address (starting `http://` or `https://`) and how often to load it again, **Refresh every N minutes** (every minute if left empty). The TV shows a picture of the page, sized for the TV, and loaded again on each refresh and whenever the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the weather, a clock or a dashboard. A page that can't be loaded leaves the last picture up (or black). A website filter plays on its own under **Play**: picking it unpicks everything else.
   - days are written like `10-01` (October 1) or `11-4thu` (the 4th Thursday in November);
   - **Only on** picks weekdays;
   - **Extra days** can be things like `11-4thu-1` (the day before Thanksgiving);
@@ -377,6 +378,7 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | A video of yours stutters on the TV | Share or save it at 1080p (not 4K) and add it again |
 | Your photos show black | Nothing has been added yet, or everything was removed: add some on the page |
 | Favorites shows black, or won't start | Nothing is starred yet: star something under **Photos and videos** |
+| A website filter shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
 | A filter won't start: `Nothing in … yet` | Nothing has its tags yet: add the tag to something under **Photos and videos**, or edit the filter |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.
