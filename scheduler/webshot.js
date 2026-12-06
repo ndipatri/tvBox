@@ -2,7 +2,9 @@
 // (setup installs it) at the TV's size. Nothing on the page can be touched:
 // the TV shows the picture, loaded again on the filter's refresh.
 'use strict';
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
+const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -101,4 +103,111 @@ async function takePicture(url, width, height, { dir, signal, runChromium = run 
   }
 }
 
-module.exports = { takePicture, run, clearLeftovers };
+// ---------- Does the site let the box in? ----------
+
+const CHECK_MS = 15 * 1000;
+const CHECK_BYTES = 4096; // read no more than this of the answer
+const TINY = 512; // an answer this small with no HTML in it is a refusal
+
+// The user agent headless Chromium sends, so the check asks as the box
+// really does: HeadlessChrome and its version (read once).
+let userAgentCache = null;
+function headlessUserAgent() {
+  if (userAgentCache) return userAgentCache;
+  let version = '0.0.0.0';
+  try {
+    const m = /(\d+\.\d+\.\d+\.\d+)/.exec(execFileSync('chromium', ['--version'], { timeout: 10000 }).toString());
+    if (m) version = m[1];
+  } catch (e) { /* no Chromium: the picture will say so */ }
+  userAgentCache = 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/' +
+    version + ' Safari/537.36';
+  return userAgentCache;
+}
+
+// Asks for the page as the box, reading only the start of the answer.
+// Resolves { refused: why } when the site answers with an error status or a
+// tiny page with no HTML in it (CNN: 200 and just "Unknown Error"), and {}
+// otherwise, including when it can't be reached: Chromium then has its go.
+function checkSite(url, { userAgent = headlessUserAgent(), redirects = 5 } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (result) => { if (!done) { done = true; resolve(result); } };
+    let request;
+    try {
+      const get = url.startsWith('https:') ? https.get : http.get;
+      request = get(url, { headers: { 'User-Agent': userAgent, Accept: 'text/html,*/*' }, timeout: CHECK_MS }, (res) => {
+        const status = res.statusCode;
+        if (status >= 300 && status < 400 && res.headers.location && redirects > 0) {
+          res.resume();
+          const next = new URL(res.headers.location, url).toString();
+          checkSite(next, { userAgent, redirects: redirects - 1 }).then(finish);
+          return;
+        }
+        if (status >= 400) {
+          res.resume();
+          return finish({ refused: 'it answered ' + status + (res.statusMessage ? ' ' + res.statusMessage : '') });
+        }
+        let body = Buffer.alloc(0);
+        let whole = true;
+        res.on('data', (d) => {
+          body = Buffer.concat([body, d]);
+          if (body.length >= CHECK_BYTES) { whole = false; res.destroy(); judge(); }
+        });
+        res.on('end', judge);
+        res.on('error', judge);
+        function judge() {
+          const text = body.toString('utf8');
+          if (whole && body.length < TINY && !/<html|<body|<!doctype/i.test(text)) {
+            const said = text.replace(/\s+/g, ' ').trim().slice(0, 80);
+            return finish({ refused: said ? 'it answered only "' + said + '"' : 'it answered with an empty page' });
+          }
+          finish({});
+        }
+      });
+    } catch (e) {
+      return finish({});
+    }
+    request.on('timeout', () => { request.destroy(); finish({}); });
+    request.on('error', () => finish({}));
+  });
+}
+
+// ---------- The note on the TV ----------
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// The note shown in place of a site that refuses the box.
+function noteHtml(filterName, url, why) {
+  let host = url;
+  try { host = new URL(url).host; } catch (e) { /* as given */ }
+  return '<!doctype html><html><head><meta charset="utf-8"><style>' +
+    'html,body{margin:0;height:100%;background:#111;color:#eee;font-family:sans-serif}' +
+    'body{display:flex;flex-direction:column;justify-content:center;padding:0 8vw;box-sizing:border-box}' +
+    'h1{font-size:9vmin;margin:0 0 4vmin;color:#fff}p{font-size:5vmin;line-height:1.35;margin:0 0 3vmin}' +
+    '.why{color:#f5b041}.hint{color:#aaa}</style></head><body>' +
+    '<h1>' + escapeHtml(filterName) + '</h1>' +
+    '<p><b>' + escapeHtml(host) + '</b> won\'t let the box show its pages.</p>' +
+    '<p class="why">' + escapeHtml(why.charAt(0).toUpperCase() + why.slice(1)) + '.</p>' +
+    '<p class="hint">Pick another site for this filter under Filters.</p>' +
+    '</body></html>';
+}
+
+// A picture of a website filter's page, or of the note when the site
+// refuses the box: { file } or { file, refused }. `check` and `runChromium`
+// are for the tests' fakes.
+async function takePagePicture(url, width, height, { dir, signal, filterName, check = checkSite, runChromium = run }) {
+  const { refused } = await check(url);
+  if (!refused) return { file: await takePicture(url, width, height, { dir, signal, runChromium }) };
+  fs.mkdirSync(dir, { recursive: true });
+  const notePage = path.join(dir, 'note-' + Date.now() + '-' + (++picturesTaken) + '.html');
+  fs.writeFileSync(notePage, noteHtml(filterName || '', url, refused));
+  try {
+    return { file: await takePicture('file://' + notePage, width, height, { dir, signal, runChromium }), refused };
+  } finally {
+    fs.rmSync(notePage, { force: true });
+  }
+}
+
+module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers };

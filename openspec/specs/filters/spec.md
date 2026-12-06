@@ -172,23 +172,8 @@ The repo's GitHub filters (`playlists/filters.json`; "the starting filters" in o
 - **THEN** Christmas no village is scheduled
 - **AND** both items are `christmas/mochi.mp4`
 
-### Requirement: A filter needs days and times
-A filter SHALL have at least one schedule entry with days. The website SHALL refuse one without (`<name>: a filter needs days and times; to play tags any time, pick them under Play.`), and the box SHALL skip one in a file, logged once.
-
-#### Scenario: a filter without days and times is refused and skipped
-- **GIVEN** `filters.json` holding Favorites (any of `favorites`, no schedule), then Late
-- **WHEN** the box reads the filters, and the website is asked to save Party (any of `halloween`, no schedule)
-- **THEN** only Late is kept, and `ERROR: Ignoring filter 1 (Favorites): a filter needs days and times` is logged
-- **AND** the save is refused with `Party: a filter needs days and times; to play tags any time, pick them under Play.`
-
-#### Scenario: a custom filter without days and times is dropped when the website starts
-- **GIVEN** the box's own filters are Favorites (any of `favorites`, no schedule), then Party (any of `halloween`, in December), saved before filters needed days and times
-- **WHEN** the website starts
-- **THEN** the box's own filters are just Party
-- **AND** `Dropping the custom filter Favorites: a filter needs days and times now; pick its tags under Play instead.` is logged
-
 ### Requirement: The website saves the filters
-Asked by anyone on the home network, with no PIN, the website SHALL replace the box's filters with the list it is given, in order: its own filters and GitHub filters (each given with `github`, its GitHub name). A GitHub filter the same as GitHub's SHALL be saved as a marker, following GitHub; one that differs SHALL be saved in full, as the box's; one GitHub no longer has and that isn't changed is left out. It SHALL say so, log the names, and never change `github-filters.json`. It SHALL refuse a list with any filter it can't use (a name that isn't 1 to 30 letters, digits, spaces, `-` or `'`, or is repeated, or `black`; a box's own filter with a GitHub filter's name; a GitHub filter with a name other than its GitHub one; no "any of" tags; a bad tag; no days and times; a bad day or time), naming the filter and the problem and saving nothing.
+Asked by anyone on the home network, with no PIN, the website SHALL replace the box's filters with the list it is given, in order: its own filters and GitHub filters (each given with `github`, its GitHub name). A GitHub filter the same as GitHub's SHALL be saved as a marker, following GitHub; one that differs SHALL be saved in full, as the box's; one GitHub no longer has and that isn't changed is left out. It SHALL say so, log the names, and never change `github-filters.json`. It SHALL refuse a list with any filter it can't use (a name that isn't 1 to 30 letters, digits, spaces, `-` or `'`, or is repeated, or `black`; a box's own filter with a GitHub filter's name; a GitHub filter with a name other than its GitHub one; no "any of" tags; a bad tag; a bad day or time), naming the filter and the problem and saving nothing.
 
 #### Scenario: the website saves the filters with no PIN
 - **GIVEN** the website running
@@ -207,7 +192,7 @@ Asked by anyone on the home network, with no PIN, the website SHALL replace the 
   - GitHub's Halloween kid called `Kid`;
   - one called `Kid (old)`;
   - one with no "any of" tags;
-  - one with no days and times;
+  - one with an entry that has no days;
   - one with the tag `Fav Orites`;
   - one whose entry runs from `13-01`;
   - one whose times run from `25:00`
@@ -244,3 +229,23 @@ A box SHALL keep the names of the GitHub filters turned off on it in `github-fil
 - **WHEN** the box checks Monday Dec 7 at 8 PM, and again at 9 PM
 - **THEN** Christmas plays
 - **AND** the warning is logged once
+
+### Requirement: A filter can have no days and times
+A filter MAY have no schedule entries. Such a filter SHALL be kept by the box and saved by the website, SHALL never be scheduled, and SHALL play when picked under Play. Each entry a filter does have SHALL still need days, as now. The website SHALL no longer drop custom filters without days and times when it starts. The page SHALL describe such a filter as `Only when picked under Play.` after what it shows.
+
+#### Scenario: a filter without days and times plays only when picked
+- **GIVEN** `filters.json` holding Favorites (any of `favorites`, no schedule), then Weather (the website `https://example.com/weather`, no schedule)
+- **WHEN** the box reads the filters
+- **THEN** both are usable, and nothing is logged as an error
+- **AND** neither is scheduled at any hour of Dec 7, 2026, and the screen is black then
+- **AND** Favorites, picked under Play, plays its items
+
+#### Scenario: the website saves a filter without days and times
+- **GIVEN** the website running
+- **WHEN** it is asked to save Party (any of `halloween`, no schedule), then started again
+- **THEN** `filters.json` holds Party with no schedule, both times
+- **AND** nothing is logged about dropping it
+
+#### Scenario: the page describes a filter without days and times
+- **WHEN** someone opens the page
+- **THEN** a filter with no days and times reads `Any of favorites. Only when picked under Play.`

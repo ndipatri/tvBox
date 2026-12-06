@@ -9,4 +9,4 @@
 
 ## Workflow follow-up
 
-- [ ] 3.1 Archive `website-filters` in this PR; update both boxes; save a website filter with no days on one and play it
+- [x] 3.1 Archive `website-filters` in this PR; update both boxes; save a website filter with no days on one and play it (done: CNN on tvbox, no days, played under Play)
