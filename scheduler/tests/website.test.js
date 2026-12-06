@@ -417,6 +417,42 @@ test("the website refuses a tilt setting it doesn't understand", async () => {
   assert.ok(!((ROOT + '/tilt.json') in s.files));
 });
 
+// ---- GitHub filters turned off on a box ----
+
+test('the website turns a GitHub filter off and on', async () => {
+  const logs = [];
+  const s = site({}, { log: (m) => logs.push(m) });
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.off, [], 'none off as shipped');
+  const r = await s.call('POST', '/api/github-filters', { name: 'Christmas', on: false });
+  assert.equal(r.status, 200, r.body);
+  assert.equal(r.json.message, "Christmas won't play on its schedule on this box. It still plays when picked under Play.");
+  assert.ok(logs.includes('GitHub filter Christmas: off on this box (from the website).'), logs.join('\n'));
+  assert.deepEqual(JSON.parse(s.files[ROOT + '/github-filters-off.json']), { off: ['Christmas'] });
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.off, ['Christmas']);
+  const on = await s.call('POST', '/api/github-filters', { name: 'Christmas', on: true });
+  assert.equal(on.json.message, 'Christmas plays on its schedule again.');
+  assert.ok(logs.includes('GitHub filter Christmas: on (from the website).'), logs.join('\n'));
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.off, []);
+});
+
+test("the website refuses to turn off a filter that isn't from GitHub", async () => {
+  const s = site({}, { filters: [{ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] }], github: JSON.parse(STARTING).filters });
+  for (const body of [{ name: 'Party', on: false }, { name: 'Easter', on: false }, { on: false }, { name: 'Christmas', on: 'no' }]) {
+    const r = await s.call('POST', '/api/github-filters', body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
+  assert.ok(!((ROOT + '/github-filters-off.json') in s.files));
+});
+
+test('the page offers turning GitHub filters off', async () => {
+  const page = (await site().call('GET', '/advanced')).body;
+  assert.ok(page.includes('<input type="checkbox" class="plays"> Plays on its schedule on this box'), 'a switch on each GitHub filter');
+  assert.ok(page.includes('plays.checked = !(off || []).includes(f.name);'), 'ticked unless turned off');
+  assert.ok(page.includes("post('/api/github-filters', { name: f.name, on: plays.checked }, true)"), 'changing it saves it');
+  assert.ok(page.includes('drawGithubFilters(d.github, d.off);'), 'filled from /api/filters');
+  assertScriptCompiles(page);
+});
+
 test('the page offers the tilt switch', async () => {
   const page = (await site().call('GET', '/advanced')).body;
   const body = page.slice(page.indexOf('<main>'));

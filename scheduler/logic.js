@@ -52,6 +52,9 @@ function createScheduler(io) {
   const TAGS_PATH = videoRoot + '/tags.json';
   // The GitHub filters, copied by sync from the repo's playlists/filters.json.
   const GITHUB_FILTERS_PATH = videoRoot + '/github-filters.json';
+  // The GitHub filters turned off on this box, set on the website: { "off": ["Christmas"] }.
+  // They don't play on their schedule here, but can still be picked under Play.
+  const GITHUB_OFF_PATH = videoRoot + '/github-filters-off.json';
   // Which way the TV faces, set on the website: { "orientation": "landscape" }.
   const SCREEN_PATH = videoRoot + '/screen.json';
   const ORIENTATIONS = ['portrait', 'landscape'];
@@ -272,7 +275,8 @@ function createScheduler(io) {
   function readFilters() {
     const customText = readText(FILTERS_PATH);
     const githubText = readText(GITHUB_FILTERS_PATH);
-    const key = JSON.stringify([customText, githubText]);
+    const off = readGithubOff();
+    const key = JSON.stringify([customText, githubText, off]);
     if (key === filtersCache.key) return filtersCache.filters;
     let clean = true;
     // One file's usable filters (what's wrong is logged, and makes it not clean).
@@ -292,7 +296,7 @@ function createScheduler(io) {
       if (checked.errors.length) clean = false;
       return checked.filters;
     };
-    const github = parse(githubText, GITHUB_FILTERS_PATH, 'GitHub filter').map((f) => Object.assign(f, { source: 'github' }));
+    const github = parse(githubText, GITHUB_FILTERS_PATH, 'GitHub filter').map((f) => Object.assign(f, { source: 'github', off: off.includes(f.name) }));
     const githubNames = new Map(github.map((f) => [f.name.toLowerCase(), f.name]));
     const custom = [];
     parse(customText, FILTERS_PATH, 'filter').forEach((f) => {
@@ -314,6 +318,19 @@ function createScheduler(io) {
     return filters;
   }
 
+  // The names of the GitHub filters turned off on this box; none when
+  // nothing is saved, or when what is saved can't be read (logged once).
+  function readGithubOff() {
+    const text = readText(GITHUB_OFF_PATH);
+    if (text === null) return [];
+    try {
+      const saved = JSON.parse(text);
+      if (saved && Array.isArray(saved.off) && saved.off.every((n) => typeof n === 'string')) return saved.off;
+    } catch (e) { /* below */ }
+    logOnce('github-off', "WARNING: Couldn't read " + GITHUB_OFF_PATH + ': every GitHub filter plays on its schedule.');
+    return [];
+  }
+
   // The position (1-based) of the filter called `name` in a filters file.
   function rawIndex(text, name) {
     try {
@@ -333,7 +350,7 @@ function createScheduler(io) {
         return [];
       }
     };
-    return { custom: raw(FILTERS_PATH), github: raw(GITHUB_FILTERS_PATH) };
+    return { custom: raw(FILTERS_PATH), github: raw(GITHUB_FILTERS_PATH), off: readGithubOff() };
   }
 
   function findFilter(filters, name) {
@@ -364,7 +381,7 @@ function createScheduler(io) {
 
   // The first filter, in list order, with an entry covering `date`, or null.
   function scheduledFilter(filters, date) {
-    return filters.find((f) => f.entries.some((e) => entryCovers(e, date))) || null;
+    return filters.find((f) => !f.off && f.entries.some((e) => entryCovers(e, date))) || null;
   }
 
   function entryCovers(entry, date) {
@@ -419,7 +436,7 @@ function createScheduler(io) {
   function nextScheduleChange(filters, from, days = 1) {
     const current = scheduledName(filters, from);
     const marks = new Set([0]);
-    for (const f of filters) for (const e of f.entries) for (const w of e.times) { marks.add(w.start % 1440); marks.add(w.stop % 1440); }
+    for (const f of filters.filter((x) => !x.off)) for (const e of f.entries) for (const w of e.times) { marks.add(w.start % 1440); marks.add(w.stop % 1440); }
     const minutes = Array.from(marks).sort((a, b) => a - b);
     const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
     const end = from.getTime() + days * 24 * 60 * 60 * 1000;
@@ -989,10 +1006,10 @@ function createScheduler(io) {
   }
 
   return {
-    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
+    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
     readScreen, addressCodeOn, addressCodeOnDark, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
-    isFilterName, checkFilters, readFilters, readRawFilters, findFilter, filterItems,
+    isFilterName, checkFilters, readFilters, readRawFilters, readGithubOff, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };

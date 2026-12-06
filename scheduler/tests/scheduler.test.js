@@ -523,6 +523,43 @@ test("an override for a custom filter that clashes with GitHub isn't ended", () 
   assert.ok(box.T.OVERRIDE_PATH in box.files, 'kept while the filters have a mistake in them');
 });
 
+// ---- GitHub filters turned off on a box ----
+
+const weekendsAndChristmasWeek = { name: 'Christmas no village', anyOf: ['christmas'], except: ['christmas-village'], schedule: [
+  { from: '12-01', to: '12-31', weekdays: ['fri', 'sat', 'sun'], times: [{ start: '17:00', stop: '23:00' }] },
+  { from: '12-20', to: '12-26', times: [{ start: '17:00', stop: '23:00' }] },
+] };
+
+test("a GitHub filter turned off on a box doesn't play on its schedule", () => {
+  const box = startingBox({ filters: [weekendsAndChristmasWeek] });
+  assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas', 'Monday night, before');
+  box.files[box.T.GITHUB_OFF_PATH] = JSON.stringify({ off: ['Christmas'] });
+  const filters = box.T.readFilters();
+  assert.deepEqual(filters.filter((f) => f.off).map((f) => f.name), ['Christmas']);
+  const r = show(box.T, at(12, 7, 20));
+  assert.equal(r.filter, null, 'Monday night');
+  assert.ok(r.status.startsWith('black (nothing scheduled'), r.status);
+  assert.equal(show(box.T, at(12, 11, 20)).filter, 'Christmas no village', 'Friday night');
+  assert.equal(show(box.T, at(12, 22, 20)).filter, 'Christmas no village', 'Tuesday of Christmas week');
+  assert.equal(show(box.T, at(12, 11, 16)).status, 'black (nothing scheduled until 5:00 PM)');
+});
+
+test('a GitHub filter turned off still plays when picked under Play', () => {
+  const box = startingBox({ files: { 'github-filters.json': STARTING, 'github-filters-off.json': JSON.stringify({ off: ['Christmas'] }) } });
+  box.files[box.T.OVERRIDE_PATH] = JSON.stringify({ tags: [], filters: ['Christmas'], setAt: +at(12, 7, 19), expires: null, untilCleared: true });
+  const r = show(box.T, at(12, 7, 20));
+  assert.equal(r.filter, 'Christmas');
+  assert.equal(r.status, 'Christmas (override until cleared)');
+});
+
+test('an unreadable list of turned-off GitHub filters turns none off', () => {
+  const box = startingBox({ files: { 'github-filters.json': STARTING, 'github-filters-off.json': 'not json' } });
+  assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas');
+  show(box.T, at(12, 7, 21));
+  const msg = "WARNING: Couldn't read " + ROOT + '/github-filters-off.json: every GitHub filter plays on its schedule.';
+  assert.equal(box.logs.filter((l) => l === msg).length, 1, box.logs.join('\n'));
+});
+
 test('a filter without days and times is refused and skipped', async () => {
   const late = { name: 'Late', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', weekdays: ['fri'], times: [{ start: '22:00', stop: '01:00' }] }] };
   const { T: t, logs } = load({ filters: [{ name: 'Favorites', anyOf: ['favorites'] }, late] });
