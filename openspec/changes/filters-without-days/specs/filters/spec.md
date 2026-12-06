@@ -42,7 +42,7 @@ Asked by anyone on the home network, with no PIN, the website SHALL replace the 
   - GitHub's Halloween kid called `Kid`;
   - one called `Kid (old)`;
   - one with no "any of" tags;
-  - one with no days and times;
+  - one with an entry that has no days;
   - one with the tag `Fav Orites`;
   - one whose entry runs from `13-01`;
   - one whose times run from `25:00`
