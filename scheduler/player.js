@@ -186,7 +186,7 @@ function createPlayer(options) {
   // ---------- Website filters ----------
 
   // A website filter shows a picture of its page (options.webshot(url,
-  // width, height) -> promise of the picture's path), taken at the TV's size
+  // width, height, signal) -> promise of the picture's path; signal stops it), taken at the TV's size
   // and held on screen, taken again every refreshMinutes, and as soon as
   // Chromium is free when the TV is turned or the address changes. One
   // Chromium runs at a time, in the background (up to a minute), and its
@@ -206,6 +206,7 @@ function createPlayer(options) {
     if (!page) return;
     playlist.page = null;
     page.dropped = true;
+    if (page.stop) page.stop.abort(); // Chromium needn't finish
     if (page.file) removeFile(page.file);
     if (page.done && page.done.file) removeFile(page.done.file);
   }
@@ -227,11 +228,16 @@ function createPlayer(options) {
     }
     if (page.failing) log('Loaded ' + url + ' for ' + playlist.name + ' again.');
     page.failing = false;
-    await mpv.command('loadfile', file, 'append-play', -1, 'image-display-duration=inf');
-    let entries = (await mpv.getProperty('playlist')) || [];
-    while (entries.length > 1) {
-      await mpv.command('playlist-remove', 0);
-      entries = (await mpv.getProperty('playlist')) || [];
+    try {
+      await mpv.command('loadfile', file, 'append-play', -1, 'image-display-duration=inf');
+      let entries = (await mpv.getProperty('playlist')) || [];
+      while (entries.length > 1) {
+        await mpv.command('playlist-remove', 0);
+        entries = (await mpv.getProperty('playlist')) || [];
+      }
+    } catch (e) {
+      removeFile(file); // not up: the next refresh tries again
+      throw e;
     }
     if (page.file) removeFile(page.file);
     if (page.url !== url) log(playlist.name + ': showing ' + url);
@@ -246,8 +252,10 @@ function createPlayer(options) {
     page.tried = { url: site.url, shape };
     page.nextAt = at + site.refreshMinutes * 60 * 1000;
     const [width, height] = PAGE_SIZE[shape] || PAGE_SIZE.portrait;
+    page.stop = new AbortController();
     const finish = (result) => {
       pageLoading = false;
+      page.stop = null;
       if (page.dropped) {
         if (result.file) removeFile(result.file);
         return;
@@ -255,7 +263,7 @@ function createPlayer(options) {
       page.done = Object.assign(result, { url: site.url, shape });
     };
     Promise.resolve()
-      .then(() => options.webshot(site.url, width, height))
+      .then(() => options.webshot(site.url, width, height, page.stop.signal))
       .then((file) => finish({ file }), (e) => finish({ error: e.message }));
   }
 
@@ -496,7 +504,7 @@ async function main() {
   const { readMediaSize } = require('./media_size.js');
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
-  const { takePicture } = require('./webshot.js');
+  const { takePicture, clearLeftovers } = require('./webshot.js');
   const box = config.box;
   const io = realIo();
   const videoRoot = box.videoRoot || path.join(os.homedir(), 'video-scheduler');
@@ -506,6 +514,7 @@ async function main() {
   watchMpv(child, { log: io.log, exit: (code) => process.exit(code) });
   const mpv = await connect(box.mpvSocket);
 
+  clearLeftovers(); // Chromium profiles from a run cut short by a restart
   const player = createPlayer(Object.assign({}, io, {
     config,
     videoRoot,
@@ -516,7 +525,7 @@ async function main() {
     readTilt: readTiltSwitch,
     readAddress: () => boxAddress(),
     makeAddressCode,
-    webshot: (url, width, height) => takePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web' }),
+    webshot: (url, width, height, signal) => takePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal }),
   }));
   io.log('Started. Videos: ' + videoRoot);
   const filters = player.logic.readFilters();

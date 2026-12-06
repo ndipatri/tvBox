@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { takePicture, run } = require('../webshot.js');
+const { takePicture, run, clearLeftovers } = require('../webshot.js');
 
 let passed = 0;
 const tests = [];
@@ -64,9 +64,23 @@ test('a Chromium run over its time is killed with what it started', async () => 
   const started = Date.now();
   await assert.rejects(run(process.execPath, ['-e', forever], { timeout: 500 }), /it took over 0.5 seconds/);
   assert.ok(Date.now() - started < 5000);
+  // Told to stop: killed at once.
+  const stop = new AbortController();
+  const stopping = run(process.execPath, ['-e', forever], { timeout: 60000, signal: stop.signal });
+  stop.abort();
+  await assert.rejects(stopping, /it was stopped/);
   // Why a run failed, from its errors, not Chromium's other log lines.
   const failing = 'console.error("[123:456:INFO:x.cc(1)] noise"); console.error("[123:456:ERROR:y.cc(2)] no such page"); process.exit(1)';
   await assert.rejects(run(process.execPath, ['-e', failing], { timeout: 5000 }), /ERROR:y.cc\(2\)\] no such page/);
+});
+
+test("profiles left by a run cut short are cleared when the box starts", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'webshot-test-'));
+  fs.mkdirSync(path.join(tmp, 'tvbox-chromium-abc', 'Default'), { recursive: true });
+  fs.mkdirSync(path.join(tmp, 'something-else'));
+  clearLeftovers(tmp);
+  assert.deepEqual(fs.readdirSync(tmp), ['something-else']);
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 (async () => {

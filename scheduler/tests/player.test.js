@@ -1044,12 +1044,14 @@ test('a website filter that stops playing takes its picture down', async () => {
 
 test('a picture that arrives after its filter stopped is deleted', async () => {
   let finish;
-  // A Chromium that finishes when told.
-  const slow = box({}, { webshot: () => new Promise((resolve) => { finish = resolve; }) });
+  let stopSignal;
+  // A Chromium that finishes when told (even if told to stop, as a late one would).
+  const slow = box({}, { webshot: (url, w, h, signal) => { stopSignal = signal; return new Promise((resolve) => { finish = resolve; }); } });
   slow.files[ROOT + '/filters.json'] = webBox().files[ROOT + '/filters.json'];
   await slow.tick(); // Chromium starts
   slow.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, setAt: +slow.now, expires: null, untilCleared: true });
   await slow.tick(); // black chosen meanwhile
+  assert.ok(stopSignal && stopSignal.aborted, 'Chromium is told to stop');
   slow.files['/run/tvbox/web/late.png'] = 'png';
   finish('/run/tvbox/web/late.png');
   await slow.tick();
