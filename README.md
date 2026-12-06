@@ -238,7 +238,7 @@ Under **Photos and videos** on the page are the photos and videos you've added f
 
 Under **Filters** are two lists. A filter puts tags on a schedule: it plays everything with **any of** its tags, leaving out anything with one of its **except** tags, on its days and times. Every filter needs days and times; to play tags whenever you like, pick them under Play instead.
 
-- **From GitHub:** the filters every box shares (the ones in the table above). They're shown with their days and times but can't be changed on the website: they're changed in GitHub, and every box picks the change up within the hour.
+- **From GitHub:** the filters every box shares (the ones in the table above). They're shown with their days and times but can't be changed on the website: they're changed in GitHub, and every box picks the change up within the hour. You can turn one off on this box by unticking **Plays on its schedule on this box** under it: it then doesn't play on its schedule here (other boxes aren't affected), but you can still pick it under Play. That's how a box with its own Christmas filter stays dark on the nights its filter leaves out, instead of the shared Christmas taking over.
 - **Yours:** filters you make on this box. They come first among the Play buttons, and where their times overlap a GitHub filter's, yours wins, which is handy for a special evening. They can't have the same name as a GitHub filter.
 
 For your own filters:

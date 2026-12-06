@@ -438,6 +438,13 @@ sudo -u pi -H /home/pi/video-scheduler/sync >> "$LOG" 2>&1
 check "a second sync while one runs is skipped" logged "Skipped: another sync is already running."
 kill $holder 2>/dev/null; pkill -u pi -x sleep 2>/dev/null
 
+echo "== A GitHub filter turned off on this box"
+echo "   $(post /api/github-filters '{"name":"Christmas","on":false}')"
+check "turning Christmas off on the box saves it and logs it" bash -c "
+  grep -q Christmas $VIDEOS/github-filters-off.json && logged 'GitHub filter Christmas: off on this box (from the website).'"
+check "the website lists Christmas as off" bash -c "curl -fsS $SITE/api/filters | grep -qF '\"off\":[\"Christmas\"]'"
+echo "   $(post /api/github-filters '{"name":"Christmas","on":true}')"
+check "turning it back on is logged" logged 'GitHub filter Christmas: on (from the website).'
 echo "== mpv stops"
 pkill -x mpv
 check "the player exits with code 1, so systemd would restart it" bash -c "

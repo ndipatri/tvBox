@@ -607,6 +607,22 @@ function createWebsite(options) {
       : "The box doesn't read a tilt switch. Tap Portrait or Landscape when you turn the TV.");
   }
 
+  // POST /api/github-filters { name, on }: turns a GitHub filter off on this
+  // box (it doesn't play on its schedule here) or back on. No PIN.
+  function switchGithubFilter(body) {
+    const name = body && body.name;
+    const on = body && body.on;
+    if (on !== true && on !== false) return fail('Say true or false.');
+    const github = logic.readFilters().filter((f) => f.source === 'github').map((f) => f.name);
+    if (typeof name !== 'string' || !github.includes(name)) return fail('There is no GitHub filter called ' + String(name) + '.');
+    const off = logic.readGithubOff().filter((n) => n !== name && github.includes(n));
+    if (!on) off.push(name);
+    writeText(logic.GITHUB_OFF_PATH, JSON.stringify({ off }) + '\n');
+    log('GitHub filter ' + name + ': ' + (on ? 'on' : 'off on this box') + ' (from the website).');
+    return ok(on ? name + ' plays on its schedule again.'
+      : name + " won't play on its schedule on this box. It still plays when picked under Play.");
+  }
+
   // GET /api/address-code: whether the TV shows the address code, and the
   // address. POST { show }: switches it, with no PIN, like the TV buttons.
   function addressCode() {
@@ -667,6 +683,11 @@ function createWebsite(options) {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       return flipPicture(parsed);
+    }
+    if (route === 'POST /api/github-filters') {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
+      return switchGithubFilter(parsed);
     }
     if (route === 'POST /api/tilt') {
       let parsed;
@@ -959,7 +980,7 @@ const PAGE = `<!DOCTYPE html>
     <button class="primary" id="filter-save">Save filters</button>
     <div id="filter-note" class="note" role="status" aria-live="polite"></div>
     <div class="group">From GitHub</div>
-    <div class="hint">The same on every box, and changed there: they come with the videos, within the hour.</div>
+    <div class="hint">The same on every box, and changed there: they come with the videos, within the hour. Untick one to keep it from playing on its schedule on this box; it still plays when picked under Play.</div>
     <div id="githubfilters">Loading…</div>
   </div>
 
@@ -1498,16 +1519,25 @@ const PAGE = `<!DOCTYPE html>
     ed.scrollIntoView({ block: 'nearest' });
   }
 
-  // The GitHub filters, shown as they are: they're changed in GitHub.
-  function drawGithubFilters(list) {
+  // The GitHub filters, shown as they are: they're changed in GitHub. Each
+  // can be turned off on this box.
+  function drawGithubFilters(list, off) {
     const box = $('githubfilters');
     box.textContent = list.length ? '' : 'None.';
     for (const f of list) {
       const row = document.createElement('div');
       row.className = 'filterrow';
-      row.innerHTML = '<div class="top"><span class="name"></span></div><div class="what"></div>';
+      row.innerHTML = '<div class="top"><span class="name"></span></div><div class="what"></div>' +
+        '<label class="switch"><input type="checkbox" class="plays"> Plays on its schedule on this box</label>';
       row.querySelector('.name').textContent = f.name;
       row.querySelector('.what').textContent = describe(f);
+      const plays = row.querySelector('.plays');
+      plays.checked = !(off || []).includes(f.name);
+      plays.onchange = async () => {
+        const r = await post('/api/github-filters', { name: f.name, on: plays.checked }, true);
+        noteFilters(r.ok ? '✓ ' + r.message : r.error, !r.ok);
+        loadFilters(); load();
+      };
       box.appendChild(row);
     }
   }
@@ -1517,7 +1547,7 @@ const PAGE = `<!DOCTYPE html>
       const d = await (await fetch('/api/filters')).json();
       filters = d.custom;
       drawFilters();
-      drawGithubFilters(d.github);
+      drawGithubFilters(d.github, d.off);
     } catch (e) { /* the status line already says the box can't be reached */ }
   }
 
