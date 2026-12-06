@@ -14,4 +14,4 @@
 
 ## Workflow follow-up
 
-- [ ] 4.1 Update both boxes and check their Filters lists are as before
+- [x] 4.1 Update both boxes and check their Filters lists are as before

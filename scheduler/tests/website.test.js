@@ -754,7 +754,8 @@ test('the website page offers editing filters with no PIN', async () => {
   for (const text of ['<h2>Filters</h2>', 'id="filterlist"', "fetch('/api/filters')", "'/api/filters'",
     'id="filter-note"', 'New filter', 'Save filters', 'moveFilter(', '↑', '↓', 'Edit', 'Delete', 'Any of', 'Except', 'Times',
     "'From GitHub, changed on this box'", "'From GitHub'", "Use GitHub's version", 'githubVersion(filters, githubFilters, i)',
-    "if (f.github === undefined) {", ".readOnly = f.github !== undefined", 'filters = d.filters;']) {
+    "if (f.github === undefined) {", ".readOnly = f.github !== undefined", 'filters = d.filters;',
+    "const done = button('Done editing', keepEdit);", "done.className = 'primary';", "button('Cancel',"]) {
     assert.ok(page.includes(text), 'page has ' + text);
   }
   assert.ok(!page.includes('id="githubfilters"'), 'no separate GitHub list');
@@ -769,6 +770,20 @@ test("the page puts a GitHub filter back to GitHub's version", async () => {
   const mine = Object.assign({}, theirs, { github: 'Christmas', edited: true, schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
   const out = JSON.parse(JSON.stringify(githubVersion([party, mine], [theirs], 1)));
   assert.deepEqual(out, [party, Object.assign({}, theirs, { github: 'Christmas', edited: false })]);
+});
+
+test('the page saves a filter still open in the editor', async () => {
+  const applyEdit = await pageFunction('applyEdit');
+  const party = { name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
+  const theirs = { name: 'Christmas', anyOf: ['christmas'], except: [], schedule: [{ from: '12-01', to: '12-31' }], github: 'Christmas', edited: false };
+  const next = { name: 'Christmas', anyOf: ['christmas', 'upload'], except: [], schedule: theirs.schedule };
+  const out = JSON.parse(JSON.stringify(applyEdit([party, theirs], 1, next, theirs)));
+  assert.deepEqual(out, [party, Object.assign({}, next, { github: 'Christmas', edited: true })]);
+  const added = JSON.parse(JSON.stringify(applyEdit([party], -1, next, null)));
+  assert.deepEqual(added, [party, next], 'a new filter goes at the end');
+  const page = (await site().call('GET', '/advanced')).body;
+  const save = page.slice(page.indexOf("$('filter-save').onclick"), page.indexOf("$('black').onclick"));
+  assert.ok(/if \(!\$\('filter-editor'\)\.hidden\) keepEdit\(\);[\s\S]*JSON\.stringify\(\{ filters \}\)/.test(save), 'Save keeps an open edit before sending: ' + save);
 });
 
 test('the page moves a filter up and down', async () => {
