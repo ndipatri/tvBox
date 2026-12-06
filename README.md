@@ -247,6 +247,7 @@ Some filters are **From GitHub**: the ones every box shares (in the table above)
   - times look like `17:00-23:00`; leave times empty for all day.
 - **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
 - **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
+- **Shows** picks what a filter puts on the TV: **Tags** (the items with its tags) or **A website**. For a website, type its address (starting `http://` or `https://`) and how often to load it again, **Refresh every N minutes** (every minute if left empty). The TV shows a picture of the page, sized for the TV and loaded again on that refresh, and when the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the weather, a clock or a dashboard. A page that can't be loaded leaves the last picture up (or black). A website filter plays on its own under **Play**: picking it unpicks everything else.
 - **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why.
 
 Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
@@ -377,6 +378,7 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | A video of yours stutters on the TV | Share or save it at 1080p (not 4K) and add it again |
 | Your photos show black | Nothing has been added yet, or everything was removed: add some on the page |
 | Favorites shows black, or won't start | Nothing is starred yet: star something under **Photos and videos** |
+| A website filter shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
 | A filter won't start: `Nothing in … yet` | Nothing has its tags yet: add the tag to something under **Photos and videos**, or edit the filter |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.

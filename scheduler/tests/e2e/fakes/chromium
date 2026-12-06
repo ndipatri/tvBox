@@ -1,0 +1,6 @@
+#!/bin/bash
+# Wraps the real Chromium: the test container lacks the kernel namespaces
+# Chromium's sandbox needs, so here (only here) it runs without it. On the
+# box Chromium keeps its sandbox. Records each call.
+echo "chromium $*" 2>/dev/null >> /tmp/e2e/calls
+exec /usr/bin/chromium --no-sandbox "$@"

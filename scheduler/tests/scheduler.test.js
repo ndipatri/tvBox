@@ -619,6 +619,48 @@ test('a filter without days and times is refused and skipped', async () => {
   assert.equal(JSON.parse(r.body).error, 'Party: a filter needs days and times; to play tags any time, pick them under Play.');
 });
 
+// ---- website filters ----
+
+const weather = (extra = {}) => Object.assign({ name: 'Weather', website: { url: 'https://example.com/weather', refreshMinutes: 5 },
+  schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] }, extra);
+
+test('a website filter is usable', () => {
+  const { T: t, logs } = load({ filters: [weather()] });
+  const f = t.readFilters();
+  assert.deepEqual(f.map((x) => x.name), ['Weather']);
+  assert.deepEqual(f[0].website, { url: 'https://example.com/weather', refreshMinutes: 5 });
+  assert.equal(scheduled(t, f, at(12, 7, 8)), 'Weather');
+  assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
+});
+
+test('a filter with both tags and a website is skipped', () => {
+  const both = weather({ name: 'Both', anyOf: ['christmas'], website: { url: 'https://example.com' } });
+  const { T: t, logs } = load({ filters: [both, party] });
+  t.readFilters();
+  assert.deepEqual(t.readFilters().map((x) => x.name), ['Party']);
+  const msg = 'ERROR: Ignoring filter 1 (Both): a filter shows tags or a website, not both.';
+  assert.equal(logs.filter((l) => l === msg).length, 1, logs.join('\n'));
+});
+
+test('a website filter with a bad address or refresh is skipped', () => {
+  const bad = [
+    [{ url: 'ftp://example.com' }, 'a website address starts with http:// or https://, not "ftp://example.com"'],
+    [{ url: 'example.com' }, 'a website address starts with http:// or https://, not "example.com"'],
+    [{ url: 'https://example.com/' + 'x'.repeat(2001 - 20) }, 'a website address is at most 2000 characters'],
+    [{ url: 'https://example.com', refreshMinutes: 0 }, 'a refresh is a whole number of minutes from 1 to 1440'],
+    [{ url: 'https://example.com', refreshMinutes: 1.5 }, 'a refresh is a whole number of minutes from 1 to 1440'],
+  ];
+  assert.equal(bad[2][0].url.length, 2001);
+  for (const [website, error] of bad) {
+    const { T: t, logs } = load({ filters: [weather({ website })] });
+    assert.deepEqual(t.readFilters(), [], JSON.stringify(website));
+    const msg = 'ERROR: Ignoring filter 1 (Weather): ' + error + '.';
+    assert.ok(logs.includes(msg), logs.join('\n'));
+  }
+  const { T: t } = load({ filters: [weather({ website: { url: 'http://example.com/w' } })] });
+  assert.deepEqual(t.readFilters()[0].website, { url: 'http://example.com/w', refreshMinutes: 1 });
+});
+
 (async () => {
   for (const [name, f] of tests) {
     try { await f(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + e.message); process.exitCode = 1; }

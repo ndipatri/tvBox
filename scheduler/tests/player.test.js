@@ -36,6 +36,7 @@ function box(dirs = {}, extra = {}) {
     readTilt: extra.readTilt,
     readAddress: extra.readAddress,
     makeAddressCode: extra.makeAddressCode,
+    webshot: extra.webshot,
     videoRoot: ROOT,
     mpv,
     now: () => b.now,
@@ -922,6 +923,117 @@ test("no picture of the TV when mpv can't take one", async () => {
     b.logs.some((l) => l.startsWith("WARNING: Couldn't take a picture of the TV: ") && l.includes('error running command')), b.logs.join('\n'));
   b.mpv.screenshotError = null; // saved nothing
   assert.equal(await b.player.snapshot(), null);
+});
+
+// ---- Website filters ----
+
+// A box with the website filter Weather on all day, and a fake Chromium:
+// b.shots lists what it was asked for; b.pageFails makes the next loads fail.
+function webBox(refreshMinutes = 5) {
+  let n = 0;
+  const shots = [];
+  const extra = {
+    webshot: async (url, width, height) => {
+      shots.push([url, width, height]);
+      if (b.pageFails) throw new Error('net::ERR_NAME_NOT_RESOLVED');
+      const file = '/run/tvbox/web/page-' + (++n) + '.png';
+      b.files[file] = 'png';
+      return file;
+    },
+  };
+  const b = box({}, extra);
+  b.shots = shots;
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
+    website: { url: 'https://example.com/weather', refreshMinutes }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.screen = () => b.mpv.entries.map((e) => [e.filename, e.options]);
+  return b;
+}
+const HELD = 'image-display-duration=inf';
+
+test('a website filter shows its page', async () => {
+  const b = webBox();
+  await b.tick();
+  await b.tick(); // the picture is put up once taken
+  assert.deepEqual(b.shots, [['https://example.com/weather', 1080, 1920]]);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]]);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  assert.ok(b.logs.includes('Weather: showing https://example.com/weather'), b.logs.join('\n'));
+  for (let i = 0; i < 3; i++) await b.tick();
+  assert.equal(b.shots.length, 1, 'not loaded again before its refresh');
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'held, not reloaded');
+  assert.ok(!b.logs.some((l) => /ERROR|WARNING/.test(l)), b.logs.join('\n'));
+});
+
+test('the page is loaded again on its refresh', async () => {
+  const b = webBox(5);
+  await b.tick();
+  await b.tick();
+  b.now = new Date(+b.now + 4 * 60 * 1000 + 59 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 1, 'no new picture before 5 minutes');
+  b.now = new Date(+b.now + 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 2);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]]);
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files), 'the old picture is deleted');
+  assert.equal(b.logs.filter((l) => l === 'Weather: showing https://example.com/weather').length, 1, b.logs.join('\n'));
+});
+
+test('turning the TV loads the page at its new shape', async () => {
+  const b = webBox(60);
+  await b.tick();
+  await b.tick();
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.shots.map((s) => s.slice(1)), [[1080, 1920], [1920, 1080]]);
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]]);
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files));
+});
+
+test('a page that stops loading keeps its last picture', async () => {
+  const b = webBox(1);
+  await b.tick();
+  await b.tick();
+  b.pageFails = true;
+  for (let i = 0; i < 2; i++) {
+    b.now = new Date(+b.now + 60 * 1000);
+    await b.tick();
+    await b.tick();
+    assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'the first picture stays');
+  }
+  assert.equal(b.shots.length, 3);
+  const warning = "WARNING: Couldn't load https://example.com/weather for Weather: net::ERR_NAME_NOT_RESOLVED";
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+  b.pageFails = false;
+  b.now = new Date(+b.now + 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]], 'the new picture replaces the old');
+  assert.equal(b.shots.length, 4);
+  assert.ok(b.logs.includes('Loaded https://example.com/weather for Weather again.'), b.logs.join('\n'));
+});
+
+test('a page that never loads leaves the screen black', async () => {
+  const b = webBox(1);
+  b.pageFails = true;
+  for (let i = 0; i < 4; i++) await b.tick();
+  assert.equal(b.mpv.playing(), null);
+  assert.deepEqual(b.screen(), []);
+  const warning = "WARNING: Couldn't load https://example.com/weather for Weather: net::ERR_NAME_NOT_RESOLVED";
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+});
+
+test('a website filter that stops playing takes its picture down', async () => {
+  const b = webBox();
+  await b.tick();
+  await b.tick();
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, setAt: +b.now, expires: null, untilCleared: true });
+  await b.tick();
+  assert.equal(b.mpv.playing(), null);
+  assert.ok(!('/run/tvbox/web/page-1.png' in b.files), 'its picture is deleted');
 });
 
 (async () => {

@@ -187,11 +187,18 @@ function createScheduler(io) {
       return "a name is 1 to 30 letters, digits, spaces, - or '";
     }
     if (['black', 'off'].includes(f.name.toLowerCase())) return f.name + ' is kept for the Black button';
-    if (!Array.isArray(f.anyOf) || f.anyOf.length === 0) return 'it has no "any of" tags';
-    for (const list of [f.anyOf, f.except || []]) {
-      if (!Array.isArray(list)) return '"except" should be a list of tags';
-      const bad = list.find((t) => !isTagName(t));
-      if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
+    if (f.website !== undefined) {
+      // A website filter shows a page instead of tagged items.
+      if (f.anyOf !== undefined || f.except !== undefined) return 'a filter shows tags or a website, not both';
+      const error = websiteError(f.website);
+      if (error) return error;
+    } else {
+      if (!Array.isArray(f.anyOf) || f.anyOf.length === 0) return 'it has no "any of" tags';
+      for (const list of [f.anyOf, f.except || []]) {
+        if (!Array.isArray(list)) return '"except" should be a list of tags';
+        const bad = list.find((t) => !isTagName(t));
+        if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
+      }
     }
     if (f.schedule !== undefined && !Array.isArray(f.schedule)) return 'its schedule should be a list';
     if (!f.schedule || f.schedule.length === 0) {
@@ -201,6 +208,19 @@ function createScheduler(io) {
       const error = entryError(e);
       if (error) return 'schedule entry ' + (i + 1) + ': ' + error;
     }
+    return null;
+  }
+
+  // A website filter's page: { url, refreshMinutes } (1 when left out).
+  function websiteError(w) {
+    if (!w || typeof w !== 'object' || Array.isArray(w)) return 'its website should be { url, refreshMinutes }';
+    if (typeof w.url !== 'string' || !w.url) return 'it has no website address';
+    if (!/^https?:\/\/[^\s]+$/i.test(w.url)) {
+      return 'a website address starts with http:// or https://, not ' + JSON.stringify(w.url.slice(0, 100));
+    }
+    if (w.url.length > 2000) return 'a website address is at most 2000 characters';
+    const r = w.refreshMinutes;
+    if (r !== undefined && !(Number.isInteger(r) && r >= 1 && r <= 1440)) return 'a refresh is a whole number of minutes from 1 to 1440';
     return null;
   }
 
@@ -249,8 +269,9 @@ function createScheduler(io) {
   function compileFilter(f) {
     return {
       name: f.name,
-      anyOf: f.anyOf.slice(),
+      anyOf: (f.anyOf || []).slice(),
       except: (f.except || []).slice(),
+      website: f.website ? { url: f.website.url, refreshMinutes: f.website.refreshMinutes || 1 } : null,
       entries: (f.schedule || []).map((e) => ({
         fromDay: e.from ? parseDay(e.from, false) : null,
         toDay: e.to ? parseDay(e.to, false) : null,
@@ -276,8 +297,8 @@ function createScheduler(io) {
   // GitHub filter's name is left out. Reread when either file changes;
   // what's wrong is logged once per version of them.
   let filtersCache = { key: undefined, filters: [], clean: true };
-  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf === undefined;
-  const isGithubEdit = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf !== undefined;
+  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf === undefined && e.website === undefined;
+  const isGithubEdit = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && !isMarker(e);
   function readFilters() {
     const customText = readText(FILTERS_PATH);
     const githubText = readText(GITHUB_FILTERS_PATH);
@@ -892,6 +913,15 @@ function createScheduler(io) {
     return { known: true, items: list, none };
   }
 
+  // The page a playlist shows, when it is a website filter on its own:
+  // { url, refreshMinutes }, or null.
+  function websiteOf(playlist) {
+    const parts = playlist.name.split(' + ');
+    if (parts.length !== 1 || parts[0].startsWith('#')) return null;
+    const f = findFilter(readFilters(), parts[0]);
+    return f && f.website ? f.website : null;
+  }
+
   // Keeps mpv's queue topped up with the filter's items, in name order,
   // round and round. Re-reads the items each time, so added or removed ones
   // are picked up without a restart. Returns whether there is anything to
@@ -1056,7 +1086,7 @@ function createScheduler(io) {
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
-    createPlaylist, playlistItems, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
+    createPlaylist, playlistItems, websiteOf, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };
 }
 
