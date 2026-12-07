@@ -944,11 +944,11 @@ function webBox(refreshMinutes = 5) {
   const b = box({}, extra);
   b.shots = shots;
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
-    website: { url: 'https://example.com/weather', refreshMinutes }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+    websites: [{ url: 'https://example.com/weather', refreshMinutes }], schedule: [{ from: '01-01', to: '12-31' }] }] });
   b.screen = () => b.mpv.entries.map((e) => [e.filename, e.options]);
   return b;
 }
-const HELD = 'image-display-duration=inf';
+const HELD = 'panscan=0,image-display-duration=inf'; // a lone site's picture, held on screen
 
 test('a website filter shows its page', async () => {
   const b = webBox();
@@ -1066,7 +1066,7 @@ test('a new address for a website filter is loaded at once', async () => {
   await b.tick();
   await b.tick();
   const saved = JSON.parse(b.files[ROOT + '/filters.json']);
-  saved.filters[0].website.url = 'https://example.com/clock';
+  saved.filters[0].websites[0].url = 'https://example.com/clock';
   b.files[ROOT + '/filters.json'] = JSON.stringify(saved);
   await b.tick();
   await b.tick();
@@ -1081,7 +1081,7 @@ test('only one Chromium runs at a time', async () => {
   const waiting = [];
   const b = box({}, { webshot: () => { running++; most = Math.max(most, running); return new Promise((r) => waiting.push(r)); } });
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
-    website: { url: 'https://example.com/weather' }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+    websites: [{ url: 'https://example.com/weather' }], schedule: [{ from: '01-01', to: '12-31' }] }] });
   await b.tick();
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' }); // turned while loading
   await b.tick();
@@ -1098,7 +1098,7 @@ test('only one Chromium runs at a time', async () => {
   assert.equal(b.mpv.playing(), null);
 });
 
-test('a tag filter changed to a website stops playing its items for the page', async () => {
+test('a tag filter changed to only a website stops playing its items', async () => {
   const b = webBox(5);
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }] });
   b.folders[ROOT].push('halloween');
@@ -1106,7 +1106,7 @@ test('a tag filter changed to a website stops playing its items for the page', a
   await b.tick();
   assert.equal(b.mpv.playing(), ROOT + '/halloween/a.mp4');
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather',
-    website: { url: 'https://example.com/weather', refreshMinutes: 5 }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+    websites: [{ url: 'https://example.com/weather', refreshMinutes: 5 }], schedule: [{ from: '01-01', to: '12-31' }] }] });
   await b.player.refilter(); // saved on the website
   await b.tick();
   assert.equal(b.mpv.playing(), null, 'its items are gone while the page loads');
@@ -1120,7 +1120,7 @@ test('a shorter refresh takes effect at once', async () => {
   await b.tick();
   await b.tick();
   const saved = JSON.parse(b.files[ROOT + '/filters.json']);
-  saved.filters[0].website.refreshMinutes = 5;
+  saved.filters[0].websites[0].refreshMinutes = 5;
   b.files[ROOT + '/filters.json'] = JSON.stringify(saved);
   b.now = new Date(+b.now + 5 * 60 * 1000);
   await b.tick();
@@ -1133,7 +1133,7 @@ test('a failure for an address since changed is not warned about', async () => {
   const b = box({}, { webshot: (url) => (url.endsWith('old') ? new Promise((r, reject) => { finish = reject; }) : Promise.resolve(add())) });
   let n = 0;
   const add = () => { const f = '/run/tvbox/web/new-' + (++n) + '.png'; b.files[f] = 'png'; return f; };
-  const weather = (url) => JSON.stringify({ filters: [{ name: 'Weather', website: { url }, schedule: [{ from: '01-01', to: '12-31' }] }] });
+  const weather = (url) => JSON.stringify({ filters: [{ name: 'Weather', websites: [{ url }], schedule: [{ from: '01-01', to: '12-31' }] }] });
   b.files[ROOT + '/filters.json'] = weather('https://example.com/old');
   await b.tick();
   b.files[ROOT + '/filters.json'] = weather('https://example.com/new');
@@ -1196,6 +1196,157 @@ test('a site that lets the box in again is shown', async () => {
   assert.ok(b.logs.includes('Loaded http://cnn.com for CNN again.'), b.logs.join('\n'));
   assert.ok(b.logs.includes('CNN: showing http://cnn.com'), b.logs.join('\n'));
   assert.ok(!('/run/tvbox/web/note-1.png' in b.files));
+});
+
+
+// ---- Websites taking turns with items ----
+
+// A box playing Morning: the photos named (tagged upload, as uploads are)
+// and the websites given, refreshed every `refresh` minutes; its fake
+// Chromium names each picture after the site's host and a count. With
+// `manual`, a picture is only taken when b.release() is called.
+function mixBox(photos, sites, { refresh = 60, manual = false } = {}) {
+  let n = 0;
+  const waiting = [];
+  const b = box(photos.length ? { photos: photos.slice() } : {}, {
+    webshot: (url, width, height) => {
+      b.shots.push([url, width, height]);
+      const file = '/run/tvbox/web/' + new URL(url).host + '-' + (++n) + '.png';
+      const take = () => { b.files[file] = 'png'; return file; };
+      if (!manual) return Promise.resolve(take());
+      return new Promise((resolve) => waiting.push(() => resolve(take())));
+    },
+  });
+  b.shots = [];
+  b.release = () => waiting.shift()();
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Morning', anyOf: photos.length ? ['upload'] : [],
+    websites: sites.map((url) => ({ url, refreshMinutes: refresh })), schedule: [{ from: '01-01', to: '12-31' }] }] });
+  // What mpv plays over the next `count` items, by short name, ticking between.
+  b.played = async (count) => {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      await b.tick();
+      const now = b.mpv.playing();
+      out.push(now ? now.split('/').pop().replace(/^\d+-/, '').replace(/\.(jpg|png)$/, '') : null);
+      b.mpv.finish();
+    }
+    return out;
+  };
+  return b;
+}
+const S1 = 'https://s1.example/';
+const S2 = 'https://s2.example/';
+const S3 = 'https://s3.example/';
+
+test("a filter's websites take turns with its items", async () => {
+  const photos = ['00001-a.jpg', '00002-b.jpg', '00003-c.jpg', '00004-d.jpg', '00005-e.jpg', '00006-f.jpg'];
+  const b = mixBox(photos, [S1, S2]);
+  for (let i = 0; i < 3; i++) await b.tick(); // both pictures taken, a, b and c queued meanwhile
+  assert.deepEqual(b.shots.map((s) => s[0]), [S1, S2]);
+  const order = await b.played(16);
+  assert.deepEqual(order, ['a', 'b', 'c', 's1.example-1', 'd', 'e', 'f', 's2.example-2',
+    'a', 'b', 'c', 's1.example-1', 'd', 'e', 'f', 's2.example-2']);
+  const siteLoads = b.mpv.commands.filter((c) => c[0] === 'loadfile' && c[1].startsWith('/run/tvbox/web/'));
+  assert.ok(siteLoads.length >= 4 && siteLoads.every((c) => c[4] === 'panscan=0'), 'each shown as long as a photo, fitted whole');
+  // Logged as each comes up: S1 after c, S2 after f.
+  const lines = b.logs.filter((l) => l.startsWith('Morning: '));
+  const after = (line) => lines[lines.indexOf(line) + 1];
+  assert.equal(after('Morning: playing 00003-c.jpg'), 'Morning: showing ' + S1, lines.join('\n'));
+  assert.equal(after('Morning: playing 00006-f.jpg'), 'Morning: showing ' + S2, lines.join('\n'));
+  // The spacing where rounding up matters: site k after item ceil(k * n / m).
+  const T = b.player.logic || null;
+  const { createScheduler } = require('../logic.js');
+  const spread = createScheduler({ config, videoRoot: ROOT, readText: () => null, writeText: () => {}, listFolder: () => null, log: () => {} }).withSites;
+  const names = (n, m) => spread(Array.from({ length: n }, (_, i) => String.fromCharCode(97 + i)), Array.from({ length: m }, (_, i) => 'S' + (i + 1))).join(' ');
+  assert.equal(names(5, 2), 'a b c S1 d e S2');
+  assert.equal(names(7, 3), 'a b c S1 d e S2 f g S3');
+  assert.equal(names(1, 3), 'a S1 S2 S3');
+  assert.equal(names(0, 2), 'S1 S2');
+  assert.ok(!b.logs.some((l) => /ERROR|WARNING|Nothing in/.test(l)), b.logs.join('\n'));
+});
+
+test('a website with no picture yet is left out of the round', async () => {
+  const b = mixBox(['00001-a.jpg', '00002-b.jpg'], [S1], { manual: true });
+  await b.tick();
+  assert.deepEqual(b.rel(), ['photos/00001-a.jpg', 'photos/00002-b.jpg', 'photos/00001-a.jpg'], 'only the photos');
+  assert.equal(b.shots.length, 1, 'its picture is being taken');
+  b.release();
+  assert.deepEqual(await b.played(6), ['a', 'b', 'a', 'b', 's1.example-1', 'a']);
+});
+
+test('a filter of only websites shows each in turn', async () => {
+  const b = mixBox([], [S1, S2, S3]);
+  for (let i = 0; i < 4; i++) await b.tick(); // all three taken
+  await b.played(3); // what was queued while they arrived
+  const order = await b.played(9);
+  const cycle = ['s1.example-1', 's2.example-2', 's3.example-3'];
+  assert.ok(order.every((x) => cycle.includes(x)), 'no black between: ' + order.join(', '));
+  for (let i = 1; i < order.length; i++) {
+    assert.equal(order[i], cycle[(cycle.indexOf(order[i - 1]) + 1) % 3], order.join(', '));
+  }
+  assert.ok(b.mpv.entries.every((e) => e.options === 'panscan=0'), 'none held: they take turns');
+  assert.ok(!b.logs.some((l) => /Nothing in/.test(l)), b.logs.join('\n'));
+});
+
+test("a refreshed website's next turn shows the new picture", async () => {
+  const b = mixBox(['00001-a.jpg', '00002-b.jpg'], [S1], { refresh: 1 });
+  await b.tick(); // a, b, a queued; S1 being taken
+  // Played on until S1's first picture is queued behind what is on screen.
+  for (let i = 0; i < 6 && !b.mpv.files().includes('/run/tvbox/web/s1.example-1.png'); i++) await b.played(1);
+  assert.ok(b.mpv.files().includes('/run/tvbox/web/s1.example-1.png'), b.rel().join(', '));
+  assert.notEqual(b.mpv.playing(), '/run/tvbox/web/s1.example-1.png', 'queued, not yet on screen');
+  b.now = new Date(+b.now + 60 * 1000);
+  await b.tick(); // the refresh starts
+  await b.tick(); // and arrives
+  assert.equal(b.shots.length, 2);
+  assert.ok(b.mpv.files().includes('/run/tvbox/web/s1.example-1.png'), 'the queued turn keeps the old picture');
+  assert.ok('/run/tvbox/web/s1.example-1.png' in b.files, 'not deleted while queued');
+  // Played on to the old picture's queued turn: still there while on screen.
+  for (let i = 0; i < 6 && b.mpv.playing() !== '/run/tvbox/web/s1.example-1.png'; i++) await b.played(1);
+  await b.tick();
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/s1.example-1.png');
+  assert.ok('/run/tvbox/web/s1.example-1.png' in b.files, 'not deleted while on screen');
+  const order = await b.played(6);
+  assert.ok(order.includes('s1.example-2'), order.join(', '));
+  assert.ok(order.lastIndexOf('s1.example-1') < order.indexOf('s1.example-2'), 'the old picture never comes back: ' + order.join(', '));
+  await b.tick();
+  assert.ok(!b.mpv.files().includes('/run/tvbox/web/s1.example-1.png'));
+  assert.ok(!('/run/tvbox/web/s1.example-1.png' in b.files), 'deleted once mpv is past it');
+});
+
+test('a website taken out of a filter leaves the round, its pictures deleted', async () => {
+  const b = mixBox(['00001-a.jpg', '00002-b.jpg'], [S1, S2]);
+  for (let i = 0; i < 3; i++) await b.tick();
+  await b.played(4);
+  const saved = JSON.parse(b.files[ROOT + '/filters.json']);
+  saved.filters[0].websites = saved.filters[0].websites.slice(0, 1); // S2 taken out
+  b.files[ROOT + '/filters.json'] = JSON.stringify(saved);
+  await b.player.refilter();
+  const order = await b.played(9);
+  assert.ok(order.slice(3).every((x) => x !== 's2.example-2'), order.join(', '));
+  assert.ok(order.includes('s1.example-1'), order.join(', '));
+  await b.tick();
+  assert.ok(!('/run/tvbox/web/s2.example-2.png' in b.files), 'its picture is deleted');
+  assert.ok(!b.logs.some((l) => /ERROR/.test(l)), b.logs.join('\n'));
+});
+
+test('a website that fails sits out while the photos keep turning', async () => {
+  const b = mixBox(['00001-a.jpg', '00002-b.jpg'], [S1], { refresh: 1 });
+  const take = b.player; // the fake Chromium fails for this one
+  b.files[ROOT + '/filters.json'] = b.files[ROOT + '/filters.json'];
+  const failing = box({ photos: ['00001-a.jpg', '00002-b.jpg'] }, { webshot: async () => { throw new Error('net::ERR_FAILED'); } });
+  failing.files[ROOT + '/filters.json'] = b.files[ROOT + '/filters.json'];
+  const played = [];
+  for (let i = 0; i < 6; i++) {
+    await failing.tick();
+    played.push(failing.mpv.playing());
+    failing.mpv.finish();
+  }
+  assert.ok(played.every((p) => p && p.startsWith(ROOT + '/photos/')), played.join(', '));
+  const warning = "WARNING: Couldn't load " + S1 + ' for Morning: net::ERR_FAILED';
+  assert.equal(failing.logs.filter((l) => l === warning).length, 1, failing.logs.join('\n'));
+  assert.ok(!failing.logs.some((l) => /Nothing in/.test(l)), failing.logs.join('\n'));
+  assert.ok(take);
 });
 
 (async () => {
