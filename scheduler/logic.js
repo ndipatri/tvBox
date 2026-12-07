@@ -69,6 +69,7 @@ function createScheduler(io) {
 
   // Videos queued ahead of time, so one follows the next without a gap.
   const QUEUE_AHEAD = 3;
+  const MAX_WEBSITES = 10; // websites in one filter
 
   // The uploads from the website live here, and are all tagged `upload`.
   const PHOTOS = 'photos';
@@ -187,18 +188,25 @@ function createScheduler(io) {
       return "a name is 1 to 30 letters, digits, spaces, - or '";
     }
     if (['black', 'off'].includes(f.name.toLowerCase())) return f.name + ' is kept for the Black button';
-    if (f.website !== undefined) {
-      // A website filter shows a page instead of tagged items.
-      if (f.anyOf !== undefined || f.except !== undefined) return 'a filter shows tags or a website, not both';
-      const error = websiteError(f.website);
+    // A filter shows tagged items, websites, or both: at least one of them.
+    if (f.website !== undefined && f.websites !== undefined) return 'a filter has "websites" or "website", not both';
+    const sites = rawWebsites(f);
+    if (!Array.isArray(sites)) return 'its websites should be a list of { url, refreshMinutes }';
+    if (sites.length > MAX_WEBSITES) return 'a filter has at most ' + MAX_WEBSITES + ' websites';
+    const seenUrls = new Set();
+    for (const site of sites) {
+      const error = websiteError(site);
       if (error) return error;
-    } else {
-      if (!Array.isArray(f.anyOf) || f.anyOf.length === 0) return 'it has no "any of" tags';
-      for (const list of [f.anyOf, f.except || []]) {
-        if (!Array.isArray(list)) return '"except" should be a list of tags';
-        const bad = list.find((t) => !isTagName(t));
-        if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
-      }
+      if (seenUrls.has(site.url)) return 'it has the website ' + site.url.slice(0, 100) + ' twice';
+      seenUrls.add(site.url);
+    }
+    const noTags = !Array.isArray(f.anyOf) || f.anyOf.length === 0;
+    if ((f.anyOf !== undefined && !Array.isArray(f.anyOf)) || (noTags && !sites.length)) return 'it has no "any of" tags';
+    if (Array.isArray(f.except) && f.except.length && noTags) return '"except" tags need "any of" tags';
+    for (const list of [f.anyOf || [], f.except || []]) {
+      if (!Array.isArray(list)) return '"except" should be a list of tags';
+      const bad = list.find((t) => !isTagName(t));
+      if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
     }
     if (f.schedule !== undefined && !Array.isArray(f.schedule)) return 'its schedule should be a list';
     // No entries is fine: the filter plays only when picked under Play.
@@ -207,6 +215,14 @@ function createScheduler(io) {
       if (error) return 'schedule entry ' + (i + 1) + ': ' + error;
     }
     return null;
+  }
+
+  // A filter's websites: the list, or the old single website as a list of one.
+  function rawWebsites(f) {
+    return f.websites !== undefined ? f.websites : f.website !== undefined ? [f.website] : [];
+  }
+  function websitesOf(f) {
+    return rawWebsites(f).map((site) => ({ url: site.url, refreshMinutes: site.refreshMinutes || 1 }));
   }
 
   // What is wrong with a website filter's page, { url, refreshMinutes }
@@ -270,7 +286,7 @@ function createScheduler(io) {
       name: f.name,
       anyOf: (f.anyOf || []).slice(),
       except: (f.except || []).slice(),
-      website: f.website ? { url: f.website.url, refreshMinutes: f.website.refreshMinutes || 1 } : null,
+      websites: websitesOf(f),
       entries: (f.schedule || []).map((e) => ({
         fromDay: e.from ? parseDay(e.from, false) : null,
         toDay: e.to ? parseDay(e.to, false) : null,
@@ -296,7 +312,7 @@ function createScheduler(io) {
   // GitHub filter's name is left out. Reread when either file changes;
   // what's wrong is logged once per version of them.
   let filtersCache = { key: undefined, filters: [], clean: true };
-  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf === undefined && e.website === undefined;
+  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf === undefined && e.website === undefined && e.websites === undefined;
   const isGithubEdit = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && !isMarker(e);
   function readFilters() {
     const customText = readText(FILTERS_PATH);
@@ -864,6 +880,10 @@ function createScheduler(io) {
       nowPlaying: null, // the playing item, as { name, path }
       filesById: {}, // mpv playlist entry id -> path, to name failed items
       held: null, // mpv playlist entry id of a lone photo held on screen
+      sitePictures: {}, // website url -> { file, shape, note }: the picture its turns show (kept by the player)
+      siteOfFile: {}, // a website picture's path -> { url, note }, also for replaced pictures still queued
+      sites: {}, // website url -> { tried, done, stop, failing, refusedUrl, dropped }, the player's
+      oldPictures: [], // replaced website pictures, deleted by the player once mpv is past them
       warnings: {},
     };
   }
@@ -899,6 +919,16 @@ function createScheduler(io) {
       }
     }
     const suiting = list.filter((i) => suitsScreen(i.path, orientation, i.tags));
+    const sites = sitesOf(playlist);
+    if (sites.length) {
+      // Its websites take turns with the items: each one with a picture,
+      // in their listed order, spread evenly through the items' name order.
+      // While a site has no picture yet, the screen is just black (no
+      // "Nothing in" message: the site's own warnings say what's wrong).
+      const shown = sites.filter((site) => playlist.sitePictures[site.url])
+        .map((site) => ({ name: site.url, path: playlist.sitePictures[site.url].file, site: site.url, key: 'site:' + site.url }));
+      return { known: true, items: withSites(suiting.map(withKey), shown), none: null };
+    }
     if (list.length && !suiting.length) {
       return { known: true, items: [], none: 'Nothing in ' + playlist.name + ' is ' + orientation +
         '. Showing black until something is, or the TV is turned back.' };
@@ -909,20 +939,67 @@ function createScheduler(io) {
     else if (!tags.length && names.length === 1 && picked.length === 1) {
       none = 'Nothing in ' + picked[0].name + ' yet (any of ' + picked[0].anyOf.join(', ') + '). Showing black until something is tagged.';
     } else none = 'Nothing in ' + playlist.name + ' yet. Showing black until something is tagged.';
-    return { known: true, items: list, none };
+    return { known: true, items: list.map(withKey), none };
+  }
+  // An item's key, its place in the round: its path (a website's is
+  // site:<url>, as its picture's path changes on each refresh).
+  function withKey(item) {
+    return Object.assign({}, item, { key: item.path });
+  }
+  // The items with the sites spread evenly through them: with n items and
+  // m sites, site k (from 1) comes after item ceil(k * n / m).
+  function withSites(items, sites) {
+    if (!items.length) return sites.slice();
+    const out = [];
+    let k = 0;
+    items.forEach((item, i) => {
+      out.push(item);
+      while (k < sites.length && Math.ceil(((k + 1) * items.length) / sites.length) === i + 1) out.push(sites[k++]);
+    });
+    return out.concat(sites.slice(k));
+  }
+  // The key of what mpv has at `path`: a website's picture (or note) maps
+  // to its site, anything else is its own path.
+  function keyOf(playlist, path) {
+    const site = playlist.siteOfFile[path];
+    return site ? 'site:' + site.url : path;
   }
 
-  // The page a playlist shows, when it is a website filter on its own:
-  // { url, refreshMinutes }, or null.
-  function websiteOf(playlist) {
-    const parts = playlist.name.split(' + ');
-    if (parts.length !== 1 || parts[0].startsWith('#')) return null;
-    const f = findFilter(readFilters(), parts[0]);
-    return f && f.website ? f.website : null;
+  // The websites of what a playlist plays: every picked filter's, in pick
+  // order, each address once (the first one's refresh wins), each with the
+  // name of the filter it came from.
+  function sitesOf(playlist) {
+    const filters = readFilters();
+    const out = [];
+    const seen = new Set();
+    for (const part of playlist.name.split(' + ')) {
+      if (part.startsWith('#')) continue;
+      const f = findFilter(filters, part);
+      for (const site of (f && f.websites) || []) {
+        if (seen.has(site.url)) continue;
+        seen.add(site.url);
+        out.push({ url: site.url, refreshMinutes: site.refreshMinutes, filter: f.name });
+      }
+    }
+    return out;
   }
 
-  // Keeps mpv's queue topped up with the filter's items, in name order,
-  // round and round. Re-reads the items each time, so added or removed ones
+  // What mpv plays now, logged as it comes on: a website by its address
+  // (but not its note, or a refresh of the same site), anything else by its
+  // name.
+  function notePlaying(playlist, playing) {
+    const site = playing ? playlist.siteOfFile[playing] : null;
+    const logKey = site ? (site.note ? 'note:' : 'site:') + site.url : playing;
+    if (playing && (!playlist.nowPlaying || playlist.nowPlaying.logKey !== logKey)) {
+      if (!site) log(playlist.name + ': playing ' + baseName(playing));
+      else if (!site.note) log(playlist.name + ': showing ' + site.url);
+    }
+    playlist.nowPlaying = playing
+      ? { name: site ? site.url : baseName(playing), path: playing, key: keyOf(playlist, playing), logKey } : null;
+  }
+
+  // Keeps mpv's queue topped up with the filter's items (and its websites'
+  // pictures), round and round. Re-reads the items each time, so added or removed ones
   // are picked up without a restart. Returns whether there is anything to
   // show. `mpv` is the box's mpv (or the tests' fake):
   // command(...args), getProperty(name), takeEvents().
@@ -940,6 +1017,9 @@ function createScheduler(io) {
           'ERROR: Skipping ' + name + ' in ' + playlist.name + ': ' + (e.file_error || 'mpv could not play it'));
       }
     }
+    // Only what mpv still has is kept, so the map doesn't grow for ever.
+    playlist.filesById = {};
+    entries.forEach((e) => { playlist.filesById[e.id] = e.filename; });
 
     const current = entries.findIndex((e) => e.current);
     if (current === -1 && entries.length > 0) {
@@ -951,13 +1031,24 @@ function createScheduler(io) {
     for (let i = 0; i < current; i++) await mpv.command('playlist-remove', 0);
     if (current > 0) entries = entries.slice(current);
 
-    const playing = entries.length ? entries[0].filename : null;
-    const playingName = playing ? baseName(playing) : null;
-    if (playingName && (!playlist.nowPlaying || playlist.nowPlaying.path !== playing)) {
-      log(playlist.name + ': playing ' + playingName);
+    notePlaying(playlist, entries.length ? entries[0].filename : null);
+    const queue = { changed: false };
+    const result = await queueMore(playlist, mpv, entries, queue);
+    if (queue.changed) {
+      // What was queued may have come on at once (nothing was playing, or a
+      // held picture gave way): logged as it does.
+      const on = ((await mpv.getProperty('playlist')) || []).find((e) => e.current);
+      if (on && (!playlist.nowPlaying || on.filename !== playlist.nowPlaying.path)) notePlaying(playlist, on.filename);
     }
-    playlist.nowPlaying = playing ? { name: playingName, path: playing } : null;
+    return result;
+  }
 
+  // Queues what comes next behind `entries` (mpv's playlist from the one on
+  // screen) until QUEUE_AHEAD are waiting, or holds a lone picture.
+  // queue.changed says whether mpv's playlist was changed. Returns whether
+  // there is anything to show.
+  async function queueMore(playlist, mpv, entries, queue) {
+    const command = (...args) => { queue.changed = true; return mpv.command(...args); };
     // A lone photo is held on screen (queued once, see below) for as long as
     // it is the only thing to play. Once something else is to play, it goes:
     // straight away if it's waiting behind, or once what comes next is queued
@@ -972,14 +1063,14 @@ function createScheduler(io) {
         playlist.held = null;
         if (at === 0) releaseHeld = true;
         else {
-          await mpv.command('playlist-remove', at);
+          await command('playlist-remove', at);
           entries.splice(at, 1);
         }
       }
     }
     const done = async (result) => {
       // Removing the entry on screen makes mpv play the next one (or stop).
-      if (releaseHeld) await mpv.command('playlist-remove', 0);
+      if (releaseHeld) await command('playlist-remove', 0);
       return result;
     };
 
@@ -989,7 +1080,7 @@ function createScheduler(io) {
     const { known, items: videos, none } = playlistItems(playlist);
     if (!known) return done(queued > 0);
     if (videos.length === 0) {
-      warnOnce(playlist, 'none', none);
+      if (none) warnOnce(playlist, 'none', none);
       return done(queued > 0);
     }
     clearWarning(playlist, 'none');
@@ -998,29 +1089,29 @@ function createScheduler(io) {
     while (queued < QUEUE_AHEAD) {
       let video;
       if (playlist.resumeAt) {
-        const at = playlist.resumeAt;
-        video = videos.find((v) => compareVideos(v, at) >= 0) || videos[0];
+        video = resumeVideo(videos, playlist.resumeAt);
         playlist.resumeAt = null;
       } else {
         video = nextVideo(videos, playlist.lastQueued);
       }
       // A photo the screen's shape fills it, its edges cropped; any other
       // photo, and every video, is fitted whole, with black around it. Each
-      // item says which for itself (see mpv.js for why).
-      const fill = isPhotoFile(video.path) && photoFills(video.path, orientation);
-      const panscan = (fill ? 'panscan=1.0' : 'panscan=0') + (isPhotoFile(video.path) ? photoOptions(video.path) : '');
+      // item says which for itself (see mpv.js for why). A website's
+      // picture is the screen's size already.
+      const fills = !video.site && isPhotoFile(video.path) && photoFills(video.path, orientation);
+      const panscan = (fills ? 'panscan=1.0' : 'panscan=0') + (!video.site && isPhotoFile(video.path) ? photoOptions(video.path) : '');
       if (videos.length === 1 && isPhotoFile(video.path)) {
         // The only thing to play is one photo: queue it once and hold it on
         // screen, instead of reloading it every few seconds (which flashes
         // black each time). It goes when something else is to play (above).
-        await mpv.command('loadfile', video.path, 'append-play', -1, panscan + ',image-display-duration=inf');
-        const after = (await mpv.getProperty('playlist')) || [];
-        playlist.held = after.length ? after[after.length - 1].id : null;
-        playlist.lastQueued = video;
+        await command('loadfile', video.path, 'append-play', -1, panscan + ',image-display-duration=inf');
+        const queuedNow = (await mpv.getProperty('playlist')) || [];
+        playlist.held = queuedNow.length ? queuedNow[queuedNow.length - 1].id : null;
+        playlist.lastQueued = queuedAs(videos, video);
         break;
       }
-      await mpv.command('loadfile', video.path, 'append-play', -1, panscan);
-      playlist.lastQueued = video;
+      await command('loadfile', video.path, 'append-play', -1, panscan);
+      playlist.lastQueued = queuedAs(videos, video);
       queued++;
     }
     return done(true);
@@ -1028,6 +1119,7 @@ function createScheduler(io) {
 
   // The filter is leaving the screen: when it comes back, start again at the
   // item it was on.
+  // (The player drops its websites' pictures with it: dropSites.)
   function setAside(playlist) {
     playlist.resumeAt = playlist.nowPlaying;
     playlist.lastQueued = null;
@@ -1061,10 +1153,31 @@ function createScheduler(io) {
     return compareNames(a.name, b.name) || compareNames(a.path, b.path);
   }
 
-  // The item after `last` in name order, wrapping round to the first.
+  // What comes after `last` in the round: the entry after it, found by its
+  // key; when it has left the round, the next item by name (for an item) or
+  // whatever is now where it was (for a website).
   function nextVideo(videos, last) {
     if (last === null) return videos[0];
-    return videos.find((video) => compareVideos(video, last) > 0) || videos[0];
+    const at = last.key !== undefined ? videos.findIndex((v) => v.key === last.key) : -1;
+    if (at !== -1) return videos[(at + 1) % videos.length];
+    if (isSiteKey(last.key)) return videos[(last.index || 0) % videos.length];
+    return videos.find((v) => !v.site && compareVideos(v, last) > 0) || videos[0];
+  }
+  // Where a filter that comes back starts: the entry it was on, or the next
+  // item by name.
+  function resumeVideo(videos, at) {
+    const same = at.key !== undefined ? videos.find((v) => v.key === at.key) : null;
+    if (same) return same;
+    if (isSiteKey(at.key)) return videos[0];
+    return videos.find((v) => !v.site && compareVideos(v, at) >= 0) || videos[0];
+  }
+  function isSiteKey(key) {
+    return typeof key === 'string' && key.startsWith('site:');
+  }
+  // What lastQueued keeps of an entry: its name, path and key, and where it
+  // was in the round.
+  function queuedAs(videos, video) {
+    return { name: video.name, path: video.path, key: video.key, index: videos.indexOf(video) };
   }
 
   // ---------- Logging ----------
@@ -1085,7 +1198,7 @@ function createScheduler(io) {
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
-    createPlaylist, playlistItems, websiteOf, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
+    createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };
 }
 

@@ -14,4 +14,4 @@
 
 ## Workflow follow-up
 
-- [ ] 4.1 Archive `filters-without-days` in this PR; update both boxes; point a filter at a refusing site and see the note
+- [x] 4.1 Archive `filters-without-days` in this PR; update both boxes; point a filter at a refusing site and see the note (boxes updated; the note seen in the rehearsal)

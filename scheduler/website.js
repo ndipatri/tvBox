@@ -61,7 +61,6 @@ function createWebsite(options) {
     return {
       tags: logic.tagsInUse(logic.items()).filter((t) => !github.has(t)),
       filters: filters.map((f) => f.name),
-      websites: filters.filter((f) => f.website).map((f) => f.name), // these play on their own
     };
   }
 
@@ -224,9 +223,12 @@ function createWebsite(options) {
 
   // A filter as saved: only the fields a filter has, its entries tidied.
   function tidyFilter(f) {
-    const out = f.website
-      ? { name: f.name, website: { url: f.website.url, refreshMinutes: f.website.refreshMinutes || 1 }, schedule: [] }
-      : { name: f.name, anyOf: f.anyOf, except: f.except || [], schedule: [] };
+    // Tags and websites (the old single website saved as a list of one).
+    const sites = f.websites !== undefined ? f.websites : f.website !== undefined ? [f.website] : [];
+    const out = { name: f.name };
+    if ((f.anyOf && f.anyOf.length) || !sites.length) Object.assign(out, { anyOf: f.anyOf, except: f.except || [] });
+    if (sites.length) out.websites = sites.map((site) => ({ url: site.url, refreshMinutes: site.refreshMinutes || 1 }));
+    out.schedule = [];
     for (const e of f.schedule || []) {
       const entry = {};
       if (e.from) { entry.from = e.from; entry.to = e.to; }
@@ -247,7 +249,7 @@ function createWebsite(options) {
     const githubRaw = new Map(logic.readRawFilters().github
       .filter((f) => f && typeof f.name === 'string').map((f) => [f.name.toLowerCase(), f]));
     // A GitHub filter GitHub no longer has, sent unchanged (no tags of its own), is left out.
-    const isMarker = (f) => f && typeof f.github === 'string' && f.anyOf === undefined && f.website === undefined;
+    const isMarker = (f) => f && typeof f.github === 'string' && f.anyOf === undefined && f.website === undefined && f.websites === undefined;
     const given = body.filters.filter((f) => !(isMarker(f) && !githubRaw.has(f.github.toLowerCase())));
     // A marker sent as is stands for GitHub's filter.
     const full = given.map((f) => (isMarker(f)
@@ -551,9 +553,6 @@ function createWebsite(options) {
       const filters = logic.readFilters();
       const unknownFilter = picked.find((n) => !logic.findFilter(filters, n));
       if (unknownFilter !== undefined) return fail('No filter called ' + String(unknownFilter) + ' on the box.');
-      // A page fills the screen: it isn't mixed with anything.
-      const hasWebsite = picked.some((n) => logic.findFilter(filters, n).website);
-      if (hasWebsite && tags.length + picked.length > 1) return fail('A website filter plays on its own.');
     }
 
     const until = body.until === undefined ? 'schedule' : body.until;
@@ -932,7 +931,7 @@ const PAGE = `<!DOCTYPE html>
   .editor { border: 1px solid #3a3a3a; border-radius: 10px; padding: 10px; margin: 8px 0; }
   .editor label { display: block; font-size: 14px; color: var(--dim); margin: 8px 0 4px; }
   .editor .ticks label { display: inline-flex; align-items: center; gap: 4px; margin: 2px 10px 2px 0; color: var(--text); }
-  .editor .entry { border-top: 1px dashed #3a3a3a; margin-top: 8px; padding-top: 6px; }
+  .editor .entry, .editor .site { border-top: 1px dashed #3a3a3a; margin-top: 8px; padding-top: 6px; }
   #filter-save { margin-top: 10px; }
   h1 .other { float: right; font-size: 15px; font-weight: 400; color: var(--accent); margin-top: 4px; }
   [hidden] { display: none !important; }
@@ -1149,7 +1148,6 @@ const PAGE = `<!DOCTYPE html>
   }
 
   let filterNames = []; // the box's filters, for outlining the playing ones
-  let websiteNames = []; // the website filters, which play on their own
   const picked = new Set(); // what is selected under Play: '#tag' or a filter's name
   let touched = false; // someone has picked or unpicked since the picks last followed the box
 
@@ -1175,7 +1173,7 @@ const PAGE = `<!DOCTYPE html>
   function pickButton(text, choice) {
     const b = button(text, () => {
       touched = true;
-      const next = pickWith(Array.from(picked), choice, websiteNames);
+      const next = pickWith(Array.from(picked), choice);
       picked.clear();
       for (const x of next) picked.add(x);
       showPicks();
@@ -1196,7 +1194,6 @@ const PAGE = `<!DOCTYPE html>
     $('tagpicks').textContent = '';
     $('filterpicks').textContent = '';
     filterNames = c.filters;
-    websiteNames = c.websites || [];
     $('taglabel').hidden = !c.tags.length; // no heading over an empty row
     for (const tag of c.tags) $('tagpicks').appendChild(pickButton(tagLabel(tag), '#' + tag));
     for (const name of c.filters) $('filterpicks').appendChild(pickButton(name, name));
@@ -1477,6 +1474,18 @@ const PAGE = `<!DOCTYPE html>
     return box;
   }
 
+  // One website in the editor: its address and refresh, and Remove.
+  function siteForm(site) {
+    const div = document.createElement('div');
+    div.className = 'site';
+    div.innerHTML = '<label>Address (e.g. https://example.com/weather)</label><input type="url" class="url" maxlength="2000">' +
+      '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1">';
+    div.querySelector('.url').value = site.url || '';
+    div.querySelector('.refresh').value = site.refreshMinutes ? String(site.refreshMinutes) : '';
+    div.appendChild(button('Remove this website', () => div.remove()));
+    return div;
+  }
+
   function entryForm(e) {
     const div = document.createElement('div');
     div.className = 'entry';
@@ -1504,14 +1513,9 @@ const PAGE = `<!DOCTYPE html>
   function readEditor(ed) {
     const words = (text) => text.split(',').map((x) => x.trim()).filter(Boolean);
     const chosen = (sel) => Array.from(ed.querySelectorAll(sel + ' input:checked')).map((x) => x.dataset.tag);
-    const showsWebsite = ed.querySelector('.shows input:checked').value === 'website';
-    const every = ed.querySelector('.refresh').value.trim();
-    const shows = showsWebsite
-      ? { website: { url: ed.querySelector('.url').value.trim(), refreshMinutes: every === '' ? 1 : Number(every) } }
-      : {
-        anyOf: Array.from(new Set(chosen('.any').concat(words(ed.querySelector('.anymore').value)))),
-        except: chosen('.except'),
-      };
+    const sites = sitesFrom(Array.from(ed.querySelectorAll('.site')).map((row) => [row.querySelector('.url').value, row.querySelector('.refresh').value]));
+    const shows = { anyOf: Array.from(new Set(chosen('.any').concat(words(ed.querySelector('.anymore').value)))), except: chosen('.except') };
+    if (sites.length) shows.websites = sites;
     return {
       name: ed.querySelector('.fname').value.trim(),
       ...shows,
@@ -1548,26 +1552,14 @@ const PAGE = `<!DOCTYPE html>
     const ed = $('filter-editor');
     ed.hidden = false;
     ed.innerHTML = '<label>Name</label><input type="text" class="fname" maxlength="30">' +
-      '<label>Shows</label><div class="ticks shows">' +
-      '<label><input type="radio" name="shows" value="tags"> Tags</label>' +
-      '<label><input type="radio" name="shows" value="website"> A website</label></div>' +
-      '<div class="tagside"><label>Any of</label><div class="any"></div><input type="text" class="anymore" placeholder="other tags, with commas">' +
-      '<label>Except</label><div class="except"></div></div>' +
-      '<div class="siteside"><label>Address (e.g. https://example.com/weather)</label><input type="url" class="url" maxlength="2000">' +
-      '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1"></div>' +
+      '<label>Any of</label><div class="any"></div><input type="text" class="anymore" placeholder="other tags, with commas">' +
+      '<label>Except</label><div class="except"></div>' +
+      '<label>Websites</label><div class="hint">Each one takes its turn on the TV, like a photo.</div><div class="sites"></div>' +
       '<label>Days and times</label><div class="entries"></div>';
     ed.querySelector('.fname').value = f.name;
-    const showsWebsite = Boolean(f.website);
-    ed.querySelector('.shows input[value="' + (showsWebsite ? 'website' : 'tags') + '"]').checked = true;
-    ed.querySelector('.url').value = showsWebsite ? f.website.url : '';
-    ed.querySelector('.refresh').value = showsWebsite && f.website.refreshMinutes ? String(f.website.refreshMinutes) : '';
-    const showSide = () => {
-      const website = ed.querySelector('.shows input:checked').value === 'website';
-      ed.querySelector('.tagside').hidden = website;
-      ed.querySelector('.siteside').hidden = !website;
-    };
-    for (const r of ed.querySelectorAll('.shows input')) r.onchange = showSide;
-    showSide();
+    const sitesBox = ed.querySelector('.sites');
+    for (const site of f.websites || (f.website ? [f.website] : [])) sitesBox.appendChild(siteForm(site));
+    sitesBox.after(button('Add a website', () => sitesBox.appendChild(siteForm({}))));
     // A GitHub filter keeps its name.
     ed.querySelector('.fname').readOnly = f.github !== undefined;
     ed.querySelector('.any').appendChild(ticks(f.anyOf || []));
@@ -1688,24 +1680,32 @@ const PAGE = `<!DOCTYPE html>
     return whatItShows(f) + '. ' + (entries.length ? entries.join('; ') : 'Only when picked under Play.');
   }
 
-  // What a filter shows, for its row: its tags, or its page.
+  // What a filter shows, for its row: its tags, then its websites.
   function whatItShows(f) {
-    if (f.website) {
-      const every = f.website.refreshMinutes || 1;
-      return 'Shows ' + f.website.url + ', refreshed every ' + (every === 1 ? 'minute' : every + ' minutes');
+    const sites = (f.websites || (f.website ? [f.website] : [])).map((site) => {
+      const every = site.refreshMinutes || 1;
+      return site.url + ', refreshed every ' + (every === 1 ? 'minute' : every + ' minutes');
+    });
+    let text = '';
+    if ((f.anyOf || []).length) {
+      text = 'Any of ' + f.anyOf.join(', ');
+      if ((f.except || []).length) text += ', except ' + f.except.join(', ');
     }
-    let text = 'Any of ' + f.anyOf.join(', ');
-    if ((f.except || []).length) text += ', except ' + f.except.join(', ');
-    return text;
+    if (!sites.length) return text;
+    return (text ? text + '; shows ' : 'Shows ') + sites.join('; ');
   }
 
-  // Play's picks after tapping a choice: tapped again, it's unpicked. A
-  // website filter plays on its own, so picking one unpicks the rest, and
-  // picking anything else unpicks a website filter.
-  function pickWith(picks, choice, websites) {
+  // The editor's website rows, [address, refresh] each, as websites: the
+  // rows with an address, in order, an empty refresh being every minute.
+  function sitesFrom(rows) {
+    return rows.map(([url, every]) => [url.trim(), String(every).trim()]).filter(([url]) => url)
+      .map(([url, every]) => ({ url, refreshMinutes: every === '' ? 1 : Number(every) }));
+  }
+
+  // Play's picks after tapping a choice: tapped again, it's unpicked.
+  function pickWith(picks, choice) {
     if (picks.includes(choice)) return picks.filter((x) => x !== choice);
-    if (websites.includes(choice)) return [choice];
-    return picks.filter((x) => !websites.includes(x)).concat([choice]);
+    return picks.concat([choice]);
   }
 
   // The list with the editor's filter (next) put in: at the end for a new

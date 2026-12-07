@@ -475,11 +475,12 @@ pageserver=$!
 within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/
 with_weather=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
-  d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [] }); // no days and times: played under Play
+  // The old single website (saved as a list of one); no days and times: played under Play.
+  d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [] });
   process.stdout.write(JSON.stringify({ filters: d.filters }));')
 echo "   $(post /api/filters "$with_weather")"
 check "the website saves the website filter, with no days and times" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json' && node -e 'process.exit(JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\").schedule.length === 0 ? 0 : 1)'"
-check "Play refuses a website filter with something else" bash -c "post /api/show '{\"filters\":[\"Weather\",\"Rehearsal\"]}' | grep -qF 'A website filter plays on its own.'"
+check "the old single website is saved as a list of one" bash -c "node -e 'const w = JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\"); process.exit(w.websites && w.websites.length === 1 && w.website === undefined ? 0 : 1)'"
 echo "   $(post /api/show '{"filters":["Weather"],"until":"cleared"}')"
 check "the box shows the page, logged" within 120 logged "Weather: showing http://127.0.0.1:8099/"
 on_page() { case "$(mpv_get path)" in /run/tvbox/web/*.png) true;; *) false;; esac; }
@@ -499,8 +500,8 @@ check "a minute on, the page is loaded again and the old picture deleted" \
 weather_at() { # url -> the filters with Weather's address changed, saved
   post /api/filters "$(curl -fsS $SITE/api/filters | node -e '
     const d = JSON.parse(require("fs").readFileSync(0));
-    for (const f of d.filters) if (f.name === "Weather") f.website.url = process.argv[1];
-    process.stdout.write(JSON.stringify({ filters: d.filters }));' "$1")"
+    for (const f of d.filters) if (f.name === "Weather") f.websites = process.argv.slice(1).map((url) => ({ url, refreshMinutes: 1 }));
+    process.stdout.write(JSON.stringify({ filters: d.filters }));' "$@")"
 }
 before_note="$(mpv_get path)"
 echo "   $(weather_at http://127.0.0.1:8099/nothing-here)"
@@ -516,6 +517,25 @@ kept_png="$(mpv_get path)"
 kill $pageserver 2>/dev/null
 check "a page that can't be loaded keeps the last picture, warned" \
   within 100 bash -c "logged \"WARNING: Couldn't load http://127.0.0.1:8099/ for Weather\" && [ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get path)\" = '$kept_png' ] && [ -e '$kept_png' ]"
+# Websites taking turns with items: Weather (a magenta and a cyan page)
+# played with Rehearsal (orange and purple clips).
+cat > "$E/site/cyan.html" <<'HTML'
+<!doctype html><html><body style="margin:0;background:#00ffff;color:#000;font:200px sans-serif">News</body></html>
+HTML
+(cd "$E/site" && exec python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1) &
+pageserver=$!
+within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/cyan.html
+echo "   $(weather_at http://127.0.0.1:8099/ http://127.0.0.1:8099/cyan.html)"
+rm -f "$E/frames"/*.png # only frames from here on
+echo "   $(post /api/show '{"filters":["Weather","Rehearsal"],"until":"cleared"}')"
+check "Play plays a filter with websites together with another filter" \
+  within 20 bash -c '[ "$(status)" = "Weather + Rehearsal (override until cleared)" ]'
+check "the websites take turns with the items, logged" within 150 bash -c "
+  logged 'Weather + Rehearsal: showing http://127.0.0.1:8099/cyan.html' && logged 'Weather + Rehearsal: showing http://127.0.0.1:8099/' &&
+  logged 'Weather + Rehearsal: playing a.mp4'"
+check "the TV shows both pages and the clips in turn (magenta, cyan and orange frames)" within 90 bash -c "
+  [ -n \"\$(frames_like 255 0 255)\" ] && [ -n \"\$(frames_like 0 255 255)\" ] && [ -n \"\$(frames_like 255 165 0)\" ]"
+kill $pageserver 2>/dev/null
 echo "   $(post /api/schedule '{}')"
 check "back to the schedule, the page's picture is deleted" within 10 bash -c "[ -z \"\$(ls -A /run/tvbox/web)\" ]"
 

@@ -623,55 +623,79 @@ test('a filter without days and times plays only when picked', async () => {
 
 // ---- website filters ----
 
-const weather = (extra = {}) => Object.assign({ name: 'Weather', website: { url: 'https://example.com/weather', refreshMinutes: 5 },
+const weather = (extra = {}) => Object.assign({ name: 'Weather', websites: [{ url: 'https://example.com/weather', refreshMinutes: 5 }],
   schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] }, extra);
+const ABC = 'https://abcnews.go.com/';
+const WEATHER = 'https://example.com/weather';
 
-test('a website filter is usable', () => {
-  const { T: t, logs } = load({ filters: [weather()] });
+test('a filter with tags and websites is usable', () => {
+  const morning = { name: 'Morning', anyOf: ['photos'], websites: [{ url: ABC, refreshMinutes: 5 }, { url: WEATHER }],
+    schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] };
+  const { T: t, logs } = load({ filters: [morning] });
   const f = t.readFilters();
-  assert.deepEqual(f.map((x) => x.name), ['Weather']);
-  assert.deepEqual(f[0].website, { url: 'https://example.com/weather', refreshMinutes: 5 });
-  assert.equal(scheduled(t, f, at(12, 7, 8)), 'Weather');
+  assert.deepEqual(f.map((x) => x.name), ['Morning']);
+  assert.deepEqual(f[0].anyOf, ['photos']);
+  assert.deepEqual(f[0].websites, [{ url: ABC, refreshMinutes: 5 }, { url: WEATHER, refreshMinutes: 1 }]);
+  assert.equal(scheduled(t, f, at(12, 7, 8)), 'Morning');
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
 });
 
-test('a filter with both tags and a website is skipped', () => {
-  const both = weather({ name: 'Both', anyOf: ['christmas'], website: { url: 'https://example.com' } });
-  const { T: t, logs } = load({ filters: [both, party] });
-  t.readFilters();
-  assert.deepEqual(t.readFilters().map((x) => x.name), ['Party']);
-  const msg = 'ERROR: Ignoring filter 1 (Both): a filter shows tags or a website, not both.';
-  assert.equal(logs.filter((l) => l === msg).length, 1, logs.join('\n'));
+test('a filter with the old single website is read as one site', () => {
+  const { T: t, logs } = load({ filters: [{ name: 'CNN', website: { url: ABC } }] });
+  const f = t.readFilters();
+  assert.deepEqual(f.map((x) => x.name), ['CNN']);
+  assert.deepEqual(f[0].anyOf, []);
+  assert.deepEqual(f[0].websites, [{ url: ABC, refreshMinutes: 1 }]);
+  assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
 });
 
-test('a website filter with a bad address or refresh is skipped', () => {
+test('a filter with bad websites is skipped', () => {
+  const site = (i) => ({ url: 'https://example.com/' + i });
+  const long = 'https://example.com/' + 'x'.repeat(2001 - 20);
+  assert.equal(long.length, 2001);
   const bad = [
-    [{ url: 'ftp://example.com' }, 'a website address starts with http:// or https://, not "ftp://example.com"'],
-    [{ url: 'example.com' }, 'a website address starts with http:// or https://, not "example.com"'],
-    [{ url: 'https://example.com/' + 'x'.repeat(2001 - 20) }, 'a website address is at most 2000 characters'],
-    [{ url: 'https://example.com', refreshMinutes: 0 }, 'a refresh is a whole number of minutes from 1 to 1440'],
-    [{ url: 'https://example.com', refreshMinutes: 1.5 }, 'a refresh is a whole number of minutes from 1 to 1440'],
+    [{ websites: [] }, 'it has no "any of" tags'],
+    [{ websites: Array.from({ length: 11 }, (_, i) => site(i)) }, 'a filter has at most 10 websites'],
+    [{ websites: [site(1), site(1)] }, 'it has the website https://example.com/1 twice'],
+    [{ websites: [site(1)], website: site(2) }, 'a filter has "websites" or "website", not both'],
+    [{ websites: [{ url: 'ftp://example.com' }] }, 'a website address starts with http:// or https://, not "ftp://example.com"'],
+    [{ websites: [{ url: long }] }, 'a website address is at most 2000 characters'],
+    [{ websites: [{ url: WEATHER, refreshMinutes: 0 }] }, 'a refresh is a whole number of minutes from 1 to 1440'],
   ];
-  assert.equal(bad[2][0].url.length, 2001);
-  for (const [website, error] of bad) {
-    const { T: t, logs } = load({ filters: [weather({ website })] });
-    assert.deepEqual(t.readFilters(), [], JSON.stringify(website));
+  for (const [extra, error] of bad) {
+    const { T: t, logs } = load({ filters: [Object.assign({ name: 'Weather', schedule: [] }, extra)] });
+    assert.deepEqual(t.readFilters(), [], JSON.stringify(extra).slice(0, 80));
+    t.readFilters();
     const msg = 'ERROR: Ignoring filter 1 (Weather): ' + error + '.';
-    assert.ok(logs.includes(msg), logs.join('\n'));
+    assert.equal(logs.filter((l) => l === msg).length, 1, msg + '\n' + logs.join('\n'));
   }
-  const { T: t } = load({ filters: [weather({ website: { url: 'http://example.com/w' } })] });
-  assert.deepEqual(t.readFilters()[0].website, { url: 'http://example.com/w', refreshMinutes: 1 });
+});
+
+test("a GitHub filter edited to show only websites is read as the box's edit", () => {
+  const github = JSON.parse(STARTING).filters;
+  const christmas = github.find((x) => x.name === 'Christmas');
+  assert.ok(christmas, 'GitHub has Christmas');
+  const edit = { github: 'Christmas', name: 'Christmas', websites: [{ url: WEATHER }], schedule: christmas.schedule };
+  const box = load({ filters: [edit], github });
+  const f = box.T.readFilters().find((x) => x.name === 'Christmas');
+  assert.deepEqual(f.anyOf, []);
+  assert.deepEqual(f.websites, [{ url: WEATHER, refreshMinutes: 1 }]);
+  assert.equal(f.edited, true);
 });
 
 test('a website filter at the limits, or in the wrong form', () => {
   const usable = (f) => load({ filters: [f] }).T.readFilters().length === 1;
-  assert.ok(usable(weather({ website: { url: 'https://example.com/' + 'x'.repeat(2000 - 20) } })), '2000 characters');
-  assert.ok(usable(weather({ website: { url: 'https://example.com', refreshMinutes: 1440 } })), 'a day');
-  for (const website of [{ url: 'https://example.com', refreshMinutes: 1441 }, { url: 'https://example.com', refreshMinutes: '5' },
+  assert.ok(usable(weather({ websites: [{ url: 'https://example.com/' + 'x'.repeat(2000 - 20) }] })), '2000 characters');
+  assert.ok(usable(weather({ websites: [{ url: 'https://example.com', refreshMinutes: 1440 }] })), 'a day');
+  assert.ok(usable(weather({ websites: Array.from({ length: 10 }, (_, i) => ({ url: 'https://example.com/' + i })) })), 'ten sites');
+  for (const site of [{ url: 'https://example.com', refreshMinutes: 1441 }, { url: 'https://example.com', refreshMinutes: '5' },
     {}, [], null, { url: '' }]) {
-    assert.ok(!usable(weather({ website })), JSON.stringify(website));
+    assert.ok(!usable(weather({ websites: [site] })), JSON.stringify(site));
   }
-  assert.ok(!usable(weather({ except: ['scary'] })), 'except with a website');
+  assert.ok(!usable(weather({ websites: 'https://example.com' })), 'not a list');
+  const { T: t, logs } = load({ filters: [weather({ except: ['scary'] })] });
+  assert.deepEqual(t.readFilters(), [], 'except with no "any of"');
+  assert.ok(logs.includes('ERROR: Ignoring filter 1 (Weather): "except" tags need "any of" tags.'), logs.join('\n'));
 });
 
 (async () => {

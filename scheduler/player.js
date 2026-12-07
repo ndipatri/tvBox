@@ -183,19 +183,21 @@ function createPlayer(options) {
     if (code.shownAt === null && (code.lastShow === null || now().getTime() - code.lastShow >= CODE_RETRY_MS)) await showCode();
   }
 
-  // ---------- Website filters ----------
+  // ---------- Websites ----------
 
-  // A website filter shows a picture of its page (options.webshot(url,
-  // width, height, signal, filterName) -> promise of the picture's path, or
-  // of { file, refused } when it is a note for a site that refused the box;
-  // signal stops it), taken at the TV's size
-  // and held on screen, taken again every refreshMinutes, and as soon as
-  // Chromium is free when the TV is turned or the address changes. One
-  // Chromium runs at a time, in the background (up to a minute), and its
-  // picture is put up on the tick after. A page that can't be loaded leaves
-  // what is on screen as it is, and is tried again on the refresh.
-  const PAGE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
-  let pageLoading = false; // Chromium is running
+  // A filter's websites take turns with its items (logic.playlistItems):
+  // each turn shows a picture of the site, which is kept here, taken at the
+  // TV's size (options.webshot(url, width, height, signal, filterName) ->
+  // promise of the picture's path, or of { file, refused } when it is a
+  // note for a site that refused the box; signal stops it). Each site is
+  // taken again every refreshMinutes, and as soon as Chromium is free for a
+  // new address or when the TV is turned (until then its picture at the old
+  // shape stays). One Chromium runs at a time, in the background (up to a
+  // minute), and its picture is used from the tick after. A page that can't
+  // be loaded keeps its last picture, and is tried again on the refresh. A
+  // replaced picture is deleted once mpv is past it.
+  const PICTURE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
+  let chromiumBusy = false; // Chromium is running
 
   function hostOf(url) {
     try { return new URL(url).host; } catch (e) { return url; }
@@ -205,101 +207,130 @@ function createPlayer(options) {
     try { if (options.removeFile) options.removeFile(file); } catch (e) { /* gone already */ }
   }
 
-  // The filter is no longer showing its page: its picture goes, and so does
-  // one still being taken, once it arrives.
-  function dropPage(playlist) {
-    const page = playlist.page;
-    if (!page) return;
-    playlist.page = null;
-    page.dropped = true;
-    if (page.stop) page.stop.abort(); // Chromium needn't finish
-    if (page.file) removeFile(page.file);
-    if (page.done && page.done.file) removeFile(page.done.file);
+  // The playlist's state for each site (logic.createPlaylist declares it).
+  function siteState(playlist) {
+    return playlist.sites;
   }
 
-  // A picture that has arrived: put up (in place of the one on screen,
-  // with no black between) if still wanted, otherwise deleted; a failure
-  // is warned about once until a load works again.
-  async function putUpPicture(playlist, page, site, shape) {
-    const { file, error, refused, url, shape: takenFor } = page.done;
-    page.done = null;
-    if (url !== site.url || takenFor !== shape) {
-      if (file) removeFile(file); // for an address or a shape gone meanwhile: neither shown nor warned about
+  // A picture no longer used: deleted once mpv no longer has it (cleanPictures).
+  function retire(playlist, file) {
+    if (file) playlist.oldPictures.push(file);
+  }
+
+  // A site has left what plays: its Chromium is stopped and its pictures go.
+  function dropSite(playlist, url) {
+    const st = playlist.sites[url];
+    delete playlist.sites[url];
+    st.dropped = true;
+    if (st.stop) st.stop.abort(); // Chromium needn't finish
+    if (st.done && st.done.file) removeFile(st.done.file);
+    const pic = playlist.sitePictures[url];
+    delete playlist.sitePictures[url];
+    if (pic) retire(playlist, pic.file);
+  }
+
+  // The filter stopped (mpv is stopped next): every picture goes.
+  function dropSites(playlist) {
+    siteState(playlist);
+    for (const url of Object.keys(playlist.sites)) dropSite(playlist, url);
+    for (const file of playlist.oldPictures) { removeFile(file); delete playlist.siteOfFile[file]; }
+    playlist.oldPictures = [];
+  }
+
+  // Deletes the replaced pictures mpv no longer has.
+  async function cleanPictures(playlist) {
+    if (!playlist.oldPictures.length) return;
+    const queued = new Set(((await mpv.getProperty('playlist')) || []).map((e) => e.filename));
+    playlist.oldPictures = playlist.oldPictures.filter((file) => {
+      if (queued.has(file)) return true;
+      removeFile(file);
+      delete playlist.siteOfFile[file];
+      return false;
+    });
+  }
+
+  // A picture that has arrived for a site: used from now on (in place of its
+  // last one) if it is for the TV's shape, otherwise deleted; a failure is
+  // warned about once until a load works again.
+  function usePicture(playlist, st, site, shape) {
+    const { file, error, refused, shape: takenFor } = st.done;
+    st.done = null;
+    if (takenFor !== shape) {
+      if (file) removeFile(file); // for a shape gone meanwhile: neither used nor warned about
       return;
     }
+    const url = site.url;
     if (error) {
-      if (!page.failing) log("WARNING: Couldn't load " + url + ' for ' + playlist.name + ': ' + error);
-      page.failing = true;
+      if (!st.failing) log("WARNING: Couldn't load " + url + ' for ' + site.filter + ': ' + error);
+      st.failing = true;
       return;
     }
     if (refused) {
       // A note in place of the site, which won't let the box in.
-      if (page.refusedUrl !== url) {
+      if (st.refusedUrl !== url) {
         log('WARNING: ' + hostOf(url) + " won't let the box show it (" + refused + '); showing a note on the TV instead.');
       }
-      page.refusedUrl = url;
-    } else if (page.failing || page.refusedUrl === url) {
-      log('Loaded ' + url + ' for ' + playlist.name + ' again.');
+      st.refusedUrl = url;
+    } else {
+      if (st.failing || st.refusedUrl === url) log('Loaded ' + url + ' for ' + site.filter + ' again.');
+      st.refusedUrl = null;
     }
-    if (!refused) page.refusedUrl = null;
-    page.failing = false;
-    try {
-      await mpv.command('loadfile', file, 'append-play', -1, 'image-display-duration=inf');
-      let entries = (await mpv.getProperty('playlist')) || [];
-      while (entries.length > 1) {
-        await mpv.command('playlist-remove', 0);
-        entries = (await mpv.getProperty('playlist')) || [];
-      }
-    } catch (e) {
-      removeFile(file); // not up: the next refresh tries again
-      throw e;
-    }
-    if (page.file) removeFile(page.file);
-    if (!refused && page.url !== url) log(playlist.name + ': showing ' + url);
-    page.file = file;
-    page.url = refused ? null : url; // the address whose picture is up (not a note's)
+    st.failing = false;
+    const old = playlist.sitePictures[url];
+    if (old) retire(playlist, old.file);
+    playlist.sitePictures[url] = { file, shape, note: Boolean(refused) };
+    playlist.siteOfFile[file] = { url, note: Boolean(refused) };
   }
 
-  // Starts Chromium on the page at the TV's shape; what it gives is kept in
-  // page.done for the next tick.
-  function takeNextPicture(page, site, shape, at) {
-    pageLoading = true;
-    if (page.tried && page.tried.url !== site.url) page.failing = false; // a new address hasn't failed yet
-    const filterName = page.name;
-    page.tried = { url: site.url, shape, at };
-    const [width, height] = PAGE_SIZE[shape] || PAGE_SIZE.portrait;
-    page.stop = new AbortController();
+  // Starts Chromium on a site at the TV's shape; what it gives is kept in
+  // st.done for the next tick.
+  function takePicture(st, site, shape, at) {
+    chromiumBusy = true;
+    st.tried = { shape, at };
+    const [width, height] = PICTURE_SIZE[shape] || PICTURE_SIZE.portrait;
+    st.stop = new AbortController();
     const finish = (result) => {
-      pageLoading = false;
-      page.stop = null;
-      if (page.dropped) {
+      chromiumBusy = false;
+      st.stop = null;
+      if (st.dropped) {
         if (result.file) removeFile(result.file);
         return;
       }
-      page.done = Object.assign(result, { url: site.url, shape });
+      st.done = Object.assign(result, { shape });
     };
     Promise.resolve()
-      .then(() => options.webshot(site.url, width, height, page.stop.signal, filterName))
+      .then(() => options.webshot(site.url, width, height, st.stop.signal, site.filter))
       .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }
 
-  // Returns whether there is a picture on screen.
-  async function showPage(playlist, site) {
-    mpv.takeEvents(); // a picture held on screen has nothing to report
+  // Keeps the pictures of what plays up to date: sites gone are dropped,
+  // pictures that arrived are used, and Chromium is started on the site
+  // most in need: one with no picture at the TV's shape first, then the one due
+  // on its refresh for longest.
+  function keepSitePictures(playlist) {
+    const states = siteState(playlist);
+    const sites = options.webshot ? logic.sitesOf(playlist) : [];
+    const wanted = new Set(sites.map((site) => site.url));
+    for (const url of Object.keys(states)) if (!wanted.has(url)) dropSite(playlist, url);
     const shape = logic.readScreen();
     const at = now().getTime();
-    const page = playlist.page || (playlist.page = {
-      name: playlist.name, file: null, url: null, tried: null, done: null, failing: false, refusedUrl: null, dropped: false,
+    for (const site of sites) {
+      const st = states[site.url] || (states[site.url] = { tried: null, done: null, stop: null, failing: false, refusedUrl: null, dropped: false });
+      if (st.done) usePicture(playlist, st, site, shape);
+    }
+    if (chromiumBusy) return;
+    const waiting = sites.filter((site) => !states[site.url].done);
+    // No picture at the TV's shape, and not yet tried at it.
+    const unshaped = waiting.find((site) => {
+      const pic = playlist.sitePictures[site.url];
+      const t = states[site.url].tried;
+      return (!pic || pic.shape !== shape) && (!t || t.shape !== shape);
     });
-    if (page.done) await putUpPicture(playlist, page, site, shape);
-    // Due on its refresh (as the filter has it now), or at once for an
-    // address or shape not yet tried (a failed try waits for the refresh
-    // like any other).
-    const tried = page.tried;
-    const due = !tried || tried.url !== site.url || tried.shape !== shape ||
-      at >= tried.at + site.refreshMinutes * 60 * 1000;
-    if (due && !pageLoading && !page.done) takeNextPicture(page, site, shape, at);
-    return page.file !== null;
+    // Of the sites due, the one that has waited longest, so none is starved
+    // when Chromium can't keep up.
+    const dueAt = (site) => states[site.url].tried.at + site.refreshMinutes * 60 * 1000;
+    const due = unshaped || waiting.filter((site) => at >= dueAt(site)).sort((x, y) => dueAt(x) - dueAt(y))[0];
+    if (due) takePicture(states[due.url], due, shape, at);
   }
 
   async function blank() {
@@ -334,7 +365,7 @@ function createPlayer(options) {
     if (!turning) return; // the same shape: nothing to refit
     const entries = (await mpv.getProperty('playlist')) || [];
     const onScreen = entries.find((e) => e.current);
-    if (onScreen && !(active && active.page)) {
+    if (onScreen && !(active && active.siteOfFile[onScreen.filename])) {
       const fills = logic.isPhotoFile(onScreen.filename) && logic.photoFills(onScreen.filename, orientation);
       await mpv.command('set_property', 'panscan', fills ? 1 : 0);
     }
@@ -360,9 +391,11 @@ function createPlayer(options) {
 
     const name = choice.filter;
     if (name !== activeName) {
-      if (active) { logic.setAside(active); dropPage(active); }
+      const leaving = active;
+      if (leaving) logic.setAside(leaving);
       idle = false;
       await blank();
+      if (leaving) dropSites(leaving); // its pictures go once mpv has let go of them
       activeName = name;
       if (name) {
         if (!playlists[name]) playlists[name] = logic.createPlaylist(name);
@@ -372,23 +405,11 @@ function createPlayer(options) {
       }
     }
 
-    const site = active && options.webshot ? logic.websiteOf(active) : null;
-    if (active && !site && active.page) {
-      // A website filter changed to tags: its picture goes, and the tags'
-      // items are queued afresh below.
-      dropPage(active);
-      await blank();
-    }
-    if (site) {
-      if (!active.page) {
-        // A filter changed from tags to a website: what it had queued goes.
-        idle = false;
-        await blank();
-      }
-      idle = !(await showPage(active, site));
-    } else if (active) {
+    if (active) {
+      keepSitePictures(active);
       const hasVideo = await logic.keepPlaying(active, mpv);
       idle = !hasVideo;
+      await cleanPictures(active);
     } else {
       mpv.takeEvents(); // nothing to report while black
     }
@@ -411,7 +432,7 @@ function createPlayer(options) {
   // it rather than going black.
   let refilterWaiting = null;
   async function refilterNow() {
-    if (!active || active.page || logic.websiteOf(active)) return; // a page is redone by the tick
+    if (!active) return;
     // What it plays is gone (a filter renamed or deleted): the next tick sorts it out.
     if (!logic.playlistItems(active).known) return;
     const entries = (await mpv.getProperty('playlist')) || [];
@@ -423,6 +444,9 @@ function createPlayer(options) {
     // mpv may move on meanwhile, so each removal reads the playlist afresh
     // and never takes out the entry that is on screen by then.
     let onScreen = entries[current].filename;
+    // Where the entry on screen was in the round: the last one queued, less
+    // those queued behind it.
+    const onScreenIndex = active.lastQueued ? Math.max(0, active.lastQueued.index - (entries.length - 1 - current)) : 0;
     for (;;) {
       const now = (await mpv.getProperty('playlist')) || [];
       const at = now.findIndex((e) => e.current);
@@ -431,15 +455,19 @@ function createPlayer(options) {
       if (at >= now.length - 1) break;
       await mpv.command('playlist-remove', now.length - 1);
     }
-    const item = { name: onScreen.split('/').pop(), path: onScreen };
+    // What is on screen, by its place in the round (a website's picture by
+    // its site, so a refreshed one still belongs).
+    const key = logic.keyOf(active, onScreen);
     const items = logic.playlistItems(active).items;
-    if (items.some((v) => v.path === onScreen)) {
-      active.lastQueued = item;
+    const place = items.findIndex((v) => v.key === key);
+    if (place !== -1) {
+      active.lastQueued = { name: items[place].name, path: items[place].path, key, index: place };
       idle = !(await logic.keepPlaying(active, mpv));
       return;
     }
-    // The next item after it in name order (or the first).
-    active.resumeAt = items.find((v) => logic.compareVideos(v, item) > 0) || null;
+    // It no longer belongs: the entry after it (or the first).
+    const gone = { name: onScreen.split('/').pop(), path: onScreen, key, index: onScreenIndex };
+    active.resumeAt = items.length ? logic.nextVideo(items, gone) : null;
     active.lastQueued = null;
     await logic.keepPlaying(active, mpv); // queues behind the item on screen
     const now = (await mpv.getProperty('playlist')) || [];
@@ -538,6 +566,9 @@ async function main() {
   const mpv = await connect(box.mpvSocket);
 
   clearLeftovers(); // Chromium profiles from a run cut short by a restart
+  // and websites' pictures from before it (on /run, which a reboot clears anyway)
+  const webDir = path.dirname(box.mpvSocket) + '/web';
+  try { for (const n of fs.readdirSync(webDir)) fs.rmSync(path.join(webDir, n), { force: true }); } catch (e) { /* none yet */ }
   const player = createPlayer(Object.assign({}, io, {
     config,
     videoRoot,

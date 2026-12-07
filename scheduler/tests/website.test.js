@@ -1345,7 +1345,7 @@ test('the website saves a filter without days and times', async () => {
 test('the page describes a filter without days and times', async () => {
   const describeFilter = await pageFunction('describeFilter');
   assert.equal(describeFilter({ name: 'Favorites', anyOf: ['favorites'], except: [], schedule: [] }), 'Any of favorites. Only when picked under Play.');
-  assert.equal(describeFilter({ name: 'Weather', website: { url: 'https://example.com/w', refreshMinutes: 5 } }),
+  assert.equal(describeFilter({ name: 'Weather', websites: [{ url: 'https://example.com/w', refreshMinutes: 5 }] }),
     'Shows https://example.com/w, refreshed every 5 minutes. Only when picked under Play.');
   assert.equal(describeFilter({ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] }),
     'Any of halloween. 12-01 to 12-31: 17:00-23:00');
@@ -1623,54 +1623,79 @@ test('done says the pictures won\'t show until the TV is turned', async () => {
 
 // ---- Website filters ----
 
-const WEATHER = { name: 'Weather', website: { url: 'https://example.com/weather', refreshMinutes: 5 },
-  schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] };
+const WEATHER_URL = 'https://example.com/weather';
+const ABC = 'https://abcnews.go.com/';
+const DAILY = [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }];
+const WEATHER = { name: 'Weather', websites: [{ url: WEATHER_URL, refreshMinutes: 5 }, { url: ABC, refreshMinutes: 1 }], schedule: DAILY };
+const MORNING = { name: 'Morning', anyOf: ['photos'], except: [], websites: WEATHER.websites, schedule: DAILY };
 
 test('the website saves a website filter', async () => {
   const s = site({}, { filters: [], github: [] });
-  const r = await s.call('POST', '/api/filters', { filters: [WEATHER] });
+  const r = await s.call('POST', '/api/filters', { filters: [WEATHER, MORNING] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER]);
-  const bad = Object.assign({}, WEATHER, { website: { url: 'example.com', refreshMinutes: 5 } });
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING]);
+  // As the editor sends a filter of only websites (no tags ticked): saved without tags.
+  const fromEditor = Object.assign({ anyOf: [], except: [] }, WEATHER);
+  assert.equal((await s.call('POST', '/api/filters', { filters: [fromEditor, MORNING] })).status, 200);
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING]);
+  // An old single website is saved as a list of one.
+  const old = { name: 'CNN', website: { url: ABC }, schedule: [] };
+  assert.equal((await s.call('POST', '/api/filters', { filters: [old] })).status, 200);
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [{ name: 'CNN', websites: [{ url: ABC, refreshMinutes: 1 }], schedule: [] }]);
+  assert.equal((await s.call('POST', '/api/filters', { filters: [WEATHER, MORNING] })).status, 200);
+  const bad = Object.assign({}, WEATHER, { websites: [{ url: 'example.com', refreshMinutes: 5 }] });
   const refused = await s.call('POST', '/api/filters', { filters: [bad] });
   assert.equal(refused.status, 400);
   assert.equal(refused.json.error, 'Weather: a website address starts with http:// or https://, not "example.com".');
-  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER], 'nothing changed');
-  const mixed = Object.assign({}, WEATHER, { anyOf: ['christmas'] });
-  assert.equal((await s.call('POST', '/api/filters', { filters: [mixed] })).json.error, 'Weather: a filter shows tags or a website, not both.');
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING], 'nothing changed');
 });
 
-test('the website plays a website filter only on its own', async () => {
+test("a GitHub filter edited to show only websites stays the box's edit", async () => {
+  const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
+  const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
+  const edit = { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas', edited: true };
+  const r = await s.call('POST', '/api/filters', { filters: [edit] });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters[0],
+    { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas' });
+  const listed = (await s.call('GET', '/api/filters')).json.filters.find((f) => f.name === 'Christmas');
+  assert.deepEqual(listed.websites, [{ url: WEATHER_URL, refreshMinutes: 1 }], 'read as the box\'s edit, not GitHub\'s');
+  assert.ok(!(listed.anyOf || []).length, 'with no tags');
+  // Saved again as the page does, from what it was given: still the box's edit.
+  const all = (await s.call('GET', '/api/filters')).json.filters;
+  assert.equal((await s.call('POST', '/api/filters', { filters: all })).status, 200);
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters.find((f) => f.name === 'Christmas'),
+    { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas' });
+});
+
+test('the website plays a filter with websites together with other picks', async () => {
   const s = site({ photos: ['00001-a.jpg'] }, { filters: [WEATHER], github: JSON.parse(STARTING).filters, tags: { 'photos/00001-a.jpg': ['favorites'] } });
   const choices = (await s.call('GET', '/api/choices')).json;
   assert.ok(choices.tags.includes('favorites') && choices.filters.includes('Weather'), JSON.stringify(choices));
-  assert.deepEqual(choices.websites, ['Weather'], 'Play is told which filters are websites');
-  for (const body of [{ tags: ['favorites'], filters: ['Weather'] }, { filters: ['Weather', 'Christmas'] }]) {
-    const r = await s.call('POST', '/api/show', body);
-    assert.equal(r.status, 400, JSON.stringify(body));
-    assert.equal(r.json.error, 'A website filter plays on its own.');
-    assert.equal(s.override(), null, 'nothing changed');
-  }
-  const r = await s.call('POST', '/api/show', { filters: ['Weather'] });
+  assert.equal(choices.websites, undefined, 'no list of filters that play on their own');
+  const r = await s.call('POST', '/api/show', { tags: ['favorites'], filters: ['Weather'] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(s.override().filters, ['Weather']);
+  assert.deepEqual(s.override().tags, ['favorites']);
+  const pickWith = await pageFunction('pickWith');
+  assert.deepEqual(Array.from(pickWith(['#favorites'], 'Weather')), ['#favorites', 'Weather'], 'Weather joins the picks');
+  assert.deepEqual(Array.from(pickWith(['#favorites', 'Weather'], 'Weather')), ['#favorites'], 'tapping a pick unpicks it');
 });
 
 test('the page offers website filters', async () => {
   const page = (await site().call('GET', '/advanced')).body;
-  assert.ok(page.includes('<label>Shows</label>'), 'a Shows choice');
-  assert.ok(page.includes('value="tags"> Tags') && page.includes('value="website"> A website'), 'tags or a website');
+  assert.ok(!page.includes('<label>Shows</label>'), 'no choice between tags and a website');
+  assert.ok(page.includes('<label>Websites</label>') && page.includes('Add a website'), 'a Websites list');
   assert.ok(page.includes('class="url"') && page.includes('Refresh every') && page.includes('class="refresh"'), 'an address and its refresh');
   const whatItShows = await pageFunction('whatItShows');
-  assert.equal(whatItShows(WEATHER), 'Shows https://example.com/weather, refreshed every 5 minutes');
+  assert.equal(whatItShows(MORNING),
+    'Any of photos; shows https://example.com/weather, refreshed every 5 minutes; https://abcnews.go.com/, refreshed every minute');
+  assert.equal(whatItShows({ name: 'W', websites: [{ url: 'https://example.com' }] }), 'Shows https://example.com, refreshed every minute');
   assert.equal(whatItShows({ name: 'W', website: { url: 'https://example.com' } }), 'Shows https://example.com, refreshed every minute');
   assert.equal(whatItShows({ name: 'K', anyOf: ['halloween'], except: ['scary'] }), 'Any of halloween, except scary');
-  const pickWith = await pageFunction('pickWith');
-  const websites = ['Weather'];
-  assert.deepEqual(Array.from(pickWith(['#favorites', 'Christmas'], 'Weather', websites)), ['Weather'], 'a website filter unpicks the rest');
-  assert.deepEqual(Array.from(pickWith(['Weather'], '#favorites', websites)), ['#favorites'], 'and is unpicked by anything else');
-  assert.deepEqual(Array.from(pickWith(['#favorites'], 'Christmas', websites)), ['#favorites', 'Christmas']);
-  assert.deepEqual(Array.from(pickWith(['#favorites', 'Christmas'], 'Christmas', websites)), ['#favorites'], 'tapping a pick unpicks it');
+  const sitesFrom = await pageFunction('sitesFrom');
+  assert.deepEqual(JSON.parse(JSON.stringify(sitesFrom([['https://a.example', '5'], ['', '3'], [' https://b.example ', '']]))),
+    [{ url: 'https://a.example', refreshMinutes: 5 }, { url: 'https://b.example', refreshMinutes: 1 }], 'rows with an address, in order');
   assertScriptCompiles(page);
 });
 
