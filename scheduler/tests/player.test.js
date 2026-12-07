@@ -1023,13 +1023,86 @@ test('a page that never loads leaves the screen black', async () => {
   for (let i = 0; i < 4; i++) await b.tick();
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.screen(), []);
-  assert.equal(b.shots.length, 1, 'tried again only on the refresh, not every tick');
+  assert.equal(b.shots.length, 1, 'not tried again every tick');
   b.now = new Date(+b.now + 60 * 1000);
   await b.tick();
   await b.tick();
-  assert.equal(b.shots.length, 2, 'tried again on the refresh');
+  assert.equal(b.shots.length, 2, 'tried again a minute later');
   const warning = "WARNING: Couldn't load https://example.com/weather for Weather: net::ERR_NAME_NOT_RESOLVED";
   assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+});
+
+test('a website whose first picture fails is tried again within a minute', async () => {
+  const b = webBox(60);
+  b.pageFails = true;
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 1, 'the first try fails');
+  assert.deepEqual(b.screen(), []);
+  b.now = new Date(+b.now + 59 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 1, 'not again before a minute');
+  b.pageFails = false;
+  b.now = new Date(+b.now + 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 2, 'loaded again a minute later, not after 60 minutes');
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'the picture is on screen');
+  b.pageFails = true;
+  b.now = new Date(+b.now + 60 * 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 3, 'tried on the refresh');
+  for (let i = 0; i < 5; i++) {
+    b.now = new Date(+b.now + 60 * 1000);
+    await b.tick();
+    await b.tick();
+  }
+  assert.equal(b.shots.length, 3, 'with a picture, a failed load waits for the refresh');
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'and its last picture stays');
+  b.now = new Date(+b.now + 55 * 60 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(b.shots.length, 4, 'and is tried on the next refresh');
+});
+
+test('a website with no picture is tried again a minute after the failed load ended', async () => {
+  let fail;
+  let tries = 0;
+  // A Chromium that fails when told.
+  const b = box({}, { webshot: () => { tries++; return new Promise((resolve, reject) => { fail = () => reject(new Error('net::ERR_TIMED_OUT')); }); } });
+  b.files[ROOT + '/filters.json'] = webBox(60).files[ROOT + '/filters.json'];
+  await b.tick(); // Chromium starts
+  b.now = new Date(+b.now + 50 * 1000);
+  fail();
+  await b.tick(); // the failure is used
+  b.now = new Date(+b.now + 59 * 1000);
+  await b.tick();
+  await b.tick();
+  assert.equal(tries, 1, 'not again 59 seconds after it failed (109 after it started)');
+  b.now = new Date(+b.now + 1000);
+  await b.tick();
+  assert.equal(tries, 2, 'again a minute after it failed');
+});
+
+test('a website whose picture fails after the TV is turned keeps its old picture', async () => {
+  const b = webBox(60);
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]]);
+  b.pageFails = true;
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(b.shots.map((s) => s.slice(1)), [[1080, 1920], [1920, 1080]], 'tried at landscape');
+  for (let i = 0; i < 5; i++) {
+    b.now = new Date(+b.now + 60 * 1000);
+    await b.tick();
+    await b.tick();
+  }
+  assert.equal(b.shots.length, 2, 'not again until its refresh');
+  assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'the portrait picture stays');
 });
 
 test('a website filter that stops playing takes its picture down', async () => {

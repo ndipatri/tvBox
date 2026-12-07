@@ -194,9 +194,11 @@ function createPlayer(options) {
   // new address or when the TV is turned (until then its picture at the old
   // shape stays). One Chromium runs at a time, in the background (up to a
   // minute), and its picture is used from the tick after. A page that can't
-  // be loaded keeps its last picture, and is tried again on the refresh. A
+  // be loaded keeps its last picture, and is tried again on the refresh; one
+  // with no picture yet is tried again a minute after the failed try ended. A
   // replaced picture is deleted once mpv is past it.
   const PICTURE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
+  const MISSING_RETRY_MS = 60 * 1000; // a site with no picture yet, after a failed try
   let chromiumBusy = false; // Chromium is running
 
   function hostOf(url) {
@@ -286,11 +288,12 @@ function createPlayer(options) {
   // st.done for the next tick.
   function takePicture(st, site, shape, at) {
     chromiumBusy = true;
-    st.tried = { shape, at };
+    st.tried = { shape, at, ended: null }; // ended: when Chromium finished
     const [width, height] = PICTURE_SIZE[shape] || PICTURE_SIZE.portrait;
     st.stop = new AbortController();
     const finish = (result) => {
       chromiumBusy = false;
+      st.tried.ended = now().getTime();
       st.stop = null;
       if (st.dropped) {
         if (result.file) removeFile(result.file);
@@ -306,7 +309,8 @@ function createPlayer(options) {
   // Keeps the pictures of what plays up to date: sites gone are dropped,
   // pictures that arrived are used, and Chromium is started on the site
   // most in need: one with no picture at the TV's shape first, then the one due
-  // on its refresh for longest.
+  // longest. A site is due on its refresh, or, with no picture yet, a minute
+  // after its last try ended.
   function keepSitePictures(playlist) {
     const states = siteState(playlist);
     const sites = options.webshot ? logic.sitesOf(playlist) : [];
@@ -328,7 +332,12 @@ function createPlayer(options) {
     });
     // Of the sites due, the one that has waited longest, so none is starved
     // when Chromium can't keep up.
-    const dueAt = (site) => states[site.url].tried.at + site.refreshMinutes * 60 * 1000;
+    const dueAt = (site) => {
+      const t = states[site.url].tried;
+      // Every try has ended here (Chromium isn't busy); t.at is only a fallback.
+      if (!playlist.sitePictures[site.url]) return (t.ended || t.at) + MISSING_RETRY_MS;
+      return t.at + site.refreshMinutes * 60 * 1000;
+    };
     const due = unshaped || waiting.filter((site) => at >= dueAt(site)).sort((x, y) => dueAt(x) - dueAt(y))[0];
     if (due) takePicture(states[due.url], due, shape, at);
   }
