@@ -13,6 +13,7 @@ class FakeMpv {
     this.props = {}; // properties set with set_property
     this.overlays = {}; // id -> the overlay-add arguments after the id
     this.osd = { width: 1920, height: 1080 }; // the panel, as mpv's OSD has it
+    this.osdOverlays = {}; // id -> { format, data, resX, resY } for osd-overlay
   }
 
   async command(...args) {
@@ -35,6 +36,12 @@ class FakeMpv {
       this.props[rest[0]] = rest[1];
     } else if (name === 'overlay-add') {
       this.overlays[rest[0]] = rest.slice(1);
+    } else if (name === 'osd-overlay') {
+      // Positional, as the box sends it: id, format, data, res_x, res_y, z, hidden, compute_bounds.
+      const [id, format, data, resX, resY] = rest;
+      if (format === 'none') delete this.osdOverlays[id];
+      else if (format === 'ass-events') this.osdOverlays[id] = { format, data, resX, resY };
+      else throw new Error('fake mpv only knows ass-events and none');
     } else if (name === 'overlay-remove') {
       delete this.overlays[rest[0]];
     } else if (name === 'screenshot-to-file') {

@@ -66,6 +66,9 @@ function createScheduler(io) {
   // Whether the box follows a tilt switch on the TV, and the way the TV faces
   // while it's closed, set on the website: { "on": true, "closed": "portrait" }.
   const TILT_PATH = videoRoot + '/tilt.json';
+  // The time and weather strip, set on the website: { "show": true, "place":
+  // { "name", "region", "country", "latitude", "longitude" } }. Kept only on the box.
+  const OVERLAY_PATH = videoRoot + '/overlay.json';
 
   // Videos queued ahead of time, so one follows the next without a gap.
   const QUEUE_AHEAD = 3;
@@ -779,6 +782,22 @@ function createScheduler(io) {
 
   // Whether the code stays up on a dark screen too (nothing scheduled, black
   // chosen, the clock not set): only when switched so on the website.
+  // The time and weather strip's setting: { show, place } (off, with no
+  // place, when never set or unreadable, logged once).
+  function readOverlay() {
+    const text = readText(OVERLAY_PATH);
+    if (text === null) return { show: false, place: null };
+    try {
+      const d = JSON.parse(text);
+      const p = d.place;
+      const place = p && typeof p.name === 'string' && Number.isFinite(p.latitude) && Number.isFinite(p.longitude) ? p : null;
+      return { show: d.show === true, place };
+    } catch (e) {
+      logOnce('overlay', "WARNING: Couldn't read " + OVERLAY_PATH + ': not showing the time and weather.');
+      return { show: false, place: null };
+    }
+  }
+
   function addressCodeOnDark() {
     const text = readText(ADDRESS_CODE_PATH);
     if (text === null) return false;
@@ -1193,8 +1212,8 @@ function createScheduler(io) {
   }
 
   return {
-    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
-    readScreen, addressCodeOn, addressCodeOnDark, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
+    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, OVERLAY_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
+    readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,

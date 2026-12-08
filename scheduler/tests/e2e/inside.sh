@@ -400,6 +400,31 @@ echo "   $(post /api/address-code '{"onDark":false}')"
 check "and switched off again, it goes" within 5 bash -c "! code_up"
 echo "   $(post /api/schedule '{}')"
 
+echo "== The time and weather strip on the TV"
+STRIP=/run/tvbox/strip.json
+strip_up() { [ -f $STRIP ] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).showing ? 0 : 1)' $STRIP; }
+# Up, with the time as its first line, anchored in the panel's bottom-right and turned a quarter.
+strip_placed() { strip_up && node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(/^\d{1,2}:\d\d [AP]M$/.test(s.lines[0]) && s.x === 1896 && s.y === 1056 && s.frz === 90 ? 0 : 1)' $STRIP; }
+export STRIP
+export -f strip_up strip_placed
+check "setup installs the DejaVu fonts, for the strip" test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+strip_from=$(($(wc -l < "$LOG") + 1))
+echo "   $(post /api/overlay '{"show":true}')"
+check "switched on on the website, it is saved and logged" \
+  bash -c "curl -fsS $SITE/api/overlay | grep -q '\"show\":true' && grep -qF 'Time and weather: on (from the website).' '$LOG'"
+echo "   $(post /api/show '{"tags":["upload"],"until":"cleared"}')"
+sleep 4
+check "with no place, no strip is drawn" bash -c "! strip_up"
+# A place written straight to the box (no lookup in the rehearsal); the
+# weather may not come, but the time line is drawn by the real mpv.
+sudo -u pi bash -c "echo '{\"show\":true,\"place\":{\"name\":\"Bryn Mawr\",\"region\":\"Pennsylvania\",\"country\":\"United States\",\"latitude\":40.02,\"longitude\":-75.32}}' > $VIDEOS/overlay.json"
+check "with a place, the strip is drawn as photos play, bottom-right of the panel (bottom-left of the portrait TV)" within 10 strip_placed
+check "mpv takes the strip without an error" bash -c "! tail -n +$strip_from '$LOG' | grep 'ERROR' | grep -qv 'Skipping broken.mp4'"
+echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
+check "on a black screen, the strip is taken away" within 5 bash -c "! strip_up"
+echo "   $(post /api/overlay '{"show":false}')"
+echo "   $(post /api/schedule '{}')"
+
 echo "== The easy page: a visitor adds a photo under their name"
 visitor_tag="$(curl -sS -X POST -d '{"name":"Aunt Sue","files":[{"name":"red.jpg","bytes":10}]}' "$SITE/api/uploads/check" | node -pe 'JSON.parse(require("fs").readFileSync(0)).tag')"
 check "the visitor's name becomes their tag" test "$visitor_tag" = aunt-sue

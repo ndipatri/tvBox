@@ -70,6 +70,7 @@ function site(dirs = {}, extra = {}) {
     filtersChanged: extra.filtersChanged,
     readAddress: 'address' in extra ? () => extra.address : () => '10.0.0.25',
     snapshot: extra.snapshot,
+    geocode: extra.geocode,
   });
   const call = async (method, path, body, headers = {}) => {
     const r = await w.handle({ method, path, headers, body: body === undefined ? '' : JSON.stringify(body) });
@@ -512,6 +513,102 @@ test('the address code is kept up on a dark screen when switched so', async () =
   assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false, onDark: false });
   // Unreadable or never set: off.
   assert.equal((await site({}, { files: { [ROOT + '/address-code.json']: 'nonsense' } }).call('GET', '/api/address-code')).json.onDark, false);
+});
+
+// ---- The time and weather overlay ----
+
+const BRYN_MAWR_PA = { name: 'Bryn Mawr', admin1: 'Pennsylvania', country: 'United States', country_code: 'US', latitude: 40.02, longitude: -75.32 };
+const BRYN_MAWR_CA = { name: 'Bryn Mawr', admin1: 'California', country: 'United States', country_code: 'US', latitude: 34.05, longitude: -117.23 };
+const OVERLAY = ROOT + '/overlay.json';
+
+test('the overlay is off with no place until set', async () => {
+  const s = site();
+  const r = await s.call('GET', '/api/overlay');
+  assert.deepEqual(r.json, { show: false, place: null });
+});
+
+test('the overlay is switched on and off with no PIN', async () => {
+  const logs = [];
+  const s = site({}, { log: (m) => logs.push(m) });
+  s.files[OVERLAY] = JSON.stringify({ show: false, place: { name: 'Bryn Mawr', region: 'Pennsylvania', country: 'United States', latitude: 40.02, longitude: -75.32 } });
+  let r = await s.call('POST', '/api/overlay', { show: true });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Bryn Mawr, Pennsylvania' }, 'the place is kept');
+  assert.ok(logs.includes('Time and weather: on (from the website).'), logs.join('\n'));
+  r = await s.call('POST', '/api/overlay', { show: false });
+  assert.equal(r.status, 200);
+  assert.equal((await s.call('GET', '/api/overlay')).json.show, false);
+  for (const bad of [{ show: 'yes' }, {}, { show: 1 }, { place: 3 }]) {
+    r = await s.call('POST', '/api/overlay', bad);
+    assert.equal(r.status, 400, JSON.stringify(bad));
+  }
+  assert.equal(JSON.parse(s.files[OVERLAY]).show, false);
+});
+
+test('a place is looked up and saved', async () => {
+  const logs = [];
+  const asked = [];
+  const s = site({}, { log: (m) => logs.push(m), geocode: async (name) => { asked.push(name); return [BRYN_MAWR_PA]; } });
+  s.files[OVERLAY] = JSON.stringify({ show: true, place: null });
+  const r = await s.call('POST', '/api/overlay', { place: 'Bryn Mawr, PA' });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(r.json, { message: 'Weather for Bryn Mawr, Pennsylvania.' });
+  assert.deepEqual(asked, ['Bryn Mawr'], 'the town is looked up, the state picks the match');
+  assert.deepEqual(JSON.parse(s.files[OVERLAY]), {
+    show: true,
+    place: { name: 'Bryn Mawr', region: 'Pennsylvania', country: 'United States', latitude: 40.02, longitude: -75.32 },
+  });
+  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Bryn Mawr, Pennsylvania' });
+  assert.ok(logs.includes('Time and weather place: Bryn Mawr, Pennsylvania (from the website).'), logs.join('\n'));
+  assert.ok(!logs.some((l) => /40\.02|75\.32/.test(l)), 'the log names the town only');
+});
+
+test('the state after the comma picks the match', async () => {
+  const s = site({}, { geocode: async () => [BRYN_MAWR_CA, BRYN_MAWR_PA] });
+  const r = await s.call('POST', '/api/overlay', { place: 'Bryn Mawr, PA' });
+  assert.equal(r.status, 200, r.body);
+  assert.equal(JSON.parse(s.files[OVERLAY]).place.region, 'Pennsylvania');
+});
+
+test('an empty place clears it', async () => {
+  const s = site({}, { geocode: async () => [BRYN_MAWR_PA] });
+  await s.call('POST', '/api/overlay', { show: true });
+  await s.call('POST', '/api/overlay', { place: 'Bryn Mawr, PA' });
+  const r = await s.call('POST', '/api/overlay', { place: '' });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: null });
+});
+
+test('a place that can\'t be found is refused', async () => {
+  const s = site({}, { geocode: async (name) => (name === 'Nowheresville' ? [] : [BRYN_MAWR_PA]) });
+  await s.call('POST', '/api/overlay', { place: 'Bryn Mawr' });
+  const before = s.files[OVERLAY];
+  let r = await s.call('POST', '/api/overlay', { place: 'Nowheresville' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, "Couldn't find that place.");
+  assert.equal(s.files[OVERLAY], before, 'the place it had is kept');
+  // Nor when the lookup can't be reached.
+  const down = site({}, { geocode: async () => { throw new Error('fetch failed'); } });
+  r = await down.call('POST', '/api/overlay', { place: 'Bryn Mawr' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, "Couldn't find that place.");
+  assert.equal(down.files[OVERLAY], undefined);
+});
+
+test('the page has the time and weather switch under TV', async () => {
+  const page = (await site().call('GET', '/advanced')).body;
+  const body = page.slice(page.indexOf('<main>'));
+  const tv = body.indexOf('<h2>TV</h2>');
+  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
+  assert.ok(section.includes('<input id="overlay" type="checkbox"> Show the time and weather on the TV'), section);
+  assert.ok(section.includes('<input id="overlayplace" type="text"') && section.includes('<button id="overlayset">Set</button>'), section);
+  assert.ok(section.includes('<div class="hint" id="overlaysays">No place set</div>'), section);
+  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
+  assert.ok(refresh.includes("fetch('/api/overlay')") && refresh.includes("$('overlay').checked = o.show"), 'ticked as the box has it');
+  assert.ok(refresh.includes("o.place ? 'Weather for ' + o.place + '.' : 'No place set'"), 'shows the saved place');
+  assert.ok(page.includes("post('/api/overlay', { show: $('overlay').checked })"), 'the checkbox saves it');
+  assert.ok(page.includes("post('/api/overlay', { place: $('overlayplace').value }, true)"), 'Set looks the place up');
+  assertScriptCompiles(page);
 });
 
 test('the page has the address code switch under TV', async () => {

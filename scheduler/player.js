@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { createScheduler } = require('./logic.js');
 const { addressUrl, codeCorner } = require('./address_code.js');
+const overlay = require('./overlay.js');
 
 const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 
@@ -16,7 +17,9 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              readTilt(gpio) -> promise of 'closed' | 'open' (only while the tilt switch is on),
 //              readAddress() -> the box's IPv4 address or null, and
 //              makeAddressCode(url, maxSize) -> promise of { size, stride, pixels }
-//              (both for the address code; without them it isn't shown) }
+//              (both for the address code; without them it isn't shown), and
+//              fetchWeather(place) -> promise of { temp, code, high, low }
+//              (for the time and weather strip) }
 function createPlayer(options) {
   const { mpv, now, clockIsSet, writeText, log } = options;
   const logic = createScheduler(options);
@@ -181,6 +184,76 @@ function createPlayer(options) {
       return showCode();
     }
     if (code.shownAt === null && (code.lastShow === null || now().getTime() - code.lastShow >= CODE_RETRY_MS)) await showCode();
+  }
+
+  // ---------- The time and weather strip ----------
+
+  // Two lines of OSD text (osd-overlay, ASS) drawn by mpv on top of the
+  // picture while an item is on screen and the strip is switched on with a
+  // place: the time, and the weather (overlay.js). Turned with the picture
+  // by the text itself (mpv doesn't turn its OSD), redrawn only when what it
+  // says or where it goes changes, so once a minute. Down whenever the
+  // screen is black. Its state is in strip.json for the emulator's picture
+  // of the TV.
+  const STRIP_OVERLAY = 1;
+  const STRIP_STATE = RUN_DIR + '/strip.json';
+  const WEATHER_EVERY_MS = 15 * 60 * 1000;
+  const strip = { event: null };
+  const weather = { key: null, got: null, lastTry: null, fetching: null, failing: false, wasOn: false };
+
+  async function hideStrip() {
+    if (strip.event === null) return;
+    strip.event = null;
+    writeText(STRIP_STATE, JSON.stringify({ showing: false }) + '\n');
+    await mpv.command('osd-overlay', STRIP_OVERLAY, 'none', '', 0, 0, 0, 'no', 'no');
+  }
+
+  // The weather for the place, fetched in the background (never awaited by
+  // the tick): when switched on, at start, for a new place, and 15 minutes
+  // after each try. An answer for a place no longer set is thrown away.
+  function followWeather(setting) {
+    const on = setting.show && setting.place && Boolean(options.fetchWeather);
+    const wasOn = weather.wasOn;
+    weather.wasOn = Boolean(on);
+    if (!on) return;
+    const place = setting.place;
+    const key = place.latitude + ',' + place.longitude;
+    if (key !== weather.key) Object.assign(weather, { key, got: null, lastTry: null, fetching: null });
+    if (weather.fetching) return;
+    const t = now().getTime();
+    if (wasOn && weather.lastTry !== null && t - weather.lastTry < WEATHER_EVERY_MS) return;
+    weather.lastTry = t;
+    const run = Promise.resolve()
+      .then(() => options.fetchWeather(place))
+      .then((w) => {
+        if (weather.key !== key) return;
+        weather.got = Object.assign({}, w, { fetchedAt: now().getTime() });
+        if (weather.failing) log('Weather is back.');
+        weather.failing = false;
+      }, (e) => {
+        if (weather.key !== key) return;
+        if (!weather.failing) log("WARNING: Couldn't fetch the weather: " + e.message);
+        weather.failing = true;
+      })
+      .then(() => { if (weather.fetching === run) weather.fetching = null; });
+    weather.fetching = run;
+  }
+
+  async function followStrip() {
+    const setting = logic.readOverlay();
+    followWeather(setting);
+    if (!setting.show || !setting.place || !active || !logic.playlistItems(active).items.length) return hideStrip();
+    const entries = (await mpv.getProperty('playlist')) || [];
+    if (!entries.some((e) => e.current)) return; // between items: left as it is
+    const width = (await mpv.getProperty('osd-width')) || PANEL.width;
+    const height = (await mpv.getProperty('osd-height')) || PANEL.height;
+    const placement = overlay.stripPlacement(turned, width, height);
+    const lines = overlay.stripLines(now(), weather.got);
+    const event = overlay.stripEvent(lines, placement);
+    if (event === strip.event) return;
+    strip.event = event;
+    await mpv.command('osd-overlay', STRIP_OVERLAY, 'ass-events', event, width, height, 0, 'no', 'no');
+    writeText(STRIP_STATE, JSON.stringify(Object.assign({ showing: true, lines, width, height }, placement)) + '\n');
   }
 
   // ---------- Websites ----------
@@ -423,6 +496,7 @@ function createPlayer(options) {
       mpv.takeEvents(); // nothing to report while black
     }
     if (codeUsed) await followCode();
+    await followStrip();
   }
 
   // An upload is about to be deleted: take it out of mpv's playlist first,
@@ -588,6 +662,7 @@ async function main() {
     readTilt: readTiltSwitch,
     readAddress: () => boxAddress(),
     makeAddressCode,
+    fetchWeather: (place) => overlay.fetchWeather(place), // Open-Meteo, for the time and weather strip
     // A picture of the page, or a note when the site won't let the box in.
     webshot: (url, width, height, signal, filterName) =>
       takePagePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal, filterName }),

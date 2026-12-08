@@ -7,7 +7,8 @@
 // mount, turns them back, so the page turns them back too. mpv here draws
 // nothing, so the address code the player puts on top of the picture is
 // drawn by the page, from the player's address-code.json and .bgra (next to
-// mpv's socket), at the same place on the panel.
+// mpv's socket), at the same place on the panel. So is the time and weather
+// strip, from the player's strip.json.
 //   node tv.js <status file> <config.js>
 'use strict';
 const fs = require('fs');
@@ -24,6 +25,15 @@ function addressCode() {
   try {
     const c = JSON.parse(fs.readFileSync(codeDir + '/address-code.json', 'utf8'));
     return c.showing ? c : null;
+  } catch (e) { return null; }
+}
+
+// The time and weather strip, while the player has it up:
+// { lines, x, y, frz, size, width, height }.
+function strip() {
+  try {
+    const s = JSON.parse(fs.readFileSync(codeDir + '/strip.json', 'utf8'));
+    return s.showing ? s : null;
   } catch (e) { return null; }
 }
 
@@ -61,11 +71,13 @@ const PAGE = `<!DOCTYPE html>
   .panel.side { width: var(--tvh); height: var(--tvw); }
   .panel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .panel canvas { position: absolute; image-rendering: pixelated; }
+  #strip { position: absolute; transform-origin: 0 0; white-space: pre; line-height: 1.15; color: #fff; opacity: 0.5;
+    font-family: 'DejaVu Sans', sans-serif; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 2px 2px 3px #000; }
   #status { min-height: 1.3em; text-align: center; }
   a { color: #ffb066; }
 </style></head>
 <body>
-  <div class="tv portrait" id="tv"><div class="panel" id="panel"><img id="frame" alt=""><canvas id="code" hidden></canvas></div></div>
+  <div class="tv portrait" id="tv"><div class="panel" id="panel"><img id="frame" alt=""><canvas id="code" hidden></canvas><div id="strip" hidden></div></div></div>
   <div id="status"></div>
   <div><a href="http://localhost:8080/" id="site">The box's website</a> · a frame about twice a second, no sound</div>
 <script>
@@ -90,6 +102,28 @@ const PAGE = `<!DOCTYPE html>
       width: 100 * c.size / c.width + '%', height: 100 * c.size / c.height + '%' });
     canvas.hidden = false;
   }
+  // The strip where the player put it on the panel: its bottom-left at x, y,
+  // turned frz degrees counter-clockwise (as ASS turns), the icon in colour.
+  const stripEl = document.getElementById('strip');
+  const ICON_COLOURS = { '☀': '#FFD700', '⛅': '#FFFFFF', '☁': '#D0D0D0', '☂': '#7EC8FF', '❄': '#FFFFFF', '⚡': '#FFD700' };
+  function drawStrip(s) {
+    if (!s) { stripEl.hidden = true; return; }
+    stripEl.replaceChildren();
+    s.lines.forEach((line, i) => {
+      if (i) stripEl.append(document.createElement('br'));
+      const icon = i && ICON_COLOURS[line[0]] ? line[0] : null;
+      if (icon) {
+        const span = document.createElement('span');
+        span.style.color = ICON_COLOURS[icon];
+        span.textContent = icon;
+        stripEl.append(span, line.slice(1));
+      } else stripEl.append(line);
+    });
+    const scale = panel.clientHeight / s.height;
+    Object.assign(stripEl.style, { left: 100 * s.x / s.width + '%', top: 100 * s.y / s.height + '%',
+      fontSize: s.size * scale + 'px', transform: 'rotate(' + (-s.frz) + 'deg) translateY(-100%)' });
+    stripEl.hidden = false;
+  }
   // Shapes the TV for the way it faces, and turns the frame back by mpv's
   // turn (a quarter turn swaps the frame's sides).
   function shape(s) {
@@ -107,6 +141,7 @@ const PAGE = `<!DOCTYPE html>
       shape(s);
       document.getElementById('status').textContent = s.status;
       await drawCode(s.code);
+      drawStrip(s.strip);
     } catch (e) { /* stopped */ }
   }
   setInterval(tick, 500);
@@ -125,7 +160,7 @@ http.createServer((req, res) => {
   if (path === '/state') {
     let status = '';
     try { status = fs.readFileSync(statusFile, 'utf8').trim(); } catch (e) { /* not yet */ }
-    return send(200, 'application/json', JSON.stringify(Object.assign({ status, code: addressCode() }, screen())));
+    return send(200, 'application/json', JSON.stringify(Object.assign({ status, code: addressCode(), strip: strip() }, screen())));
   }
   if (path === '/frame.jpg') {
     const frame = newestFrame();

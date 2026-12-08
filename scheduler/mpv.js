@@ -42,6 +42,11 @@ function mpvArgs(box, config) {
     '--prefetch-playlist=yes',
     '--no-osc',
     '--osd-level=0',
+    // The time and weather strip (player.js) is OSD text with a dark
+    // outline and no box behind it; its own alpha (overlay.js) lets the
+    // picture through.
+    '--osd-border-style=outline-and-shadow',
+    '--osd-outline-color=#000000',
     '--no-input-default-bindings',
     '--input-terminal=no',
     '--cursor-autohide=always',
