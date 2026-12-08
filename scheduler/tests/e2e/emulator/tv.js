@@ -71,8 +71,8 @@ const PAGE = `<!DOCTYPE html>
   .panel.side { width: var(--tvh); height: var(--tvw); }
   .panel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .panel canvas { position: absolute; image-rendering: pixelated; }
-  #strip { position: absolute; transform-origin: 0 0; white-space: pre; line-height: 1.15; color: #fff; background: rgba(0, 0, 0, 0.5);
-    padding: 0 0.15em; font-family: 'DejaVu Sans', sans-serif; text-shadow: 0 0 2px #000; }
+  #strip { position: absolute; transform-origin: 0 0; white-space: pre; line-height: 1.15; color: #fff; opacity: 0.5;
+    font-family: 'DejaVu Sans', sans-serif; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 2px 2px 3px #000; }
   #status { min-height: 1.3em; text-align: center; }
   a { color: #ffb066; }
 </style></head>

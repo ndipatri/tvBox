@@ -11,7 +11,7 @@ The TV by the espresso machine should show the time and today's weather. Putting
   7:42 PM
   ⛅ 38° Partly cloudy · H 45° L 31°
   ```
-- The strip has an alpha channel: its text and icon are solid, on a black band at 50% alpha that lets the picture show through.
+- The strip has an alpha channel: its text, icon and their dark outline are at 50% alpha, with no band behind them, so the picture shows through.
 - It is drawn by the player on top of everything mpv shows (videos, photos, website pictures), stays up from item to item, and turns with the TV, like the address code. It leaves the bottom-right corner to the address code.
 - The time is redrawn at every new minute. The weather is fetched from Open-Meteo (free, no key) every 15 minutes. If the weather can't be fetched, the last weather stays up for up to 3 hours, then the strip shows only the time.
 - It is **hidden whenever the screen is black** (black chosen, nothing scheduled, or nothing that fits the TV), so the window stays dark at night.

@@ -15,14 +15,14 @@
 ## 3. Drawing it with mpv
 
 - [x] 3.1 Teach FakeMpv `osd-overlay` (positional `id, format, data, res_x, res_y, z, hidden, compute_bounds`), keeping `osd.overlays[id]` and removing it on `none`; verify the existing player tests still pass.
-- [x] 3.2 Add `--osd-border-style=background-box`, `--osd-back-color=#80000000` and a dark `--osd-outline-color` to `mpvArgs`, and `fonts-dejavu-core` to setup's apt list; verify with the test "the strip's band lets the picture through" (mpv args and the event's solid text alpha) and a `setup.test.js` check for the package beside the `qrencode` one.
+- [x] 3.2 Add `--osd-border-style=outline-and-shadow` and a dark `--osd-outline-color` to `mpvArgs` (no band), and `fonts-dejavu-core` to setup's apt list; verify with the test "the strip lets the picture through" (no box in mpv's args, the event's 50% alpha) and a `setup.test.js` check for the package beside the `qrencode` one.
 - [x] 3.3 Add `followStrip()` to the player tick after `followCode()`: up while an item is on screen and the overlay is on with a place, down (format `none`) on black, nothing fitting, switched off or no place; redraw only when the event changes; redraw at once after a turn; write `/run/tvbox/strip.json`; verify with tests "the strip stays up while items play", "the strip goes away on black", "the strip goes away when nothing fits the TV", "switching the overlay off takes the strip away at once", "the overlay without a place shows nothing" and "the time changes on the minute".
 - [x] 3.4 Add the weather fetch to the player (injected `fetchWeather`, Open-Meteo forecast in °F with `timezone=auto`, 10 s timeout, not awaited by the tick, one at a time, every 15 minutes from the last try, at once on switching on, start and a new place, old-place answers dropped, the warning and `Weather is back.` log lines); verify with tests "the weather is fetched every 15 minutes", "a failed fetch keeps the last weather for 3 hours", "the weather coming back is logged once" and "a weather answer for an old place is thrown away".
 - [x] 3.5 Keep the box-player "Takes a picture of the TV" tests passing unchanged (the requirement now names the strip); verify `node --test scheduler/tests/` and `node openspec/check-scenarios.js` both pass.
 
 ## 4. The emulator and the rehearsal
 
-- [x] 4.1 Make `scheduler/tests/e2e/emulator/tv.js` draw the strip from `/run/tvbox/strip.json` (two lines, the icon, the band at 50% alpha, turned like the picture); verify by starting the emulator, switching the overlay on with a place, and looking at http://localhost:8081/ portrait and landscape.
+- [x] 4.1 Make `scheduler/tests/e2e/emulator/tv.js` draw the strip from `/run/tvbox/strip.json` (two lines, the icon, text at 50% alpha with no band, turned like the picture); verify by starting the emulator, switching the overlay on with a place, and looking at http://localhost:8081/ portrait and landscape.
 - [x] 4.2 Add an `inside.sh` check that `POST /api/overlay {"show":true}` is saved and logged and that `/run/tvbox/strip.json` says `showing: false` with no place; verify `bash scheduler/tests/e2e/box.e2e.sh` passes.
 
 ## 5. On the real box

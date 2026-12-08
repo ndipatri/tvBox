@@ -69,15 +69,15 @@ test('the strip text is sized to the viewer\'s width', () => {
   assert.deepEqual([90, 270, 0, 180].map((d) => stripPlacement(d, 1920, 1080).size), [42, 42, 54, 54]);
 });
 
-test('the strip\'s band lets the picture through', () => {
-  // The band is mpv's OSD box at 50% alpha (mpv.js); the text, icon and
-  // outline are solid however the OSD style is set.
+test('the strip lets the picture through', () => {
+  // No box behind it (mpv.js); the text, icon, outline and shadow are at
+  // 50% alpha (&H80&), the icon's colour change keeping it.
   const { mpvArgs } = require('../mpv.js');
   const args = mpvArgs(require('../config.js').box, require('../config.js'));
-  assert.ok(args.includes('--osd-border-style=background-box'), args.join(' '));
-  assert.ok(args.includes('--osd-back-color=#80000000'), args.join(' '));
+  assert.ok(!args.some((a) => a.includes('background-box') || a.startsWith('--osd-back-color')), args.join(' '));
   const event = stripEvent(['7:42 PM', '⛅ 38° Partly cloudy'], stripPlacement(0, 1920, 1080));
-  assert.ok(event.includes('\\1a&H00&\\3a&H00&'), event);
+  assert.ok(event.includes('\\1a&H80&\\3a&H80&\\4a&H80&'), event);
+  assert.ok(!/\\[134]a&H(?!80)/.test(event), 'nothing drawn at another alpha: ' + event);
 });
 
 test('a place typed with a state is split for the lookup', () => {

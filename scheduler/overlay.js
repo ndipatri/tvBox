@@ -91,11 +91,11 @@ function assColour(hex) {
 }
 
 // The ASS event mpv draws: the lines, the first icon on the weather line in
-// its colour, never wrapped, text and outline solid (only the band behind,
-// from mpv's OSD style, lets the picture through).
+// its colour, never wrapped, the text, icon, outline and shadow all at 50%
+// alpha (ASS &H80&), so the picture shows through them; no band behind.
 function stripEvent(lines, placement) {
   const { x, y, frz, size } = placement;
-  const head = '{\\an1\\pos(' + x + ',' + y + ')\\frz' + frz + '\\q2\\fs' + size + '\\1a&H00&\\3a&H00&\\c&HFFFFFF&}';
+  const head = '{\\an1\\pos(' + x + ',' + y + ')\\frz' + frz + '\\q2\\fs' + size + '\\1a&H80&\\3a&H80&\\4a&H80&\\c&HFFFFFF&}';
   const shown = lines.map((line, i) => {
     if (i === 0) return line;
     const sky = SKIES.find(([, , icon]) => line.startsWith(icon + ' '));
