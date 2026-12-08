@@ -10,6 +10,7 @@ const { Transform, pipeline: pipeStreams } = require('stream');
 const { pipeline } = require('stream/promises');
 const { createScheduler } = require('./logic.js');
 const { addressUrl } = require('./address_code.js');
+const overlay = require('./overlay.js');
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
@@ -661,6 +662,39 @@ function createWebsite(options) {
     return ok(saved.show ? 'The TV shows the address.' : "The TV doesn't show the address.");
   }
 
+  // GET /api/overlay: whether the TV shows the time and weather, and the
+  // place it's for. POST { show } and/or { place }, with no PIN like the
+  // other TV settings: a place is looked up (options.geocode(name) ->
+  // promise of Open-Meteo's matches) and saved only on the box; "" clears it.
+  function overlaySetting() {
+    const o = logic.readOverlay();
+    return { show: o.show, place: overlay.placeLabel(o.place) };
+  }
+  async function setOverlay(body) {
+    const given = (k) => body && Object.prototype.hasOwnProperty.call(body, k);
+    if (!given('show') && !given('place')) return fail('Say true or false, or a place.');
+    if (given('show') && body.show !== true && body.show !== false) return fail('Say true or false.');
+    if (given('place') && typeof body.place !== 'string') return fail('Say a place.');
+    const saved = logic.readOverlay();
+    let found;
+    if (given('place') && body.place.trim()) {
+      const { name, within } = overlay.splitPlace(body.place);
+      try {
+        found = overlay.pickPlace(await (options.geocode || overlay.geocode)(name), within);
+      } catch (e) {
+        found = null;
+      }
+      if (!found) return fail("Couldn't find that place.");
+    }
+    if (given('show')) saved.show = body.show;
+    if (given('place')) saved.place = found || null;
+    writeText(logic.OVERLAY_PATH, JSON.stringify(saved) + '\n');
+    if (given('show')) log('Time and weather: ' + (saved.show ? 'on' : 'off') + ' (from the website).');
+    if (given('place')) log('Time and weather place: ' + (overlay.placeLabel(saved.place) || 'none') + ' (from the website).');
+    if (given('place')) return ok(saved.place ? 'Weather for ' + overlay.placeLabel(saved.place) + '.' : 'No place set.');
+    return ok(saved.show ? 'The TV shows the time and weather.' : "The TV doesn't show the time and weather.");
+  }
+
   async function handle({ method, path, headers, body }) {
     const route = method + ' ' + path.split('?')[0];
     if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE };
@@ -686,6 +720,12 @@ function createWebsite(options) {
     if (route === 'GET /api/flip') return json(200, logic.readFlip());
     if (route === 'GET /api/tilt') return json(200, logic.readTilt());
     if (route === 'GET /api/address-code') return json(200, addressCode());
+    if (route === 'GET /api/overlay') return json(200, overlaySetting());
+    if (route === 'POST /api/overlay') {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
+      return setOverlay(parsed);
+    }
     if (route === 'POST /api/address-code') {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
@@ -973,6 +1013,9 @@ const PAGE = `<!DOCTYPE html>
     <label class="switch"><input id="addresscode" type="checkbox"> Show the box's address on the TV</label>
     <label class="switch"><input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark</label>
     <div class="hint" id="address"></div>
+    <label class="switch"><input id="overlay" type="checkbox"> Show the time and weather on the TV</label>
+    <div class="row"><input id="overlayplace" type="text" placeholder="Place, e.g. Bryn Mawr, PA or 19010"><button id="overlayset">Set</button></div>
+    <div class="hint" id="overlaysays">No place set</div>
     <button id="seetv">See the TV</button>
     <div class="hint" id="tvsays">Shows what the TV is showing right now, the way it looks in front of it.</div>
     <canvas id="tvpicture" hidden></canvas>
@@ -1096,6 +1139,13 @@ const PAGE = `<!DOCTYPE html>
   // The address code switch, and the address written beside it.
   $('addresscode').onchange = () => post('/api/address-code', { show: $('addresscode').checked });
   $('addresscodedark').onchange = () => post('/api/address-code', { onDark: $('addresscodedark').checked });
+  $('overlay').onchange = () => post('/api/overlay', { show: $('overlay').checked });
+  $('overlayset').onclick = async () => {
+    setText($('overlaysays'), 'Looking it up…');
+    const r = await post('/api/overlay', { place: $('overlayplace').value }, true);
+    setText($('overlaysays'), (r && (r.message || r.error)) || "Couldn't reach the box.");
+    if (r && r.ok) $('overlayplace').value = '';
+  };
 
   // See the TV: the picture as mpv draws it on the panel, drawn here turned
   // back upright (uprightTurn), the way the TV looks in front of it.
@@ -1131,6 +1181,9 @@ const PAGE = `<!DOCTYPE html>
       const a = await (await fetch('/api/address-code')).json();
       $('addresscode').checked = a.show;
       $('addresscodedark').checked = a.onDark;
+      const o = await (await fetch('/api/overlay')).json();
+      $('overlay').checked = o.show;
+      setText($('overlaysays'), o.place ? 'Weather for ' + o.place + '.' : 'No place set');
       setText($('address'), a.url ? 'The address: ' + a.url + ' (a QR code of it shows in the corner of the TV as each item starts).' : 'No network address.');
     } catch (e) { /* the status line says when the box can't be reached */ }
     try {

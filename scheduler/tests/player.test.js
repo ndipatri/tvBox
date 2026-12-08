@@ -36,6 +36,7 @@ function box(dirs = {}, extra = {}) {
     readTilt: extra.readTilt,
     readAddress: extra.readAddress,
     makeAddressCode: extra.makeAddressCode,
+    fetchWeather: extra.fetchWeather,
     webshot: extra.webshot,
     videoRoot: ROOT,
     mpv,
@@ -1420,6 +1421,184 @@ test('a website that fails sits out while the photos keep turning', async () => 
   assert.equal(failing.logs.filter((l) => l === warning).length, 1, failing.logs.join('\n'));
   assert.ok(!failing.logs.some((l) => /Nothing in/.test(l)), failing.logs.join('\n'));
   assert.ok(take);
+});
+
+// ---- The time and weather strip ----
+
+const BRYN_MAWR = { name: 'Bryn Mawr', region: 'Pennsylvania', country: 'United States', latitude: 40.02, longitude: -75.32 };
+const ARDMORE = { name: 'Ardmore', region: 'Pennsylvania', country: 'United States', latitude: 40.01, longitude: -75.29 };
+const COLD = { temp: 38.4, code: 2, high: 44.6, low: 31.2 };
+const settle = () => new Promise((resolve) => setImmediate(resolve)); // lets a fetch's answer land
+
+// A box playing two uploads, 10 seconds each, until cleared, with the strip
+// on for Bryn Mawr. b.weather is what the next fetch answers (an Error to
+// fail, or a function returning a promise); b.fetched lists [time, place].
+function stripBox(start = at(12, 8, 19, 42), overlaySetting = { show: true, place: BRYN_MAWR }) {
+  const b = box({ photos: ['00001-a.jpg', '00002-b.jpg'] }, {
+    fetchWeather: async (place) => {
+      b.fetched.push([b.now.toTimeString().slice(0, 5), place.name]);
+      const w = b.weather;
+      if (w instanceof Error) throw w;
+      return typeof w === 'function' ? w(place) : w;
+    },
+  });
+  b.now = start;
+  b.fetched = [];
+  b.weather = COLD;
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +start - 60000, expires: null, untilCleared: true });
+  b.files[ROOT + '/overlay.json'] = JSON.stringify(overlaySetting);
+  b.later = (seconds) => { b.now = new Date(b.now.getTime() + seconds * 1000); };
+  b.strip = () => b.mpv.osdOverlays[1] || null;
+  // What the strip says, as lines, without its ASS tags.
+  b.says = () => (b.strip() ? b.strip().data.replace(/\{[^}]*\}/g, '').split('\\N') : null);
+  b.draws = 0;
+  const command = b.mpv.command.bind(b.mpv);
+  b.mpv.command = (name, ...rest) => { if (name === 'osd-overlay' && rest[1] === 'ass-events') b.draws++; return command(name, ...rest); };
+  b.step = async (seconds = 1) => { b.later(seconds); await b.tick(); await settle(); };
+  return b;
+}
+
+test('the strip stays up while items play', async () => {
+  const b = stripBox();
+  await b.tick();
+  await settle();
+  await b.tick(); // the weather has landed
+  assert.deepEqual(b.says(), ['7:42 PM', '⛅ 38° Partly cloudy · H 45° L 31°']);
+  assert.deepEqual(b.strip().resX, 1920);
+  assert.equal(JSON.parse(b.files['/run/tvbox/strip.json']).showing, true);
+  const started = [];
+  for (let sec = 1; sec <= 60; sec++) {
+    b.later(1);
+    if (sec % 10 === 0) { b.mpv.finish(); started.push(b.mpv.playing()); }
+    await b.tick();
+    assert.ok(b.strip(), 'up at ' + sec + ' s');
+  }
+  assert.ok(started.includes(ROOT + '/photos/00002-b.jpg') && started.includes(ROOT + '/photos/00001-a.jpg'), 'a and b took turns');
+});
+
+test('the time changes on the minute', async () => {
+  const b = stripBox(new Date(2026, 11, 8, 19, 42, 30));
+  await b.tick();
+  await settle();
+  await b.tick();
+  const before = b.draws;
+  for (let sec = 1; sec <= 29; sec++) {
+    if (sec % 10 === 0) b.mpv.finish(); // items start; the strip isn't redrawn for them
+    await b.step();
+  }
+  assert.equal(b.draws, before, 'not redrawn inside the minute');
+  await b.step(); // 7:43:00
+  assert.equal(b.says()[0], '7:43 PM');
+  assert.equal(b.draws, before + 1, 'drawn once for the new minute');
+});
+
+test('the weather is fetched every 15 minutes', async () => {
+  const b = stripBox(at(12, 8, 19, 0));
+  await b.tick();
+  await settle();
+  for (let m = 1; m < 15; m++) await b.step(60);
+  assert.deepEqual(b.fetched, [['19:00', 'Bryn Mawr']]);
+  b.weather = { temp: 36, code: 61, high: 44, low: 30 };
+  await b.step(60); // 7:15
+  assert.deepEqual(b.fetched.map((f) => f[0]), ['19:00', '19:15']);
+  await b.tick();
+  assert.deepEqual(b.says(), ['7:15 PM', '☂ 36° Rain · H 44° L 30°']);
+});
+
+test('a failed fetch keeps the last weather for 3 hours', async () => {
+  const b = stripBox(at(12, 8, 19, 0));
+  await b.tick();
+  await settle();
+  b.weather = new Error('getaddrinfo ENOTFOUND api.open-meteo.com');
+  const seen = {};
+  for (let m = 1; m <= 181; m++) {
+    await b.step(60);
+    await b.tick();
+    seen[b.now.toTimeString().slice(0, 5)] = b.says();
+  }
+  assert.deepEqual(seen['21:59'], ['9:59 PM', '⛅ 38° Partly cloudy · H 45° L 31°']);
+  assert.deepEqual(seen['22:01'], ['10:01 PM']);
+  const tries = b.fetched.map((f) => f[0]);
+  assert.deepEqual(tries.slice(0, 4), ['19:00', '19:15', '19:30', '19:45']);
+  assert.equal(tries.length, 13, 'every 15 minutes, no more often: ' + tries.join(' '));
+  const warnings = b.logs.filter((l) => l.startsWith("WARNING: Couldn't fetch the weather: "));
+  assert.deepEqual(warnings, ["WARNING: Couldn't fetch the weather: getaddrinfo ENOTFOUND api.open-meteo.com"]);
+});
+
+test('the weather coming back is logged once', async () => {
+  const b = stripBox(at(12, 8, 19, 0));
+  await b.tick();
+  await settle();
+  b.weather = new Error('fetch failed');
+  for (let m = 1; m <= 59; m++) await b.step(60); // tries at 7:15, 7:30, 7:45 fail
+  b.weather = { temp: 35, code: 0, high: 44, low: 30 };
+  await b.step(60); // 8:00
+  await b.tick();
+  for (let m = 1; m <= 30; m++) await b.step(60);
+  assert.equal(b.logs.filter((l) => l === 'Weather is back.').length, 1, b.logs.join('\n'));
+  assert.deepEqual(b.says(), ['8:30 PM', '☀ 35° Clear · H 44° L 30°']);
+});
+
+test('a weather answer for an old place is thrown away', async () => {
+  const b = stripBox(at(12, 8, 19, 0));
+  let answerBrynMawr;
+  b.weather = (place) => (place.name === 'Bryn Mawr'
+    ? new Promise((resolve) => { answerBrynMawr = () => resolve({ temp: 99, code: 0, high: 99, low: 99 }); })
+    : Promise.resolve({ temp: 40, code: 3, high: 46, low: 33 }));
+  await b.tick(); // Bryn Mawr's fetch starts and waits
+  b.files[ROOT + '/overlay.json'] = JSON.stringify({ show: true, place: ARDMORE });
+  await b.step();
+  answerBrynMawr();
+  await settle();
+  await b.step();
+  assert.deepEqual(b.fetched.map((f) => f[1]), ['Bryn Mawr', 'Ardmore']);
+  assert.deepEqual(b.says(), ['7:00 PM', '☁ 40° Cloudy · H 46° L 33°']);
+});
+
+test('the strip goes away on black', async () => {
+  // Noon, outside every schedule: the uploads play for a minute, then nothing.
+  const b = stripBox(at(10, 20, 12));
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +b.now - 1000, expires: +b.now + 60000, untilCleared: false });
+  await b.tick();
+  assert.ok(b.strip(), 'up while the uploads play');
+  await b.step(61);
+  assert.match(b.files[ROOT + '/status'], /black/);
+  assert.equal(b.strip(), null, 'taken away with the picture');
+  assert.equal(JSON.parse(b.files['/run/tvbox/strip.json']).showing, false);
+  const draws = b.draws;
+  for (let i = 0; i < 120; i++) await b.step();
+  assert.equal(b.draws, draws, 'not drawn again while black');
+});
+
+test('the strip goes away when nothing fits the TV', async () => {
+  const b = stripBox();
+  await b.tick();
+  assert.ok(b.strip());
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' }); // the uploads are portrait
+  await b.step();
+  await b.step();
+  assert.equal(b.strip(), null);
+});
+
+test('switching the overlay off takes the strip away at once', async () => {
+  const b = stripBox();
+  await b.tick();
+  assert.ok(b.strip());
+  b.files[ROOT + '/overlay.json'] = JSON.stringify({ show: false, place: BRYN_MAWR });
+  await b.step();
+  assert.equal(b.strip(), null, 'gone within a tick');
+  const draws = b.draws;
+  for (let i = 0; i < 90; i++) await b.step();
+  assert.equal(b.draws, draws, 'not drawn again while off');
+});
+
+test('the overlay without a place shows nothing', async () => {
+  const b = stripBox(at(12, 8, 19, 42), { show: true, place: null });
+  for (let i = 0; i < 5; i++) await b.step();
+  assert.ok(b.mpv.playing(), 'the uploads play');
+  assert.equal(b.strip(), null);
+  assert.equal(b.draws, 0);
+  assert.deepEqual(b.fetched, [], 'no place, no weather to fetch');
 });
 
 (async () => {
