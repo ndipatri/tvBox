@@ -26,7 +26,7 @@
 
 ## Rehearsal
 
-The rehearsal's container has no `/dev/cec*`, so it covers only "no HDMI-CEC here" being logged once and nothing else breaking; the real ask was checked by hand on tvbox2.
+The rehearsal's container has no `/dev/cec*`, so it covers setup installing v4l-utils and copying cec.js, and the player running as before with no CEC device; the real ask was checked by hand on tvbox2.
 
 ## Text that changes
 

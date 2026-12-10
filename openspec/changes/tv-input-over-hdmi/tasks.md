@@ -16,4 +16,5 @@
 - [x] 3.2 `node openspec/check-scenarios.js tv-input-over-hdmi`: all 273 scenarios have a test of the same name
 - [x] 3.3 Disable check: with the `askTvToShow()` call commented out, four player tests fail; restored, 95 passed
 - [x] 3.4 On tvbox2, `cec.js`'s `wakeTv()` answered `{ device: '/dev/cec0', address: '2.0.0.0' }`
-- [ ] 3.5 After the merge and setup on tvbox2: with the TV on another input, start a show (Play) and see the TV switch to the box
+- [x] 3.5 Rehearsal (tvbox-e2e image): 127 passed, 0 failed; setup's install line names the HDMI-CEC tools
+- [ ] 3.6 After the merge and setup on tvbox2: with the TV on another input, start a show (Play) and see the TV switch to the box
