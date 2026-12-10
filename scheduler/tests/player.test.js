@@ -37,6 +37,7 @@ function box(dirs = {}, extra = {}) {
     readAddress: extra.readAddress,
     makeAddressCode: extra.makeAddressCode,
     fetchWeather: extra.fetchWeather,
+    wakeTv: extra.wakeTv,
     webshot: extra.webshot,
     videoRoot: ROOT,
     mpv,
@@ -149,6 +150,89 @@ test('the box shows black while an override chooses black', async () => {
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.rel(), []);
   assert.equal(b.files[ROOT + '/status'], 'black (override until cleared)\n');
+});
+
+// ---- Asks the TV to show the box (HDMI-CEC) ----
+
+// A fake wakeTv: counts asks and answers each with `answer()` (a value, or
+// a thrown error). `settle()` lets the player's unawaited ask finish.
+function tvBox(answer, dirs = { halloween: ['fuzzy.mp4'] }) {
+  const tv = { asks: 0 };
+  const b = box(dirs, { wakeTv: async () => { tv.asks++; return answer(tv.asks); } });
+  b.tv = tv;
+  b.settle = () => new Promise((r) => setImmediate(r));
+  b.tvLogs = () => b.logs.filter((m) => /\bTV\b|HDMI/.test(m) && !m.startsWith('Now showing'));
+  return b;
+}
+const answers = () => ({ device: '/dev/cec0', address: '2.0.0.0' });
+const BLACK_OVERRIDE = (b) => JSON.stringify({ tags: null, setAt: +b.now, expires: null, untilCleared: true });
+
+test('the box asks the TV to show it when something starts playing', async () => {
+  const b = tvBox(answers);
+  await b.tick();
+  await b.settle();
+  assert.equal(b.tv.asks, 1);
+  assert.deepEqual(b.tvLogs(), ['TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).']);
+  for (let i = 0; i < 3; i++) { b.mpv.finish(); await b.tick(); await b.settle(); }
+  assert.equal(b.tv.asks, 1, 'not again while Halloween kid plays');
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  await b.tick(); await b.settle();
+  assert.equal(b.tv.asks, 1, 'not for black');
+  delete b.files[ROOT + '/override.json'];
+  await b.tick(); await b.settle();
+  assert.equal(b.tv.asks, 2, 'once more when a filter starts again');
+});
+
+test("the box doesn't ask the TV while black", async () => {
+  const b = tvBox(answers);
+  b.now = at(10, 20, 23, 30);
+  for (let i = 0; i < 3; i++) { await b.tick(); await b.settle(); }
+  assert.equal(b.mpv.playing(), null);
+  assert.equal(b.tv.asks, 0);
+  assert.deepEqual(b.tvLogs(), []);
+});
+
+test("a TV that doesn't answer is logged once", async () => {
+  let works = false;
+  const b = tvBox(() => { if (!works) throw new Error("the TV didn't answer on /dev/cec0"); return answers(); });
+  await b.tick(); await b.settle();
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  await b.tick(); await b.settle();
+  delete b.files[ROOT + '/override.json'];
+  await b.tick(); await b.settle();
+  assert.equal(b.tv.asks, 2);
+  assert.deepEqual(b.tvLogs(), ["WARNING: Couldn't ask the TV to show the box: the TV didn't answer on /dev/cec0"]);
+  works = true;
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  await b.tick(); await b.settle();
+  delete b.files[ROOT + '/override.json'];
+  await b.tick(); await b.settle();
+  assert.equal(b.tvLogs().pop(), 'TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).');
+});
+
+test('a box with no HDMI-CEC asks no TV', async () => {
+  const b = tvBox(() => null);
+  await b.tick(); await b.settle();
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  await b.tick(); await b.settle();
+  delete b.files[ROOT + '/override.json'];
+  await b.tick(); await b.settle();
+  assert.deepEqual(b.tvLogs(), ["TV: no HDMI-CEC here, so the TV isn't asked to show the box."]);
+});
+
+test("one ask at a time, without holding up what plays", async () => {
+  let release;
+  const b = box({ halloween: ['fuzzy.mp4'] }, { wakeTv: () => { b.asks = (b.asks || 0) + 1; return new Promise((r) => { release = r; }); } });
+  await b.tick();
+  assert.ok(b.mpv.playing(), 'plays while the TV is being asked');
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  await b.tick();
+  delete b.files[ROOT + '/override.json'];
+  await b.tick();
+  assert.equal(b.asks, 1, 'the running ask covers the second start');
+  release(answers());
+  await new Promise((r) => setImmediate(r));
+  assert.ok(b.logs.includes('TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).'), b.logs.join('\n'));
 });
 
 // ---- Black until the clock is set ----

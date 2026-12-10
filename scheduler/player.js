@@ -19,7 +19,9 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              makeAddressCode(url, maxSize) -> promise of { size, stride, pixels }
 //              (both for the address code; without them it isn't shown), and
 //              fetchWeather(place) -> promise of { temp, code, high, low }
-//              (for the time and weather strip) }
+//              (for the time and weather strip), and
+//              wakeTv() -> promise of { device, address }, or null with no
+//              HDMI-CEC (asks the TV to show the box; without it, never asked) }
 function createPlayer(options) {
   const { mpv, now, clockIsSet, writeText, log } = options;
   const logic = createScheduler(options);
@@ -91,6 +93,33 @@ function createPlayer(options) {
     if (logic.readScreen() === way) return;
     writeText(logic.SCREEN_PATH, JSON.stringify({ orientation: way }) + '\n');
     log('Screen: ' + way + ' (from the tilt switch).');
+  }
+
+  // ---------- The TV's power and input (HDMI-CEC) ----------
+
+  // Whenever something starts playing (at start-up, or a schedule, an
+  // override or Play moving from black or another filter), the TV is asked
+  // over the HDMI cable to turn on and show the box, so a TV left asleep or
+  // on another input shows the window. Never while black, never again
+  // during the same show (someone may have switched the TV on purpose), and
+  // it never turns the TV off. One ask at a time, not awaited: a TV that
+  // doesn't answer keeps cec-ctl waiting a few seconds.
+  const tvAsk = { running: false, warned: null, noCec: false };
+  function askTvToShow() {
+    if (!options.wakeTv || tvAsk.running || tvAsk.noCec) return;
+    tvAsk.running = true;
+    Promise.resolve().then(() => options.wakeTv()).then((answer) => {
+      if (answer === null) {
+        tvAsk.noCec = true;
+        log("TV: no HDMI-CEC here, so the TV isn't asked to show the box.");
+        return;
+      }
+      tvAsk.warned = null;
+      log('TV: asked it to turn on and show the box (HDMI-CEC on ' + answer.device + ').');
+    }, (e) => {
+      if (tvAsk.warned !== e.message) log("WARNING: Couldn't ask the TV to show the box: " + e.message);
+      tvAsk.warned = e.message;
+    }).finally(() => { tvAsk.running = false; });
   }
 
   // ---------- The address code ----------
@@ -482,6 +511,7 @@ function createPlayer(options) {
       if (name) {
         if (!playlists[name]) playlists[name] = logic.createPlaylist(name);
         active = playlists[name];
+        askTvToShow();
       } else {
         active = null;
       }
@@ -639,6 +669,7 @@ async function main() {
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
   const { takePagePicture, clearLeftovers } = require('./webshot.js');
+  const { wakeTv } = require('./cec.js');
   const box = config.box;
   const io = realIo();
   const videoRoot = box.videoRoot || path.join(os.homedir(), 'video-scheduler');
@@ -663,6 +694,7 @@ async function main() {
     readAddress: () => boxAddress(),
     makeAddressCode,
     fetchWeather: (place) => overlay.fetchWeather(place), // Open-Meteo, for the time and weather strip
+    wakeTv: () => wakeTv(), // HDMI-CEC: turn the TV on and to the box when a show starts
     // A picture of the page, or a note when the site won't let the box in.
     webshot: (url, width, height, signal, filterName) =>
       takePagePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal, filterName }),
