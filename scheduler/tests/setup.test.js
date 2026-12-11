@@ -112,6 +112,15 @@ test('setup installs the fonts for the time and weather strip', () => {
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'overlay.js')), 'overlay.js is copied to /opt/tvbox');
 });
 
+test('setup installs the HDMI-CEC tools', () => {
+  const m = machine();
+  const r = m.run({ TVBOX_UPLOAD_PIN: '4321' });
+  assert.equal(r.status, 0, r.out);
+  const calls = fs.readFileSync(m.calls, 'utf8');
+  assert.ok(/apt-get install .*\bv4l-utils\b/.test(calls), calls);
+  assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'cec.js')), 'cec.js is copied to /opt/tvbox');
+});
+
 test('setup installs Chromium', () => {
   const m = machine();
   const r = m.run();
