@@ -38,6 +38,7 @@ function box(dirs = {}, extra = {}) {
     makeAddressCode: extra.makeAddressCode,
     fetchWeather: extra.fetchWeather,
     wakeTv: extra.wakeTv,
+    sleepTv: extra.sleepTv,
     webshot: extra.webshot,
     videoRoot: ROOT,
     mpv,
@@ -233,6 +234,88 @@ test("one ask at a time, without holding up what plays", async () => {
   release(answers());
   await new Promise((r) => setImmediate(r));
   assert.ok(b.logs.includes('TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).'), b.logs.join('\n'));
+});
+
+// ---- Turns the TV off when black (HDMI-CEC) ----
+
+// Fake wakeTv and sleepTv that note 'on' and 'off' in order; `off(n)` (a
+// value, or a thrown error) answers the nth off ask.
+function onOffBox(dirs = { halloween: ['fuzzy.mp4'] }, off = answers) {
+  const asked = [];
+  let offs = 0;
+  const b = box(dirs, {
+    wakeTv: async () => { asked.push('on'); return answers(); },
+    sleepTv: async () => { asked.push('off'); offs++; return off(offs); },
+  });
+  b.asked = asked;
+  b.settle = () => new Promise((r) => setImmediate(r));
+  b.tvLogs = () => b.logs.filter((m) => /\bTV\b|HDMI/.test(m) && !m.startsWith('Now showing'));
+  return b;
+}
+
+test('the box turns the TV off when it goes black', async () => {
+  const b = onOffBox();
+  await b.tick(); await b.settle();
+  assert.deepEqual(b.asked, ['on']);
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  for (let i = 0; i < 3; i++) { await b.tick(); await b.settle(); }
+  assert.deepEqual(b.asked, ['on', 'off'], 'once for the stretch of black');
+  assert.equal(b.tvLogs().pop(), 'TV: turned it off for black (HDMI-CEC on /dev/cec0).');
+  delete b.files[ROOT + '/override.json'];
+  await b.tick(); await b.settle();
+  assert.deepEqual(b.asked, ['on', 'off', 'on']);
+});
+
+test('the box turns the TV off at start-up with nothing scheduled', async () => {
+  const b = onOffBox();
+  b.now = at(10, 20, 23, 30);
+  for (let i = 0; i < 3; i++) { await b.tick(); await b.settle(); }
+  assert.equal(b.mpv.playing(), null);
+  assert.deepEqual(b.asked, ['off']);
+});
+
+test("the box doesn't turn the TV off before the clock is set", async () => {
+  const b = onOffBox();
+  b.now = at(10, 20, 23, 30);
+  b.clockSet = false;
+  for (let i = 0; i < 2; i++) { await b.tick(); await b.settle(); }
+  assert.deepEqual(b.asked, []);
+  b.clockSet = true;
+  await b.tick(); await b.settle();
+  assert.deepEqual(b.asked, ['off']);
+});
+
+test('a show starting while the TV is being turned off still turns it on', async () => {
+  let release;
+  const asked = [];
+  const b = box({ halloween: ['fuzzy.mp4'] }, {
+    wakeTv: async () => { asked.push('on'); return answers(); },
+    sleepTv: () => { asked.push('off'); return new Promise((r) => { release = r; }); },
+  });
+  const settle = () => new Promise((r) => setImmediate(r));
+  b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+  await b.tick(); await settle();
+  assert.deepEqual(asked, ['off']);
+  delete b.files[ROOT + '/override.json'];
+  await b.tick(); await settle();
+  assert.ok(b.mpv.playing(), 'plays while the TV is being turned off');
+  assert.deepEqual(asked, ['off'], 'one ask at a time');
+  release(answers());
+  await settle(); await settle();
+  assert.deepEqual(asked, ['off', 'on']);
+});
+
+test("a TV that doesn't turn off is logged once", async () => {
+  const b = onOffBox(undefined, () => { throw new Error("the TV didn't answer on /dev/cec0"); });
+  await b.tick(); await b.settle();
+  for (let i = 0; i < 2; i++) {
+    b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b);
+    await b.tick(); await b.settle();
+    delete b.files[ROOT + '/override.json'];
+    await b.tick(); await b.settle();
+  }
+  assert.deepEqual(b.asked, ['on', 'off', 'on', 'off', 'on']);
+  assert.deepEqual(b.tvLogs().filter((m) => m.startsWith('WARNING')), ["WARNING: Couldn't turn the TV off: the TV didn't answer on /dev/cec0"]);
 });
 
 // ---- Black until the clock is set ----

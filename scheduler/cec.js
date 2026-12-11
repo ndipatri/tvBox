@@ -1,5 +1,5 @@
 // Asks the TV, over the HDMI cable (HDMI-CEC), to turn on and show the box's
-// input. Uses cec-ctl from the v4l-utils package (setup installs it). The
+// input, or to go to standby. Uses cec-ctl from the v4l-utils package (setup installs it). The
 // Pi 5 has a CEC device for each HDMI port (/dev/cec0, /dev/cec1), which the
 // video group (the service's) can use.
 'use strict';
@@ -31,20 +31,18 @@ function osdName(hostname) {
 }
 
 // On each port in turn: claim a playback address named after the box and
-// send Image View On to the TV (address 0), which turns it on. On the first
-// port whose TV acknowledges, send Active Source with the port's physical
-// address to everyone, which switches the TV to it. Answers { device,
-// address }, or null with no CEC device; rejects when no TV answers,
-// naming the port a TV is plugged into (one with a physical address) over
-// an empty one.
-async function wakeTv({ name = os.hostname(), devices = cecDevices(), runner = run } = {}) {
+// send the TV (address 0) `message` (cec-ctl's option for it). Answers the
+// first port whose TV acknowledges as { device, address }, or null with no
+// CEC device; rejects when no TV answers, naming the port a TV is plugged
+// into (one with a physical address) over an empty one.
+async function firstTv(message, { name = os.hostname(), devices = cecDevices(), runner = run } = {}) {
   if (!devices.length) return null;
   let why = null; // the last port's reason
   let whyPlugged = null; // the reason from a port with a TV plugged in
   for (const device of devices) {
     let out;
     try {
-      ({ stdout: out } = await runner('cec-ctl', ['-d', device, '--playback', '--osd-name', osdName(name), '--to', '0', '--image-view-on']));
+      ({ stdout: out } = await runner('cec-ctl', ['-d', device, '--playback', '--osd-name', osdName(name), '--to', '0', message]));
     } catch (e) {
       why = e.message;
       continue;
@@ -56,10 +54,22 @@ async function wakeTv({ name = os.hostname(), devices = cecDevices(), runner = r
       if (plugged && !whyPlugged) whyPlugged = why;
       continue;
     }
-    await runner('cec-ctl', ['-d', device, '--to', '15', '--active-source', 'phys-addr=' + address]);
     return { device, address };
   }
   throw new Error(whyPlugged || why);
 }
 
-module.exports = { wakeTv, osdName, cecDevices };
+// Image View On turns the TV on; then Active Source with the port's
+// physical address, sent to everyone, switches the TV to it.
+async function wakeTv(options = {}) {
+  const tv = await firstTv('--image-view-on', options);
+  if (tv) await (options.runner || run)('cec-ctl', ['-d', tv.device, '--to', '15', '--active-source', 'phys-addr=' + tv.address]);
+  return tv;
+}
+
+// Standby turns the TV off, whatever input it is on.
+function sleepTv(options = {}) {
+  return firstTv('--standby', options);
+}
+
+module.exports = { wakeTv, sleepTv, osdName, cecDevices };

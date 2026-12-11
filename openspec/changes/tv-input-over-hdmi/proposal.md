@@ -5,7 +5,7 @@ On 10 December tvbox2 played its Christmas filter all evening while its TV showe
 ## What Changes
 
 - Whenever something starts playing (at start-up, or when a schedule, an override or Play moves from black or one filter to another), the box asks the TV over HDMI-CEC to turn on and switch to the box's input.
-- Black never turns the TV off, and the box never asks again while the same thing plays, so someone who switches the TV to another input keeps it until the next show starts.
+- The box never asks again while the same thing plays, so someone who switches the TV to another input keeps it until the next show starts.
 - A TV that doesn't answer is logged once until one does; a box with no HDMI-CEC (the emulator) says so once and asks nothing.
 - Setup installs `v4l-utils` (for `cec-ctl`).
 

@@ -189,7 +189,7 @@ Each box is a Raspberry Pi with an SD card made on your Mac. One run makes as ma
 
 From then on, each box starts by itself whenever it's plugged in. The screen stays black for a moment after it starts, until the box has the right time from the internet.
 
-Whenever something starts playing, the box also asks the TV, through the HDMI cable, to turn on and switch to the box, so a TV left asleep or on another input comes back by itself. If yours doesn't, turn on HDMI control in the TV's settings (it may be called HDMI-CEC, Anynet+, SimpLink or Bravia Sync).
+Whenever something starts playing, the box also asks the TV, through the HDMI cable, to turn on and switch to the box, so a TV left asleep or on another input comes back by itself. When the window goes black, the box turns the TV off, whatever it is showing. If yours doesn't, turn on HDMI control in the TV's settings (it may be called HDMI-CEC, Anynet+, SimpLink or Bravia Sync).
 
 If the picture comes out upside down, open **http://tvbox.local/advanced** and, under **TV**, tap **Flip the picture**. It turns over within a second, and the box remembers it.
 
