@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Asks the TV to show the box when something starts
-Whenever the box starts showing a filter after black or another filter (at start-up, from a schedule, an override or Play), it SHALL ask the TV over HDMI-CEC to turn on (Image View On) and show the box's input (Active Source, with the box's physical address), on the first HDMI port whose TV acknowledges, and log `TV: asked it to turn on and show the box (HDMI-CEC on <device>).`. It SHALL NOT ask while black or again during the same filter, and SHALL NOT turn the TV off.
+Whenever the box starts showing a filter after black or another filter (at start-up, from a schedule, an override or Play), it SHALL ask the TV over HDMI-CEC to turn on (Image View On) and show the box's input (Active Source, with the box's physical address), on the first HDMI port whose TV acknowledges, and log `TV: asked it to turn on and show the box (HDMI-CEC on <device>).`. It SHALL NOT ask while black or again during the same filter.
 
 #### Scenario: the box asks the TV to show it when something starts playing
 - **GIVEN** a box whose TV answers over HDMI-CEC, and Halloween kid scheduled now

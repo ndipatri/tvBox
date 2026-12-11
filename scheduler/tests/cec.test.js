@@ -3,7 +3,7 @@
 //   node scheduler/tests/cec.test.js
 'use strict';
 const assert = require('assert');
-const { wakeTv, osdName } = require('../cec.js');
+const { wakeTv, sleepTv, osdName } = require('../cec.js');
 
 let passed = 0;
 const tests = [];
@@ -29,6 +29,21 @@ test('the box sends the TV the HDMI-CEC commands for its input', async () => {
     'cec-ctl -d /dev/cec1 --playback --osd-name tvbox2 --to 0 --image-view-on',
     'cec-ctl -d /dev/cec1 --to 15 --active-source phys-addr=2.0.0.0',
   ]);
+});
+
+test('the box sends the TV the HDMI-CEC standby command', async () => {
+  const runs = [];
+  const runner = async (cmd, args) => {
+    runs.push([cmd].concat(args).join(' '));
+    return { stdout: args[1] === '/dev/cec0' ? printed('f.f.f.f', false) : printed('2.0.0.0', true) };
+  };
+  const answer = await sleepTv({ name: 'tvbox2', devices: ['/dev/cec0', '/dev/cec1'], runner });
+  assert.deepEqual(answer, { device: '/dev/cec1', address: '2.0.0.0' });
+  assert.deepEqual(runs, [
+    'cec-ctl -d /dev/cec0 --playback --osd-name tvbox2 --to 0 --standby',
+    'cec-ctl -d /dev/cec1 --playback --osd-name tvbox2 --to 0 --standby',
+  ]);
+  assert.equal(await sleepTv({ devices: [], runner }), null);
 });
 
 test('a TV that never acknowledges is an error naming why', async () => {
