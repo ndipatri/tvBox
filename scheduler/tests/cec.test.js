@@ -34,6 +34,9 @@ test('the box sends the TV the HDMI-CEC commands for its input', async () => {
 test('a TV that never acknowledges is an error naming why', async () => {
   const runner = async (cmd, args) => ({ stdout: printed('2.0.0.0', false) });
   await assert.rejects(wakeTv({ name: 'tvbox', devices: ['/dev/cec0'], runner }), /didn't answer on \/dev\/cec0/);
+  // The TV on the first port (1.0.0.0) ignores CEC; the second port is empty.
+  const cafe = async (cmd, args) => ({ stdout: printed(args[1] === '/dev/cec0' ? '1.0.0.0' : 'f.f.f.f', false) });
+  await assert.rejects(wakeTv({ name: 'tvbox', devices: ['/dev/cec0', '/dev/cec1'], runner: cafe }), /^Error: the TV didn't answer on \/dev\/cec0$/);
   const failing = async () => { throw new Error('spawn cec-ctl ENOENT'); };
   await assert.rejects(wakeTv({ name: 'tvbox', devices: ['/dev/cec0'], runner: failing }), /ENOENT/);
 });
