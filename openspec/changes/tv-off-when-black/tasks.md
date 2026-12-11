@@ -15,4 +15,4 @@
 - [x] 3.2 `node openspec/check-scenarios.js tv-off-when-black` and `openspec validate tv-off-when-black --strict`
 - [x] 3.3 Disable check: with the off ask commented out, the five new player tests fail; restored, 100 passed
 - [x] 3.4 On tvbox2, `sleepTv()` put the TV in standby (its power status said standby) and `wakeTv()` turned it back on
-- [ ] 3.5 Rehearsal (tvbox-e2e image) passes
+- [x] 3.5 Rehearsal (tvbox-e2e image): 127 passed, 0 failed
