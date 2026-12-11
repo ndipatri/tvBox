@@ -34,10 +34,13 @@ function osdName(hostname) {
 // send Image View On to the TV (address 0), which turns it on. On the first
 // port whose TV acknowledges, send Active Source with the port's physical
 // address to everyone, which switches the TV to it. Answers { device,
-// address }, or null with no CEC device; rejects when no TV answers.
+// address }, or null with no CEC device; rejects when no TV answers,
+// naming the port a TV is plugged into (one with a physical address) over
+// an empty one.
 async function wakeTv({ name = os.hostname(), devices = cecDevices(), runner = run } = {}) {
   if (!devices.length) return null;
-  let why = null;
+  let why = null; // the last port's reason
+  let whyPlugged = null; // the reason from a port with a TV plugged in
   for (const device of devices) {
     let out;
     try {
@@ -47,14 +50,16 @@ async function wakeTv({ name = os.hostname(), devices = cecDevices(), runner = r
       continue;
     }
     const address = (/Physical Address\s*:\s*([0-9a-f.]+)/i.exec(out) || [])[1];
-    if (!address || address === 'f.f.f.f' || /Not Acknowledged/i.test(out)) {
+    const plugged = Boolean(address) && address !== 'f.f.f.f';
+    if (!plugged || /Not Acknowledged/i.test(out)) {
       why = "the TV didn't answer on " + device;
+      if (plugged && !whyPlugged) whyPlugged = why;
       continue;
     }
     await runner('cec-ctl', ['-d', device, '--to', '15', '--active-source', 'phys-addr=' + address]);
     return { device, address };
   }
-  throw new Error(why);
+  throw new Error(whyPlugged || why);
 }
 
 module.exports = { wakeTv, osdName, cecDevices };
