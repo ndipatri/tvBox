@@ -36,7 +36,8 @@ Cost ledger (each generation, credits from which pack, USD). Add a row for every
 | Fall dusk night extension (10 s) | 160 | 500 top-up | $9.41 |
 | Mochi, Santa's helper (160 credits back as cashback) | 320 | Plus | $13.07 |
 | Snowy village (160 credits back as cashback) | 320 | Plus | $13.07 |
-| **Total** | | | **$168.87** |
+| Snowy window | 320 | Plus | $13.07 |
+| **Total** | | | **$181.94** |
 
 ## 2. Write the prompt
 
@@ -94,6 +95,7 @@ Settings each current video was finished with:
 | Fuzzy creatures, Mochi ghost-dog, Mochi pilgrim | no | no | |
 | Snowy village | no | no | fade in 1 s / out 1.5 s (scenery that doesn't start or end on black) |
 | Mochi, Santa's helper | no | no | the raw clip opens on the lights and the window ledge and cuts to black: trimmed to 19.5 s, fade in 1.2 s, fade out 1.6 s from 17.1 s |
+| Snowy window | no | no | people edited out (the room rebuilt from the brightest values over time, snow and drips kept from each frame), the sill's drift made to grow from a dusting, fade in 1 s / out 1.5 s, crop 918x1632 at 81,0 (drops the outside ledge) |
 | Jump scare | no | no | |
 | Fall dusk | no | no | 14% crop (drawn frame), joined with its night extension, fade in 1 s / out 1.5 s |
 | Steady fall sun | no | no | no generation: `video/build_steady_sun.py` takes fall_dusk.mp4's steady 1.0–7.0 s, holds the light and the sun, crossfades it into a 4.5 s loop, repeats it to 22.5 s, fade in 1 s / out 1.5 s |

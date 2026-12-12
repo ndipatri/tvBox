@@ -73,7 +73,7 @@ What plays is chosen by **filters**. These come from GitHub, so every box has th
 | Halloween kid | The fuzzy creatures and Mochi the ghost-dog | Every day in October, 5–7 am and 5–7:30 pm |
 | Halloween grownup | Those two plus the monster, the jump scare and the woman | Every day in October, 7:30–11 pm |
 | Thanksgiving | The fall sunset, Mochi the pilgrim and the steady fall sun | Fridays and Saturdays in November until Thanksgiving, then the day before and Thanksgiving Day itself, 5–11 pm |
-| Christmas | Mochi, Santa's helper and the snowy village | Every day in December, 5–11 pm |
+| Christmas | Mochi, Santa's helper, the snowy window and the snowy village | Every day in December, 5–11 pm |
 
 At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the photos you've starred, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags: play those videos with their filter.
 
@@ -102,9 +102,10 @@ At any other time the screen stays black. You can also play your own **tags** wh
 | Video | Plays | Length |
 |---|---|---|
 | **Mochi, Santa's helper:** Mochi trots up through the Christmas lights in a little Santa hat with a present in his mouth, sets it down on the window ledge, grins out at the street as snow drifts past, then bounds off into the dark | All evening | 0:20 |
+| **Snowy window:** looking in from the street through a wet, misted window at a blurry, glowing room with Christmas lights and a tree, as snow falls, drips run down the glass and snow piles up on the sill | All evening | 0:20 |
 | **Snowy village:** a little New England village on a snowy night, its cottages glowing with Christmas lights, a church steeple and a lit tree in the square, chimney smoke rising and big snowflakes falling under a full moon | All evening | 0:20 |
 
-The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, add a filter on that box's website (under Filters), say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm. A box's own filters come first, so it plays only Mochi.
+The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, add a filter on that box's website (under Filters), say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm. A box's own filters come first, so it plays Mochi and the snowy window, but not the village.
 
 The videos play one after another and start over, each fading in from black and back out, so there's no visible jump between them.
 
@@ -123,6 +124,10 @@ What was asked for, word for word. The woman's video is two clips joined togethe
 **Fall dusk, continuing into night (10 s)**, carrying on from the end of the dusk clip
 
 > Continue the same shot exactly: the same static locked-off camera, the same autumn landscape with the red maples, the rolling golden field and the distant hills, the same framing. The sun keeps sinking and slips completely below the hills; the last sliver of orange disappears. The red-orange glow on the horizon fades to a thin band of deep amber, then to dusky purple and finally deep navy blue night. The trees and hills turn into dark silhouettes against the sky. Stars slowly appear and twinkle across the darkening sky, and a soft pale moon glows low in the sky, casting faint silver light on the field. The wind keeps blowing: branches sway, and leaves keep drifting and tumbling through the air, now catching faint moonlight. Ends on a calm, peaceful, dark autumn night. Smooth, gradual, photorealistic, no people, no animals, no buildings, no text, no camera movement.
+
+**Snowy window (20 s)**; the people were taken out afterwards, the snow made to build up, and the ledge at the bottom cropped off
+
+> Static locked-off camera, vertical frame, night. Seen from outside on the street, extremely close to a single large window pane that fills the whole frame, with a pale painted wooden windowsill along the very bottom. The glass is completely fogged with condensation, so nothing inside can be seen clearly. Drips of melted snow slowly run down the glass, leaving thin wet streaks. Through the fogged glass: large soft out-of-focus Christmas lights in warm gold, red, green and blue, the blurry glow of a lit Christmas tree, and dark, soft-edged shadow figures of people celebrating: dancing, hugging, raising glasses, children bouncing. They are only blurred silhouettes, with no faces and no detail. In front of the glass, big soft snowflakes fall steadily and drift in the wind. Fresh snow gathers on the windowsill, starting as a thin dusting and building up into a thick, soft, rounded drift against the bottom of the glass. Cozy, joyful, magical Christmas mood, warm glowing light inside against the cold blue night outside, high contrast, no text, no window bars, no camera movement.
 
 **Snowy village (20 s)**
 
