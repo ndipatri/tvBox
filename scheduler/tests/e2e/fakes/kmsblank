@@ -1,0 +1,21 @@
+#!/bin/bash
+# Stands in for kmsblank: there is no screen in the container. Like the real
+# one, it can't have the screen while mpv does. Records each start, and holds
+# on until it is ended or its input ends, as the real one does.
+output="$(node -e '
+  const c = require("net").connect("/run/tvbox/mpv.sock", () => c.write(JSON.stringify({ command: ["get_property", "vo-configured"], request_id: 1 }) + "\n"));
+  let text = "";
+  c.on("data", (d) => {
+    text += d;
+    const m = text.split("\n").filter((l) => l.includes("\"request_id\":1"))[0];
+    if (m) { console.log(JSON.parse(m).data); process.exit(0); }
+  });
+  c.on("error", (e) => { console.log(e.message); process.exit(0); });
+')"
+echo "kmsblank $* (mpv has the screen: $output)" >> /tmp/e2e/calls
+if [ "$output" != false ]; then
+  echo "Failed to set DPMS: -13" >&2
+  exit 255
+fi
+echo "Connector 0: blank"
+read -r _

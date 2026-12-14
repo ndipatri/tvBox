@@ -106,6 +106,15 @@ test('setup lets the box read roboPower', () => {
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'power_sensor.js')), 'power_sensor.js is copied to /opt/tvbox');
 });
 
+test('setup lets the box turn the picture signal off', () => {
+  const m = machine();
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  const calls = fs.readFileSync(m.calls, 'utf8');
+  assert.ok(/apt-get install .*\bkms\+\+-utils/.test(calls), calls);
+  assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'screen_signal.js')), 'screen_signal.js is copied to /opt/tvbox');
+});
+
 test('setup installs qrencode for the address code', () => {
   const m = machine();
   const r = m.run({ TVBOX_UPLOAD_PIN: '4321' });

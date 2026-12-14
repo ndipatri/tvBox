@@ -623,6 +623,43 @@ echo "   $(post /api/power '{"on":false}')"
 kill $robopower; wait $robopower 2>/dev/null
 echo "   $(post /api/schedule '{}')"
 
+echo "== roboPower: a monitor without HDMI-CEC sleeps and wakes"
+check "setup installed what turns the picture signal off" test -x /usr/bin/kmsblank
+blanks() { grep -c '^kmsblank' "$E/calls"; } # how many times it was started
+frames() { ls "$E/frames" | wc -l; }
+moving() { local n; n=$(frames); sleep 2; [ "$(frames)" -gt "$n" ]; } # something is being drawn
+export E; export -f blanks frames moving
+touch "$E/no-cec" # the screen stops answering (fakes/cec-ctl)
+power_from=$(($(wc -l < "$LOG") + 1))
+python3 "$E/robopower.py" 15 & robopower=$!
+check "roboPower is read" within 15 bash -c "curl -fsS $SITE/api/power | grep -q '\"power\":15'"
+check "a show is playing" within 10 moving
+showing="$(status)"
+echo "   $(post /api/power '{"on":true}')"
+off_count() { since 'TV: turned its picture signal off, the device stopped drawing power.'; }
+on_count() { since 'TV: turned its picture signal back on.'; }
+export -f off_count on_count
+check "with the device off, the picture signal is turned off" within 20 bash -c '[ "$(off_count)" = 1 ]'
+check "by kmsblank, after the real mpv let go of the screen" bash -c '[ "$(blanks)" = 1 ] && grep -qF "kmsblank  (mpv has the screen: false)" "$E/calls" && pgrep -x kmsblank >/dev/null'
+check "nothing is drawn" bash -c '! moving'
+check "the website still says what is scheduled" test "$(status)" = "$showing"
+kill $robopower; wait $robopower 2>/dev/null
+python3 "$E/robopower.py" 1712 & robopower=$!
+check "with the device on, the signal is back" within 20 bash -c '[ "$(on_count)" = 1 ] && ! pgrep -x kmsblank >/dev/null'
+check "and the show is drawn again" within 10 moving
+echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
+kill $robopower; wait $robopower 2>/dev/null
+python3 "$E/robopower.py" 15 & robopower=$!
+check "black, a minute of a device that's off turns the signal off too" within 90 bash -c '[ "$(off_count)" = 2 ]'
+echo "   $(post /api/schedule '{}')"
+pkill -x kmsblank
+check "a signal that comes back by itself is used" within 10 logged "WARNING: Couldn't keep the picture signal off."
+check "the show is drawn" within 10 moving
+check "the player never restarted" kill -0 $player
+echo "   $(post /api/power '{"on":false}')"
+kill $robopower; wait $robopower 2>/dev/null
+rm -f "$E/no-cec"
+
 echo "== mpv stops"
 pkill -x mpv
 check "the player exits with code 1, so systemd would restart it" bash -c "

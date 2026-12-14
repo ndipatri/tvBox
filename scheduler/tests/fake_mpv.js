@@ -13,6 +13,8 @@ class FakeMpv {
     this.props = {}; // properties set with set_property
     this.overlays = {}; // id -> the overlay-add arguments after the id
     this.osd = { width: 1920, height: 1080 }; // the panel, as mpv's OSD has it
+    this.output = true; // mpv has the screen open
+    this.outputSoon = null; // what it will be once it has been looked at (vo-configured) again: mpv takes a moment
     this.osdOverlays = {}; // id -> { format, data, resX, resY } for osd-overlay
   }
 
@@ -21,10 +23,26 @@ class FakeMpv {
     const [name, ...rest] = args;
     if (name === 'loadfile') {
       const [filename, mode, index, options] = rest;
+      if (mode === 'replace' && filename.startsWith('av://lavfi:color=c=black')) {
+        // The box's black clip: over at once here. Only then does an idle
+        // mpv look at force-window; one that should keep the screen has it
+        // from the moment the clip plays.
+        if (this.stuckOutput) return null;
+        this.entries = [{ id: this.nextId++, filename, options: '' }];
+        this.pos = -1;
+        // With no screen there, opening it fails, and mpv gives up on
+        // force-window until told again.
+        if (this.noScreen) this.props['force-window'] = false;
+        this.outputSoon = this.props['force-window'] !== false;
+        this.events.push({ event: 'end-file', reason: 'error', file_error: 'the clip', playlist_entry_id: this.entries[0].id });
+        return null;
+      }
       if (mode !== 'append-play') throw new Error('fake mpv only supports append-play');
       if (index !== undefined && index !== -1) throw new Error('fake mpv only appends at the end');
       this.entries.push({ id: this.nextId++, filename, options: options || '' });
       if (this.pos === -1) this.pos = this.entries.length - 1;
+      if (this.noScreen && !this.output) throw new Error('an item was queued with no screen to show it on');
+      this.output = true;
     } else if (name === 'playlist-remove') {
       const i = rest[0];
       if (i < 0 || i >= this.entries.length) throw new Error('error running command');
@@ -61,6 +79,12 @@ class FakeMpv {
   async getProperty(name) {
     if (name === 'osd-width') return this.osd.width;
     if (name === 'osd-height') return this.osd.height;
+    if (name === 'vo-configured') {
+      const was = this.output;
+      if (this.outputSoon !== null) this.output = this.outputSoon;
+      this.outputSoon = null;
+      return was;
+    }
     if (name !== 'playlist') throw new Error('fake mpv does not know property ' + name);
     return this.entries.map((e, i) => Object.assign({}, e, i === this.pos ? { current: true, playing: true } : {}));
   }

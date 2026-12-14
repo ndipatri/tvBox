@@ -8,6 +8,7 @@ const path = require('path');
 const { createScheduler } = require('./logic.js');
 const { addressUrl, codeCorner } = require('./address_code.js');
 const overlay = require('./overlay.js');
+const { MSG_LEVEL } = require('./mpv.js');
 
 const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 
@@ -24,6 +25,10 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              HDMI-CEC (asks the TV to show the box; without it, never asked),
 //              sleepTv() -> the same, asking the TV to go to standby (without
 //              it, the TV is never turned off), and
+//              cutSignal() -> promise of { gone(), restore() } (turns the
+//              picture signal off, for roboPower and a screen that doesn't
+//              answer sleepTv; without it, never turned off), and
+//              wait(ms) -> promise (for the tests; otherwise a timer), and
 //              readPowerSensor() -> roboPower's latest reading, { power, at },
 //              or null, and steady() -> milliseconds that only go forward,
 //              which `at` is in (both for roboPower; without them the TV
@@ -50,6 +55,7 @@ function createPlayer(options) {
   let snapping = Promise.resolve();
   function snapshot() {
     const run = snapping.then(async () => {
+      if (signal.closed) return null; // asleep: there is no picture
       try {
         if (options.removeFile) options.removeFile(SNAPSHOT_PATH);
         await mpv.command('screenshot-to-file', SNAPSHOT_PATH, 'window');
@@ -57,6 +63,7 @@ function createPlayer(options) {
         if (!jpeg) throw new Error('mpv saved nothing');
         return { jpeg, turned };
       } catch (e) {
+        if (signal.closed) return null; // it went to sleep meanwhile
         log("WARNING: Couldn't take a picture of the TV: " + e.message);
         return null;
       }
@@ -119,7 +126,11 @@ function createPlayer(options) {
   const TV_FAILED = { on: "Couldn't ask the TV to show the box", off: "Couldn't turn the TV off" };
   function tvWant(way, said) {
     const ask = way === 'on' ? options.wakeTv : options.sleepTv;
-    if (!ask || tvAsk.noCec) return;
+    if (!ask) return;
+    if (tvAsk.noCec) {
+      if (way === 'off') standbyFailed();
+      return;
+    }
     if (tvAsk.running) {
       tvAsk.next = tvAsk.running === way ? null : { way, said };
       return;
@@ -129,6 +140,7 @@ function createPlayer(options) {
       if (answer === null) {
         tvAsk.noCec = true;
         log("TV: no HDMI-CEC here, so the TV isn't asked to show the box.");
+        if (way === 'off') standbyFailed();
         return;
       }
       tvAsk.warned[way] = null;
@@ -136,6 +148,7 @@ function createPlayer(options) {
     }, (e) => {
       if (tvAsk.warned[way] !== e.message) log('WARNING: ' + TV_FAILED[way] + ': ' + e.message);
       tvAsk.warned[way] = e.message;
+      if (way === 'off') standbyFailed();
     }).finally(() => {
       tvAsk.running = null;
       const next = tvAsk.next;
@@ -188,11 +201,13 @@ function createPlayer(options) {
     }
     if (reading.power > threshold) {
       following.drewAt = reading.at;
-      if (following.tv !== 'on') tvWant('on', 'turned it on, the device is drawing power (' + reading.power + ')');
+      signal.off = false;
+      const was = following.tv;
       following.tv = 'on';
+      if (was !== 'on') tvWant('on', 'turned it on, the device is drawing power (' + reading.power + ')');
     } else if (following.tv === null || (following.tv === 'on' && reading.at - following.drewAt >= DEVICE_OFF_MS)) {
+      following.tv = 'off'; // before asking: standbyFailed looks at it
       tvWant('off', 'turned it off, the device stopped drawing power');
-      following.tv = 'off';
     }
   }
 
@@ -202,8 +217,94 @@ function createPlayer(options) {
   function stopFollowing() {
     if (!following) return;
     following = null;
+    signal.off = false;
     tvAsk.offAsked = false;
     if (active) askTvToShow();
+  }
+
+  // ---------- A screen without HDMI-CEC (a computer monitor) ----------
+
+  // When the screen doesn't answer the ask to go to standby for roboPower's
+  // device, the box turns its picture signal off instead, and the monitor
+  // goes to sleep. Only one program can have the screen, so mpv lets go of
+  // it first (what plays is set aside, as for black) and takes it back after.
+  // `off` is whether the signal should be off, set at any time; the tick
+  // acts on it. `held` is what cutSignal gave while it is off. `closed` is
+  // whether mpv is without the screen: let go of on purpose, or not got back
+  // yet. `lost` is whether it couldn't be got back (a monitor that dropped
+  // off the HDMI port while asleep). `dark` is whether nothing may play on
+  // this tick.
+  const signal = { off: false, held: null, closed: false, lost: false, dark: false, warned: null };
+
+  // Looks at what the device wants now, not when the TV was asked.
+  function standbyFailed() {
+    if (options.cutSignal && following && following.tv === 'off') signal.off = true;
+  }
+
+  // An idle mpv looks at force-window only when something has played, so it
+  // plays this: a tenth of a second of black. Answers whether it worked.
+  const BLACK_CLIP = 'av://lavfi:color=c=black:s=64x64:d=0.1';
+  const SCREEN_WAIT_MS = 1000; // it takes well under a tenth of that
+  const wait = options.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  async function setScreen(open) {
+    const isOpen = async () => Boolean(await mpv.getProperty('vo-configured'));
+    await mpv.command('set_property', 'force-window', open);
+    await mpv.command('loadfile', BLACK_CLIP, 'replace');
+    for (let ms = 0; ms < SCREEN_WAIT_MS && (await isOpen()) !== open; ms += 50) await wait(50);
+    const worked = (await isOpen()) === open;
+    await mpv.command('stop');
+    mpv.takeEvents(); // the clip's are nobody's
+    return worked;
+  }
+
+  // mpv has the screen again, or is asked to take it again next tick.
+  // Said once: after that mpv is kept from logging why at every try.
+  async function takeScreen() {
+    if (signal.lost) await mpv.command('set_property', 'msg-level', 'all=no');
+    try {
+      signal.closed = !(await setScreen(true));
+    } finally {
+      if (signal.lost) await mpv.command('set_property', 'msg-level', MSG_LEVEL);
+    }
+    if (signal.closed && !signal.lost) log("WARNING: The screen isn't there to turn back on. Trying until it is.");
+    signal.lost = signal.closed;
+    return !signal.closed;
+  }
+
+  async function turnSignalOff() {
+    try {
+      if (!signal.closed) {
+        signal.closed = true;
+        if (!(await setScreen(false))) throw new Error("mpv didn't let go of the screen");
+      }
+      signal.held = await options.cutSignal();
+      signal.warned = null;
+      log('TV: turned its picture signal off, the device stopped drawing power.');
+    } catch (e) {
+      if (signal.warned !== e.message) log("WARNING: Couldn't turn the picture signal off: " + e.message);
+      signal.warned = e.message;
+      // Plays on, and is tried again when the device next stops; with no
+      // screen there to play on, tried again next tick.
+      if (await takeScreen()) signal.off = false;
+    }
+  }
+
+  // Each tick, before anything is shown: the signal is turned back on when
+  // it should be, or when it came back by itself.
+  async function followSignal() {
+    if (signal.closed) {
+      const gone = Boolean(signal.held) && signal.held.gone();
+      if (signal.off && signal.held && !gone) return;
+      if (gone) {
+        log("WARNING: Couldn't keep the picture signal off.");
+        signal.off = false;
+      }
+      if (signal.held) await signal.held.restore();
+      signal.held = null;
+      if (!signal.off && (await takeScreen())) {
+        log('TV: turned its picture signal back on.');
+      }
+    }
   }
 
   // roboPower's reading for the website: { power, secondsAgo }, or null.
@@ -279,7 +380,7 @@ function createPlayer(options) {
   // entry for a moment) it is left as it is.
   const CODE_RETRY_MS = 3000; // with no address or no code, try again this often
   async function followCode() {
-    if (!logic.addressCodeOn() || (!active && !logic.addressCodeOnDark())) {
+    if (signal.dark || !logic.addressCodeOn() || (!active && !logic.addressCodeOnDark())) {
       code.entry = null;
       return hideCode();
     }
@@ -581,6 +682,7 @@ function createPlayer(options) {
     const power = logic.readPower();
     if (power.on && options.readPowerSensor) followDevice(power.threshold);
     else stopFollowing();
+    await followSignal();
     const orientation = logic.readScreen();
     if (orientation !== facing || logic.rotationFor(orientation) !== turned) await turnFor(orientation);
 
@@ -594,7 +696,11 @@ function createPlayer(options) {
       writeText(logic.STATUS_PATH, status + '\n');
     }
 
-    const name = choice.filter;
+    // Nothing plays while the picture signal is off, or about to be.
+    // Looked at once: an ask can fail at any time, and what plays is set
+    // aside first.
+    signal.dark = signal.off || signal.closed;
+    const name = signal.dark ? null : choice.filter;
     if (name !== activeName) {
       const leaving = active;
       if (leaving) logic.setAside(leaving);
@@ -622,6 +728,7 @@ function createPlayer(options) {
     }
     if (codeUsed) await followCode();
     await followStrip();
+    if (signal.dark && signal.off && !signal.held) await turnSignalOff();
   }
 
   // An upload is about to be deleted: take it out of mpv's playlist first,
@@ -766,6 +873,7 @@ async function main() {
   const { boxAddress, makeAddressCode } = require('./address_code.js');
   const { takePagePicture, clearLeftovers } = require('./webshot.js');
   const { wakeTv, sleepTv } = require('./cec.js');
+  const { cutSignal } = require('./screen_signal.js');
   const { createPowerReader, openPort } = require('./power_sensor.js');
   const box = config.box;
   const io = realIo();
@@ -804,6 +912,7 @@ async function main() {
     fetchWeather: (place) => overlay.fetchWeather(place), // Open-Meteo, for the time and weather strip
     wakeTv: () => wakeTv(), // HDMI-CEC: turn the TV on and to the box, for a show or roboPower's device
     sleepTv: () => sleepTv(), // HDMI-CEC: turn the TV off, for black or roboPower's device
+    cutSignal: () => cutSignal(), // the picture signal off, for a monitor that can't do HDMI-CEC
     readPowerSensor: powerReader.latest, // roboPower, for a TV that follows a device
     steady,
     // A picture of the page, or a note when the site won't let the box in.

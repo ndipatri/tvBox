@@ -5,6 +5,8 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 
+const MSG_LEVEL = 'all=warn'; // what mpv writes to the log
+
 // mpv straight to the TV (no desktop), black when idle, turned for a TV on
 // its side, controlled only through the socket. `config` gives the photo time.
 function mpvArgs(box, config) {
@@ -50,7 +52,7 @@ function mpvArgs(box, config) {
     '--no-input-default-bindings',
     '--input-terminal=no',
     '--cursor-autohide=always',
-    '--msg-level=all=warn',
+    '--msg-level=' + MSG_LEVEL,
     '--input-ipc-server=' + box.mpvSocket,
   ];
 }
@@ -134,4 +136,4 @@ class MpvClient {
   }
 }
 
-module.exports = { mpvArgs, startMpv, connect, MpvClient };
+module.exports = { MSG_LEVEL, mpvArgs, startMpv, connect, MpvClient };
