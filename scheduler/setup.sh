@@ -46,9 +46,9 @@ videos="$home/video-scheduler"
 say() { echo "==> $*"; }
 owned() { [ -n "$root" ] || chown -R "$user:" "$@"; }
 
-say "Installing mpv, Node.js, git, logrotate, gpiod, qrencode, Chromium, fonts and the HDMI-CEC tools"
+say "Installing mpv, Node.js, git, logrotate, gpiod, qrencode, Chromium, fonts and the HDMI tools"
 apt-get update -qq
-apt-get install -y -qq mpv nodejs git logrotate gpiod qrencode chromium fonts-dejavu-core v4l-utils >/dev/null
+apt-get install -y -qq mpv nodejs git logrotate gpiod qrencode chromium fonts-dejavu-core v4l-utils kms++-utils >/dev/null
 major="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "$major" -lt 18 ]; then
   echo "Node.js $major is too old; the box needs 18 or later." >&2
@@ -71,7 +71,7 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js address_code.js overlay.js webshot.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen_signal.js address_code.js overlay.js webshot.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 

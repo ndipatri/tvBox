@@ -39,6 +39,8 @@ function box(dirs = {}, extra = {}) {
     fetchWeather: extra.fetchWeather,
     wakeTv: extra.wakeTv,
     sleepTv: extra.sleepTv,
+    wait: async () => {},
+    cutSignal: extra.cutSignal && (() => extra.cutSignal(mpv)),
     readPowerSensor: extra.readPowerSensor,
     steady: extra.steady,
     webshot: extra.webshot,
@@ -326,13 +328,16 @@ test("a TV that doesn't turn off is logged once", async () => {
 // one tick each, with a reading of `power` in each (null: nothing arrives).
 // `saved` is what the website saved about it (undefined: nothing).
 const POWER_ON = { on: true, threshold: 200 };
-function powerBox(saved, dirs = { halloween: ['fuzzy.mp4'] }) {
+function powerBox(saved, dirs = { halloween: ['fuzzy.mp4'] }, extra = {}) {
   const asked = [];
   let latest = null;
   let seconds = 1000; // the steady clock, nothing to do with the time of day
   const b = box(dirs, {
-    wakeTv: async () => { asked.push('on'); return answers(); },
-    sleepTv: async () => { asked.push('off'); return answers(); },
+    wakeTv: async () => { asked.push('on'); return extra.wakeTv ? extra.wakeTv() : answers(); },
+    sleepTv: async () => { asked.push('off'); return extra.sleepTv ? extra.sleepTv() : answers(); },
+    cutSignal: extra.cutSignal,
+    readAddress: extra.readAddress,
+    makeAddressCode: extra.makeAddressCode,
     readPowerSensor: () => latest,
     steady: () => seconds * 1000,
   });
@@ -530,6 +535,279 @@ test('switching roboPower off gives the TV back to the shows', async () => {
   d.save({ on: false, threshold: 200 });
   await d.read(1712, 3);
   assert.deepEqual(d.asked, ['on', 'on']);
+});
+
+// ---- Puts a screen without HDMI-CEC to sleep for roboPower ----
+
+// `powerBox` with a monitor: it answers no ask (`answer` can change that),
+// and `signals` has what the box did with its picture signal. Like
+// kmsblank, the pretend one can't have the screen while mpv does.
+function monitorBox(saved = POWER_ON, dirs = { halloween: ['a.mp4', 'b.mp4', 'c.mp4'] }) {
+  const signals = [];
+  const m = { answer: async () => { throw new Error("the TV didn't answer on /dev/cec0"); }, cutError: null, held: null };
+  const b = powerBox(saved, dirs, {
+    wakeTv: () => m.answer('on'),
+    sleepTv: () => m.answer('off'),
+    readAddress: () => '192.168.1.50',
+    makeAddressCode: async () => ({ size: 120, stride: 480, pixels: Buffer.alloc(120 * 480) }),
+    cutSignal: async (mpv) => {
+      if (mpv.output) throw new Error('Failed to set DPMS: -13');
+      if (m.cutError) throw new Error(m.cutError);
+      signals.push('off');
+      const held = { ended: false, gone: () => held.ended, restore: async () => { if (!held.ended) signals.push('on'); held.ended = true; } };
+      m.held = held;
+      return held;
+    },
+  });
+  b.mpv.props['force-window'] = true;
+  b.signals = signals;
+  b.monitor = m;
+  b.sleep = async () => { await b.read(1712); await b.read(15, 62); };
+  return b;
+}
+const SIGNAL_OFF = 'TV: turned its picture signal off, the device stopped drawing power.';
+const SIGNAL_ON = 'TV: turned its picture signal back on.';
+
+test('a monitor goes to sleep when the device stops drawing power', async () => {
+  const b = monitorBox();
+  await b.read(1712);
+  await b.read(15, 59);
+  assert.ok(b.mpv.playing());
+  assert.deepEqual(b.signals, [], 'not before the minute is up');
+  await b.read(15, 3);
+  assert.deepEqual(b.signals, ['off']);
+  assert.equal(b.mpv.playing(), null);
+  assert.equal(b.mpv.output, false, 'mpv has let go of the screen');
+  assert.deepEqual(b.mpv.files(), [], 'nothing is left queued');
+  assert.equal(b.said(SIGNAL_OFF), 1, b.logs.join('\n'));
+  assert.equal(b.files[ROOT + '/status'], 'Halloween kid (scheduled until 7:30 PM)\n');
+  await b.read(15, 70);
+  await b.read(null, 70);
+  assert.deepEqual(b.signals, ['off'], 'once, and left as it is without readings');
+  assert.equal(b.mpv.playing(), null);
+});
+
+test('a monitor wakes when the device draws power', async () => {
+  const b = monitorBox();
+  await b.read(1712);
+  b.mpv.finish();
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off']);
+  await b.read(1712);
+  assert.deepEqual(b.signals, ['off', 'on']);
+  assert.equal(b.mpv.output, true);
+  assert.equal(b.mpv.playing(), ROOT + '/halloween/b.mp4', 'where it was');
+  assert.equal(b.said(SIGNAL_ON), 1, b.logs.join('\n'));
+  assert.ok(!b.logs.some((m) => m.includes('Skipping')), 'the black clip is never taken for an item: ' + b.logs.join('\n'));
+  await b.read(1712, 5);
+  assert.deepEqual(b.signals, ['off', 'on']);
+  await b.read(15, 63);
+  assert.deepEqual(b.signals, ['off', 'on', 'off'], 'and again the next time');
+});
+
+test('a monitor sleeps and wakes while the box is black', async () => {
+  const b = monitorBox();
+  b.now = at(10, 20, 23, 30);
+  b.files[ROOT + '/address-code.json'] = JSON.stringify({ show: true, onDark: true }); // the address stays up on black
+  await b.read(1712);
+  assert.equal(Object.keys(b.mpv.overlays).length, 1);
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off']);
+  assert.equal(b.mpv.output, false);
+  assert.deepEqual(b.mpv.overlays, {}, 'nothing is drawn while it sleeps');
+  await b.read(1712);
+  assert.deepEqual(b.signals, ['off', 'on']);
+  assert.equal(b.mpv.output, true, 'a black picture, not no picture');
+  assert.equal(Object.keys(b.mpv.overlays).length, 1, 'the address is up again');
+  assert.equal(b.mpv.playing(), null);
+  assert.deepEqual(b.mpv.files(), []);
+});
+
+test('a TV that answers HDMI-CEC keeps its picture signal', async () => {
+  const b = monitorBox();
+  b.monitor.answer = async () => answers();
+  await b.sleep();
+  assert.equal(b.said(DEVICE_OFF), 1, b.logs.join('\n'));
+  assert.deepEqual(b.signals, []);
+  assert.ok(b.mpv.playing());
+  // Nor does an ask to turn on that fails late count as one to turn off.
+  const c = monitorBox();
+  let failOn;
+  c.monitor.answer = (way) => (way === 'off' ? Promise.resolve(answers()) : new Promise((resolve, reject) => { failOn = () => reject(new Error('no answer')); }));
+  await c.read(1712);
+  await c.read(15, 62);
+  failOn();
+  await c.read(15, 3);
+  assert.equal(c.said(DEVICE_OFF), 1, c.logs.join('\n'));
+  assert.deepEqual(c.signals, []);
+});
+
+test('a box with no HDMI-CEC puts its screen to sleep', async () => {
+  const b = monitorBox();
+  b.monitor.answer = async () => null;
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off']);
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off', 'on', 'off'], 'though it has given up on HDMI-CEC');
+  // Finding out by the first ask to turn off, partway through a tick: the
+  // show is set aside before the signal goes, so it carries on from there.
+  const c = monitorBox();
+  c.monitor.answer = async () => null;
+  await c.read(15, 3);
+  assert.deepEqual(c.signals, ['off']);
+  await c.player.refilter();
+  assert.deepEqual(c.mpv.files(), [], 'nothing is queued while there is no screen');
+  await c.read(1712);
+  assert.equal(c.mpv.playing(), ROOT + '/halloween/a.mp4');
+  // Or while the tick is already seeing to what plays: the next one does it.
+  const d = monitorBox();
+  await d.read(1712);
+  let fail;
+  d.monitor.answer = () => new Promise((resolve, reject) => { fail = () => reject(new Error('no answer')); });
+  const getProperty = d.mpv.getProperty.bind(d.mpv);
+  let checked = false;
+  d.mpv.getProperty = async (name) => {
+    if (fail && !checked) {
+      checked = true;
+      fail();
+      await new Promise((r) => setImmediate(r));
+    }
+    return getProperty(name);
+  };
+  await d.read(15, 60);
+  assert.ok(checked);
+  assert.deepEqual(d.signals, []);
+  assert.ok(d.mpv.playing());
+  await d.read(15);
+  assert.deepEqual(d.signals, ['off']);
+});
+
+test('a device back on before the screen has answered keeps the picture', async () => {
+  const b = monitorBox();
+  let fail;
+  await b.read(1712);
+  b.monitor.answer = () => new Promise((resolve, reject) => { fail = () => reject(new Error('no answer')); });
+  await b.read(15, 61);
+  assert.ok(fail, 'asked to go to standby');
+  await b.read(1712);
+  fail();
+  await b.read(15, 3); // within the minute
+  assert.deepEqual(b.signals, []);
+  assert.ok(b.mpv.playing());
+});
+
+test('switching roboPower off wakes the monitor', async () => {
+  const b = monitorBox();
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off']);
+  b.save({ on: false, threshold: 200 });
+  await b.read(15);
+  assert.deepEqual(b.signals, ['off', 'on']);
+  assert.ok(b.mpv.playing());
+  await b.read(15, 70);
+  assert.deepEqual(b.signals, ['off', 'on']);
+});
+
+test("a box that can't turn the picture signal off plays on", async () => {
+  const WHY = "WARNING: Couldn't turn the picture signal off: kmsblank isn't installed";
+  const b = monitorBox();
+  b.monitor.cutError = "kmsblank isn't installed";
+  await b.sleep();
+  await b.read(15);
+  assert.ok(b.mpv.playing(), 'the show plays');
+  assert.equal(b.mpv.output, true);
+  assert.equal(b.said(WHY), 1, b.logs.join('\n'));
+  await b.sleep();
+  assert.equal(b.said(WHY), 1, 'once for the same reason');
+  b.monitor.cutError = null;
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off'], 'tried again at the next stop');
+  b.monitor.cutError = "kmsblank isn't installed";
+  await b.sleep();
+  assert.equal(b.said(WHY), 2, 'said again once it has worked in between');
+  // While black: back to a black picture.
+  const d = monitorBox();
+  d.now = at(10, 20, 23, 30);
+  d.monitor.cutError = "kmsblank isn't installed";
+  await d.sleep();
+  assert.equal(d.said(WHY), 1, d.logs.join('\n'));
+  assert.equal(d.mpv.output, true);
+  // mpv that never lets go of the screen: the same.
+  const c = monitorBox();
+  await c.read(1712);
+  c.mpv.stuckOutput = true;
+  await c.read(15, 64);
+  assert.ok(c.mpv.playing());
+  assert.equal(c.said("WARNING: Couldn't turn the picture signal off: mpv didn't let go of the screen"), 1, c.logs.join('\n'));
+});
+
+test('a picture signal that comes back by itself is used', async () => {
+  const b = monitorBox();
+  await b.sleep();
+  b.monitor.held.ended = true;
+  await b.read(15);
+  assert.ok(b.mpv.playing());
+  assert.equal(b.said("WARNING: Couldn't keep the picture signal off."), 1, b.logs.join('\n'));
+  await b.read(15, 70);
+  assert.deepEqual(b.signals, ['off'], 'not fought over');
+  await b.sleep();
+  assert.deepEqual(b.signals, ['off', 'off'], 'tried again at the next stop');
+});
+
+test("a monitor that isn't there when the device draws power is tried until it is", async () => {
+  const LOST = "WARNING: The screen isn't there to turn back on. Trying until it is.";
+  const b = monitorBox();
+  await b.sleep();
+  b.mpv.noScreen = true;
+  await b.read(1712, 2);
+  assert.equal(b.mpv.playing(), null, 'nothing plays to no screen');
+  assert.equal(b.said(LOST), 1, b.logs.join('\n'));
+  assert.equal(b.said(SIGNAL_ON), 0);
+  assert.equal(await b.player.snapshot(), null);
+  b.mpv.noScreen = false;
+  await b.read(1712);
+  assert.ok(b.mpv.playing());
+  assert.equal(b.said(SIGNAL_ON), 1, b.logs.join('\n'));
+  assert.ok(!b.logs.some((m) => m.includes('Skipping')), b.logs.join('\n'));
+  // Off again while it still isn't there: the signal goes off as ever.
+  await b.read(15, 63);
+  b.mpv.noScreen = true;
+  await b.read(1712);
+  await b.read(15, 63);
+  assert.deepEqual(b.signals, ['off', 'on', 'off', 'on', 'off']);
+  // A signal that can't be turned off with no monitor there is tried until
+  // it can, so the monitor doesn't come back to a show with the device off.
+  await b.read(1712);
+  b.monitor.cutError = 'No enabled connectors';
+  await b.read(15, 70);
+  assert.equal(b.said(LOST), 2, 'each time it was lost, once: ' + b.logs.join('\n'));
+  assert.equal(b.said("WARNING: Couldn't turn the picture signal off: No enabled connectors"), 1);
+  b.monitor.cutError = null;
+  b.mpv.noScreen = false;
+  await b.read(15, 2);
+  assert.equal(b.mpv.playing(), null);
+  assert.equal(b.signals[b.signals.length - 1], 'off');
+  // mpv is quiet while it is tried again, and only then.
+  const levels = b.mpv.commands.filter((c) => c[1] === 'msg-level').map((c) => c[2]);
+  assert.ok(levels.length > 4 && levels.every((l, i) => l === (i % 2 ? 'all=warn' : 'all=no')), String(levels));
+});
+
+test("black doesn't put a monitor to sleep without roboPower", async () => {
+  const b = monitorBox({ on: false, threshold: 200 });
+  await b.read(15, 2);
+  b.black();
+  await b.read(15, 70);
+  assert.equal(b.mpv.playing(), null);
+  assert.deepEqual(b.signals, []);
+  assert.equal(b.mpv.output, true);
+});
+
+test('a sleeping monitor has no picture to show on the website', async () => {
+  const b = monitorBox();
+  await b.sleep();
+  b.mpv.screenshotError = 'no video output';
+  assert.equal(await b.player.snapshot(), null);
+  assert.ok(!b.logs.some((m) => m.includes('picture of the TV')), b.logs.join('\n'));
 });
 
 // ---- Black until the clock is set ----

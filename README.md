@@ -339,9 +339,9 @@ If it always gets it the wrong way round, switch on **The tilt switch gets it th
 
 #### Turn the TV on with a lamp or another device: roboPower
 
-roboPower is a box with an outlet. It measures how much the thing plugged into it is drawing, and tells the tvBox. The TV then turns on when that thing is switched on, and off a minute after it's switched off, whatever the box is playing. What plays doesn't change: it just plays to a TV that's off.
+roboPower is a box with an outlet. It measures how much the thing plugged into it is drawing, and tells the tvBox. The TV then turns on when that thing is switched on, and off a minute after it's switched off, whatever the box is playing.
 
-It needs the TV's HDMI control to be on, as above, and roboPower needs tvBox's own software on it, put there once from a Mac: see [roboPower for tvBox](hardware/roboPower/README.md).
+With a TV, turn on its HDMI control, as above. A computer monitor has none, and doesn't need it: the box stops sending it a picture, so it goes to sleep, and what was playing carries on when it wakes. It sleeps only for the thing plugged into roboPower: when the schedule says black, it stays on and shows black. roboPower needs tvBox's own software on it, put there once from a Mac: see [roboPower for tvBox](hardware/roboPower/README.md).
 
 1. Plug roboPower into the wall, the lamp (or whatever the TV should follow) into roboPower, and roboPower's USB cable into the Pi. roboPower's outlet always has power, so use the lamp's own switch.
 2. Open the advanced page. Under **TV** it says what roboPower reads now. Write down the number with the lamp off, then with it on. If the two are nearly the same, the lamp uses too little for roboPower to notice (a small LED bulb may): use something bigger.
@@ -397,10 +397,11 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | Recent activity says `Couldn't read the tilt switch` | Check its two wires (pins 11 and 9), then run setup again. No switch on this TV? Switch **This TV has a tilt switch** off under **TV** |
 | The TV keeps going to landscape by itself | **This TV has a tilt switch** is on under **TV** but there's no switch, or it's loose: switch it off, or check the switch |
 | The TV is off but the page says something is playing | If **Turn the TV on and off with a device plugged into roboPower** is on under **TV**, the TV waits for that device: switch the device on, or switch that off |
+| The screen says `No signal` while the device is off | That's the box putting it to sleep, as it doesn't answer HDMI control. If it's a TV, turn its HDMI control on (see above) and it turns off properly |
 | The TV doesn't turn on or off with the device | Look at what roboPower reads under **TV** with the device on and off, and set a number between the two. If they're nearly the same, the device uses too little for roboPower to notice |
 | The page says `No reading from roboPower` (or `from a roboPower`) | No roboPower on this box? Ignore it. Otherwise, check its USB cable to the box, and that roboPower is plugged in. A new or different roboPower needs [tvBox's software](hardware/roboPower/README.md) first |
 | The picture is upside down with the TV landscape | Tap **Flip the picture** while the TV is landscape |
-| The screen is black but the page says something is playing | Tap **See the TV** under **TV**: if the picture there isn't black, check the TV's input and brightness, and that the curtain isn't too thick |
+| The screen is black but the page says something is playing | Tap **See the TV** under **TV**: if the picture there isn't black, check the TV's input and brightness, and that the curtain isn't too thick. If the page can't see the TV, and the box puts a computer monitor to sleep for roboPower, that's normal while the device is off |
 | The TV turns itself off in the evening | Turn off the TV's auto power-off |
 | A photo is refused as not a JPEG or PNG | The phone sent it as HEIC. On an iPhone: Settings → Camera → Formats → Most Compatible, then add it again |
 | A video of yours stutters on the TV | Share or save it at 1080p (not 4K) and add it again |

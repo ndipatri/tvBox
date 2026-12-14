@@ -1,5 +1,7 @@
 #!/bin/bash
 # Stands in for cec-ctl: a TV on /dev/cec0 (an empty file inside.sh makes)
-# that answers everything. Records each call.
+# that answers everything, or nothing while /tmp/e2e/no-cec exists (a
+# computer monitor). Records each call.
 echo "cec-ctl $*" >> /tmp/e2e/calls
+[ -e /tmp/e2e/no-cec ] && echo "	Tx, Not Acknowledged (4), Max Retries"
 echo "	Physical Address           : 1.0.0.0"
