@@ -258,7 +258,7 @@ Some filters are **From GitHub**: the ones every box shares (in the table above)
   - leave out days and times altogether (or tap **Remove these days**) for a filter you'll only pick under Play.
 - **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
 - **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
-- **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why.
+- **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why. If the filters have changed since you opened the page (on another phone, say, or in GitHub), it saves nothing, so the newer changes are kept: note down your change, reload the page, and make it again.
 
 Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
 
@@ -386,6 +386,7 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | The page doesn't open | The box is off or not on the Wi‑Fi. Unplug it and plug it back in, wait two minutes, and try again |
 | A new box's page never opens | The first setup takes up to 20 minutes, and needs the Wi‑Fi you typed for the card. If it's longer: `ssh tvbox.local` (your box's name), then `cat /var/log/tvbox-firstboot.log` shows how far it got |
 | It says `waiting for the clock to be set` | The box can't reach the internet to get the time. Check the Wi‑Fi |
+| Saving filters says they `have changed since this page was opened` | Nothing was saved. Note down your change, reload the page, and make it again |
 | The wrong thing is playing | Check the filters' days and times, and their order, under **Filters** |
 | It says `nothing scheduled` | No filter is scheduled right now, so black is expected |
 | It's not following the schedule | Someone changed it on the page: press **Back to schedule** |

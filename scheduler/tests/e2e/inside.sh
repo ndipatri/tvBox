@@ -322,8 +322,9 @@ echo "   $(post /api/show '{"tags":["favorites"],"filters":["Halloween grownup"]
 check "a tag and a filter play together" within 20 bash -c '[ "$(status)" = "#favorites + Halloween grownup (override until cleared)" ]'
 check "the mix plays the filter's video too" within 60 logged "#favorites + Halloween grownup: playing c.mp4"
 echo "   $(post /api/schedule '{}')"
+filters_version="$(curl -fsS $SITE/api/filters | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
 saved="$(curl -sS -X POST -H 'Content-Type: application/json' \
-  -d '{"filters":[{"name":"Rehearsal","anyOf":["halloween"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' \
+  -d '{"filters":[{"name":"Rehearsal","anyOf":["halloween"],"schedule":[{"from":"01-01","to":"12-31"}]}],"version":"'"$filters_version"'"}' \
   "$SITE/api/filters")"
 echo "   $saved"
 check "a saved custom filter comes first among the choices" bash -c "
@@ -332,6 +333,10 @@ check "a saved custom filter comes first among the choices" bash -c "
     process.exit(d.filters.join() === \"Rehearsal,Halloween kid,Halloween grownup,Thanksgiving,Christmas\" ? 0 : 1);'"
 clash_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[{"name":"Thanksgiving","anyOf":["favorites"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' "$SITE/api/filters")"
 check "a custom filter can't take a GitHub filter's name" test "$clash_code" = 400
+# The version from before Rehearsal was saved: a page opened earlier.
+stale_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[],"version":"'"$filters_version"'"}' "$SITE/api/filters")"
+check "filters from an out-of-date page are refused, logged, and nothing is lost" bash -c "
+  [ '$stale_code' = 409 ] && grep -q Rehearsal $VIDEOS/filters.json && logged 'Filters not saved (from the website): the page was out of date.'"
 check "a filter scheduled all year plays" within 20 bash -c '[ "$(status)" = "Rehearsal (scheduled all day)" ]'
 check "a video after the photos is fitted whole again (panscan back to 0)" \
   within 30 bash -c "logged 'Rehearsal: playing' && panscan_is 0"
@@ -477,7 +482,7 @@ echo "== A GitHub filter edited on this box"
 edited=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
   for (const f of d.filters) if (f.name === "Christmas") f.schedule = [{ from: "12-01", to: "12-31", weekdays: ["fri"], times: [{ start: "17:00", stop: "23:00" }] }];
-  process.stdout.write(JSON.stringify({ filters: d.filters }));')
+  process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));')
 echo "   $(post /api/filters "$edited")"
 check "the edited Christmas is saved as the box's, the other GitHub filters as markers" bash -c "
   node -e '
@@ -504,7 +509,7 @@ with_weather=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
   // The old single website (saved as a list of one); no days and times: played under Play.
   d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [] });
-  process.stdout.write(JSON.stringify({ filters: d.filters }));')
+  process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));')
 echo "   $(post /api/filters "$with_weather")"
 check "the website saves the website filter, with no days and times" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json' && node -e 'process.exit(JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\").schedule.length === 0 ? 0 : 1)'"
 check "the old single website is saved as a list of one" bash -c "node -e 'const w = JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\"); process.exit(w.websites && w.websites.length === 1 && w.website === undefined ? 0 : 1)'"
@@ -528,7 +533,7 @@ weather_at() { # url -> the filters with Weather's address changed, saved
   post /api/filters "$(curl -fsS $SITE/api/filters | node -e '
     const d = JSON.parse(require("fs").readFileSync(0));
     for (const f of d.filters) if (f.name === "Weather") f.websites = process.argv.slice(1).map((url) => ({ url, refreshMinutes: 1 }));
-    process.stdout.write(JSON.stringify({ filters: d.filters }));' "$@")"
+    process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));' "$@")"
 }
 before_note="$(mpv_get path)"
 echo "   $(weather_at http://127.0.0.1:8099/nothing-here)"
