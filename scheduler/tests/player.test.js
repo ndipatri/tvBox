@@ -39,6 +39,8 @@ function box(dirs = {}, extra = {}) {
     fetchWeather: extra.fetchWeather,
     wakeTv: extra.wakeTv,
     sleepTv: extra.sleepTv,
+    readPowerSensor: extra.readPowerSensor,
+    steady: extra.steady,
     webshot: extra.webshot,
     videoRoot: ROOT,
     mpv,
@@ -316,6 +318,218 @@ test("a TV that doesn't turn off is logged once", async () => {
   }
   assert.deepEqual(b.asked, ['on', 'off', 'on', 'off', 'on']);
   assert.deepEqual(b.tvLogs().filter((m) => m.startsWith('WARNING')), ["WARNING: Couldn't turn the TV off: the TV didn't answer on /dev/cec0"]);
+});
+
+// ---- Turns the TV on and off with a device's power (roboPower) ----
+
+// A box with roboPower. `b.read(power, seconds)` lets that many seconds pass,
+// one tick each, with a reading of `power` in each (null: nothing arrives).
+// `saved` is what the website saved about it (undefined: nothing).
+const POWER_ON = { on: true, threshold: 200 };
+function powerBox(saved, dirs = { halloween: ['fuzzy.mp4'] }) {
+  const asked = [];
+  let latest = null;
+  let seconds = 1000; // the steady clock, nothing to do with the time of day
+  const b = box(dirs, {
+    wakeTv: async () => { asked.push('on'); return answers(); },
+    sleepTv: async () => { asked.push('off'); return answers(); },
+    readPowerSensor: () => latest,
+    steady: () => seconds * 1000,
+  });
+  b.asked = asked;
+  b.save = (setting) => { b.files[ROOT + '/power.json'] = typeof setting === 'string' ? setting : JSON.stringify(setting); };
+  if (saved !== undefined) b.save(saved);
+  b.read = async (power, count = 1) => {
+    for (let i = 0; i < count; i++) {
+      seconds++;
+      b.now = new Date(b.now.getTime() + 1000);
+      if (power !== null) latest = { power, at: seconds * 1000 };
+      await b.tick();
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+  b.black = () => { b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b); };
+  b.unblack = () => { delete b.files[ROOT + '/override.json']; };
+  b.said = (text) => b.logs.filter((m) => m === text).length;
+  return b;
+}
+const DEVICE_ON = 'TV: turned it on, the device is drawing power (1712) (HDMI-CEC on /dev/cec0).';
+const DEVICE_OFF = 'TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0).';
+const NO_READING = 'WARNING: No reading from roboPower for 10 seconds: leaving the TV as it is.';
+
+test('the TV turns on when the device draws power', async () => {
+  const b = powerBox(POWER_ON);
+  b.now = at(10, 20, 23, 30);
+  await b.read(15, 3);
+  assert.equal(b.mpv.playing(), null, 'black is scheduled');
+  assert.deepEqual(b.asked, ['off']);
+  await b.read(200, 2);
+  assert.deepEqual(b.asked, ['off'], 'at the threshold is not above it');
+  await b.read(1712);
+  assert.deepEqual(b.asked, ['off', 'on']);
+  assert.equal(b.said(DEVICE_ON), 1, b.logs.join('\n'));
+  await b.read(1650, 5);
+  await b.read(201, 5);
+  assert.deepEqual(b.asked, ['off', 'on'], 'asked once');
+  // The threshold is the one set on the website, even changed while following.
+  const c = powerBox({ on: true, threshold: 900 });
+  await c.read(800);
+  assert.deepEqual(c.asked, ['off']);
+  await c.read(901);
+  assert.deepEqual(c.asked, ['off', 'on']);
+  c.save({ on: true, threshold: 2000 });
+  await c.read(1712, 61);
+  assert.deepEqual(c.asked, ['off', 'on', 'off']);
+});
+
+test('the TV turns off a minute after the device stops drawing power', async () => {
+  const b = powerBox(POWER_ON);
+  await b.read(1712);
+  assert.deepEqual(b.asked, ['on']);
+  await b.read(15, 59);
+  assert.deepEqual(b.asked, ['on'], 'nothing for 59 seconds');
+  await b.read(15);
+  assert.deepEqual(b.asked, ['on', 'off']);
+  assert.equal(b.said(DEVICE_OFF), 1, b.logs.join('\n'));
+  await b.read(15, 70);
+  assert.deepEqual(b.asked, ['on', 'off'], 'asked once');
+});
+
+test("a short drop in the device's power leaves the TV on", async () => {
+  const b = powerBox(POWER_ON);
+  b.now = at(10, 20, 23, 30); // black, so only the device turns the TV on
+  await b.read(1712);
+  await b.read(15, 30);
+  await b.read(1712);
+  await b.read(15, 59);
+  await b.read(1712);
+  assert.deepEqual(b.asked, ['on']);
+  // Nor does the network setting the clock meanwhile make a drop longer.
+  const c = powerBox(POWER_ON);
+  await c.read(1712);
+  c.now = new Date(+c.now + 3600e3);
+  await c.read(15, 30);
+  assert.deepEqual(c.asked, ['on']);
+});
+
+test("the TV starts off when the device isn't drawing power", async () => {
+  const b = powerBox(POWER_ON);
+  await b.read(15);
+  assert.equal(b.mpv.playing(), ROOT + '/halloween/fuzzy.mp4');
+  assert.deepEqual(b.asked, ['off']);
+  await b.read(15, 70);
+  assert.deepEqual(b.asked, ['off']);
+});
+
+test('switching roboPower on takes the TV from the shows at once', async () => {
+  const b = powerBox();
+  await b.read(15, 3);
+  assert.deepEqual(b.asked, ['on'], 'for the show');
+  b.save(POWER_ON);
+  await b.read(15);
+  assert.deepEqual(b.asked, ['on', 'off']);
+  await b.read(15, 70);
+  assert.deepEqual(b.asked, ['on', 'off']);
+  assert.ok(b.mpv.playing(), 'the show plays on');
+});
+
+test('shows starting and stopping leave the TV to the device', async () => {
+  const b = powerBox(POWER_ON);
+  await b.read(1712, 2);
+  assert.deepEqual(b.asked, ['on']);
+  b.black();
+  await b.read(1712, 3);
+  assert.equal(b.mpv.playing(), null);
+  b.unblack();
+  await b.read(1712, 3);
+  assert.ok(b.mpv.playing());
+  assert.deepEqual(b.asked, ['on']);
+  assert.equal(b.said(DEVICE_ON), 1, b.logs.join('\n'));
+});
+
+test('a box that stops hearing from roboPower leaves the TV as it is', async () => {
+  const b = powerBox(POWER_ON);
+  await b.read(1712);
+  await b.read(null, 9);
+  assert.equal(b.said(NO_READING), 0, 'not yet at 9 seconds');
+  assert.deepEqual(b.player.powerReading(), { power: 1712, secondsAgo: 9 }, 'what the website shows');
+  await b.read(null);
+  assert.equal(b.player.powerReading(), null, 'nor does the website show a reading 10 seconds old');
+  assert.equal(b.said(NO_READING), 1, b.logs.join('\n'));
+  await b.read(null, 200);
+  assert.equal(b.said(NO_READING), 1, 'once');
+  assert.deepEqual(b.asked, ['on'], 'the TV is left on');
+  await b.read(15, 60);
+  assert.equal(b.said('roboPower: reading again.'), 1, b.logs.join('\n'));
+  assert.deepEqual(b.asked, ['on'], 'the minute starts again when readings come back');
+  await b.read(15);
+  assert.deepEqual(b.asked, ['on', 'off']);
+  // Lost partway through the minute: the silence doesn't count towards it.
+  const d = powerBox(POWER_ON);
+  await d.read(1712);
+  await d.read(15, 52);
+  await d.read(null, 20);
+  assert.deepEqual(d.asked, ['on']);
+  // Never heard at all: the same, counted from when it started following.
+  const c = powerBox(POWER_ON);
+  await c.read(null, 10);
+  assert.equal(c.said(NO_READING), 0);
+  await c.read(null, 60);
+  assert.equal(c.said(NO_READING), 1, c.logs.join('\n'));
+  assert.deepEqual(c.asked, []);
+});
+
+test('a box with roboPower off turns the TV on and off with the shows', async () => {
+  for (const saved of [undefined, { on: false, threshold: 200 }]) {
+    const b = powerBox(saved);
+    await b.read(1712, 3);
+    assert.deepEqual(b.asked, ['on']);
+    b.black();
+    await b.read(1712, 3);
+    assert.deepEqual(b.asked, ['on', 'off']);
+    assert.equal(b.said('TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).'), 1, b.logs.join('\n'));
+    assert.equal(b.said('TV: turned it off for black (HDMI-CEC on /dev/cec0).'), 1, b.logs.join('\n'));
+    assert.ok(!b.logs.some((m) => m.includes('roboPower')), b.logs.join('\n'));
+    assert.ok(b.player.logic.readPower, 'the box reads the setting');
+    assert.deepEqual(b.player.logic.readPower(), { on: false, threshold: 200 });
+  }
+});
+
+test("a box that can't read its roboPower setting doesn't follow it", async () => {
+  const b = powerBox('not json');
+  await b.read(15, 70);
+  assert.equal(b.said("WARNING: Couldn't read " + ROOT + '/power.json: not following roboPower.'), 1, b.logs.join('\n'));
+  assert.deepEqual(b.asked, ['on'], 'for the show');
+});
+
+test('switching roboPower off gives the TV back to the shows', async () => {
+  const b = powerBox(POWER_ON);
+  await b.read(15, 2);
+  assert.deepEqual(b.asked, ['off']);
+  assert.ok(b.mpv.playing());
+  b.save({ on: false, threshold: 200 });
+  await b.read(15, 3);
+  assert.deepEqual(b.asked, ['off', 'on']);
+  b.black();
+  await b.read(15, 3);
+  assert.deepEqual(b.asked, ['off', 'on', 'off']);
+  // Switched off while black: off at once, though the device still draws.
+  const c = powerBox();
+  c.black();
+  await c.read(1712, 2);
+  c.save(POWER_ON);
+  await c.read(1712, 2);
+  assert.deepEqual(c.asked, ['off', 'on']);
+  c.save({ on: false, threshold: 200 });
+  await c.read(1712, 3);
+  assert.deepEqual(c.asked, ['off', 'on', 'off']);
+  // Switched off with the TV asked on already: asked again, as the box can't
+  // tell whether it did turn on.
+  const d = powerBox(POWER_ON);
+  await d.read(1712, 2);
+  d.save({ on: false, threshold: 200 });
+  await d.read(1712, 3);
+  assert.deepEqual(d.asked, ['on', 'on']);
 });
 
 // ---- Black until the clock is set ----

@@ -27,3 +27,12 @@ None.
 - Tests in `player.test.js`, `website.test.js`, `setup.test.js` and a new `power_sensor.test.js`; the rehearsal's checks.
 - README: a plain "turn the TV on with a device" section; the tvbox-schedule skill: the setting, the file and the log lines.
 - Needs setup rerun on the box, and the firmware flashed onto roboPower's Photon (by the person, with the Particle CLI).
+
+## Assumed product decisions
+
+Made while designing, for the person to confirm or change:
+
+- **Switching roboPower off while something plays turns the TV on.** The shows have the TV again, and one is playing. Rejected: leaving the TV off, with a show playing to a dark TV, until the next show starts. (While black, it is turned off, as the shows would.)
+- **Switching roboPower on while the device isn't drawing turns the TV off at once**, as at start-up, rather than a minute later. Rejected: a minute's wait, which would look as if the switch did nothing.
+- **The reading shows on the website even while roboPower is switched off**, so the threshold can be set before the TV starts following it. Rejected: reading the port only while it is on. A reading 10 seconds old or more is shown as no reading.
+- **A minute that loses its readings starts again.** If readings stop and come back at or below the threshold, the TV is turned off a full minute after they come back. Rejected: counting the time without readings.

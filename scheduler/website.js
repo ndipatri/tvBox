@@ -30,7 +30,8 @@ const GB = 1024 * MB;
 //              startSync() -> false if a sync it started is still running,
 //              freeBytes() -> bytes free on the SD card,
 //              beforeRemove(path) -> promise, run before an upload is deleted,
-//              readAddress() -> the box's IPv4 address or null }
+//              readAddress() -> the box's IPv4 address or null,
+//              powerReading() -> roboPower's { power, secondsAgo }, or null }
 // Uploads are written with Node's fs directly, as they are streamed to disk.
 function createWebsite(options) {
   const { config, videoRoot, now, readText, writeText, removeFile, listFolder, readTail, startSync } = options;
@@ -623,6 +624,34 @@ function createWebsite(options) {
       : "The box doesn't read a tilt switch. Tap Portrait or Landscape when you turn the TV.");
   }
 
+  // GET /api/power: whether the TV follows the device plugged into
+  // roboPower, the threshold, and the latest reading. POST { on } and/or
+  // { threshold }: the other is kept. No PIN, like the TV buttons; the
+  // player follows it, or stops, within a second.
+  function powerSetting() {
+    const { on, threshold } = logic.readPower();
+    const reading = options.powerReading ? options.powerReading() : null;
+    return { on, threshold, reading, above: Boolean(reading) && reading.power > threshold };
+  }
+  function setPower(body) {
+    const given = (k) => body && Object.prototype.hasOwnProperty.call(body, k);
+    if (!given('on') && !given('threshold')) return fail('Say true or false, or a threshold.');
+    if (given('on') && body.on !== true && body.on !== false) return fail('Say true or false.');
+    if (given('threshold') && !logic.isThreshold(body.threshold)) {
+      return fail('The threshold is a whole number from 1 to ' + logic.MOST_POWER + '.');
+    }
+    const saved = logic.readPower();
+    if (given('on')) saved.on = body.on;
+    if (given('threshold')) saved.threshold = body.threshold;
+    writeText(logic.POWER_PATH, JSON.stringify(saved) + '\n');
+    const said = saved.on || given('threshold') ? ', threshold ' + saved.threshold : '';
+    log('roboPower: ' + (saved.on ? 'on' : 'off') + said + ' (from the website).');
+    if (saved.on) {
+      return ok('The TV turns on while the device reads more than ' + saved.threshold + ', and off a minute after it stops.');
+    }
+    return ok(given('on') ? 'The TV turns on and off with the shows again.' : "Saved. It's used once you switch this on.");
+  }
+
   // POST /api/github-filters { name, on }: turns a GitHub filter off on this
   // box (it doesn't play on its schedule here) or back on. No PIN.
   function switchGithubFilter(body) {
@@ -719,6 +748,7 @@ function createWebsite(options) {
     }
     if (route === 'GET /api/flip') return json(200, logic.readFlip());
     if (route === 'GET /api/tilt') return json(200, logic.readTilt());
+    if (route === 'GET /api/power') return json(200, powerSetting());
     if (route === 'GET /api/address-code') return json(200, addressCode());
     if (route === 'GET /api/overlay') return json(200, overlaySetting());
     if (route === 'POST /api/overlay') {
@@ -750,6 +780,11 @@ function createWebsite(options) {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       return setTilt(parsed);
+    }
+    if (route === 'POST /api/power') {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
+      return setPower(parsed);
     }
     if (route === 'POST /api/tags' || route === 'POST /api/filters') {
       let parsed;
@@ -1010,6 +1045,10 @@ const PAGE = `<!DOCTYPE html>
     <button id="flip" aria-pressed="false">Flip the picture</button>
     <label class="switch"><input id="tilt" type="checkbox"> This TV has a tilt switch, so the box notices by itself when it's turned</label>
     <label class="switch"><input id="tiltwrong" type="checkbox"> The tilt switch gets it the wrong way round</label>
+    <label class="switch"><input id="power" type="checkbox"> Turn the TV on and off with a device plugged into roboPower</label>
+    <div class="row"><input id="powerthreshold" type="number" inputmode="numeric" min="1" max="4095" aria-label="On above this reading"><button id="powerset">Set</button></div>
+    <div class="hint">The TV is on while roboPower reads more than this number. Set it between what it reads with the device off and on.</div>
+    <div class="hint" id="powersays"></div>
     <label class="switch"><input id="addresscode" type="checkbox"> Show the box's address on the TV</label>
     <label class="switch"><input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark</label>
     <div class="hint" id="address"></div>
@@ -1136,6 +1175,22 @@ const PAGE = `<!DOCTYPE html>
   $('tilt').onchange = () => { $('tiltwrong').disabled = !$('tilt').checked; sendTilt(); };
   $('tiltwrong').onchange = sendTilt;
 
+  // roboPower: the switch, the threshold (not over one typed but not Set
+  // yet), and what it reads now.
+  let typingThreshold = false;
+  function markPower(p) {
+    $('power').checked = p.on;
+    if (!typingThreshold) $('powerthreshold').value = p.threshold;
+    setText($('powersays'), p.reading
+      ? 'roboPower reads ' + p.reading.power + ' now, ' + (p.above ? '' : 'not ') + 'above the threshold.'
+      : p.on ? 'No reading from roboPower. Is it plugged into the box by USB?' : 'No reading from a roboPower.');
+  }
+  $('power').onchange = () => post('/api/power', { on: $('power').checked });
+  $('powerthreshold').oninput = () => { typingThreshold = true; };
+  $('powerset').onclick = async () => {
+    if ((await post('/api/power', { threshold: Number($('powerthreshold').value) })).ok) typingThreshold = false;
+  };
+
   // The address code switch, and the address written beside it.
   $('addresscode').onchange = () => post('/api/address-code', { show: $('addresscode').checked });
   $('addresscodedark').onchange = () => post('/api/address-code', { onDark: $('addresscodedark').checked });
@@ -1177,6 +1232,7 @@ const PAGE = `<!DOCTYPE html>
     try {
       flips = await (await fetch('/api/flip')).json();
       markTilt(await (await fetch('/api/tilt')).json());
+      markPower(await (await fetch('/api/power')).json());
       markScreen((await (await fetch('/api/screen')).json()).orientation);
       const a = await (await fetch('/api/address-code')).json();
       $('addresscode').checked = a.show;
