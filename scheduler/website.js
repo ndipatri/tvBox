@@ -242,10 +242,24 @@ function createWebsite(options) {
     return out;
   }
 
-  // POST /api/filters { filters }: replaces the box's filters, in order,
-  // after checking every one: its own, and GitHub ones (with `github`, their
-  // GitHub name), saved as a marker when the same as GitHub's and in full
-  // (the box's) when not. No PIN, like the rest of the website.
+  // GET /api/filters: the box's filters, GitHub's as GitHub has them, the
+  // names of those off here, and a version that changes with the first two.
+  function filtersGiven() {
+    const filters = logic.listFilters();
+    const { github } = logic.readRawFilters();
+    const version = crypto.createHash('sha256').update(JSON.stringify([filters, github])).digest('hex').slice(0, 16);
+    return { filters, github, off: logic.readGithubOff(), version };
+  }
+
+  // POST /api/filters { filters, version }: replaces the box's filters, in
+  // order, after checking every one: its own, and GitHub ones (with `github`,
+  // their GitHub name), saved as a marker when the same as GitHub's and in
+  // full (the box's) when not. No PIN, like the rest of the website.
+  // `version` came with the list the page started from. If the filters have
+  // changed since, from another page or in GitHub, saving would undo that, so
+  // it is refused; without one too (a page from before there were versions).
+  // Not when it is what is saved already: the answer to a first try was lost.
+  // Answers as GET does, with what it saved.
   async function saveFilters(body) {
     if (!body || !Array.isArray(body.filters)) return fail('Bad request.');
     const githubRaw = new Map(logic.readRawFilters().github
@@ -278,11 +292,17 @@ function createWebsite(options) {
       if (theirs && JSON.stringify(tidyFilter(theirs)) === JSON.stringify(tidy)) return { github: f.github };
       return Object.assign(tidy, { github: f.github });
     });
-    writeText(logic.FILTERS_PATH, JSON.stringify({ filters: saved }, null, 2) + '\n');
+    const text = JSON.stringify({ filters: saved }, null, 2) + '\n';
+    if (body.version !== filtersGiven().version && text !== readText(logic.FILTERS_PATH)) {
+      log('Filters not saved (from the website): the page was out of date.');
+      return json(409, { error: 'The filters have changed since this page was opened, so nothing was saved. Note down your change, reload the page, and make it again.' });
+    }
+    writeText(logic.FILTERS_PATH, text);
+    const answer = filtersGiven(); // now: another page may save during the wait below
     const names = full.map((f) => f.name).join(', ');
     log('Filters changed (from the website): ' + (names || 'none') + '.');
     await filtersChanged();
-    return ok('Saved ' + saved.length + (saved.length === 1 ? ' filter.' : ' filters.'));
+    return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' filter.' : ' filters.') }, answer));
   }
 
   // ---------- Uploads ----------
@@ -735,9 +755,7 @@ function createWebsite(options) {
     if (route === 'GET /api/choices') return json(200, choices());
     if (route === 'GET /api/uploads') return json(200, listUploads());
     if (route === 'GET /api/items') return json(200, listItems());
-    if (route === 'GET /api/filters') {
-      return json(200, { filters: logic.listFilters(), github: logic.readRawFilters().github, off: logic.readGithubOff() });
-    }
+    if (route === 'GET /api/filters') return json(200, filtersGiven());
     if (route === 'GET /api/screen') return json(200, { orientation: logic.readScreen() });
     if (route === 'GET /api/tv') {
       // A picture of the TV from the player, and how far it's turned (the
@@ -1510,6 +1528,7 @@ const PAGE = `<!DOCTYPE html>
   // ---- Filters ----
 
   let filters = []; // as saved on the box, plus any changes not saved yet
+  let filtersVersion = null; // the box's version of them, sent back with a save
   let editing = -1; // the filter open in the editor, or -1 for a new one
   const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const timesText = (times) => (times || []).map((w) => w.start + '-' + w.stop).join(', ');
@@ -1687,6 +1706,7 @@ const PAGE = `<!DOCTYPE html>
     try {
       const d = await (await fetch('/api/filters')).json();
       filters = d.filters;
+      filtersVersion = d.version;
       githubFilters = d.github;
       githubOff = d.off;
       drawFilters();
@@ -1694,19 +1714,42 @@ const PAGE = `<!DOCTYPE html>
   }
 
   $('filter-new').onclick = () => openEditor(-1);
+  // One save at a time. A change made while one is sent isn't in it (every
+  // change makes a new list), so the page's list is replaced with the saved
+  // one only if there was none and no filter is open in the editor. After an
+  // answer that didn't arrive, the box takes the same list again.
+  const SAVE_WAIT_MS = 30000; // a phone that lost the Wi-Fi can wait for minutes
   $('filter-save').onclick = async () => {
     if (!$('filter-editor').hidden) keepEdit(); // an edit still open is saved too
     noteFilters('Saving…');
+    $('filter-save').disabled = true;
+    const sent = filters;
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), SAVE_WAIT_MS);
     try {
       const r = await fetch('/api/filters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters }),
+        body: JSON.stringify({ filters: sent, version: filtersVersion }),
+        signal: stop.signal,
       });
       const d = await r.json();
-      noteFilters(r.ok ? '✓ ' + d.message : d.error, !r.ok);
-      if (r.ok) { loadFilters(); load(); }
-    } catch (e) { noteFilters("Couldn't reach the box.", true); }
+      if (r.ok) {
+        filtersVersion = d.version;
+        githubFilters = d.github;
+        const same = filters === sent;
+        if (same && $('filter-editor').hidden) {
+          filters = d.filters; // not d.off: a tick changed meanwhile is newer
+          drawFilters();
+        }
+        noteFilters('✓ ' + d.message + (same ? '' : ' Changes made since then are not saved yet: tap Save filters.'));
+        load();
+      } else {
+        noteFilters(d.error, true);
+      }
+    } catch (e) { noteFilters("Couldn't reach the box. Tap Save filters again.", true); }
+    clearTimeout(timer);
+    $('filter-save').disabled = false;
   };
 
   $('black').onclick = async () => { if ((await show('black')).ok) touched = false; };

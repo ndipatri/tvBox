@@ -82,6 +82,8 @@ function site(dirs = {}, extra = {}) {
 }
 
 const show = (s, body) => s.call('POST', '/api/show', body);
+// Saves filters as a page just opened does: with the version that came with the list.
+const save = async (s, filters) => s.call('POST', '/api/filters', { filters, version: (await s.call('GET', '/api/filters')).json.version });
 
 // The page's own script must compile, or none of its buttons work.
 function assertScriptCompiles(page) {
@@ -869,7 +871,7 @@ test('the website saves the filters with no PIN', async () => {
   const logs = [];
   let changed = 0;
   const s = filterSite({ log: (m) => logs.push(m), filtersChanged: async () => { changed++; } });
-  const r = await s.call('POST', '/api/filters', { filters: [christmas, late] });
+  const r = await save(s, [christmas, late]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s).map((f) => f.name), ['Christmas', 'Late']);
   assert.equal(r.json.message, 'Saved 2 filters.');
@@ -894,7 +896,7 @@ test("the website refuses a filter it can't use", async () => {
     [[f({ schedule: [{ from: '12-01', to: '12-31', times: [{ start: '25:00', stop: '23:00' }] }] })], 'Christmas'],
   ];
   for (const [filters, named] of bad) {
-    const r = await s.call('POST', '/api/filters', { filters });
+    const r = await save(s, filters);
     assert.equal(r.status, 400, JSON.stringify(filters) + ' ' + r.body);
     assert.ok(r.json.error.startsWith(named + ':') && r.json.error.length > named.length + 3, r.json.error);
   }
@@ -907,16 +909,93 @@ test("the website saves a GitHub filter as GitHub's or the box's", async () => {
   const githubBefore = s.files[GITHUB];
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
   const asGithub = Object.assign({}, theirs, { github: 'Christmas', edited: false });
-  let r = await s.call('POST', '/api/filters', { filters: [late, asGithub] });
+  let r = await save(s, [late, asGithub]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s)[1], { github: 'Christmas' }, 'a marker: it follows GitHub');
   const fridays = Object.assign({}, asGithub, { edited: true, schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'], times: [{ start: '17:00', stop: '23:00' }] }] });
-  r = await s.call('POST', '/api/filters', { filters: [fridays, late] });
+  r = await save(s, [fridays, late]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s)[0], { name: 'Christmas', anyOf: theirs.anyOf, except: theirs.except, schedule: fridays.schedule, github: 'Christmas' });
   assert.equal(saved(s)[1].name, 'Late');
   assert.ok(logs.includes('Filters changed (from the website): Christmas, Late.'), logs.join('\n'));
   assert.equal(s.files[GITHUB], githubBefore, 'github-filters.json unchanged');
+});
+
+const OUT_OF_DATE = 'The filters have changed since this page was opened, so nothing was saved. Note down your change, reload the page, and make it again.';
+const OUT_OF_DATE_LOG = 'Filters not saved (from the website): the page was out of date.';
+
+test('the website refuses filters from an out-of-date page', async () => {
+  const logs = [];
+  const dayless = Object.assign({}, late, { schedule: [] });
+  const s = filterSite({ log: (m) => logs.push(m), filters: [dayless], github: [] });
+  const open = async () => (await s.call('GET', '/api/filters')).json;
+  const first = await open();
+  const second = await open();
+  assert.equal((await s.call('POST', '/api/filters', { filters: [late], version: first.version })).status, 200);
+  const before = s.files[FILTERS];
+  const party = Object.assign({}, christmas, { name: 'Party' });
+  let r = await s.call('POST', '/api/filters', { filters: second.filters.concat([party]), version: second.version });
+  assert.equal(r.status, 409, r.body);
+  assert.equal(r.json.error, OUT_OF_DATE);
+  assert.equal(s.files[FILTERS], before, 'nothing saved');
+  assert.deepEqual(saved(s).map((f) => [f.name, f.schedule]), [['Late', late.schedule]], 'Late keeps its days and times');
+  assert.equal(logs.filter((m) => m === OUT_OF_DATE_LOG).length, 1, logs.join('\n'));
+  // With no version: a page from before there was one.
+  r = await s.call('POST', '/api/filters', { filters: [party] });
+  assert.equal(r.status, 409, r.body);
+  assert.equal(r.json.error, OUT_OF_DATE);
+  assert.equal(s.files[FILTERS], before, 'nothing saved');
+  // Another page saves while the box is still acting on this one's: its
+  // answer has the version of what it saved, not of the other's.
+  const both = filterSite({ filters: [], github: [], filtersChanged: async () => {
+    if (saved(both).length === 1) await save(both, [late, party]);
+  } });
+  const answered = (await save(both, [late])).json.version;
+  assert.deepEqual(saved(both).map((f) => f.name), ['Late', 'Party']);
+  assert.equal((await both.call('POST', '/api/filters', { filters: [christmas], version: answered })).status, 409);
+  // Reloaded.
+  const again = await open();
+  assert.equal((await s.call('POST', '/api/filters', { filters: again.filters.concat([party]), version: again.version })).status, 200);
+  assert.deepEqual(saved(s).map((f) => [f.name, f.schedule]), [['Late', late.schedule], ['Party', christmas.schedule]]);
+});
+
+test("the website refuses filters from before GitHub's changed", async () => {
+  const github = JSON.parse(STARTING).filters;
+  const fridays = github.map((f) => (f.name === 'Christmas' ? Object.assign({}, f, { schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] }) : f));
+  const s = site({}, { filters: [], github });
+  const page = (await s.call('GET', '/api/filters')).json;
+  s.files[GITHUB] = JSON.stringify({ filters: fridays });
+  const r = await s.call('POST', '/api/filters', { filters: page.filters, version: page.version });
+  assert.equal(r.status, 409, r.body);
+  assert.deepEqual(saved(s), [], "Christmas isn't the box's own");
+  // The box's own Christmas hides GitHub's in the list, but the page still has GitHub's to go back to.
+  const mine = Object.assign({}, github.find((f) => f.name === 'Christmas'), { github: 'Christmas', schedule: [] });
+  const b = site({}, { filters: [mine], github });
+  const edited = (await b.call('GET', '/api/filters')).json;
+  b.files[GITHUB] = JSON.stringify({ filters: fridays });
+  const later = (await b.call('GET', '/api/filters')).json;
+  assert.deepEqual(later.filters, edited.filters);
+  assert.notEqual(later.version, edited.version);
+});
+
+test('saving the same filters again is not refused', async () => {
+  const s = filterSite({ filters: [Object.assign({}, late, { schedule: [] })], github: [] });
+  const page = (await s.call('GET', '/api/filters')).json;
+  const request = { filters: [late], version: page.version };
+  assert.equal((await s.call('POST', '/api/filters', request)).status, 200);
+  const r = await s.call('POST', '/api/filters', request);
+  assert.equal(r.status, 200, r.body);
+  assert.equal(r.json.message, 'Saved 1 filter.');
+  assert.equal(typeof r.json.version, 'string', 'the version to go on from');
+  assert.equal(r.json.version, (await s.call('GET', '/api/filters')).json.version);
+});
+
+test('turning a GitHub filter off does not make the page out of date', async () => {
+  const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
+  const page = (await s.call('GET', '/api/filters')).json;
+  assert.equal((await s.call('POST', '/api/github-filters', { name: 'Christmas', on: false })).status, 200);
+  const r = await s.call('POST', '/api/filters', { filters: page.filters.concat([late]), version: page.version });
+  assert.equal(r.status, 200, r.body);
 });
 
 // ---- The page tags items and edits filters ----
@@ -945,6 +1024,155 @@ test('the website page offers editing filters with no PIN', async () => {
   assertScriptCompiles(page);
 });
 
+// The page's own loading and saving of filters, with the real website `s`
+// behind fetch. `net.before(req)` and `net.after(req)` run around each
+// request; throwing there is the Wi-Fi dropping it on the way there or back.
+async function filtersPage(s, net = {}) {
+  const page = (await s.call('GET', '/advanced')).body;
+  const start = page.indexOf('async function loadFilters() {');
+  const end = page.indexOf("$('black').onclick");
+  assert.ok(start !== -1 && start < end, 'the page has loading and saving filters');
+  const els = { 'filter-editor': { hidden: true }, 'filter-save': { disabled: false }, 'filter-new': {} };
+  const notes = [];
+  const fetch = async (path, req) => {
+    if (net.before && req) await net.before(req);
+    const r = await s.call(req ? req.method : 'GET', path, req ? JSON.parse(req.body) : undefined);
+    if (net.after && req) await net.after(req);
+    return { ok: r.status === 200, status: r.status, json: async () => r.json };
+  };
+  const app = new Function('$', 'fetch', 'noteFilters', 'drawFilters', 'keepEdit', 'load', 'openEditor', 'setTimeout',
+    'let filters = [], filtersVersion = null, githubFilters = [], githubOff = [];' + page.slice(start, end) +
+    'return { loadFilters, github: () => githubFilters, get: () => filters, set: (f) => { filters = f; } };')(
+    (id) => els[id], fetch, (text, error) => notes.push([text, Boolean(error)]), () => {}, () => {}, () => {}, () => {},
+    (fn, ms) => setTimeout(fn, net.hurry ? 1 : ms));
+  await app.loadFilters();
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  return Object.assign(app, {
+    els,
+    names: () => app.get().map((f) => f.name),
+    note: () => notes[notes.length - 1],
+    tapSave: async () => { if (!els['filter-save'].disabled) await els['filter-save'].onclick(); await settle(); },
+    settle,
+  });
+}
+const party = Object.assign({}, christmas, { name: 'Party' });
+// Something to wait for, and what lets it go on.
+function gate() { let open; const shut = new Promise((r) => { open = r; }); return { shut, open }; }
+
+test('the page saves with the version it was given', async () => {
+  const s = filterSite({ filters: [late], github: [] });
+  const page = await filtersPage(s);
+  page.set(page.get().concat([party]));
+  await page.tapSave();
+  assert.deepEqual(page.note(), ['✓ Saved 2 filters.', false]);
+  assert.deepEqual(page.get(), saved(s), 'the page goes on from the list as saved');
+  assert.ok(page.get()[1] !== party);
+  // A second change straight away.
+  page.set([party]);
+  await page.tapSave();
+  assert.deepEqual(page.note(), ['✓ Saved 1 filter.', false]);
+  assert.deepEqual(saved(s).map((f) => f.name), ['Party']);
+  // Changed from another page meanwhile.
+  assert.equal((await save(s, [late])).status, 200);
+  page.set([party, christmas]);
+  await page.tapSave();
+  assert.deepEqual(page.note(), [OUT_OF_DATE, true]);
+  assert.deepEqual(page.names(), ['Party', 'Christmas'], 'what was changed stays on the page');
+  assert.equal(page.els['filter-save'].disabled, false, 'Save can be tapped again');
+  assert.deepEqual(saved(s).map((f) => f.name), ['Late'], 'and nothing was saved');
+});
+
+test('a change made on the page during a save is kept', async () => {
+  const wait = gate();
+  const s = filterSite({ filters: [late], github: [], filtersChanged: () => wait.shut });
+  const page = await filtersPage(s);
+  page.set([christmas, late]);
+  const first = page.tapSave();
+  await page.settle();
+  assert.equal(page.els['filter-save'].disabled, true, 'one save at a time');
+  page.set(page.get().concat([party]));
+  wait.open();
+  await first;
+  assert.deepEqual(page.names(), ['Christmas', 'Late', 'Party'], 'the change made meanwhile is still there');
+  assert.deepEqual(page.note(), ['✓ Saved 2 filters. Changes made since then are not saved yet: tap Save filters.', false]);
+  await page.tapSave();
+  assert.deepEqual(page.note(), ['✓ Saved 3 filters.', false]);
+  assert.deepEqual(saved(s).map((f) => f.name), ['Christmas', 'Late', 'Party']);
+});
+
+test('another page saving while a filter is open in the editor is not undone', async () => {
+  let wait = gate();
+  const s = filterSite({ filters: [late], github: [], filtersChanged: () => wait.shut });
+  const page = await filtersPage(s);
+  page.set([late, party]);
+  const first = page.tapSave();
+  await page.settle();
+  page.els['filter-editor'].hidden = false; // Late is opened in the editor
+  const before = page.get();
+  wait.open();
+  // The other page saves before this one has its answer.
+  const days = Object.assign({}, late, { schedule: christmas.schedule });
+  assert.equal((await save(s, [days, party])).status, 200);
+  await first;
+  assert.equal(page.get(), before, 'the list under the editor stays');
+  page.els['filter-editor'].hidden = true;
+  page.set([Object.assign({}, late, { anyOf: ['upload'] }), party]);
+  await page.tapSave();
+  assert.deepEqual(page.note(), [OUT_OF_DATE, true]);
+  assert.deepEqual(saved(s)[0].schedule, christmas.schedule, "the other page's days are kept");
+});
+
+test('a save that gets no answer can be tapped again', async () => {
+  const s = filterSite({ filters: [late], github: [] });
+  const net = {};
+  const page = await filtersPage(s, net);
+  const NO_ANSWER = ["Couldn't reach the box. Tap Save filters again.", true];
+  // Taken, but the answer is lost.
+  net.after = () => { throw new Error('no Wi-Fi'); };
+  page.set([late, party]);
+  await page.tapSave();
+  assert.deepEqual(page.note(), NO_ANSWER);
+  assert.deepEqual(saved(s).map((f) => f.name), ['Late', 'Party'], 'taken all the same');
+  net.after = null;
+  await page.tapSave();
+  assert.deepEqual(page.note(), ['✓ Saved 2 filters.', false]);
+  // Never answered: given up after a while.
+  net.hurry = true;
+  let givenUp = false;
+  net.before = (req) => new Promise((yes, no) => {
+    if (req.signal) req.signal.addEventListener('abort', () => { givenUp = true; no(new Error('aborted')); });
+  });
+  page.set([late]);
+  await Promise.race([page.tapSave(), new Promise((r) => setTimeout(r, 500))]);
+  assert.ok(givenUp, 'the request is stopped');
+  assert.deepEqual(page.note(), NO_ANSWER);
+  assert.equal(page.els['filter-save'].disabled, false);
+  net.before = null;
+  net.hurry = false;
+  await page.tapSave();
+  assert.deepEqual(page.note(), ['✓ Saved 1 filter.', false]);
+  assert.deepEqual(saved(s).map((f) => f.name), ['Late']);
+  // GitHub's Christmas changes after a lost answer: the page has the new one
+  // once the same list is taken, so going back to GitHub's follows GitHub.
+  const github = JSON.parse(STARTING).filters;
+  const theirs = github.find((f) => f.name === 'Christmas');
+  const b = site({}, { filters: [Object.assign({}, theirs, { github: 'Christmas', schedule: [] })], github });
+  const lossy = {};
+  const other = await filtersPage(b, lossy);
+  lossy.after = () => { throw new Error('no Wi-Fi'); };
+  other.set(other.get().concat([late]));
+  await other.tapSave();
+  lossy.after = null;
+  const fridays = Object.assign({}, theirs, { schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
+  b.files[GITHUB] = JSON.stringify({ filters: github.map((f) => (f.name === 'Christmas' ? fridays : f)) });
+  await other.tapSave();
+  const githubVersion = await pageFunction('githubVersion');
+  other.set(githubVersion(other.get(), other.github(), other.names().indexOf('Christmas')));
+  await other.tapSave();
+  assert.deepEqual(other.note(), ['✓ Saved ' + other.get().length + ' filters.', false]);
+  assert.ok(saved(b).some((f) => JSON.stringify(f) === '{"github":"Christmas"}'), JSON.stringify(saved(b)));
+});
+
 test("the page puts a GitHub filter back to GitHub's version", async () => {
   const githubVersion = await pageFunction('githubVersion');
   const party = { name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
@@ -965,7 +1193,7 @@ test('the page saves a filter still open in the editor', async () => {
   assert.deepEqual(added, [party, next], 'a new filter goes at the end');
   const page = (await site().call('GET', '/advanced')).body;
   const save = page.slice(page.indexOf("$('filter-save').onclick"), page.indexOf("$('black').onclick"));
-  assert.ok(/if \(!\$\('filter-editor'\)\.hidden\) keepEdit\(\);[\s\S]*JSON\.stringify\(\{ filters \}\)/.test(save), 'Save keeps an open edit before sending: ' + save);
+  assert.ok(/if \(!\$\('filter-editor'\)\.hidden\) keepEdit\(\);[\s\S]*const sent = filters;[\s\S]*JSON\.stringify\(\{ filters: sent, version: filtersVersion \}\)/.test(save), 'Save keeps an open edit before sending: ' + save);
 });
 
 test('the page moves a filter up and down', async () => {
@@ -1514,7 +1742,7 @@ test('custom copies of the GitHub filters are dropped when the website starts', 
 test('the website saves a filter without days and times', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m), github: JSON.parse(STARTING).filters, filters: [] });
-  const r = await s.call('POST', '/api/filters', { filters: [{ name: 'Party', anyOf: ['halloween'] }] });
+  const r = await save(s, [{ name: 'Party', anyOf: ['halloween'] }]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const saved = () => JSON.parse(s.files[FILTERS]).filters.find((f) => f.name === 'Party');
   assert.deepEqual(saved().schedule, []);
@@ -1813,20 +2041,20 @@ const MORNING = { name: 'Morning', anyOf: ['photos'], except: [], websites: WEAT
 
 test('the website saves a website filter', async () => {
   const s = site({}, { filters: [], github: [] });
-  const r = await s.call('POST', '/api/filters', { filters: [WEATHER, MORNING] });
+  const r = await save(s, [WEATHER, MORNING]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING]);
   // As the editor sends a filter of only websites (no tags ticked): saved without tags.
   const fromEditor = Object.assign({ anyOf: [], except: [] }, WEATHER);
-  assert.equal((await s.call('POST', '/api/filters', { filters: [fromEditor, MORNING] })).status, 200);
+  assert.equal((await save(s, [fromEditor, MORNING])).status, 200);
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING]);
   // An old single website is saved as a list of one.
   const old = { name: 'CNN', website: { url: ABC }, schedule: [] };
-  assert.equal((await s.call('POST', '/api/filters', { filters: [old] })).status, 200);
+  assert.equal((await save(s, [old])).status, 200);
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [{ name: 'CNN', websites: [{ url: ABC, refreshMinutes: 1 }], schedule: [] }]);
-  assert.equal((await s.call('POST', '/api/filters', { filters: [WEATHER, MORNING] })).status, 200);
+  assert.equal((await save(s, [WEATHER, MORNING])).status, 200);
   const bad = Object.assign({}, WEATHER, { websites: [{ url: 'example.com', refreshMinutes: 5 }] });
-  const refused = await s.call('POST', '/api/filters', { filters: [bad] });
+  const refused = await save(s, [bad]);
   assert.equal(refused.status, 400);
   assert.equal(refused.json.error, 'Weather: a website address starts with http:// or https://, not "example.com".');
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING], 'nothing changed');
@@ -1836,7 +2064,7 @@ test("a GitHub filter edited to show only websites stays the box's edit", async 
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
   const edit = { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas', edited: true };
-  const r = await s.call('POST', '/api/filters', { filters: [edit] });
+  const r = await save(s, [edit]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters[0],
     { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas' });
@@ -1845,7 +2073,7 @@ test("a GitHub filter edited to show only websites stays the box's edit", async 
   assert.ok(!(listed.anyOf || []).length, 'with no tags');
   // Saved again as the page does, from what it was given: still the box's edit.
   const all = (await s.call('GET', '/api/filters')).json.filters;
-  assert.equal((await s.call('POST', '/api/filters', { filters: all })).status, 200);
+  assert.equal((await save(s, all)).status, 200);
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters.find((f) => f.name === 'Christmas'),
     { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas' });
 });
