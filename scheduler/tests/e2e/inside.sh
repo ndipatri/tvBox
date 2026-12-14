@@ -571,6 +571,19 @@ kill $pageserver 2>/dev/null
 echo "   $(post /api/schedule '{}')"
 check "back to the schedule, the page's picture is deleted" within 10 bash -c "[ -z \"\$(ls -A /run/tvbox/web)\" ]"
 
+echo "== A TV that missed being turned on"
+echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
+within 10 bash -c '[ "$(status)" = "black (override until cleared)" ]'
+sleep 3 # the ask to turn off
+: > "$E/tv-asleep" && chmod 666 "$E/tv-asleep" # the second ask turns it on (fakes/cec-ctl); written by the player as pi
+looks_from=$(($(wc -l < "$E/calls") + 1))
+echo "   $(post /api/schedule '{}')"
+check "a TV that is still off a minute into a show is asked again" \
+  within 80 logged "TV: it was still off, so asked it again to turn on and show the box (HDMI-CEC on /dev/cec0)."
+check "and is seen on" within 45 logged "TV: it's on now, after being asked 2 times."
+check "and told once more to show the box, by the real cec.js" within 5 bash -c "
+  tail -n +$looks_from '$E/calls' | grep '^cec-ctl' | tail -2 | tr '\\n' '|' | grep -q -- '--give-device-power-status|cec-ctl -d /dev/cec0 --to 15 --active-source phys-addr=1.0.0.0|'"
+
 echo "== roboPower: the TV follows a device"
 check "setup lets the box's user read roboPower's port" bash -c "id -nG pi | tr ' ' '\n' | grep -qx dialout"
 check "with roboPower off (as shipped), the log says nothing about it" bash -c "! cat '$LOG'* | grep -qi robopower"

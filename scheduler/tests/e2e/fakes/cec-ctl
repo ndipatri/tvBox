@@ -1,7 +1,21 @@
 #!/bin/bash
 # Stands in for cec-ctl: a TV on /dev/cec0 (an empty file inside.sh makes)
 # that answers everything, or nothing while /tmp/e2e/no-cec exists (a
-# computer monitor). Records each call.
+# computer monitor). It says it is on, or in standby while /tmp/e2e/tv-asleep
+# exists; the second ask to turn on removes that file. Records each call.
 echo "cec-ctl $*" >> /tmp/e2e/calls
 [ -e /tmp/e2e/no-cec ] && echo "	Tx, Not Acknowledged (4), Max Retries"
 echo "	Physical Address           : 1.0.0.0"
+asleep=/tmp/e2e/tv-asleep
+case "$*" in
+  *--image-view-on*)
+    if [ -e "$asleep" ]; then
+      echo asked >> "$asleep"
+      [ "$(wc -l < "$asleep")" -ge 2 ] && rm -f "$asleep"
+    fi ;;
+  *--give-device-power-status*)
+    [ -e /tmp/e2e/no-cec ] && exit 0
+    printf '\tReceived from TV (0 to 4):\nREPORT_POWER_STATUS (0x90):\n\tpwr-state: %s\n' \
+      "$([ -e "$asleep" ] && echo 'standby (0x01)' || echo 'on (0x00)')" ;;
+esac
+exit 0
