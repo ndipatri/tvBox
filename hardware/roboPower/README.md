@@ -5,8 +5,8 @@ into it draws (see `schematics/roboPower.jpg` in the
 [roboButton](https://github.com/ndipatri/roboButton) repo). With this firmware
 on its Particle Photon and a USB cable from the Photon to the tvBox, the TV
 turns on while the device draws power and off a minute after it stops.
-Switch it on under **TV** on the box's website (advanced page), then set the
-threshold there from the number it shows with the device off and on.
+Under **TV** on the box's website (advanced page), set the threshold from the
+number it shows with the device off and on, then switch it on.
 
 This firmware only measures: the outlet always has power. roboPower's
 original firmware (daily allowance, Adafruit IO) stays in the roboButton repo.
@@ -37,7 +37,11 @@ particle flash --usb /tmp/roboPower.bin
 ```
 
 To check it: plug it into the Mac and run `particle serial monitor`. A line
-like `{"power":12}` comes every second, and the number goes up when the device
-is on.
+like `{"power":107}` comes every second, and the number goes up when the device
+is on. (About 100 with nothing drawing is the sensor's noise.)
+
+The first time, the Photon may take a few minutes before any line comes: it
+updates its own Device OS over Wi-Fi first, blinking magenta and restarting a
+few times.
 
 Then plug the Photon's USB cable into the tvBox instead.

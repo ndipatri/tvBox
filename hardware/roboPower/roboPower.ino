@@ -17,9 +17,10 @@
 //   particle flash <the Photon's name> hardware/roboPower
 //
 // The number is the swing of the sensor's output, in the Photon's ADC steps
-// (0-4095 for 0-3.3 V), across a few mains cycles: about 0 with nothing
-// drawing, and bigger the more current flows. It isn't watts; set the
-// threshold from what the website shows with the device off and on.
+// (0-4095 for 0-3.3 V), across a few mains cycles: bigger the more current
+// flows, and never quite 0, because of the sensor's noise (about 100 on the
+// first one). It isn't watts; set the threshold from what the website shows
+// with the device off and on.
 
 SYSTEM_THREAD(ENABLED); // measure and report even while Wi-Fi or the cloud is down
 
@@ -34,7 +35,9 @@ const unsigned long WINDOW_MILLIS = 100;
 const int WINDOWS_PER_REPORT = 5;
 const unsigned long REPORT_EVERY_MILLIS = 1000;
 
-int power = 0; // the last reported number, also a Particle variable
+// The last reported number, also a Particle variable (named "power" there;
+// the name `power` itself is taken by Device OS).
+int measuredPower = 0;
 unsigned long lastReport = 0;
 
 void setup() {
@@ -43,7 +46,7 @@ void setup() {
     digitalWrite(POWER_PIN, HIGH); // the device always has power
     digitalWrite(AUX_PIN, LOW);
 
-    Particle.variable("power", power); // to check it from the Particle console
+    Particle.variable("power", measuredPower); // to check it from the Particle console
 
     Serial.begin(9600); // USB serial: /dev/ttyACM0 on the box
 }
@@ -67,7 +70,7 @@ void loop() {
         sum += swing();
         delay(80); // spread the windows over the second
     }
-    power = sum / WINDOWS_PER_REPORT;
+    measuredPower = sum / WINDOWS_PER_REPORT;
 
     // Keep the device powered, whatever happened (a restart, a cloud call).
     digitalWrite(POWER_PIN, HIGH);
@@ -75,5 +78,5 @@ void loop() {
     unsigned long now = millis();
     if (now - lastReport < REPORT_EVERY_MILLIS) delay(REPORT_EVERY_MILLIS - (now - lastReport));
     lastReport = millis();
-    Serial.printlnf("{\"power\":%d}", power);
+    Serial.printlnf("{\"power\":%d}", measuredPower);
 }
