@@ -44,15 +44,15 @@ A Pi starts with a wrong clock and jumps when the network sets it. Measured by `
 
 `tickNow` reads `logic.readPower()` first. While `on`, with `readPowerSensor` given, `followDevice` runs; otherwise `stopFollowing` does.
 
-State, made afresh when following starts: `{ since, tv: null | 'on' | 'off', drewAt, warned }` (`since`: when following started). `at` below is when the reading arrived, not the tick: the last reading before a silence is looked at for 10 seconds, and those don't count towards the minute.
+State, made afresh when following starts: `{ since, tv: null | 'on' | 'off', drewAt, warned }` (`since`: when following started). `at` below is when the reading arrived, not the tick: the last reading before a silence is looked at for 10 seconds, and those don't count towards the 5 seconds.
 
 | Each tick, the latest reading is | Then |
 |---|---|
 | 10 seconds old or more, or none for 10 seconds since following started | Warn once (`warned`); ask nothing |
 | Not there yet, under 10 seconds since following started | Nothing |
-| Fresh, after a warning | Log `roboPower: reading again.`, `drewAt = at` (the minute starts again), then as below |
+| Fresh, after a warning | Log `roboPower: reading again.`, `drewAt = at` (the 5 seconds start again), then as below |
 | Fresh and above the threshold | `drewAt = at`; if `tv` isn't `'on'`, ask on, `tv = 'on'` |
-| Fresh and at or below it | If `tv` is null, or it is `'on'` and `at - drewAt >= 60 s`, ask off, `tv = 'off'` |
+| Fresh and at or below it | If `tv` is null, or it is `'on'` and `at - drewAt >= 5 s`, ask off, `tv = 'off'` |
 
 `tv` is null at start-up and when just switched on, so the first reading acts at once either way. After a warning with `tv` still null (nothing ever heard), the first reading is the start-up one and acts at once.
 
@@ -69,7 +69,7 @@ State, made afresh when following starts: `{ since, tv: null | 'on' | 'off', dre
 | a show starts | `TV: asked it to turn on and show the box (…)` (unchanged) |
 | black | `TV: turned it off for black (…)` (unchanged) |
 | device above the threshold | `TV: turned it on, the device is drawing power (<reading>) (…)` |
-| device below it for a minute | `TV: turned it off, the device stopped drawing power (…)` |
+| device below it for 5 seconds | `TV: turned it off, the device stopped drawing power (…)` |
 
 As today, an ask the TV doesn't answer isn't repeated until the next change.
 
@@ -111,7 +111,7 @@ The player isn't a session leader there, so the rehearsal doesn't show the SIGHU
 
 - [The threshold is under the sensor's noise, so the TV never turns off] → 200 is above the noise seen; the website shows the reading beside it.
 - [The player looks about once a second, so it can miss one reading of two that arrive between looks] → a device that draws does so for many readings.
-- [A device whose draw rises and falls, like a compressor or heater, turns the TV off in its pauses] → a minute's grace; a longer pause would need a longer delay, which nobody has asked for.
+- [A device whose draw rises and falls, like a compressor or heater, turns the TV off in its pauses] → only pauses under 5 seconds are ignored; the person chose that for a lamp, over the minute it was first.
 - [With no Particle port, `/dev/ttyACM0` may be another USB device] → the box has no other; its lines aren't `{"power":…}`, so they are ignored.
 - [The box restarts, or TV's remote is used, while the device draws] → at start-up the TV is asked again; a TV switched off by hand stays off until the device stops and starts again, as with shows today.
 - [The sensor is lost while the TV is on] → it stays on, as decided; the log warns once.
@@ -129,7 +129,7 @@ roboPower's Photon already has the new firmware (another one: see `hardware/robo
 2. Set the threshold between them.
 3. Switch on **Turn the TV on and off with a device plugged into roboPower**.
 
-Check: the TV turns on with the device and off a minute after it stops, and the log says `TV: turned it on, the device is drawing power (…)`. To go back, switch it off: the TV follows the shows as before.
+Check: the TV turns on with the device and off 5 seconds after it stops, and the log says `TV: turned it on, the device is drawing power (…)`. To go back, switch it off: the TV follows the shows as before.
 
 ## Design review
 

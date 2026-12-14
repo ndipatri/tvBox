@@ -647,7 +647,7 @@ function createWebsite(options) {
     const said = saved.on || given('threshold') ? ', threshold ' + saved.threshold : '';
     log('roboPower: ' + (saved.on ? 'on' : 'off') + said + ' (from the website).');
     if (saved.on) {
-      return ok('The TV turns on while the device reads more than ' + saved.threshold + ', and off a minute after it stops.');
+      return ok('The TV turns on while the device reads more than ' + saved.threshold + ', and off 5 seconds after it stops.');
     }
     return ok(given('on') ? 'The TV turns on and off with the shows again.' : "Saved. It's used once you switch this on.");
   }
