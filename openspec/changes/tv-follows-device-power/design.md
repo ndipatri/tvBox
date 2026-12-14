@@ -4,7 +4,7 @@ See proposal.md - Why. Today `scheduler/player.js` turns the TV on and off with 
 
 The website and the player run in one process. `main` in `player.js` builds both and hands the website what it needs from the player (`snapshot`, `refilter`).
 
-roboPower's firmware (`hardware/roboPower/`) has been compiled and flashed, and its lines read on a Mac: one `{"power":N}` a second ending in CR LF. The sensor reads about 90-122 with the outlet as it was found, under the default threshold of 200.
+roboPower's firmware (`hardware/roboPower/`) has been compiled and flashed, and its lines read on a Mac: one `{"power":N}` a second ending in CR LF. The sensor reads about 90-122 with the outlet as it was found, under the default threshold (1000; 200 at first).
 
 ## Goals / Non-Goals
 
@@ -75,7 +75,7 @@ As today, an ask the TV doesn't answer isn't repeated until the next change.
 
 ### The setting and the website
 
-- **`logic.readPower()`** → `{ on, threshold }` from `POWER_PATH` (`<videoRoot>/power.json`), like `readTilt()`: off and `config.box.powerThreshold` (200) when nothing is saved or it can't be read (warned once). A saved threshold that isn't a whole number from 1 to 4095 counts as the default.
+- **`logic.readPower()`** → `{ on, threshold }` from `POWER_PATH` (`<videoRoot>/power.json`), like `readTilt()`: off and `config.box.powerThreshold` (1000) when nothing is saved or it can't be read (warned once). A saved threshold that isn't a whole number from 1 to 4095 counts as the default.
 - **The player's `powerReading()`** → `{ power, secondsAgo }`, or null with no reading or one 10 seconds old or more (the same limit as following), passed to the website by `main` as `snapshot` is. The website doesn't need the steady clock.
 - **`GET /api/power`** → `{ on, threshold, reading, above }`, `above` false with no reading.
 - **`POST /api/power`** `{ on?, threshold? }`, no PIN, at least one of them, each checked; what isn't given is kept. With only a threshold while off, it answers `Saved. It's used once you switch this on.` and logs `roboPower: off, threshold 900 (from the website).`
@@ -109,7 +109,7 @@ The player isn't a session leader there, so the rehearsal doesn't show the SIGHU
 
 ## Risks / Trade-offs
 
-- [The threshold is under the sensor's noise, so the TV never turns off] → 200 is above the noise seen; the website shows the reading beside it.
+- [The threshold is under the sensor's noise, so the TV never turns off] → 1000 is well above the noise seen; the website shows the reading beside it.
 - [The player looks about once a second, so it can miss one reading of two that arrive between looks] → a device that draws does so for many readings.
 - [A device whose draw rises and falls, like a compressor or heater, turns the TV off in its pauses] → only pauses under 5 seconds are ignored; the person chose that for a lamp, over the minute it was first.
 - [With no Particle port, `/dev/ttyACM0` may be another USB device] → the box has no other; its lines aren't `{"power":…}`, so they are ignored.

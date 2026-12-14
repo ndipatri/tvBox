@@ -55,7 +55,7 @@ module.exports = {
     // much a device draws: above this number the TV is on, until another is
     // set on that box's website (under TV, saved in
     // ~/video-scheduler/power.json, off until switched on there).
-    powerThreshold: 200,
+    powerThreshold: 1000,
     // The website: http://<the box's name>.local/ (port 80 needs no number).
     webPort: 80,
     // systemd-timesyncd creates this once the clock is set from the network.

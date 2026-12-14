@@ -496,7 +496,7 @@ test('a box with roboPower off turns the TV on and off with the shows', async ()
     assert.equal(b.said('TV: turned it off for black (HDMI-CEC on /dev/cec0).'), 1, b.logs.join('\n'));
     assert.ok(!b.logs.some((m) => m.includes('roboPower')), b.logs.join('\n'));
     assert.ok(b.player.logic.readPower, 'the box reads the setting');
-    assert.deepEqual(b.player.logic.readPower(), { on: false, threshold: 200 });
+    assert.deepEqual(b.player.logic.readPower(), saved || { on: false, threshold: 1000 }, 'what is saved, or the default');
   }
 });
 
