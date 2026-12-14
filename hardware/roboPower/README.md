@@ -4,7 +4,7 @@ roboPower is a box with an outlet that measures how much the device plugged
 into it draws (see `schematics/roboPower.jpg` in the
 [roboButton](https://github.com/ndipatri/roboButton) repo). With this firmware
 on its Particle Photon and a USB cable from the Photon to the tvBox, the TV
-turns on while the device draws power and off a minute after it stops.
+turns on while the device draws power and off 5 seconds after it stops.
 Under **TV** on the box's website (advanced page), set the threshold from the
 number it shows with the device off and on, then switch it on.
 

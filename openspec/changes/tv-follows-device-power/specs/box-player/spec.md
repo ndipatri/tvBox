@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Turns the TV on and off with a device's power
-While roboPower is switched on for the box on its website (off as shipped, and off when what is saved can't be read, logged once), the box SHALL ask the TV over HDMI-CEC to turn on and show the box as soon as a reading is above the threshold, and to go to standby once readings have stayed at or below it for 60 seconds (at once when it starts following: at start-up, or just switched on). If readings stop and come back, the 60 seconds SHALL start again. It SHALL ask each once per change, and shows starting or the screen going black SHALL NOT turn the TV on or off: this takes the place of "Asks the TV to show the box when something starts" and "Turns the TV off when the box goes black" while it is on. Switched off on the website, the shows SHALL have the TV again at once: on if one is playing, off if black.
+While roboPower is switched on for the box on its website (off as shipped, and off when what is saved can't be read, logged once), the box SHALL ask the TV over HDMI-CEC to turn on and show the box as soon as a reading is above the threshold, and to go to standby once readings have stayed at or below it for 5 seconds (at once when it starts following: at start-up, or just switched on). If readings stop and come back, the 5 seconds SHALL start again. It SHALL ask each once per change, and shows starting or the screen going black SHALL NOT turn the TV on or off: this takes the place of "Asks the TV to show the box when something starts" and "Turns the TV off when the box goes black" while it is on. Switched off on the website, the shows SHALL have the TV again at once: on if one is playing, off if black.
 
 #### Scenario: the TV turns on when the device draws power
 - **GIVEN** roboPower on with threshold 200, the TV off because the device has been reading 15, and black scheduled (October 20, 2026 at 11:30 PM)
@@ -9,14 +9,14 @@ While roboPower is switched on for the box on its website (off as shipped, and o
 - **THEN** the box asks the TV to turn on and show the box, and logs `TV: turned it on, the device is drawing power (1712) (HDMI-CEC on /dev/cec0).`
 - **AND** further readings above 200 ask nothing more
 
-#### Scenario: the TV turns off a minute after the device stops drawing power
+#### Scenario: the TV turns off 5 seconds after the device stops drawing power
 - **GIVEN** roboPower on with threshold 200, the device reading 1712 and the TV turned on for it
-- **WHEN** readings of 15 arrive for 59 seconds, then for one second more
-- **THEN** the TV is asked nothing during the 59 seconds, then asked once to go to standby, logging `TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0).`
+- **WHEN** readings of 15 arrive for 4 seconds, then for one second more
+- **THEN** the TV is asked nothing during the 4 seconds, then asked once to go to standby, logging `TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0).`
 
 #### Scenario: a short drop in the device's power leaves the TV on
 - **GIVEN** roboPower on with threshold 200 and the TV turned on for the device
-- **WHEN** readings of 15 arrive for 30 seconds, then 1712 again, then 15 for another 30 seconds
+- **WHEN** readings of 15 arrive for 3 seconds, then 1712 again, then 15 for another 4 seconds
 - **THEN** the TV is never asked to turn off
 
 #### Scenario: the TV starts off when the device isn't drawing power
@@ -27,7 +27,7 @@ While roboPower is switched on for the box on its website (off as shipped, and o
 #### Scenario: switching roboPower on takes the TV from the shows at once
 - **GIVEN** nothing saved about roboPower, the device reading 15, and Halloween kid playing with the TV turned on for it
 - **WHEN** roboPower is switched on on the website
-- **THEN** the TV is asked once to go to standby, without waiting a minute, and Halloween kid plays on
+- **THEN** the TV is asked once to go to standby, without waiting 5 seconds, and Halloween kid plays on
 
 #### Scenario: shows starting and stopping leave the TV to the device
 - **GIVEN** roboPower on, the device drawing power and the TV turned on for it, with Halloween kid playing
@@ -38,7 +38,7 @@ While roboPower is switched on for the box on its website (off as shipped, and o
 - **GIVEN** roboPower on and the TV turned on for the device
 - **WHEN** no reading arrives for 10 seconds, and then for minutes more
 - **THEN** the TV is asked nothing, and `WARNING: No reading from roboPower for 10 seconds: leaving the TV as it is.` is logged once
-- **AND** when readings of 15 come back, `roboPower: reading again.` is logged, and the TV is asked to go to standby only once they have come for 60 seconds
+- **AND** when readings of 15 come back, `roboPower: reading again.` is logged, and the TV is asked to go to standby only once they have come for 5 seconds
 
 #### Scenario: a box with roboPower off turns the TV on and off with the shows
 - **GIVEN** nothing saved about roboPower (as shipped), and readings of 1712

@@ -41,7 +41,7 @@ Each fails with the code reverted (5.3).
 | Scenario | Test file |
 |---|---|
 | the TV turns on when the device draws power | `player.test.js` |
-| the TV turns off a minute after the device stops drawing power | `player.test.js` |
+| the TV turns off 5 seconds after the device stops drawing power | `player.test.js` |
 | a short drop in the device's power leaves the TV on | `player.test.js` |
 | the TV starts off when the device isn't drawing power | `player.test.js` |
 | switching roboPower on takes the TV from the shows at once | `player.test.js` |
@@ -66,6 +66,6 @@ Each fails with the code reverted (5.3).
 - After the PR is merged, on the box: `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`, then plug roboPower's USB into the Pi.
 - On the advanced page, under TV: read the number with the device off and on, set the threshold between them, and switch roboPower on. Check the website's status line and the log.
 - Box only: `ls /dev/serial/by-id` lists `usb-Particle_Photon…`.
-- Box only: the TV turns on with the device, and off a minute after it stops.
+- Box only: the TV turns on with the device, and off 5 seconds after it stops.
 - Box only: unplugging roboPower leaves the TV and the player as they are (no new `Started.` in the log), and plugging it back in logs `roboPower: reading again.`
 - Box only: a video that plays while the TV is in standby is there when the TV wakes.

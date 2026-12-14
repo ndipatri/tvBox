@@ -432,11 +432,11 @@ test('the website switches roboPower on and sets its threshold', async () => {
   assert.equal(before.threshold, 200);
   const r = await s.call('POST', '/api/power', { on: true });
   assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, 'The TV turns on while the device reads more than 200, and off a minute after it stops.');
+  assert.equal(r.json.message, 'The TV turns on while the device reads more than 200, and off 5 seconds after it stops.');
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 200 });
   assert.ok(logs.includes('roboPower: on, threshold 200 (from the website).'), logs.join('\n'));
   const set = await s.call('POST', '/api/power', { threshold: 900 });
-  assert.equal(set.json.message, 'The TV turns on while the device reads more than 900, and off a minute after it stops.');
+  assert.equal(set.json.message, 'The TV turns on while the device reads more than 900, and off 5 seconds after it stops.');
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 900 });
   const off = await s.call('POST', '/api/power', { on: false });
   assert.equal(off.json.message, 'The TV turns on and off with the shows again.');

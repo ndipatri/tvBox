@@ -5,7 +5,7 @@ When roboPower's device has stopped drawing power and the screen doesn't answer 
 
 #### Scenario: a monitor goes to sleep when the device stops drawing power
 - **GIVEN** roboPower on with threshold 200, Halloween kid playing, and a screen that doesn't answer HDMI-CEC
-- **WHEN** readings of 15 have come for a minute after one of 1712
+- **WHEN** readings of 15 have come for 5 seconds after one of 1712
 - **THEN** playing stops, the picture signal is turned off once, and `TV: turned its picture signal off, the device stopped drawing power.` is logged
 - **AND** the website still says `Halloween kid (scheduled until 7:30 PM)`
 
@@ -16,12 +16,12 @@ When roboPower's device has stopped drawing power and the screen doesn't answer 
 
 #### Scenario: a monitor sleeps and wakes while the box is black
 - **GIVEN** roboPower on, black scheduled, and a screen that doesn't answer HDMI-CEC
-- **WHEN** the device stops drawing power for a minute, and then draws power again
+- **WHEN** the device stops drawing power for 5 seconds, and then draws power again
 - **THEN** the signal is turned off with nothing drawn, and then comes back as a black picture, with the address code if it is kept up while dark
 
 #### Scenario: a TV that answers HDMI-CEC keeps its picture signal
 - **GIVEN** roboPower on and a TV that answers HDMI-CEC
-- **WHEN** the device stops drawing power for a minute
+- **WHEN** the device stops drawing power for 5 seconds
 - **THEN** the TV is asked to go to standby, the signal stays on and Halloween kid plays on
 
 #### Scenario: a box with no HDMI-CEC puts its screen to sleep
@@ -41,7 +41,7 @@ When roboPower's device has stopped drawing power and the screen doesn't answer 
 
 #### Scenario: a box that can't turn the picture signal off plays on
 - **GIVEN** roboPower on, a screen that doesn't answer HDMI-CEC, and a box whose signal can't be turned off
-- **WHEN** the device stops drawing power for a minute
+- **WHEN** the device stops drawing power for 5 seconds
 - **THEN** Halloween kid plays, and `WARNING: Couldn't turn the picture signal off: <why>` is logged once for the same reason
 
 #### Scenario: a picture signal that comes back by itself is used

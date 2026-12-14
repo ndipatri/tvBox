@@ -175,7 +175,7 @@ function createPlayer(options) {
   // playing. The first reading after switching it on (or starting) is acted
   // on at once. With no reading for NO_READING_MS the TV is left as it is;
   // when they come back, DEVICE_OFF_MS starts again.
-  const DEVICE_OFF_MS = 60 * 1000;
+  const DEVICE_OFF_MS = 5 * 1000; // a flicker doesn't turn the TV off
   const NO_READING_MS = 10 * 1000;
   // While following: { since (it started), tv (what it last asked: null,
   // 'on' or 'off'), drewAt (when the last reading above arrived), warned (no

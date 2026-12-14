@@ -611,8 +611,8 @@ check "each once, with the player still running and the TV not turned off" bash 
   kill -0 $player && [ \"\$(since 'roboPower: no USB port (')\" = 1 ] && [ \"\$(since 'No reading from roboPower')\" = 1 ] && [ \"\$(since 'TV: turned it off')\" = 0 ]"
 python3 "$E/robopower.py" 15 & robopower=$!
 check "plugged back in, it is read again" within 15 logged "roboPower: reading again."
-check "and a minute of a device that's off turns the TV off" \
-  within 80 logged "TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0)."
+check "and 5 seconds of a device that's off turn the TV off" \
+  within 20 logged "TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0)."
 check "by asking the TV to go to standby" asked --standby
 kill -STOP $robopower # still plugged in, but silent
 check "a port that goes silent is let go, to look for roboPower again" \
@@ -650,7 +650,7 @@ check "and the show is drawn again" within 10 moving
 echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
 kill $robopower; wait $robopower 2>/dev/null
 python3 "$E/robopower.py" 15 & robopower=$!
-check "black, a minute of a device that's off turns the signal off too" within 90 bash -c '[ "$(off_count)" = 2 ]'
+check "black, 5 seconds of a device that's off turn the signal off too" within 30 bash -c '[ "$(off_count)" = 2 ]'
 echo "   $(post /api/schedule '{}')"
 pkill -x kmsblank
 check "a signal that comes back by itself is used" within 10 logged "WARNING: Couldn't keep the picture signal off."

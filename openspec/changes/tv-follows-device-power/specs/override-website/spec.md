@@ -6,7 +6,7 @@ The website SHALL let anyone on the home network, without the PIN, switch roboPo
 #### Scenario: the website switches roboPower on and sets its threshold
 - **GIVEN** nothing saved about roboPower
 - **WHEN** someone posts `{"on": true}` to `/api/power`
-- **THEN** the box saves it on with threshold 200, logs `roboPower: on, threshold 200 (from the website).`, and answers `The TV turns on while the device reads more than 200, and off a minute after it stops.`
+- **THEN** the box saves it on with threshold 200, logs `roboPower: on, threshold 200 (from the website).`, and answers `The TV turns on while the device reads more than 200, and off 5 seconds after it stops.`
 - **AND** `GET /api/power` answered off with threshold 200 before
 - **AND** posting `{"threshold": 900}` keeps it on with threshold 900
 - **AND** posting `{"on": false}` saves it off, keeps threshold 900, logs `roboPower: off (from the website).`, and answers `The TV turns on and off with the shows again.`

@@ -383,16 +383,16 @@ test('the TV turns on when the device draws power', async () => {
   await c.read(901);
   assert.deepEqual(c.asked, ['off', 'on']);
   c.save({ on: true, threshold: 2000 });
-  await c.read(1712, 61);
+  await c.read(1712, 6);
   assert.deepEqual(c.asked, ['off', 'on', 'off']);
 });
 
-test('the TV turns off a minute after the device stops drawing power', async () => {
+test('the TV turns off 5 seconds after the device stops drawing power', async () => {
   const b = powerBox(POWER_ON);
   await b.read(1712);
   assert.deepEqual(b.asked, ['on']);
-  await b.read(15, 59);
-  assert.deepEqual(b.asked, ['on'], 'nothing for 59 seconds');
+  await b.read(15, 4);
+  assert.deepEqual(b.asked, ['on'], 'nothing for 4 seconds');
   await b.read(15);
   assert.deepEqual(b.asked, ['on', 'off']);
   assert.equal(b.said(DEVICE_OFF), 1, b.logs.join('\n'));
@@ -404,16 +404,16 @@ test("a short drop in the device's power leaves the TV on", async () => {
   const b = powerBox(POWER_ON);
   b.now = at(10, 20, 23, 30); // black, so only the device turns the TV on
   await b.read(1712);
-  await b.read(15, 30);
+  await b.read(15, 3);
   await b.read(1712);
-  await b.read(15, 59);
+  await b.read(15, 4);
   await b.read(1712);
   assert.deepEqual(b.asked, ['on']);
   // Nor does the network setting the clock meanwhile make a drop longer.
   const c = powerBox(POWER_ON);
   await c.read(1712);
   c.now = new Date(+c.now + 3600e3);
-  await c.read(15, 30);
+  await c.read(15, 3);
   assert.deepEqual(c.asked, ['on']);
 });
 
@@ -464,15 +464,15 @@ test('a box that stops hearing from roboPower leaves the TV as it is', async () 
   await b.read(null, 200);
   assert.equal(b.said(NO_READING), 1, 'once');
   assert.deepEqual(b.asked, ['on'], 'the TV is left on');
-  await b.read(15, 60);
+  await b.read(15, 5);
   assert.equal(b.said('roboPower: reading again.'), 1, b.logs.join('\n'));
-  assert.deepEqual(b.asked, ['on'], 'the minute starts again when readings come back');
+  assert.deepEqual(b.asked, ['on'], 'the 5 seconds start again when readings come back');
   await b.read(15);
   assert.deepEqual(b.asked, ['on', 'off']);
-  // Lost partway through the minute: the silence doesn't count towards it.
+  // Lost partway through the 5 seconds: the silence doesn't count towards it.
   const d = powerBox(POWER_ON);
   await d.read(1712);
-  await d.read(15, 52);
+  await d.read(15, 3);
   await d.read(null, 20);
   assert.deepEqual(d.asked, ['on']);
   // Never heard at all: the same, counted from when it started following.
@@ -562,7 +562,7 @@ function monitorBox(saved = POWER_ON, dirs = { halloween: ['a.mp4', 'b.mp4', 'c.
   b.mpv.props['force-window'] = true;
   b.signals = signals;
   b.monitor = m;
-  b.sleep = async () => { await b.read(1712); await b.read(15, 62); };
+  b.sleep = async () => { await b.read(1712); await b.read(15, 7); };
   return b;
 }
 const SIGNAL_OFF = 'TV: turned its picture signal off, the device stopped drawing power.';
@@ -571,9 +571,9 @@ const SIGNAL_ON = 'TV: turned its picture signal back on.';
 test('a monitor goes to sleep when the device stops drawing power', async () => {
   const b = monitorBox();
   await b.read(1712);
-  await b.read(15, 59);
+  await b.read(15, 4);
   assert.ok(b.mpv.playing());
-  assert.deepEqual(b.signals, [], 'not before the minute is up');
+  assert.deepEqual(b.signals, [], 'not before the 5 seconds are up');
   await b.read(15, 3);
   assert.deepEqual(b.signals, ['off']);
   assert.equal(b.mpv.playing(), null);
@@ -601,7 +601,7 @@ test('a monitor wakes when the device draws power', async () => {
   assert.ok(!b.logs.some((m) => m.includes('Skipping')), 'the black clip is never taken for an item: ' + b.logs.join('\n'));
   await b.read(1712, 5);
   assert.deepEqual(b.signals, ['off', 'on']);
-  await b.read(15, 63);
+  await b.read(15, 8);
   assert.deepEqual(b.signals, ['off', 'on', 'off'], 'and again the next time');
 });
 
@@ -635,7 +635,7 @@ test('a TV that answers HDMI-CEC keeps its picture signal', async () => {
   let failOn;
   c.monitor.answer = (way) => (way === 'off' ? Promise.resolve(answers()) : new Promise((resolve, reject) => { failOn = () => reject(new Error('no answer')); }));
   await c.read(1712);
-  await c.read(15, 62);
+  await c.read(15, 7);
   failOn();
   await c.read(15, 3);
   assert.equal(c.said(DEVICE_OFF), 1, c.logs.join('\n'));
@@ -674,7 +674,7 @@ test('a box with no HDMI-CEC puts its screen to sleep', async () => {
     }
     return getProperty(name);
   };
-  await d.read(15, 60);
+  await d.read(15, 5);
   assert.ok(checked);
   assert.deepEqual(d.signals, []);
   assert.ok(d.mpv.playing());
@@ -687,11 +687,11 @@ test('a device back on before the screen has answered keeps the picture', async 
   let fail;
   await b.read(1712);
   b.monitor.answer = () => new Promise((resolve, reject) => { fail = () => reject(new Error('no answer')); });
-  await b.read(15, 61);
+  await b.read(15, 6);
   assert.ok(fail, 'asked to go to standby');
   await b.read(1712);
   fail();
-  await b.read(15, 3); // within the minute
+  await b.read(15, 3); // within the 5 seconds
   assert.deepEqual(b.signals, []);
   assert.ok(b.mpv.playing());
 });
@@ -736,7 +736,7 @@ test("a box that can't turn the picture signal off plays on", async () => {
   const c = monitorBox();
   await c.read(1712);
   c.mpv.stuckOutput = true;
-  await c.read(15, 64);
+  await c.read(15, 9);
   assert.ok(c.mpv.playing());
   assert.equal(c.said("WARNING: Couldn't turn the picture signal off: mpv didn't let go of the screen"), 1, c.logs.join('\n'));
 });
@@ -770,10 +770,10 @@ test("a monitor that isn't there when the device draws power is tried until it i
   assert.equal(b.said(SIGNAL_ON), 1, b.logs.join('\n'));
   assert.ok(!b.logs.some((m) => m.includes('Skipping')), b.logs.join('\n'));
   // Off again while it still isn't there: the signal goes off as ever.
-  await b.read(15, 63);
+  await b.read(15, 8);
   b.mpv.noScreen = true;
   await b.read(1712);
-  await b.read(15, 63);
+  await b.read(15, 8);
   assert.deepEqual(b.signals, ['off', 'on', 'off', 'on', 'off']);
   // A signal that can't be turned off with no monitor there is tried until
   // it can, so the monitor doesn't come back to a show with the device off.

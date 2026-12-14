@@ -24,4 +24,4 @@
 
 - Archive after `tv-follows-device-power`.
 - After the PR is merged, on the box: `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`.
-- Box only: with roboPower switched on and the real lamp, the Dell sleeps a minute after it is switched off and wakes when it is switched on.
+- Box only: with roboPower switched on and the real lamp, the Dell sleeps a few seconds after it is switched off and wakes when it is switched on.

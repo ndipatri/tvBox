@@ -339,7 +339,7 @@ If it always gets it the wrong way round, switch on **The tilt switch gets it th
 
 #### Turn the TV on with a lamp or another device: roboPower
 
-roboPower is a box with an outlet. It measures how much the thing plugged into it is drawing, and tells the tvBox. The TV then turns on when that thing is switched on, and off a minute after it's switched off, whatever the box is playing.
+roboPower is a box with an outlet. It measures how much the thing plugged into it is drawing, and tells the tvBox. The TV then turns on when that thing is switched on, and off about 5 seconds after it's switched off, whatever the box is playing.
 
 With a TV, turn on its HDMI control, as above. A computer monitor has none, and doesn't need it: the box stops sending it a picture, so it goes to sleep, and what was playing carries on when it wakes. It sleeps only for the thing plugged into roboPower: when the schedule says black, it stays on and shows black. roboPower needs tvBox's own software on it, put there once from a Mac: see [roboPower for tvBox](hardware/roboPower/README.md).
 
@@ -348,7 +348,7 @@ With a TV, turn on its HDMI control, as above. A computer monitor has none, and 
 3. Type a number between the two in the box above it and tap **Set**. Leave some room: the number wanders a little.
 4. Switch on **Turn the TV on and off with a device plugged into roboPower**. If the lamp is off, the TV turns off right away.
 
-Try it: switch the lamp on and the TV comes on within a couple of seconds. Switch it off, and the TV goes off a minute later.
+Try it: switch the lamp on and the TV comes on within a couple of seconds. Switch it off, and the TV goes off a few seconds later. (Something that stops drawing power now and then while it's on, like a heater, would turn the TV off each time.)
 
 If roboPower is unplugged, the TV stays as it is until it's plugged back in. To have the TV turn on and off with what's playing again, switch **Turn the TV on and off with a device plugged into roboPower** off. The setting is kept on the box, so it lasts after the box is unplugged or updated.
 
