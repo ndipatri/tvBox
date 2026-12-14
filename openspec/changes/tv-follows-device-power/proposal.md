@@ -6,7 +6,7 @@ The person wants the TV on only while a nearby device is drawing real power (swi
 
 - A tvBox build of roboPower's firmware (`hardware/roboPower/`): it only measures (its outlet always has power, no daily allowance, no Adafruit IO) and sends the box one line a second over USB, `{"power":<number>}`.
 - The box reads those lines from roboPower's USB serial port, when one is plugged in.
-- A new per-box setting, **roboPower**, off as shipped, switched on under TV on the website with a threshold (200 until set). While it is on, the TV's power follows the device: the box turns the TV on (over HDMI-CEC, to the box's input) as soon as a reading is above the threshold, and off once the readings have stayed at or below it for 5 seconds. Shows starting and the screen going black no longer turn the TV on or off; what plays is unchanged.
+- A new per-box setting, **roboPower**, off as shipped, switched on under TV on the website with a threshold (1000 until set). While it is on, the TV's power follows the device: the box turns the TV on (over HDMI-CEC, to the box's input) as soon as a reading is above the threshold, and off once the readings have stayed at or below it for 5 seconds. Shows starting and the screen going black no longer turn the TV on or off; what plays is unchanged.
 - No reading for 10 seconds while it is on: the TV is left as it is and the log warns once, until readings come back.
 - The website shows roboPower's latest reading beside the switch, so the threshold can be set from it.
 
@@ -40,3 +40,4 @@ Made while designing, for the person to confirm or change:
 ## Changed since
 
 - The wait before the TV turns off was a minute, as first asked for. With a lamp on the real box that felt too long, so the person changed it to 5 seconds (2026-12-13). A device that pauses for longer than that while it is on, like a heater, turns the TV off in its pauses.
+- The default threshold was 200, as first asked for. On the real box the lamp reads about 120-150 off (514 once, as it was switched) and 2,200-2,520 on, so the person changed it to 1000 (2026-12-13). A threshold already saved on a box stays as it is. A device that reads 1000 or less while it is on needs a lower one set on the website.

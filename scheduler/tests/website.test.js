@@ -429,12 +429,12 @@ test('the website switches roboPower on and sets its threshold', async () => {
   const before = (await s.call('GET', '/api/power')).json;
   assert.ok(before, 'GET /api/power answers JSON');
   assert.equal(before.on, false, 'off as shipped');
-  assert.equal(before.threshold, 200);
+  assert.equal(before.threshold, 1000);
   const r = await s.call('POST', '/api/power', { on: true });
   assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, 'The TV turns on while the device reads more than 200, and off 5 seconds after it stops.');
-  assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 200 });
-  assert.ok(logs.includes('roboPower: on, threshold 200 (from the website).'), logs.join('\n'));
+  assert.equal(r.json.message, 'The TV turns on while the device reads more than 1000, and off 5 seconds after it stops.');
+  assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 1000 });
+  assert.ok(logs.includes('roboPower: on, threshold 1000 (from the website).'), logs.join('\n'));
   const set = await s.call('POST', '/api/power', { threshold: 900 });
   assert.equal(set.json.message, 'The TV turns on while the device reads more than 900, and off 5 seconds after it stops.');
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 900 });
@@ -462,8 +462,8 @@ test("the website refuses a roboPower setting it doesn't understand", async () =
 test("the website shows roboPower's reading", async () => {
   const get = async (reading, files) => (await site({}, { powerReading: () => reading, files }).call('GET', '/api/power')).json;
   assert.deepEqual(await get({ power: 1712, secondsAgo: 3 }),
-    { on: false, threshold: 200, reading: { power: 1712, secondsAgo: 3 }, above: true });
-  assert.equal((await get({ power: 200, secondsAgo: 0 })).above, false, 'at the threshold is not above it');
+    { on: false, threshold: 1000, reading: { power: 1712, secondsAgo: 3 }, above: true });
+  assert.equal((await get({ power: 1000, secondsAgo: 0 })).above, false, 'at the threshold is not above it');
   assert.equal((await get({ power: 1712, secondsAgo: 3 }, { [POWER]: '{"on":true,"threshold":2000}' })).above, false);
   const none = await get(null);
   assert.equal(none.reading, null);
