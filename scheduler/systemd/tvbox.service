@@ -6,7 +6,7 @@ After=systemd-timesyncd.service
 
 [Service]
 User=__USER__
-SupplementaryGroups=video render gpio
+SupplementaryGroups=video render gpio dialout
 Environment=HOME=__HOME__
 WorkingDirectory=__HOME__
 ExecStart=/usr/bin/node __APP__/player.js

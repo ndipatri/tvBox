@@ -8,7 +8,8 @@
 #   - installs mpv, Node.js, git, logrotate, gpiod (for a tilt switch),
 #     qrencode (for the address code on the TV), Chromium (for website filters)
 #     and the DejaVu fonts (for the time and weather strip)
-#   - lets your user use the screen (video and render groups)
+#   - lets your user use the screen (video and render groups), and read a
+#     tilt switch (gpio) and roboPower's USB port (dialout)
 #   - sets the time zone and turns on network time
 #   - copies the player and website to /opt/tvbox
 #   - installs the video sync as ~/video-scheduler/sync
@@ -54,14 +55,15 @@ if [ "$major" -lt 18 ]; then
   exit 1
 fi
 
-say "Letting $user use the screen and read the tilt switch"
-# video: the display; render: the GPU; gpio: the pins, for a tilt switch.
-# Raspberry Pi OS normally has all three, but tvbox.service asks for them,
+say "Letting $user use the screen and read the tilt switch and roboPower"
+# video: the display; render: the GPU; gpio: the pins, for a tilt switch;
+# dialout: USB serial ports, for roboPower.
+# Raspberry Pi OS normally has all four, but tvbox.service asks for them,
 # and systemd won't start it if one is missing, so make sure they exist.
-for group in video render gpio; do
+for group in video render gpio dialout; do
   getent group "$group" >/dev/null || groupadd --system "$group"
 done
-usermod -aG video,render,gpio "$user"
+usermod -aG video,render,gpio,dialout "$user"
 
 say "Setting the time zone to $timezone and turning on network time"
 timedatectl set-timezone "$timezone"
@@ -69,7 +71,7 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js cec.js address_code.js overlay.js webshot.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js address_code.js overlay.js webshot.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 

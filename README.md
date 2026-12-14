@@ -173,6 +173,7 @@ What was asked for, word for word. The woman's video is two clips joined togethe
 - A Raspberry Pi 5 with its power supply, a microSD card (32 GB or more) and a micro-HDMI to HDMI cable. The first tvBox uses [this Raspberry Pi 5 from Amazon](https://www.amazon.com/dp/B0CRSPKPNG); before you order, check the listing for which of the other parts come with it, and buy the rest separately. Use the official 27 W USB‑C power supply or one as strong: a weaker one makes the Pi slow down or restart.
 - For a window like the first tvBox: a sheer white or grey curtain.
 - Optional, so the box notices by itself when the TV is turned: a tilt switch ([these, from Amazon](https://www.amazon.com/dp/B00R2MQD1Y)) and two jumper wires. See "Let the box notice by itself: a tilt switch" below.
+- Optional, to have the TV turn on and off with something else in the room, like a lamp or a fan: roboPower, the home-made box with an outlet that measures what's plugged into it, and its USB cable. See "Turn the TV on with a lamp or another device: roboPower" below.
 
 ### The boxes
 
@@ -194,7 +195,7 @@ Each box is a Raspberry Pi with an SD card made on your Mac. One run makes as ma
 
 From then on, each box starts by itself whenever it's plugged in. The screen stays black for a moment after it starts, until the box has the right time from the internet.
 
-Whenever something starts playing, the box also asks the TV, through the HDMI cable, to turn on and switch to the box, so a TV left asleep or on another input comes back by itself. When the window goes black, the box turns the TV off, whatever it is showing. If yours doesn't, turn on HDMI control in the TV's settings (it may be called HDMI-CEC, Anynet+, SimpLink or Bravia Sync).
+Whenever something starts playing, the box also asks the TV, through the HDMI cable, to turn on and switch to the box, so a TV left asleep or on another input comes back by itself. When the window goes black, the box turns the TV off, whatever it is showing. If yours doesn't, turn on HDMI control in the TV's settings (it may be called HDMI-CEC, Anynet+, SimpLink or Bravia Sync). (With roboPower switched on, the TV turns on and off with a device instead; see below.)
 
 If the picture comes out upside down, open **http://tvbox.local/advanced** and, under **TV**, tap **Flip the picture**. It turns over within a second, and the box remembers it.
 
@@ -336,6 +337,21 @@ So pins 9 and 11 are the 5th and 6th pins of the inner row, counting from the en
 
 If it always gets it the wrong way round, switch on **The tilt switch gets it the wrong way round** just below (or turn the switch over on the TV). The Portrait and Landscape buttons still work: what you tap stays until the TV is next turned. To stop using the switch, switch **This TV has a tilt switch** off again. The setting is kept on the box, so it stays on after the box is unplugged or updated.
 
+#### Turn the TV on with a lamp or another device: roboPower
+
+roboPower is a box with an outlet. It measures how much the thing plugged into it is drawing, and tells the tvBox. The TV then turns on when that thing is switched on, and off a minute after it's switched off, whatever the box is playing. What plays doesn't change: it just plays to a TV that's off.
+
+It needs the TV's HDMI control to be on, as above, and roboPower needs tvBox's own software on it, put there once from a Mac: see [roboPower for tvBox](hardware/roboPower/README.md).
+
+1. Plug roboPower into the wall, the lamp (or whatever the TV should follow) into roboPower, and roboPower's USB cable into the Pi. roboPower's outlet always has power, so use the lamp's own switch.
+2. Open the advanced page. Under **TV** it says what roboPower reads now. Write down the number with the lamp off, then with it on. If the two are nearly the same, the lamp uses too little for roboPower to notice (a small LED bulb may): use something bigger.
+3. Type a number between the two in the box above it and tap **Set**. Leave some room: the number wanders a little.
+4. Switch on **Turn the TV on and off with a device plugged into roboPower**. If the lamp is off, the TV turns off right away.
+
+Try it: switch the lamp on and the TV comes on within a couple of seconds. Switch it off, and the TV goes off a minute later.
+
+If roboPower is unplugged, the TV stays as it is until it's plugged back in. To have the TV turn on and off with what's playing again, switch **Turn the TV on and off with a device plugged into roboPower** off. The setting is kept on the box, so it lasts after the box is unplugged or updated.
+
 ### Everyday tasks
 
 The `ssh tvbox.local` commands below log in to the box. They work as written when the username you gave the cards is the same as your Mac's; otherwise put it in front, like `ssh pat@tvbox.local`.
@@ -380,6 +396,9 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | Recent activity says `Leaving out … it can't be measured` | That file is probably damaged: remove it and add it again, or tag it **portrait** or **landscape** to play it that way |
 | Recent activity says `Couldn't read the tilt switch` | Check its two wires (pins 11 and 9), then run setup again. No switch on this TV? Switch **This TV has a tilt switch** off under **TV** |
 | The TV keeps going to landscape by itself | **This TV has a tilt switch** is on under **TV** but there's no switch, or it's loose: switch it off, or check the switch |
+| The TV is off but the page says something is playing | If **Turn the TV on and off with a device plugged into roboPower** is on under **TV**, the TV waits for that device: switch the device on, or switch that off |
+| The TV doesn't turn on or off with the device | Look at what roboPower reads under **TV** with the device on and off, and set a number between the two. If they're nearly the same, the device uses too little for roboPower to notice |
+| The page says `No reading from roboPower` (or `from a roboPower`) | No roboPower on this box? Ignore it. Otherwise, check its USB cable to the box, and that roboPower is plugged in. A new or different roboPower needs [tvBox's software](hardware/roboPower/README.md) first |
 | The picture is upside down with the TV landscape | Tap **Flip the picture** while the TV is landscape |
 | The screen is black but the page says something is playing | Tap **See the TV** under **TV**: if the picture there isn't black, check the TV's input and brightness, and that the curtain isn't too thick |
 | The TV turns itself off in the evening | Turn off the TV's auto power-off |

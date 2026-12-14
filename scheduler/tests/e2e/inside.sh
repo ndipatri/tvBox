@@ -95,7 +95,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/address_code.js
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -122,6 +122,8 @@ check "setup run again removes an old upload PIN and says so" \
 
 echo "== The player, as tvbox.service runs it (website on 8080 instead of 80)"
 # What systemd would provide: /run/tvbox, and the clock set from the network.
+# And a TV: the player looks for /dev/cec* by name, and fakes/cec-ctl answers.
+touch /dev/cec0
 mkdir -p /run/tvbox && chown pi: /run/tvbox
 touch "$E/clock-set"
 sed -i -e "s|webPort: 80,|webPort: 8080,|" -e "s|clockFile: '/run/systemd/timesync/synchronized',|clockFile: '$E/clock-set',|" /opt/tvbox/config.js
@@ -563,6 +565,63 @@ check "the TV shows both pages and the clips in turn (magenta, cyan and orange f
 kill $pageserver 2>/dev/null
 echo "   $(post /api/schedule '{}')"
 check "back to the schedule, the page's picture is deleted" within 10 bash -c "[ -z \"\$(ls -A /run/tvbox/web)\" ]"
+
+echo "== roboPower: the TV follows a device"
+check "setup lets the box's user read roboPower's port" bash -c "id -nG pi | tr ' ' '\n' | grep -qx dialout"
+check "with roboPower off (as shipped), the log says nothing about it" bash -c "! cat '$LOG'* | grep -qi robopower"
+# A pretend roboPower: a pseudo-terminal (a real tty, so the box's own stty and
+# cat work on it) under the name and group the Photon's port would have.
+cat > "$E/robopower.py" <<'PY'
+import grp, os, pty, sys, time
+LINK = "/dev/serial/by-id/usb-Particle_Photon_rehearsal-if00"
+master, slave = pty.openpty()
+os.chown(os.ttyname(slave), 0, grp.getgrnam("dialout").gr_gid)
+os.chmod(os.ttyname(slave), 0o660)
+os.makedirs(os.path.dirname(LINK), exist_ok=True)
+if os.path.lexists(LINK): os.remove(LINK)
+os.symlink(os.ttyname(slave), LINK)
+while True:
+    os.write(master, ('{"power":%s}\r\n' % sys.argv[1]).encode())
+    time.sleep(1)
+PY
+python3 "$E/robopower.py" 1712 & robopower=$!
+check "the box reads roboPower's port, found by its name" within 15 bash -c "curl -fsS $SITE/api/power | grep -q '\"power\":1712'"
+power_from=$(($(wc -l < "$LOG") + 1))
+since() { tail -n +$power_from "$LOG" | grep -cF -- "$1"; } # how many times it was logged since then
+asked() { tail -n +$asks_from "$E/calls" | grep -q -- "cec-ctl -d /dev/cec0 --playback .*$1"; } # since asks_from
+export power_from
+export -f since
+asks_from=$(($(wc -l < "$E/calls") + 1))
+echo "   $(post /api/power '{"on":true}')"
+check "switched on, the TV is turned on for the device" \
+  within 10 logged "TV: turned it on, the device is drawing power (1712) (HDMI-CEC on /dev/cec0)."
+check "by asking the TV over HDMI-CEC" asked --image-view-on
+echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
+check "a show playing moves to black" within 10 bash -c '[ "$(status)" = "black (override until cleared)" ]'
+sleep 3
+check "black doesn't turn the TV off while the device draws power" test "$(since 'TV: turned it off')" -eq 0
+kill $robopower; wait $robopower 2>/dev/null
+rm -f /dev/serial/by-id/usb-Particle_Photon_rehearsal-if00 # as udev does
+asks_from=$(($(wc -l < "$E/calls") + 1))
+check "unplugged, the box says the port is gone" within 10 bash -c "[ \"\$(since 'roboPower: no USB port (')\" = 1 ]"
+check "and after 10 seconds that it leaves the TV as it is" \
+  within 20 bash -c "[ \"\$(since 'WARNING: No reading from roboPower for 10 seconds: leaving the TV as it is.')\" = 1 ]"
+sleep 12
+check "each once, with the player still running and the TV not turned off" bash -c "
+  kill -0 $player && [ \"\$(since 'roboPower: no USB port (')\" = 1 ] && [ \"\$(since 'No reading from roboPower')\" = 1 ] && [ \"\$(since 'TV: turned it off')\" = 0 ]"
+python3 "$E/robopower.py" 15 & robopower=$!
+check "plugged back in, it is read again" within 15 logged "roboPower: reading again."
+check "and a minute of a device that's off turns the TV off" \
+  within 80 logged "TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0)."
+check "by asking the TV to go to standby" asked --standby
+kill -STOP $robopower # still plugged in, but silent
+check "a port that goes silent is let go, to look for roboPower again" \
+  within 75 logged "roboPower: no USB port (/dev/serial/by-id/usb-Particle_Photon_rehearsal-if00 sends no readings)."
+kill -CONT $robopower
+check "and read again once it isn't" within 15 bash -c "curl -fsS $SITE/api/power | grep -q '\"power\":15'"
+echo "   $(post /api/power '{"on":false}')"
+kill $robopower; wait $robopower 2>/dev/null
+echo "   $(post /api/schedule '{}')"
 
 echo "== mpv stops"
 pkill -x mpv

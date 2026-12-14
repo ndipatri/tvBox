@@ -23,7 +23,11 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              wakeTv() -> promise of { device, address }, or null with no
 //              HDMI-CEC (asks the TV to show the box; without it, never asked),
 //              sleepTv() -> the same, asking the TV to go to standby (without
-//              it, the TV is never turned off) }
+//              it, the TV is never turned off), and
+//              readPowerSensor() -> roboPower's latest reading, { power, at },
+//              or null, and steady() -> milliseconds that only go forward,
+//              which `at` is in (both for roboPower; without them the TV
+//              never follows it) }
 function createPlayer(options) {
   const { mpv, now, clockIsSet, writeText, log } = options;
   const logic = createScheduler(options);
@@ -106,48 +110,107 @@ function createPlayer(options) {
   // (someone may have switched the TV on purpose). Whenever the screen goes
   // black with the clock set (start-up included), the TV is asked once to go
   // to standby, whatever input it is on: the box has the TV to itself.
+  // While roboPower is switched on, the TV follows that instead (below).
   // Asks run one at a time, in the order wanted, not awaited: a TV that
-  // doesn't answer keeps cec-ctl waiting a few seconds. An ask of the kind
-  // already running is covered by it; another waits for it to end.
+  // doesn't answer keeps cec-ctl waiting a few seconds. An ask the same way
+  // as the one running is covered by it; another waits for it to end.
+  // `way` is 'on' or 'off'; `said` is what to log once the TV has done it.
   const tvAsk = { running: null, next: null, warned: { on: null, off: null }, noCec: false, offAsked: false };
-  const TV_WORDS = {
-    on: { ok: 'asked it to turn on and show the box', fail: "Couldn't ask the TV to show the box" },
-    off: { ok: 'turned it off for black', fail: "Couldn't turn the TV off" },
-  };
-  function tvWant(kind) {
-    const ask = kind === 'on' ? options.wakeTv : options.sleepTv;
+  const TV_FAILED = { on: "Couldn't ask the TV to show the box", off: "Couldn't turn the TV off" };
+  function tvWant(way, said) {
+    const ask = way === 'on' ? options.wakeTv : options.sleepTv;
     if (!ask || tvAsk.noCec) return;
     if (tvAsk.running) {
-      tvAsk.next = tvAsk.running === kind ? null : kind;
+      tvAsk.next = tvAsk.running === way ? null : { way, said };
       return;
     }
-    tvAsk.running = kind;
+    tvAsk.running = way;
     Promise.resolve().then(() => ask()).then((answer) => {
       if (answer === null) {
         tvAsk.noCec = true;
         log("TV: no HDMI-CEC here, so the TV isn't asked to show the box.");
         return;
       }
-      tvAsk.warned[kind] = null;
-      log('TV: ' + TV_WORDS[kind].ok + ' (HDMI-CEC on ' + answer.device + ').');
+      tvAsk.warned[way] = null;
+      log('TV: ' + said + ' (HDMI-CEC on ' + answer.device + ').');
     }, (e) => {
-      if (tvAsk.warned[kind] !== e.message) log('WARNING: ' + TV_WORDS[kind].fail + ': ' + e.message);
-      tvAsk.warned[kind] = e.message;
+      if (tvAsk.warned[way] !== e.message) log('WARNING: ' + TV_FAILED[way] + ': ' + e.message);
+      tvAsk.warned[way] = e.message;
     }).finally(() => {
       tvAsk.running = null;
       const next = tvAsk.next;
       tvAsk.next = null;
-      if (next) tvWant(next);
+      if (next) tvWant(next.way, next.said);
     });
   }
   function askTvToShow() {
+    if (following) return;
     tvAsk.offAsked = false;
-    tvWant('on');
+    tvWant('on', 'asked it to turn on and show the box');
   }
   function askTvOffForBlack() {
-    if (tvAsk.offAsked || !clockIsSet()) return;
+    if (following || tvAsk.offAsked || !clockIsSet()) return;
     tvAsk.offAsked = true;
-    tvWant('off');
+    tvWant('off', 'turned it off for black');
+  }
+
+  // ---------- The TV's power from a device's (roboPower) ----------
+
+  // While roboPower is switched on for this box on the website, the TV is on
+  // while the device plugged into it draws more than the threshold, and off
+  // once it has drawn no more than that for DEVICE_OFF_MS, whatever is
+  // playing. The first reading after switching it on (or starting) is acted
+  // on at once. With no reading for NO_READING_MS the TV is left as it is;
+  // when they come back, DEVICE_OFF_MS starts again.
+  const DEVICE_OFF_MS = 60 * 1000;
+  const NO_READING_MS = 10 * 1000;
+  // While following: { since (it started), tv (what it last asked: null,
+  // 'on' or 'off'), drewAt (when the last reading above arrived), warned (no
+  // readings) }. Times are the readings' own, so one that is the last for a
+  // while doesn't go on counting.
+  let following = null;
+  const isFresh = (reading) => Boolean(reading) && options.steady() - reading.at < NO_READING_MS;
+
+  function followDevice(threshold) {
+    if (!following) following = { since: options.steady(), tv: null, drewAt: null, warned: false };
+    const reading = options.readPowerSensor();
+    if (!isFresh(reading)) {
+      if (!following.warned && options.steady() - following.since >= NO_READING_MS) {
+        log('WARNING: No reading from roboPower for ' + NO_READING_MS / 1000 + ' seconds: leaving the TV as it is.');
+        following.warned = true;
+      }
+      return;
+    }
+    if (following.warned) {
+      log('roboPower: reading again.');
+      following.warned = false;
+      following.drewAt = reading.at;
+    }
+    if (reading.power > threshold) {
+      following.drewAt = reading.at;
+      if (following.tv !== 'on') tvWant('on', 'turned it on, the device is drawing power (' + reading.power + ')');
+      following.tv = 'on';
+    } else if (following.tv === null || (following.tv === 'on' && reading.at - following.drewAt >= DEVICE_OFF_MS)) {
+      tvWant('off', 'turned it off, the device stopped drawing power');
+      following.tv = 'off';
+    }
+  }
+
+  // Switched off: the shows have the TV again. One that is playing turns it
+  // on, even if the device had (it may not have answered); black turns it
+  // off on this same tick (askTvOffForBlack).
+  function stopFollowing() {
+    if (!following) return;
+    following = null;
+    tvAsk.offAsked = false;
+    if (active) askTvToShow();
+  }
+
+  // roboPower's reading for the website: { power, secondsAgo }, or null.
+  function powerReading() {
+    const reading = options.readPowerSensor ? options.readPowerSensor() : null;
+    if (!isFresh(reading)) return null;
+    return { power: reading.power, secondsAgo: Math.floor((options.steady() - reading.at) / 1000) };
   }
 
   // ---------- The address code ----------
@@ -515,6 +578,9 @@ function createPlayer(options) {
     const tilt = logic.readTilt();
     if (tilt.on) await followTilt(tilt);
     else Object.assign(switchState, { seen: null, since: 0, acted: null, warned: false, closed: null });
+    const power = logic.readPower();
+    if (power.on && options.readPowerSensor) followDevice(power.threshold);
+    else stopFollowing();
     const orientation = logic.readScreen();
     if (orientation !== facing || logic.rotationFor(orientation) !== turned) await turnFor(orientation);
 
@@ -629,6 +695,7 @@ function createPlayer(options) {
       return refilterWaiting;
     },
     snapshot,
+    powerReading,
     logic,
   };
 }
@@ -699,6 +766,7 @@ async function main() {
   const { boxAddress, makeAddressCode } = require('./address_code.js');
   const { takePagePicture, clearLeftovers } = require('./webshot.js');
   const { wakeTv, sleepTv } = require('./cec.js');
+  const { createPowerReader, openPort } = require('./power_sensor.js');
   const box = config.box;
   const io = realIo();
   const videoRoot = box.videoRoot || path.join(os.homedir(), 'video-scheduler');
@@ -712,6 +780,17 @@ async function main() {
   // and websites' pictures from before it (on /run, which a reboot clears anyway)
   const webDir = path.dirname(box.mpvSocket) + '/web';
   try { for (const n of fs.readdirSync(webDir)) fs.rmSync(path.join(webDir, n), { force: true }); } catch (e) { /* none yet */ }
+  // roboPower's readings are timed by a clock that only goes forward: the
+  // Pi's own jumps when the network sets it.
+  const steady = () => performance.now();
+  const powerReader = createPowerReader({
+    listDir: io.listFolder,
+    open: openPort,
+    steady,
+    log: io.log,
+    quiet: () => !player.logic.readPower().on, // a box without one never hears of it
+    later: setTimeout,
+  });
   const player = createPlayer(Object.assign({}, io, {
     config,
     videoRoot,
@@ -723,13 +802,16 @@ async function main() {
     readAddress: () => boxAddress(),
     makeAddressCode,
     fetchWeather: (place) => overlay.fetchWeather(place), // Open-Meteo, for the time and weather strip
-    wakeTv: () => wakeTv(), // HDMI-CEC: turn the TV on and to the box when a show starts
-    sleepTv: () => sleepTv(), // HDMI-CEC: turn the TV off when the box goes black
+    wakeTv: () => wakeTv(), // HDMI-CEC: turn the TV on and to the box, for a show or roboPower's device
+    sleepTv: () => sleepTv(), // HDMI-CEC: turn the TV off, for black or roboPower's device
+    readPowerSensor: powerReader.latest, // roboPower, for a TV that follows a device
+    steady,
     // A picture of the page, or a note when the site won't let the box in.
     webshot: (url, width, height, signal, filterName) =>
       takePagePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal, filterName }),
   }));
   io.log('Started. Videos: ' + videoRoot);
+  powerReader.start();
   const filters = player.logic.readFilters();
   if (filters.length) io.log('Filters: ' + filters.map((f) => f.name).join(', '));
 
@@ -742,6 +824,7 @@ async function main() {
     beforeRemove: player.dropFile,
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV for See the TV
+    powerReading: player.powerReading, // roboPower's reading, beside its switch
   }), box.webPort);
 
   for (;;) {

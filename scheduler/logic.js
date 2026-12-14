@@ -66,6 +66,10 @@ function createScheduler(io) {
   // Whether the box follows a tilt switch on the TV, and the way the TV faces
   // while it's closed, set on the website: { "on": true, "closed": "portrait" }.
   const TILT_PATH = videoRoot + '/tilt.json';
+  // Whether the TV's power follows the device plugged into roboPower, and
+  // the reading above which it is on (saved by the website).
+  const POWER_PATH = videoRoot + '/power.json';
+  const MOST_POWER = 4095; // the highest reading: all of the Photon's 12-bit ADC
   // The time and weather strip, set on the website: { "show": true, "place":
   // { "name", "region", "country", "latitude", "longitude" } }. Kept only on the box.
   const OVERLAY_PATH = videoRoot + '/overlay.json';
@@ -839,6 +843,28 @@ function createScheduler(io) {
     return off;
   }
 
+  // A reading the TV can be told to turn on above.
+  function isThreshold(n) {
+    return Number.isInteger(n) && n >= 1 && n <= MOST_POWER;
+  }
+
+  // Whether the TV follows roboPower, and above which reading it is on: off,
+  // with the configuration's threshold, when nothing is saved or it can't be
+  // read.
+  function readPower() {
+    const off = { on: false, threshold: CONFIG.box.powerThreshold };
+    const text = readText(POWER_PATH);
+    if (text === null) return off;
+    try {
+      const saved = JSON.parse(text);
+      if (saved && typeof saved === 'object') {
+        return { on: saved.on === true, threshold: isThreshold(saved.threshold) ? saved.threshold : off.threshold };
+      }
+    } catch (e) { /* below */ }
+    logOnce('power', "WARNING: Couldn't read " + POWER_PATH + ': not following roboPower.');
+    return off;
+  }
+
   // How far mpv turns the picture for the way the TV faces: `rotate` or
   // `landscapeRotate` from the configuration, and 180 degrees more when the
   // picture is turned over for that way.
@@ -1212,8 +1238,8 @@ function createScheduler(io) {
   }
 
   return {
-    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, OVERLAY_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
-    readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
+    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, POWER_PATH, MOST_POWER, OVERLAY_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
+    readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,

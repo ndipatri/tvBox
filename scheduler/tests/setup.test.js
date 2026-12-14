@@ -94,6 +94,18 @@ test('setup lets the box read the tilt switch', () => {
   assert.ok(/usermod -aG \S*\bgpio\b\S* tester/.test(calls), calls);
 });
 
+test('setup lets the box read roboPower', () => {
+  const m = machine();
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  const calls = fs.readFileSync(m.calls, 'utf8');
+  assert.ok(/getent group dialout\b/.test(calls), 'makes sure the group exists: ' + calls);
+  assert.ok(/usermod -aG \S*\bdialout\b\S* tester/.test(calls), calls);
+  const unit = fs.readFileSync(path.join(m.root, 'etc', 'systemd', 'system', 'tvbox.service'), 'utf8');
+  assert.ok(/^SupplementaryGroups=.*\bdialout\b/m.test(unit), unit);
+  assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'power_sensor.js')), 'power_sensor.js is copied to /opt/tvbox');
+});
+
 test('setup installs qrencode for the address code', () => {
   const m = machine();
   const r = m.run({ TVBOX_UPLOAD_PIN: '4321' });

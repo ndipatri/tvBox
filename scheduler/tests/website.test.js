@@ -70,6 +70,7 @@ function site(dirs = {}, extra = {}) {
     filtersChanged: extra.filtersChanged,
     readAddress: 'address' in extra ? () => extra.address : () => '10.0.0.25',
     snapshot: extra.snapshot,
+    powerReading: extra.powerReading,
     geocode: extra.geocode,
   });
   const call = async (method, path, body, headers = {}) => {
@@ -416,6 +417,90 @@ test("the website refuses a tilt setting it doesn't understand", async () => {
     assert.equal(r.status, 400, JSON.stringify(body));
   }
   assert.ok(!((ROOT + '/tilt.json') in s.files));
+});
+
+// ---- roboPower ----
+
+const POWER = ROOT + '/power.json';
+
+test('the website switches roboPower on and sets its threshold', async () => {
+  const logs = [];
+  const s = site({}, { log: (m) => logs.push(m) });
+  const before = (await s.call('GET', '/api/power')).json;
+  assert.ok(before, 'GET /api/power answers JSON');
+  assert.equal(before.on, false, 'off as shipped');
+  assert.equal(before.threshold, 200);
+  const r = await s.call('POST', '/api/power', { on: true });
+  assert.equal(r.status, 200, r.body);
+  assert.equal(r.json.message, 'The TV turns on while the device reads more than 200, and off a minute after it stops.');
+  assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 200 });
+  assert.ok(logs.includes('roboPower: on, threshold 200 (from the website).'), logs.join('\n'));
+  const set = await s.call('POST', '/api/power', { threshold: 900 });
+  assert.equal(set.json.message, 'The TV turns on while the device reads more than 900, and off a minute after it stops.');
+  assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 900 });
+  const off = await s.call('POST', '/api/power', { on: false });
+  assert.equal(off.json.message, 'The TV turns on and off with the shows again.');
+  assert.ok(logs.includes('roboPower: off (from the website).'), logs.join('\n'));
+  assert.deepEqual(JSON.parse(s.files[POWER]), { on: false, threshold: 900 }, 'the threshold is kept');
+  // Set while off: kept for when it is switched on.
+  const later = await s.call('POST', '/api/power', { threshold: 4095 });
+  assert.equal(later.json.message, "Saved. It's used once you switch this on.");
+  assert.ok(logs.includes('roboPower: off, threshold 4095 (from the website).'), logs.join('\n'));
+  assert.deepEqual(JSON.parse(s.files[POWER]), { on: false, threshold: 4095 });
+});
+
+test("the website refuses a roboPower setting it doesn't understand", async () => {
+  const s = site();
+  const bad = [{}, null, { on: 'yes' }, { threshold: 0 }, { threshold: 4096 }, { threshold: 12.5 }, { threshold: '300' }, { on: true, threshold: 0 }];
+  for (const body of bad) {
+    const r = await s.call('POST', '/api/power', body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
+  assert.ok(!(POWER in s.files));
+});
+
+test("the website shows roboPower's reading", async () => {
+  const get = async (reading, files) => (await site({}, { powerReading: () => reading, files }).call('GET', '/api/power')).json;
+  assert.deepEqual(await get({ power: 1712, secondsAgo: 3 }),
+    { on: false, threshold: 200, reading: { power: 1712, secondsAgo: 3 }, above: true });
+  assert.equal((await get({ power: 200, secondsAgo: 0 })).above, false, 'at the threshold is not above it');
+  assert.equal((await get({ power: 1712, secondsAgo: 3 }, { [POWER]: '{"on":true,"threshold":2000}' })).above, false);
+  const none = await get(null);
+  assert.equal(none.reading, null);
+  assert.equal(none.above, false);
+});
+
+test('the page offers roboPower', async () => {
+  const page = (await site().call('GET', '/advanced')).body;
+  const body = page.slice(page.indexOf('<main>'));
+  const tv = body.indexOf('<h2>TV</h2>');
+  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
+  assert.ok(section.includes('<input id="power" type="checkbox"> Turn the TV on and off with a device plugged into roboPower'), section);
+  assert.ok(/<input id="powerthreshold" type="number"[^>]*>\s*<button id="powerset">Set<\/button>/.test(section), section);
+  assert.ok(section.includes('id="powersays"'), 'a line for the reading');
+  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
+  assert.ok(refresh.includes("fetch('/api/power')") && refresh.includes('markPower('), 'the saved setting and the reading are shown');
+  // What markPower does with an answer, run with stand-ins for the elements.
+  const els = { power: {}, powerthreshold: {}, powersays: {} };
+  const code = page.slice(page.indexOf('let typingThreshold'), page.indexOf("$('power').onchange"));
+  const mark = new Function('$', 'setText', code + '; return { markPower, type() { typingThreshold = true; } };')(
+    (id) => els[id], (el, text) => { el.textContent = text; });
+  mark.markPower({ on: true, threshold: 300, reading: { power: 1712, secondsAgo: 0 }, above: true });
+  assert.equal(els.power.checked, true);
+  assert.equal(els.powerthreshold.value, 300);
+  assert.equal(els.powersays.textContent, 'roboPower reads 1712 now, above the threshold.');
+  mark.type();
+  mark.markPower({ on: true, threshold: 200, reading: { power: 15, secondsAgo: 0 }, above: false });
+  assert.equal(els.powerthreshold.value, 300, 'a threshold being typed is left alone');
+  assert.equal(els.powersays.textContent, 'roboPower reads 15 now, not above the threshold.');
+  mark.markPower({ on: true, threshold: 200, reading: null, above: false });
+  assert.equal(els.powersays.textContent, 'No reading from roboPower. Is it plugged into the box by USB?');
+  mark.markPower({ on: false, threshold: 200, reading: null, above: false });
+  assert.equal(els.power.checked, false);
+  assert.equal(els.powersays.textContent, 'No reading from a roboPower.');
+  assert.ok(page.includes("post('/api/power', { on: $('power').checked })"), 'the switch saves it');
+  assert.ok(page.includes("post('/api/power', { threshold: Number($('powerthreshold').value) })"), 'Set saves the threshold');
+  assertScriptCompiles(page);
 });
 
 // ---- GitHub filters turned off on a box ----
