@@ -607,19 +607,20 @@ function createPlayer(options) {
 
   // A picture that has arrived for a site: used from now on (in place of its
   // last one) if it is for the TV's shape, otherwise deleted; a failure is
-  // warned about once until a load works again.
+  // warned about once until a load works again. Answers whether it is the
+  // site's first picture.
   function usePicture(playlist, st, site, shape) {
     const { file, error, refused, shape: takenFor } = st.done;
     st.done = null;
     if (takenFor !== shape) {
       if (file) removeFile(file); // for a shape gone meanwhile: neither used nor warned about
-      return;
+      return false;
     }
     const url = site.url;
     if (error) {
       if (!st.failing) log("WARNING: Couldn't load " + url + ' for ' + site.filter + ': ' + error);
       st.failing = true;
-      return;
+      return false;
     }
     if (refused) {
       // A note in place of the site, which won't let the box in.
@@ -636,6 +637,7 @@ function createPlayer(options) {
     if (old) retire(playlist, old.file);
     playlist.sitePictures[url] = { file, shape, note: Boolean(refused) };
     playlist.siteOfFile[file] = { url, note: Boolean(refused) };
+    return !old;
   }
 
   // Starts Chromium on a site at the TV's shape; what it gives is kept in
@@ -664,7 +666,7 @@ function createPlayer(options) {
   // pictures that arrived are used, and Chromium is started on the site
   // most in need: one with no picture at the TV's shape first, then the one due
   // longest. A site is due on its refresh, or, with no picture yet, a minute
-  // after its last try ended.
+  // after its last try ended. Answers whether a site got its first picture.
   function keepSitePictures(playlist) {
     const states = siteState(playlist);
     const sites = options.webshot ? logic.sitesOf(playlist) : [];
@@ -672,11 +674,12 @@ function createPlayer(options) {
     for (const url of Object.keys(states)) if (!wanted.has(url)) dropSite(playlist, url);
     const shape = logic.readScreen();
     const at = now().getTime();
+    let first = false;
     for (const site of sites) {
       const st = states[site.url] || (states[site.url] = { tried: null, done: null, stop: null, failing: false, refusedUrl: null, dropped: false });
-      if (st.done) usePicture(playlist, st, site, shape);
+      if (st.done && usePicture(playlist, st, site, shape)) first = true;
     }
-    if (chromiumBusy) return;
+    if (chromiumBusy) return first;
     const waiting = sites.filter((site) => !states[site.url].done);
     // No picture at the TV's shape, and not yet tried at it.
     const unshaped = waiting.find((site) => {
@@ -694,6 +697,7 @@ function createPlayer(options) {
     };
     const due = unshaped || waiting.filter((site) => at >= dueAt(site)).sort((x, y) => dueAt(x) - dueAt(y))[0];
     if (due) takePicture(states[due.url], due, shape, at);
+    return first;
   }
 
   async function blank() {
@@ -778,7 +782,10 @@ function createPlayer(options) {
     }
 
     if (active) {
-      keepSitePictures(active);
+      // A site's first picture takes its place in the round at once, not
+      // after what was queued while it was being taken (a lone video, three
+      // times over).
+      if (keepSitePictures(active)) await refilterNow();
       const hasVideo = await logic.keepPlaying(active, mpv);
       idle = !hasVideo;
       await cleanPictures(active);

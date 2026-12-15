@@ -2160,14 +2160,14 @@ test('a site that lets the box in again is shown', async () => {
 // and the websites given, refreshed every `refresh` minutes; its fake
 // Chromium names each picture after the site's host and a count. With
 // `manual`, a picture is only taken when b.release() is called.
-function mixBox(photos, sites, { refresh = 60, manual = false } = {}) {
+function mixBox(photos, sites, { refresh = 60, manual = false, refused = null } = {}) {
   let n = 0;
   const waiting = [];
   const b = box(photos.length ? { photos: photos.slice() } : {}, {
     webshot: (url, width, height) => {
       b.shots.push([url, width, height]);
       const file = '/run/tvbox/web/' + new URL(url).host + '-' + (++n) + '.png';
-      const take = () => { b.files[file] = 'png'; return file; };
+      const take = () => { b.files[file] = 'png'; return refused ? { file, refused } : file; };
       if (!manual) return Promise.resolve(take());
       return new Promise((resolve) => waiting.push(() => resolve(take())));
     },
@@ -2226,7 +2226,28 @@ test('a website with no picture yet is left out of the round', async () => {
   assert.deepEqual(b.rel(), ['photos/00001-a.jpg', 'photos/00002-b.jpg', 'photos/00001-a.jpg'], 'only the photos');
   assert.equal(b.shots.length, 1, 'its picture is being taken');
   b.release();
-  assert.deepEqual(await b.played(6), ['a', 'b', 'a', 'b', 's1.example-1', 'a']);
+  assert.deepEqual(await b.played(6), ['a', 'b', 's1.example-1', 'a', 'b', 's1.example-1'], 'after the first b, not after what was queued');
+});
+
+test("a website's first picture isn't kept waiting behind repeats", async () => {
+  const b = mixBox(['00001-village.mp4'], [S1], { manual: true });
+  await b.tick();
+  assert.deepEqual(b.rel(), ['photos/00001-village.mp4', 'photos/00001-village.mp4', 'photos/00001-village.mp4'], 'only the village while S1 is taken');
+  b.release();
+  assert.deepEqual(await b.played(6), ['village.mp4', 's1.example-1', 'village.mp4', 's1.example-1', 'village.mp4', 's1.example-1']);
+  // A refreshed picture waits its turn, as before.
+  b.now = new Date(+b.now + 61 * 60 * 1000);
+  await b.tick(); // the refresh starts
+  const queued = b.rel();
+  b.release();
+  await b.tick(); // and arrives
+  assert.deepEqual(b.rel(), queued, 'nothing queued again');
+  // The same for a site that won't let the box in: its note comes next.
+  const c = mixBox(['00001-village.mp4'], [S1], { manual: true, refused: 'HTTP 403' });
+  await c.tick();
+  c.release();
+  assert.deepEqual(await c.played(4), ['village.mp4', 's1.example-1', 'village.mp4', 's1.example-1']);
+  assert.equal(c.logs.filter((m) => m.includes("won't let the box show it")).length, 1, c.logs.join('\n'));
 });
 
 test('a filter of only websites shows each in turn', async () => {
