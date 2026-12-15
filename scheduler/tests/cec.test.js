@@ -3,7 +3,7 @@
 //   node scheduler/tests/cec.test.js
 'use strict';
 const assert = require('assert');
-const { wakeTv, sleepTv, osdName } = require('../cec.js');
+const { wakeTv, sleepTv, tvPower, showBox, osdName } = require('../cec.js');
 
 let passed = 0;
 const tests = [];
@@ -44,6 +44,39 @@ test('the box sends the TV the HDMI-CEC standby command', async () => {
     'cec-ctl -d /dev/cec1 --playback --osd-name tvbox2 --to 0 --standby',
   ]);
   assert.equal(await sleepTv({ devices: [], runner }), null);
+});
+
+test('the box asks the TV for its power over HDMI-CEC', async () => {
+  const runs = [];
+  let reply = '';
+  const runner = async (cmd, args) => {
+    runs.push([cmd].concat(args).join(' '));
+    return { stdout: args[1] === '/dev/cec0' ? printed('f.f.f.f', false) : printed('2.0.0.0', true) + reply };
+  };
+  const options = { name: 'tvbox2', devices: ['/dev/cec0', '/dev/cec1'], runner };
+  const says = (state) => '\tReceived from TV (0 to 4):\nREPORT_POWER_STATUS (0x90):\n\tpwr-state: ' + state + '\n';
+  for (const [printedState, power] of [['on (0x00)', 'on'], ['standby (0x01)', 'standby'], ['to-on (0x02)', 'to-on'], ['to-standby (0x03)', 'to-standby']]) {
+    reply = says(printedState);
+    assert.deepEqual(await tvPower(options), { device: '/dev/cec1', address: '2.0.0.0', power });
+  }
+  assert.deepEqual(runs.slice(0, 2), [
+    'cec-ctl -d /dev/cec0 --playback --osd-name tvbox2 --to 0 --give-device-power-status',
+    'cec-ctl -d /dev/cec1 --playback --osd-name tvbox2 --to 0 --give-device-power-status',
+  ]);
+  assert.equal(runs.length, 8, 'nothing else is sent');
+  // No reply, and a TV that refuses the question (its reason has a number too).
+  for (reply of ['', '\tReceived from TV (0 to 4):\nFEATURE_ABORT (0x00):\n\tabort-msg: 143 (0x8f)\n\treason: unrecognized-op (0x00)\n']) {
+    assert.equal((await tvPower(options)).power, null);
+  }
+  assert.equal(await tvPower({ devices: [], runner }), null);
+  await assert.rejects(tvPower({ devices: ['/dev/cec0'], runner }), /didn't answer on \/dev\/cec0/);
+});
+
+test('the box tells the TV to show its input', async () => {
+  const runs = [];
+  const runner = async (cmd, args) => { runs.push([cmd].concat(args).join(' ')); return { stdout: '' }; };
+  await showBox({ device: '/dev/cec1', address: '2.0.0.0' }, { runner });
+  assert.deepEqual(runs, ['cec-ctl -d /dev/cec1 --to 15 --active-source phys-addr=2.0.0.0']);
 });
 
 test('a TV that never acknowledges is an error naming why', async () => {

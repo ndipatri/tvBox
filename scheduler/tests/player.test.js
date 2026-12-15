@@ -39,6 +39,8 @@ function box(dirs = {}, extra = {}) {
     fetchWeather: extra.fetchWeather,
     wakeTv: extra.wakeTv,
     sleepTv: extra.sleepTv,
+    tvPower: extra.tvPower,
+    showBox: extra.showBox,
     wait: async () => {},
     cutSignal: extra.cutSignal && (() => extra.cutSignal(mpv)),
     readPowerSensor: extra.readPowerSensor,
@@ -186,6 +188,11 @@ test('the box asks the TV to show it when something starts playing', async () =>
   delete b.files[ROOT + '/override.json'];
   await b.tick(); await b.settle();
   assert.equal(b.tv.asks, 2, 'once more when a filter starts again');
+  // Nor later on, once the TV says it is on.
+  const c = lookBox({ power: () => 'on' });
+  await c.start();
+  await c.pass(600);
+  assert.equal(c.did.filter((x) => x.startsWith('on@')).length, 1);
 });
 
 test("the box doesn't ask the TV while black", async () => {
@@ -320,6 +327,221 @@ test("a TV that doesn't turn off is logged once", async () => {
   }
   assert.deepEqual(b.asked, ['on', 'off', 'on', 'off', 'on']);
   assert.deepEqual(b.tvLogs().filter((m) => m.startsWith('WARNING')), ["WARNING: Couldn't turn the TV off: the TV didn't answer on /dev/cec0"]);
+});
+
+// ---- Looks whether the TV came on ----
+
+// A box whose TV can be asked whether it is on. `b.pass(seconds)` ticks once
+// a second on the steady clock. `tv.power()` answers a look: 'on', 'standby',
+// …, null (doesn't say), or throws (no acknowledgement); `tv.wake()` answers
+// an ask. `b.did` notes everything sent to the TV, as 'what@second', looks
+// apart in `b.looked`.
+const NOT_ACKED = () => { throw new Error("the TV didn't answer on /dev/cec0"); };
+function lookBox(tv, extra = {}) {
+  let seconds = 0;
+  let reading = null;
+  const did = [];
+  const looked = [];
+  const b = box({ halloween: ['fuzzy.mp4'] }, {
+    wakeTv: async () => { did.push('on@' + seconds); return tv.wake ? tv.wake(seconds) : answers(); },
+    sleepTv: async () => { did.push('off@' + seconds); return answers(); },
+    tvPower: async () => { looked.push(seconds); return Object.assign(answers(), { power: await tv.power(seconds) }); },
+    showBox: async (at) => { assert.deepEqual([at.device, at.address], ['/dev/cec0', '2.0.0.0']); did.push('show@' + seconds); if (tv.show) tv.show(); },
+    readPowerSensor: extra.power && (() => reading),
+    steady: () => 5000000 + seconds * 1000,
+  });
+  b.did = did;
+  b.looked = looked;
+  b.settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  b.start = async () => { await b.tick(); await b.settle(); };
+  b.pass = async (count) => {
+    for (let i = 0; i < count; i++) {
+      seconds++;
+      b.now = new Date(b.now.getTime() + 1000);
+      if (b.drawing !== undefined) reading = { power: b.drawing, at: 5000000 + seconds * 1000 };
+      await b.start();
+    }
+  };
+  b.black = () => { b.files[ROOT + '/override.json'] = BLACK_OVERRIDE(b); };
+  b.unblack = () => { delete b.files[ROOT + '/override.json']; };
+  b.tvLogs = () => b.logs.filter((m) => /\bTV\b|HDMI/.test(m) && !m.startsWith('Now showing'));
+  return b;
+}
+const ASKED = 'TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).';
+const askedAgain = (why) => 'TV: ' + why + ', so asked it again to turn on and show the box (HDMI-CEC on /dev/cec0).';
+
+test('a TV that came on is told once more to show the box', async () => {
+  const tv = { power: () => 'on' };
+  const b = lookBox(tv);
+  await b.start();
+  await b.pass(29);
+  assert.deepEqual([b.did, b.looked], [['on@0'], []], 'not before 30 seconds');
+  await b.pass(1);
+  assert.deepEqual([b.did, b.looked], [['on@0', 'show@30'], [30]]);
+  tv.power = () => 'standby'; // turned off by hand
+  await b.pass(600);
+  assert.deepEqual([b.did, b.looked], [['on@0', 'show@30'], [30]], 'left alone from then on');
+  assert.deepEqual(b.tvLogs(), [ASKED]);
+  // Telling it fails: nothing to do about it, and the next show is asked as ever.
+  const c = lookBox({ power: () => 'on', show: NOT_ACKED });
+  await c.start();
+  await c.pass(300);
+  assert.deepEqual(c.did, ['on@0', 'show@30']);
+  assert.deepEqual(c.tvLogs(), [ASKED]);
+  c.black();
+  await c.pass(1);
+  assert.deepEqual(c.did.slice(2), ['off@301']);
+});
+
+test('a TV that is still off is asked again', async () => {
+  const b = lookBox({ power: (s) => (s <= 60 ? 'standby' : 'on') });
+  await b.start();
+  await b.pass(600);
+  assert.deepEqual(b.did, ['on@0', 'on@60', 'show@90']);
+  assert.deepEqual(b.looked, [30, 60, 90]);
+  assert.deepEqual(b.tvLogs(), [ASKED, askedAgain('it was still off'), "TV: it's on now, after being asked 2 times."]);
+});
+
+test('a TV that never comes on is given up on', async () => {
+  for (const state of ['standby', 'to-standby']) {
+    const b = lookBox({ power: () => state });
+    await b.start();
+    await b.pass(239);
+    assert.deepEqual(b.did, ['on@0', 'on@60', 'on@120', 'on@180']);
+    const GIVEN_UP = "WARNING: The TV still says it's off, after being asked 4 times to turn on.";
+    assert.ok(!b.logs.includes(GIVEN_UP), 'not before 4 minutes');
+    await b.pass(1);
+    assert.equal(b.logs.filter((m) => m === GIVEN_UP).length, 1, b.logs.join('\n'));
+    await b.pass(360);
+    assert.deepEqual(b.did, ['on@0', 'on@60', 'on@120', 'on@180']);
+    assert.deepEqual(b.looked, [30, 60, 90, 120, 150, 180, 210, 240]);
+    assert.equal(b.logs.filter((m) => m === GIVEN_UP).length, 1);
+  }
+});
+
+test('a TV still turning on is left to it', async () => {
+  const b = lookBox({ power: (s) => (s <= 90 ? 'to-on' : 'on') });
+  await b.start();
+  await b.pass(600);
+  assert.deepEqual(b.did, ['on@0', 'show@120']);
+  assert.deepEqual(b.tvLogs(), [ASKED]);
+  // Still at it after 4 minutes: it doesn't say it's off, so no warning.
+  const c = lookBox({ power: () => 'to-on' });
+  await c.start();
+  await c.pass(600);
+  assert.deepEqual([c.did, c.looked.length], [['on@0'], 8]);
+  assert.deepEqual(c.tvLogs(), [ASKED]);
+});
+
+test("a TV that doesn't say whether it's on is asked once more", async () => {
+  const b = lookBox({ power: () => null });
+  await b.start();
+  await b.pass(600);
+  assert.deepEqual(b.did, ['on@0', 'on@60']);
+  assert.deepEqual(b.looked, [30, 60]);
+  assert.deepEqual(b.tvLogs(), [ASKED, askedAgain("it doesn't say whether it's on")]);
+});
+
+test('a TV that misses one look is still looked at', async () => {
+  const b = lookBox({ power: (s) => (s === 60 ? null : 'standby') });
+  await b.start();
+  await b.pass(600);
+  assert.deepEqual(b.did, ['on@0', 'on@120', 'on@180']);
+  assert.ok(b.logs.includes("WARNING: The TV still says it's off, after being asked 3 times to turn on."), b.logs.join('\n'));
+});
+
+test("a TV that didn't answer is asked again", async () => {
+  const WHY = "WARNING: Couldn't ask the TV to show the box: the TV didn't answer on /dev/cec0";
+  const b = lookBox({ power: (s) => (s <= 60 ? NOT_ACKED() : 'on'), wake: (s) => (s < 60 ? NOT_ACKED() : answers()) });
+  await b.start();
+  await b.pass(600);
+  assert.deepEqual(b.did, ['on@0', 'on@60', 'show@90']);
+  assert.deepEqual(b.tvLogs(), [WHY, askedAgain("it hadn't answered"), "TV: it's on now, after being asked 2 times."]);
+  const never = lookBox({ power: NOT_ACKED, wake: NOT_ACKED });
+  await never.start();
+  await never.pass(600);
+  assert.deepEqual(never.did, ['on@0', 'on@60', 'on@120', 'on@180']);
+  assert.deepEqual(never.tvLogs(), [WHY]);
+});
+
+test('a TV is no longer looked at once the box is black', async () => {
+  for (const clockSet of [true, false]) {
+    const b = lookBox({ power: () => 'standby' });
+    await b.start();
+    await b.pass(20);
+    if (clockSet) b.black(); else b.clockSet = false; // which is black too, but turns nothing off
+    await b.pass(600);
+    assert.deepEqual(b.did, clockSet ? ['on@0', 'off@21'] : ['on@0']);
+    assert.deepEqual(b.looked, []);
+    // The next show starts the looking afresh.
+    b.unblack(); b.clockSet = true; b.now = at(10, 20, 18);
+    await b.pass(61);
+    assert.deepEqual(b.did.slice(-2), ['on@621', 'on@681']);
+    assert.deepEqual(b.looked, [651, 681]);
+  }
+});
+
+test('an answer that comes after the box went black is ignored', async () => {
+  for (const late of ['on', 'standby']) {
+    let answer;
+    const b = lookBox({ power: () => new Promise((r) => { answer = r; }) });
+    await b.start();
+    await b.pass(60); // the first look is never answered meanwhile
+    assert.deepEqual(b.looked, [30], 'one at a time');
+    b.black();
+    await b.pass(2);
+    assert.deepEqual(b.did, ['on@0'], 'the off ask waits for the look');
+    answer(late);
+    await b.settle();
+    await b.pass(120);
+    assert.deepEqual(b.did, ['on@0', 'off@62']);
+    assert.deepEqual(b.looked, [30]);
+  }
+  // Nor does a look that fails then, when it would be time to ask again.
+  let fail;
+  const c = lookBox({ power: (s) => (s < 60 ? 'standby' : new Promise((r, reject) => { fail = reject; })) });
+  await c.start();
+  await c.pass(60);
+  c.black();
+  await c.pass(2);
+  fail(new Error("the TV didn't answer on /dev/cec0"));
+  await c.settle();
+  await c.pass(120);
+  assert.deepEqual(c.did, ['on@0', 'off@62']);
+});
+
+test('another show starts the looking afresh', async () => {
+  const b = lookBox({ power: () => 'standby' });
+  b.folders[ROOT + '/halloween'].push('grownup');
+  b.folders[ROOT + '/halloween/grownup'] = ['jump.mp4'];
+  b.now = new Date(2026, 9, 20, 19, 28, 20); // Halloween grownup is from 7:30 PM, 100 seconds on
+  await b.start();
+  await b.pass(700);
+  assert.deepEqual(b.did, ['on@0', 'on@60', 'on@100', 'on@160', 'on@220', 'on@280']);
+  assert.equal(b.logs.filter((m) => m.includes('still says')).length, 1);
+});
+
+test('roboPower taking over ends the looking', async () => {
+  const b = lookBox({ power: () => 'standby' }, { power: true });
+  await b.start();
+  await b.pass(10);
+  b.files[ROOT + '/power.json'] = JSON.stringify({ on: true, threshold: 1000 });
+  await b.pass(300);
+  assert.deepEqual([b.did, b.looked], [['on@0'], []]);
+  b.drawing = 2400;
+  await b.pass(300);
+  assert.deepEqual([b.did, b.looked], [['on@0', 'on@311'], []], "nor after the device's own");
+});
+
+test("a box with no HDMI-CEC doesn't look", async () => {
+  const b = lookBox({ power: () => 'standby', wake: () => null });
+  await b.start();
+  await b.pass(300);
+  b.black();
+  await b.pass(1);
+  b.unblack(); // a second show
+  await b.pass(300);
+  assert.deepEqual([b.did, b.looked], [['on@0'], []]);
 });
 
 // ---- Turns the TV on and off with a device's power (roboPower) ----

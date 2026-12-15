@@ -24,7 +24,10 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              wakeTv() -> promise of { device, address }, or null with no
 //              HDMI-CEC (asks the TV to show the box; without it, never asked),
 //              sleepTv() -> the same, asking the TV to go to standby (without
-//              it, the TV is never turned off), and
+//              it, the TV is never turned off),
+//              tvPower() -> the same with `power`, whether the TV is on (see
+//              cec.js; without it, never looked at after an ask), and
+//              showBox(tv) -> promise (that TV to the box's input), and
 //              cutSignal() -> promise of { gone(), restore() } (turns the
 //              picture signal off, for roboPower and a screen that doesn't
 //              answer sleepTv; without it, never turned off), and
@@ -32,7 +35,7 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              readPowerSensor() -> roboPower's latest reading, { power, at },
 //              or null, and steady() -> milliseconds that only go forward,
 //              which `at` is in (both for roboPower; without them the TV
-//              never follows it) }
+//              never follows it; tvPower needs steady too) }
 function createPlayer(options) {
   const { mpv, now, clockIsSet, writeText, log } = options;
   const logic = createScheduler(options);
@@ -113,8 +116,9 @@ function createPlayer(options) {
   // Whenever something starts playing (at start-up, or a schedule, an
   // override or Play moving from black or another filter), the TV is asked
   // over the HDMI cable to turn on and show the box, so a TV left asleep or
-  // on another input shows the window. Never again during the same show
-  // (someone may have switched the TV on purpose). Whenever the screen goes
+  // on another input shows the window. Not again during the same show once
+  // the TV has been seen on (below; someone may have switched it on
+  // purpose). Whenever the screen goes
   // black with the clock set (start-up included), the TV is asked once to go
   // to standby, whatever input it is on: the box has the TV to itself.
   // While roboPower is switched on, the TV follows that instead (below).
@@ -139,6 +143,7 @@ function createPlayer(options) {
     Promise.resolve().then(() => ask()).then((answer) => {
       if (answer === null) {
         tvAsk.noCec = true;
+        tvLook = null;
         log("TV: no HDMI-CEC here, so the TV isn't asked to show the box.");
         if (way === 'off') standbyFailed();
         return;
@@ -149,19 +154,71 @@ function createPlayer(options) {
       if (tvAsk.warned[way] !== e.message) log('WARNING: ' + TV_FAILED[way] + ': ' + e.message);
       tvAsk.warned[way] = e.message;
       if (way === 'off') standbyFailed();
-    }).finally(() => {
-      tvAsk.running = null;
-      const next = tvAsk.next;
-      tvAsk.next = null;
-      if (next) tvWant(next.way, next.said);
-    });
+    }).finally(tvAskDone);
+  }
+  function tvAskDone() {
+    tvAsk.running = null;
+    const next = tvAsk.next;
+    tvAsk.next = null;
+    if (next) tvWant(next.way, next.said);
   }
   function askTvToShow() {
     if (following) return;
     tvAsk.offAsked = false;
+    if (options.tvPower && !tvAsk.noCec) tvLook = { at: options.steady() + LOOK_MS, looks: 0, asks: 1, said: false };
     tvWant('on', 'asked it to turn on and show the box');
   }
+
+  // A TV can miss the ask, or the input while it is still starting up. So
+  // after asking for a show, the TV is looked at every LOOK_MS until it says
+  // it is on, LOOKS times at most; then it is told once more to show the box,
+  // and is the person's from then on. At every second look (TVs take up to
+  // half a minute to start) one that isn't on is asked again.
+  // `tvLook` while looking: { at (when the next look is due), looks (had),
+  // asks (made), said (whether the TV has ever said if it is on) }. Null
+  // when the TV isn't wanted on for a show, or is settled.
+  const LOOK_MS = 30 * 1000;
+  const LOOKS = 8;
+  let tvLook = null;
+  function lookAtTv() {
+    if (!tvLook || tvAsk.running || options.steady() < tvLook.at) return;
+    const look = tvLook;
+    look.at += LOOK_MS;
+    look.looks++;
+    tvAsk.running = 'look'; // an ask wanted meanwhile waits
+    let again = null; // why to ask again
+    let silent = false; // it answers, but has never said whether it is on
+    Promise.resolve().then(() => options.tvPower()).then((tv) => {
+      if (tvLook !== look) return undefined; // black, roboPower or another show came first
+      const power = tv && tv.power;
+      if (power === 'on') {
+        tvLook = null;
+        if (look.asks > 1) log("TV: it's on now, after being asked " + look.asks + ' times.');
+        return options.showBox(tv);
+      }
+      if (power) look.said = true;
+      if (power === 'standby' || power === 'to-standby') {
+        again = 'it was still off';
+        if (look.looks === LOOKS) {
+          log("WARNING: The TV still says it's off, after being asked " + look.asks + (look.asks === 1 ? ' time' : ' times') + ' to turn on.');
+        }
+      } else if (!look.said) {
+        again = "it doesn't say whether it's on";
+        silent = true;
+      }
+      return undefined;
+    }, () => { again = "it hadn't answered"; }).catch(() => { /* on, and told once already */ }).then(() => {
+      const ask = tvLook === look && again && look.looks % 2 === 0 && look.looks < LOOKS;
+      if (tvLook === look && (look.looks === LOOKS || (ask && silent))) tvLook = null;
+      tvAskDone();
+      if (!ask) return;
+      look.asks++;
+      tvWant('on', again + ', so asked it again to turn on and show the box');
+    });
+  }
+
   function askTvOffForBlack() {
+    if (!following) tvLook = null;
     if (following || tvAsk.offAsked || !clockIsSet()) return;
     tvAsk.offAsked = true;
     tvWant('off', 'turned it off for black');
@@ -185,7 +242,10 @@ function createPlayer(options) {
   const isFresh = (reading) => Boolean(reading) && options.steady() - reading.at < NO_READING_MS;
 
   function followDevice(threshold) {
-    if (!following) following = { since: options.steady(), tv: null, drewAt: null, warned: false };
+    if (!following) {
+      following = { since: options.steady(), tv: null, drewAt: null, warned: false };
+      tvLook = null; // the TV is the device's now
+    }
     const reading = options.readPowerSensor();
     if (!isFresh(reading)) {
       if (!following.warned && options.steady() - following.since >= NO_READING_MS) {
@@ -736,6 +796,7 @@ function createPlayer(options) {
     if (codeUsed) await followCode();
     await followStrip();
     if (signal.dark && signal.off && !signal.held) await turnSignalOff();
+    lookAtTv();
   }
 
   // An upload is about to be deleted: take it out of mpv's playlist first,
@@ -879,7 +940,7 @@ async function main() {
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
   const { takePagePicture, clearLeftovers } = require('./webshot.js');
-  const { wakeTv, sleepTv } = require('./cec.js');
+  const { wakeTv, sleepTv, tvPower, showBox } = require('./cec.js');
   const { cutSignal } = require('./screen_signal.js');
   const { createPowerReader, openPort } = require('./power_sensor.js');
   const box = config.box;
@@ -918,6 +979,8 @@ async function main() {
     makeAddressCode,
     fetchWeather: (place) => overlay.fetchWeather(place), // Open-Meteo, for the time and weather strip
     wakeTv: () => wakeTv(), // HDMI-CEC: turn the TV on and to the box, for a show or roboPower's device
+    tvPower: () => tvPower(), // HDMI-CEC: whether the TV is on, after asking it for a show
+    showBox: (tv) => showBox(tv), // HDMI-CEC: to the box's input, once the TV is on
     sleepTv: () => sleepTv(), // HDMI-CEC: turn the TV off, for black or roboPower's device
     cutSignal: () => cutSignal(), // the picture signal off, for a monitor that can't do HDMI-CEC
     readPowerSensor: powerReader.latest, // roboPower, for a TV that follows a device
