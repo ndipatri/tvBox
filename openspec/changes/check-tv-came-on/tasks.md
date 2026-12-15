@@ -16,7 +16,7 @@
 
 - [x] 4.1 Disable check: 19 one-line breakages, all caught
 - [x] 4.2 Implementation review: round 1, 1 BLOCKING (the rehearsal's fake TV couldn't wake), 4 WARNING (a box without HDMI-CEC looked at from its second show; two behaviours untested; the skill's list), all fixed
-- [ ] 4.3 All tests on Debian, the rehearsal, `openspec validate --strict`
+- [x] 4.3 All tests on Debian, the rehearsal (159 passed, 0 failed; again with `site-first-turn` merged in), `openspec validate --strict`
 
 ## 5. On the box
 
