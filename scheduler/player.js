@@ -144,12 +144,13 @@ function createPlayer(options) {
       if (answer === null) {
         tvAsk.noCec = true;
         tvLook = null;
+        tvKeep = null;
         log("TV: no HDMI-CEC here, so the TV isn't asked to show the box.");
         if (way === 'off') standbyFailed();
         return;
       }
       tvAsk.warned[way] = null;
-      log('TV: ' + said + ' (HDMI-CEC on ' + answer.device + ').');
+      if (said) log('TV: ' + said + ' (HDMI-CEC on ' + answer.device + ').');
     }, (e) => {
       if (tvAsk.warned[way] !== e.message) log('WARNING: ' + TV_FAILED[way] + ': ' + e.message);
       tvAsk.warned[way] = e.message;
@@ -165,6 +166,7 @@ function createPlayer(options) {
   function askTvToShow() {
     if (following) return;
     tvAsk.offAsked = false;
+    tvKeep = null;
     if (options.tvPower && !tvAsk.noCec) tvLook = { at: options.steady() + LOOK_MS, looks: 0, asks: 1, said: false };
     tvWant('on', 'asked it to turn on and show the box');
   }
@@ -172,7 +174,7 @@ function createPlayer(options) {
   // A TV can miss the ask, or the input while it is still starting up. So
   // after asking for a show, the TV is looked at every LOOK_MS until it says
   // it is on, LOOKS times at most; then it is told once more to show the box,
-  // and is the person's from then on. At every second look (TVs take up to
+  // and is kept on (below). At every second look (TVs take up to
   // half a minute to start) one that isn't on is asked again.
   // `tvLook` while looking: { at (when the next look is due), looks (had),
   // asks (made), said (whether the TV has ever said if it is on) }. Null
@@ -192,7 +194,7 @@ function createPlayer(options) {
       if (tvLook !== look) return undefined; // black, roboPower or another show came first
       const power = tv && tv.power;
       if (power === 'on') {
-        tvLook = null;
+        keepTvOn('on');
         if (look.asks > 1) log("TV: it's on now, after being asked " + look.asks + ' times.');
         return options.showBox(tv);
       }
@@ -209,7 +211,7 @@ function createPlayer(options) {
       return undefined;
     }, () => { again = "it hadn't answered"; }).catch(() => { /* on, and told once already */ }).then(() => {
       const ask = tvLook === look && again && look.looks % 2 === 0 && look.looks < LOOKS;
-      if (tvLook === look && (look.looks === LOOKS || (ask && silent))) tvLook = null;
+      if (tvLook === look && (look.looks === LOOKS || (ask && silent))) keepTvOn(silent ? 'silent' : again === "it hadn't answered" ? 'unanswered' : again ? 'off' : 'to-on');
       tvAskDone();
       if (!ask) return;
       look.asks++;
@@ -217,8 +219,53 @@ function createPlayer(options) {
     });
   }
 
+  // Once the looks above are done, the TV is looked at every KEEP_MS for as
+  // long as the show plays, as it can turn itself off, go to another input,
+  // or say it is on with nothing on the screen (tvbox2's did). Said to be on,
+  // it is told again to show the box; off, turning off, silent or not
+  // answering, it is asked again to turn on and show the box. Logged only
+  // when that changes. `tvKeep` while keeping: { at (when the next look is
+  // due), was ('on', 'to-on', 'off', 'silent' or 'unanswered': the last
+  // look), changed (the trouble last logged) }. Null when the TV isn't
+  // wanted on for a show.
+  const KEEP_MS = 2 * 60 * 1000;
+  const KEEP_WHY = { off: 'it was off', silent: "it doesn't say whether it's on", unanswered: "it hadn't answered" };
+  let tvKeep = null;
+  function keepTvOn(was) {
+    tvLook = null;
+    tvKeep = { at: options.steady() + KEEP_MS, was, changed: KEEP_WHY[was] ? was : null }; // already logged
+  }
+  function lookAgainAtTv() {
+    if (!tvKeep || tvLook || tvAsk.running || options.steady() < tvKeep.at) return;
+    const keep = tvKeep;
+    keep.at += KEEP_MS;
+    tvAsk.running = 'look';
+    let now = null;
+    let seen = null;
+    Promise.resolve().then(() => options.tvPower()).then((tv) => {
+      if (tvKeep !== keep) return undefined;
+      const power = tv && tv.power;
+      now = power === 'on' || power === 'to-on' ? power : power ? 'off' : 'silent';
+      if (power === 'on') seen = tv;
+      return undefined;
+    }, () => { now = 'unanswered'; }).then(() => {
+      if (tvKeep !== keep || !now) return undefined;
+      const was = keep.was;
+      keep.was = now;
+      if (now === 'on' && KEEP_WHY[was]) log("TV: it's on again.");
+      if (now === 'on') keep.changed = null;
+      if (seen) return Promise.resolve().then(() => options.showBox(seen)).catch(() => { /* asked again next time */ });
+      return undefined;
+    }).then(() => {
+      tvAskDone();
+      if (tvKeep !== keep || !KEEP_WHY[now]) return;
+      tvWant('on', keep.changed === now ? null : KEEP_WHY[now] + ' during the show, so asked it again to turn on and show the box');
+      keep.changed = now;
+    });
+  }
+
   function askTvOffForBlack() {
-    if (!following) tvLook = null;
+    if (!following) { tvLook = null; tvKeep = null; }
     if (following || tvAsk.offAsked || !clockIsSet()) return;
     tvAsk.offAsked = true;
     tvWant('off', 'turned it off for black');
@@ -245,6 +292,7 @@ function createPlayer(options) {
     if (!following) {
       following = { since: options.steady(), tv: null, drewAt: null, warned: false };
       tvLook = null; // the TV is the device's now
+      tvKeep = null;
     }
     const reading = options.readPowerSensor();
     if (!isFresh(reading)) {
@@ -797,6 +845,7 @@ function createPlayer(options) {
     await followStrip();
     if (signal.dark && signal.off && !signal.held) await turnSignalOff();
     lookAtTv();
+    lookAgainAtTv();
   }
 
   // An upload is about to be deleted: take it out of mpv's playlist first,
