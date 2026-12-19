@@ -8,6 +8,8 @@ const https = require('https');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const readline = require('readline');
+const crypto = require('crypto');
 
 const TIMEOUT_MS = 60 * 1000; // a page that takes longer counts as not loading
 const DRAW_MS = 8000; // how long the page's scripts get to draw it, in the page's own time
@@ -64,15 +66,83 @@ function clearLeftovers(tmp = os.tmpdir()) {
   }
 }
 
+// ---------- Did the whole page load? ----------
+
+// Network failures (Chromium's net error codes): the connection, the name
+// lookup, a timeout, an answer cut short. Not what a page does to itself
+// (cancelled, blocked) nor an answer the site gave, such as 404.
+function isNetworkFailure(code) {
+  return (code <= -100 && code > -200) || [-7, -21, -324, -337, -354, -355, -356].includes(code);
+}
+
+// Reads Chromium's network log (--log-net-log: a line of constants, then one
+// event a line) for pieces of the page that never arrived. Resolves with the
+// first as '<path>: <error>', or null when all did. Only pieces from the
+// page's own host count (and where it redirects to): ads and trackers fail
+// all the time. A piece asked for again that then arrived is fine. Read a
+// line at a time, as a news site's log runs to 25 MB. A log that can't be
+// read says nothing: null.
+async function missingPiece(netLog, url) {
+  const missing = new Map(); // address without its query -> error code
+  try {
+    const hosts = new Set([new URL(url).host]);
+    const asked = new Map(); // request id -> address
+    let names = null;
+    let alive; let started; let redirected; let end;
+    for await (const line of readline.createInterface({ input: fs.createReadStream(netLog), crlfDelay: Infinity })) {
+      if (!names) {
+        if (!line.startsWith('{"constants":')) return null;
+        const c = JSON.parse(line.replace(/,\s*$/, '') + '}').constants;
+        alive = c.logEventTypes.REQUEST_ALIVE;
+        started = c.logEventTypes.URL_REQUEST_START_JOB;
+        redirected = c.logEventTypes.URL_REQUEST_REDIRECTED;
+        end = c.logEventPhase.PHASE_END;
+        names = new Map(Object.entries(c.netError).map(([name, code]) => [code, name]));
+        continue;
+      }
+      if (![alive, started, redirected].some((type) => line.includes('"type":' + type + '}'))) continue;
+      let e;
+      try { e = JSON.parse(line.replace(/[\],\s]*$/, '')); } catch (err) { continue; }
+      const id = e.source && e.source.id;
+      const params = e.params || {};
+      if (e.type === redirected) {
+        if (!asked.has(id) || !params.location) continue;
+        const from = asked.get(id);
+        const to = new URL(params.location, from);
+        if (from === new URL(url).href) hosts.add(to.host); // the page itself moved
+        asked.set(id, to.href);
+      } else if (params.url) {
+        asked.set(id, new URL(params.url).href);
+      } else if (e.type === alive && e.phase === end && asked.has(id)) {
+        const piece = asked.get(id).split(/[?#]/)[0];
+        if (isNetworkFailure(params.net_error)) missing.set(piece, params.net_error);
+        else if (!params.net_error) missing.delete(piece);
+      }
+    }
+    for (const [piece, code] of missing) {
+      const at = new URL(piece);
+      if (hosts.has(at.host)) return at.pathname + ': ' + (names.get(code) || 'error ' + code);
+    }
+  } catch (e) { /* unreadable: nothing to say */ }
+  return null;
+}
+
 let picturesTaken = 0; // with the time, makes each picture's file name new
 
 // Resolves with the picture's path (a new file in `dir` each time), or
 // rejects saying why the page couldn't be loaded. `signal` stops it (the
 // filter stopped showing the page); `runChromium` is for the tests' fake.
-async function takePicture(url, width, height, { dir, signal, runChromium = run }) {
+async function takePicture(url, width, height, options) {
+  return (await capture(url, width, height, options)).file;
+}
+
+// The same, as { file }, or { file, incomplete: why } when pieces of the page
+// never arrived.
+async function capture(url, width, height, { dir, signal, runChromium = run }) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'page-' + Date.now() + '-' + (++picturesTaken) + '.png');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), PROFILE_PREFIX));
+  const netLog = path.join(profile, 'net-log.json');
   try {
     await runChromium('chromium', [
       '--headless',
@@ -86,6 +156,7 @@ async function takePicture(url, width, height, { dir, signal, runChromium = run 
       '--disable-background-networking',
       '--disable-component-update',
       '--user-data-dir=' + profile,
+      '--log-net-log=' + netLog,
       '--window-size=' + width + ',' + height,
       '--virtual-time-budget=' + DRAW_MS,
       '--screenshot=' + file,
@@ -94,7 +165,8 @@ async function takePicture(url, width, height, { dir, signal, runChromium = run 
     let size = 0;
     try { size = fs.statSync(file).size; } catch (e) { /* none */ }
     if (!size) throw new Error('Chromium saved no picture');
-    return file;
+    const incomplete = await missingPiece(netLog, url);
+    return incomplete ? { file, incomplete } : { file };
   } catch (e) {
     fs.rmSync(file, { force: true }); // half a picture, from a run stopped partway
     throw e;
@@ -195,11 +267,11 @@ function noteHtml(filterName, url, why) {
 }
 
 // A picture of a website filter's page, or of the note when the site
-// refuses the box: { file } or { file, refused }. `check` and `runChromium`
+// refuses the box: { file }, { file, incomplete } or { file, refused }. `check` and `runChromium`
 // are for the tests' fakes.
 async function takePagePicture(url, width, height, { dir, signal, filterName, check = checkSite, runChromium = run }) {
   const { refused } = await check(url);
-  if (!refused) return { file: await takePicture(url, width, height, { dir, signal, runChromium }) };
+  if (!refused) return capture(url, width, height, { dir, signal, runChromium });
   fs.mkdirSync(dir, { recursive: true });
   const notePage = path.join(dir, 'note-' + Date.now() + '-' + (++picturesTaken) + '.html');
   fs.writeFileSync(notePage, noteHtml(filterName || '', url, refused));
@@ -210,4 +282,33 @@ async function takePagePicture(url, width, height, { dir, signal, filterName, ch
   }
 }
 
-module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers };
+// ---------- Last good pictures, kept across restarts ----------
+
+const SAVED_MOST = 20; // pictures kept, the newest ones
+
+function savedPath(savedDir, url, shape) {
+  return path.join(savedDir, crypto.createHash('sha256').update(url).digest('hex').slice(0, 16) + '-' + shape + '.png');
+}
+
+// Keeps a copy of a site's picture on the card, in place of its last one.
+function savePicture(savedDir, url, shape, file) {
+  fs.mkdirSync(savedDir, { recursive: true });
+  const to = savedPath(savedDir, url, shape);
+  fs.copyFileSync(file, to + '.tmp');
+  fs.renameSync(to + '.tmp', to);
+  const kept = fs.readdirSync(savedDir).filter((n) => n.endsWith('.png'))
+    .map((n) => ({ n, at: fs.statSync(path.join(savedDir, n)).mtimeMs })).sort((a, b) => b.at - a.at);
+  for (const { n } of kept.slice(SAVED_MOST)) fs.rmSync(path.join(savedDir, n), { force: true });
+}
+
+// A new copy in `dir` of the picture kept for a site, or null.
+function savedPicture(savedDir, url, shape, dir) {
+  const from = savedPath(savedDir, url, shape);
+  if (!fs.existsSync(from)) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'saved-' + Date.now() + '-' + (++picturesTaken) + '.png');
+  fs.copyFileSync(from, file);
+  return file;
+}
+
+module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, missingPiece, savePicture, savedPicture };

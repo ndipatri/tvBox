@@ -90,7 +90,8 @@ If the box shows the wrong thing, check its filters (their days, times and order
   - if mpv exits, exits with code 1, and systemd (`Restart=always`) starts both again.
 
   Both services append to `~/video-scheduler/scheduler.log`.
-- **Black until the clock is set:** until `/run/systemd/timesync/synchronized` exists (systemd-timesyncd creates it once the time comes from the network), the status is `black (waiting for the clock to be set)`.
+- **Black until the clock is set:** until `/run/systemd/timesync/synchronized` exists (systemd-timesyncd creates it once the time comes from the network), the status is `black (waiting for the clock to be set)`, for at most 2 minutes after the box starts (`followClock` in `player.js`); then it goes by its own clock and logs `WARNING: No time from the network: …`. The Pi starts from the time it last saved, so it is behind by as long as the power was out. An override until cleared plays without waiting (`logic.whatToShowWithoutClock`).
+- **Websites in a bad network:** Chromium writes a network log with each picture; `missingPiece` (`webshot.js`) finds pieces of the page, from its own host, that never arrived (`{ file, incomplete }`). A half-loaded page, or a refusal, doesn't replace a good picture for an hour and is tried again each minute (`usePicture`: `WARNING: Only part of <url> loaded …; keeping its last picture.`). Good pictures are copied to `~/video-scheduler/.web-pictures` at most once an hour each (20 at most), for a start with no network.
 - **Sync** is `scheduler/sync_videos.sh`: `git pull` under `timeout` (60 s; on failure it uses the repo as it is, and it leaves nothing running), then mirrors each folder under `playlists/`. It copies new or changed videos in under a hidden name and renames them into place, and moves videos (or whole subfolders) no longer in the repo to `~/video-scheduler/.removed/`. It never deletes. Top-level folders not in the repo are left alone. `photos` is skipped in both of its loops, even if the repo has `playlists/photos` (then it logs `Skipping playlists/photos: that name is kept for uploads from the website.` once per sync). Once a season folder exists in the repo, it is the master copy for that season. One sync runs at a time: it holds `flock` on `~/video-scheduler/.sync.lock`, and a sync that starts meanwhile (the timer and the website's Check for new videos now overlapping) logs `Skipped: another sync is already running.` and exits 0.
 - **Playback:**
   - videos `.mp4`, `.m4v`, `.mov`; photos (`.jpg`, `.jpeg`, `.png`, `config.photoExtensions`) only as uploads;
@@ -222,7 +223,7 @@ The player serves it (`scheduler/website.js`) as two pages: the **easy page** `E
 |---|---|
 | The wrong filter plays | Check the filters' days, times and order on the website; the higher one wins on overlap |
 | No `Filters:` line in the log after an update | Setup not rerun: `git pull && sudo bash scheduler/setup.sh` |
-| `black (waiting for the clock to be set)` | No network time yet: Wi‑Fi down, or timesyncd off (`timedatectl`) |
+| `black (waiting for the clock to be set)` | Just started with no network time yet: Wi‑Fi down, or timesyncd off (`timedatectl`). It goes by its own clock after 2 minutes |
 | `black (nothing scheduled …)` | Expected outside every filter's entries; otherwise check the entries' days and times |
 | `Nothing in X yet (any of …)` | No item has those tags: the folder isn't on the box (not in the repo, a name mismatch giving another tag, or not synced: `sudo systemctl start tvbox-sync.service`), or nothing is tagged yet |
 | `ERROR: Ignoring filter N` | A hand-edited `filters.json` entry is bad; the log says what. Fix it on the website |

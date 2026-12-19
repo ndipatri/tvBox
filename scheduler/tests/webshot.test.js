@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { takePicture, run, clearLeftovers, checkSite, takePagePicture } = require('../webshot.js');
+const { takePicture, run, clearLeftovers, checkSite, takePagePicture, missingPiece, savePicture, savedPicture } = require('../webshot.js');
 const http = require('http');
 
 let passed = 0;
@@ -81,6 +81,63 @@ test("profiles left by a run cut short are cleared when the box starts", () => {
   fs.mkdirSync(path.join(tmp, 'something-else'));
   clearLeftovers(tmp);
   assert.deepEqual(fs.readdirSync(tmp), ['something-else']);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// Chromium's network log, as it writes it: the constants, then an event a line.
+const constants = { logEventPhase: { PHASE_BEGIN: 1, PHASE_END: 2 }, logEventTypes: { REQUEST_ALIVE: 2, URL_REQUEST_START_JOB: 110, URL_REQUEST_REDIRECTED: 111 },
+  netError: { ERR_ABORTED: -3, ERR_CONNECTION_RESET: -101, ERR_NAME_NOT_RESOLVED: -105, ERR_EMPTY_RESPONSE: -324, ERR_CACHE_MISS: -400 } };
+function netLog(requests) {
+  const events = [];
+  requests.forEach(({ url, to, error }, id) => {
+    events.push({ params: { url }, phase: 1, source: { id, type: 1 }, time: '1', type: 2 });
+    if (to) events.push({ params: { location: to }, phase: 0, source: { id, type: 1 }, time: '2', type: 111 });
+    events.push(Object.assign(error ? { params: { net_error: error } } : {}, { phase: 2, source: { id, type: 1 }, time: '3', type: 2 }));
+  });
+  return '{"constants":' + JSON.stringify(constants) + ',\n"events": [\n' + events.map((e) => JSON.stringify(e)).join(',\n') + '],\n"polledData": []\n}\n';
+}
+
+test('the box notices a page that only half loaded', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'webshot-test-'));
+  const page = 'https://example.com/sign/';
+  const missing = (requests) => { fs.writeFileSync(tmp + '/log', netLog(requests)); return missingPiece(tmp + '/log', page); };
+  assert.equal(await missing([{ url: page }, { url: page + 'beans.json?1', error: -324 }]), '/sign/beans.json: ERR_EMPTY_RESPONSE');
+  assert.equal(await missing([{ url: page }, { url: page + 'a.jpg' }]), null, 'all there');
+  assert.equal(await missing([{ url: page }, { url: page + 'a.json?1', error: -101 }, { url: page + 'a.json?2' }]), null, 'the page asked again');
+  assert.equal(await missing([{ url: page }, { url: 'https://ads.example.net/x.js', error: -105 }]), null, 'another host');
+  assert.equal(await missing([{ url: page }, { url: page + 'ping', error: -3 }, { url: page + 'font', error: -400 }]), null, 'not the network');
+  assert.equal(await missing([{ url: page, to: 'https://www.example.com/' }, { url: 'https://www.example.com/a.jpg', error: -101 }]),
+    '/a.jpg: ERR_CONNECTION_RESET', 'where the page moved to');
+  fs.writeFileSync(tmp + '/log', 'not a log');
+  assert.equal(await missingPiece(tmp + '/log', page), null);
+  assert.equal(await missingPiece(tmp + '/none', page), null);
+  // The picture says so too.
+  const chromium = async (cmd, args) => {
+    const arg = (name) => args.find((x) => x.startsWith(name + '=')).slice(name.length + 1);
+    fs.writeFileSync(arg('--screenshot'), 'png');
+    fs.writeFileSync(arg('--log-net-log'), netLog([{ url: page }, { url: page + 'beans.json', error: -324 }]));
+  };
+  const got = await takePagePicture(page, 1080, 1920, { dir: tmp + '/web', runChromium: chromium, check: async () => ({}) });
+  assert.ok(fs.existsSync(got.file));
+  assert.equal(got.incomplete, '/sign/beans.json: ERR_EMPTY_RESPONSE');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("a site's last good picture is kept on the card", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'webshot-test-'));
+  const [saved, dir] = [tmp + '/.web-pictures', tmp + '/web'];
+  assert.equal(savedPicture(saved, 'https://a.com/', 'portrait', dir), null);
+  fs.writeFileSync(tmp + '/1.png', 'one');
+  fs.writeFileSync(tmp + '/2.png', 'two');
+  savePicture(saved, 'https://a.com/', 'portrait', tmp + '/1.png');
+  savePicture(saved, 'https://a.com/', 'portrait', tmp + '/2.png');
+  const copy = savedPicture(saved, 'https://a.com/', 'portrait', dir);
+  assert.equal(path.dirname(copy), dir);
+  assert.equal(fs.readFileSync(copy, 'utf8'), 'two', 'the latest');
+  assert.equal(fs.readdirSync(saved).length, 1);
+  assert.equal(savedPicture(saved, 'https://a.com/', 'landscape', dir), null);
+  for (let i = 0; i < 25; i++) savePicture(saved, 'https://b.com/' + i, 'portrait', tmp + '/1.png');
+  assert.equal(fs.readdirSync(saved).length, 20, 'no more than 20 kept');
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
