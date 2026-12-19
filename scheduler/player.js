@@ -42,6 +42,22 @@ function createPlayer(options) {
 
   const playlists = {};
   const overrideState = { warnedText: null };
+
+  // Whether the box goes by its clock: once the network has set it, or, with
+  // no network, 2 minutes after the box starts. The Pi starts from the time it
+  // last saved, so it is then behind by as long as the power was out.
+  const CLOCK_WAIT_MS = 2 * 60 * 1000;
+  const clock = { known: false, own: false, since: options.steady ? options.steady() : null };
+  function followClock() {
+    if (clockIsSet()) {
+      if (clock.own) log('The clock is set from the network.');
+      Object.assign(clock, { known: true, own: false });
+      return;
+    }
+    if (clock.known) return; // once known, it doesn't go back to black waiting
+    clock.known = clock.own = clock.since !== null && options.steady() - clock.since >= CLOCK_WAIT_MS;
+    if (clock.own) log("WARNING: No time from the network: going by the box's own clock, which may be behind.");
+  }
   let activeName; // undefined until the first tick, then a key or null
   let active = null;
   let status = null;
@@ -266,7 +282,7 @@ function createPlayer(options) {
 
   function askTvOffForBlack() {
     if (!following) { tvLook = null; tvKeep = null; }
-    if (following || tvAsk.offAsked || !clockIsSet()) return;
+    if (following || tvAsk.offAsked || !clock.known) return;
     tvAsk.offAsked = true;
     tvWant('off', 'turned it off for black');
   }
@@ -600,7 +616,12 @@ function createPlayer(options) {
   // with no picture yet is tried again a minute after the failed try ended. A
   // replaced picture is deleted once mpv is past it.
   const PICTURE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
-  const MISSING_RETRY_MS = 60 * 1000; // a site with no picture yet, after a failed try
+  const MISSING_RETRY_MS = 60 * 1000; // a site with no picture yet, or a bad one, after that try
+  // A half-loaded page, or a site's refusal, doesn't replace a good picture
+  // until it has gone on this long (a site may really be like that now).
+  const BAD_HOLD_MS = 60 * 60 * 1000;
+  const SAVE_EVERY_MS = 60 * 60 * 1000; // a picture is kept on the card this often, to spare it
+  const savedAt = {}; // website url + shape -> when its picture was last kept there
   let chromiumBusy = false; // Chromium is running
 
   function hostOf(url) {
@@ -658,17 +679,44 @@ function createPlayer(options) {
   // warned about once until a load works again. Answers whether it is the
   // site's first picture.
   function usePicture(playlist, st, site, shape) {
-    const { file, error, refused, shape: takenFor } = st.done;
+    const { file, error, refused, incomplete, shape: takenFor } = st.done;
     st.done = null;
     if (takenFor !== shape) {
       if (file) removeFile(file); // for a shape gone meanwhile: neither used nor warned about
       return false;
     }
     const url = site.url;
+    let last = playlist.sitePictures[url];
+    let first = false;
+    if ((error || refused || incomplete) && !last) {
+      // Nothing to show yet: the last good picture from before, if one was kept.
+      const kept = keptPicture(url, shape);
+      if (kept) {
+        last = playlist.sitePictures[url] = { file: kept, shape, note: false, good: true, saved: true };
+        playlist.siteOfFile[kept] = { url, note: false };
+        first = true;
+      }
+    }
     if (error) {
       if (!st.failing) log("WARNING: Couldn't load " + url + ' for ' + site.filter + ': ' + error);
       st.failing = true;
-      return false;
+      st.badSince = null;
+      return first;
+    }
+    if (refused || incomplete) {
+      const at = now().getTime();
+      if (st.badSince === null) st.badSince = at;
+      if (last && last.good && last.shape === shape && at - st.badSince < BAD_HOLD_MS) {
+        removeFile(file);
+        if (!st.failing) {
+          log('WARNING: ' + (refused ? hostOf(url) + " won't let the box show it (" + refused + ')'
+            : 'Only part of ' + url + ' loaded for ' + site.filter + ' (' + incomplete + ')') + '; keeping its last picture.');
+        }
+        st.failing = true;
+        return first;
+      }
+    } else {
+      st.badSince = null;
     }
     if (refused) {
       // A note in place of the site, which won't let the box in.
@@ -676,16 +724,33 @@ function createPlayer(options) {
         log('WARNING: ' + hostOf(url) + " won't let the box show it (" + refused + '); showing a note on the TV instead.');
       }
       st.refusedUrl = url;
+    } else if (incomplete) {
+      if (!st.failing) log('WARNING: Only part of ' + url + ' loaded for ' + site.filter + ' (' + incomplete + '); showing it until it loads whole.');
     } else {
       if (st.failing || st.refusedUrl === url) log('Loaded ' + url + ' for ' + site.filter + ' again.');
       st.refusedUrl = null;
     }
-    st.failing = false;
-    const old = playlist.sitePictures[url];
-    if (old) retire(playlist, old.file);
-    playlist.sitePictures[url] = { file, shape, note: Boolean(refused) };
+    st.failing = Boolean(incomplete);
+    const good = !refused && !incomplete;
+    if (last) retire(playlist, last.file);
+    playlist.sitePictures[url] = { file, shape, note: Boolean(refused), good };
     playlist.siteOfFile[file] = { url, note: Boolean(refused) };
-    return !old;
+    if (good) keepPicture(url, shape, file);
+    return !last;
+  }
+
+  // A site's good picture is kept on the card, so that a box started with no
+  // network, or a filter starting in an outage, still has one to show.
+  function keepPicture(url, shape, file) {
+    const key = url + ' ' + shape;
+    const at = now().getTime();
+    if (!options.savePicture || (savedAt[key] !== undefined && Math.abs(at - savedAt[key]) < SAVE_EVERY_MS)) return;
+    savedAt[key] = at;
+    try { options.savePicture(url, shape, file); } catch (e) { log("WARNING: Couldn't keep the picture of " + url + ': ' + e.message); }
+  }
+
+  function keptPicture(url, shape) {
+    try { return options.savedPicture ? options.savedPicture(url, shape) : null; } catch (e) { return null; }
   }
 
   // Starts Chromium on a site at the TV's shape; what it gives is kept in
@@ -714,7 +779,8 @@ function createPlayer(options) {
   // pictures that arrived are used, and Chromium is started on the site
   // most in need: one with no picture at the TV's shape first, then the one due
   // longest. A site is due on its refresh, or, with no picture yet, a minute
-  // after its last try ended. Answers whether a site got its first picture.
+  // after its last try ended (so is one that half loaded, or that shows a
+  // picture kept from before). Answers whether a site got its first picture.
   function keepSitePictures(playlist) {
     const states = siteState(playlist);
     const sites = options.webshot ? logic.sitesOf(playlist) : [];
@@ -724,7 +790,7 @@ function createPlayer(options) {
     const at = now().getTime();
     let first = false;
     for (const site of sites) {
-      const st = states[site.url] || (states[site.url] = { tried: null, done: null, stop: null, failing: false, refusedUrl: null, dropped: false });
+      const st = states[site.url] || (states[site.url] = { tried: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
       if (st.done && usePicture(playlist, st, site, shape)) first = true;
     }
     if (chromiumBusy) return first;
@@ -738,9 +804,12 @@ function createPlayer(options) {
     // Of the sites due, the one that has waited longest, so none is starved
     // when Chromium can't keep up.
     const dueAt = (site) => {
-      const t = states[site.url].tried;
+      const st = states[site.url];
+      const t = st.tried;
+      const pic = playlist.sitePictures[site.url];
       // Every try has ended here (Chromium isn't busy); t.at is only a fallback.
-      if (!playlist.sitePictures[site.url]) return (t.ended || t.at) + MISSING_RETRY_MS;
+      // A page that only half loaded is tried again as soon as one with no picture.
+      if (!pic || pic.saved || (st.badSince !== null && !pic.note)) return (t.ended || t.at) + MISSING_RETRY_MS;
       return t.at + site.refreshMinutes * 60 * 1000;
     };
     const due = unshaped || waiting.filter((site) => at >= dueAt(site)).sort((x, y) => dueAt(x) - dueAt(y))[0];
@@ -798,9 +867,10 @@ function createPlayer(options) {
     const orientation = logic.readScreen();
     if (orientation !== facing || logic.rotationFor(orientation) !== turned) await turnFor(orientation);
 
-    const choice = clockIsSet()
+    followClock();
+    const choice = clock.known
       ? logic.whatToShow(logic.readFilters(), now(), overrideState)
-      : { filter: null, status: CLOCK_NOT_SET };
+      : logic.whatToShowWithoutClock(logic.readFilters(), now(), overrideState) || { filter: null, status: CLOCK_NOT_SET };
 
     if (choice.status !== status) {
       status = choice.status;
@@ -988,7 +1058,7 @@ async function main() {
   const { readMediaSize } = require('./media_size.js');
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
-  const { takePagePicture, clearLeftovers } = require('./webshot.js');
+  const { takePagePicture, clearLeftovers, savePicture, savedPicture } = require('./webshot.js');
   const { wakeTv, sleepTv, tvPower, showBox } = require('./cec.js');
   const { cutSignal } = require('./screen_signal.js');
   const { createPowerReader, openPort } = require('./power_sensor.js');
@@ -1036,7 +1106,10 @@ async function main() {
     steady,
     // A picture of the page, or a note when the site won't let the box in.
     webshot: (url, width, height, signal, filterName) =>
-      takePagePicture(url, width, height, { dir: path.dirname(box.mpvSocket) + '/web', signal, filterName }),
+      takePagePicture(url, width, height, { dir: webDir, signal, filterName }),
+    // Its last good pictures, kept on the card for a start with no network.
+    savePicture: (url, shape, file) => savePicture(videoRoot + '/.web-pictures', url, shape, file),
+    savedPicture: (url, shape) => savedPicture(videoRoot + '/.web-pictures', url, shape, webDir),
   }));
   io.log('Started. Videos: ' + videoRoot);
   powerReader.start();

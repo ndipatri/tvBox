@@ -46,6 +46,8 @@ function box(dirs = {}, extra = {}) {
     readPowerSensor: extra.readPowerSensor,
     steady: extra.steady,
     webshot: extra.webshot,
+    savePicture: extra.savePicture,
+    savedPicture: extra.savedPicture,
     videoRoot: ROOT,
     mpv,
     now: () => b.now,
@@ -464,20 +466,18 @@ test("a TV that didn't answer is asked again", async () => {
 });
 
 test('a TV is no longer looked at once the box is black', async () => {
-  for (const clockSet of [true, false]) {
-    const b = lookBox({ power: () => 'standby' });
-    await b.start();
-    await b.pass(20);
-    if (clockSet) b.black(); else b.clockSet = false; // which is black too, but turns nothing off
-    await b.pass(600);
-    assert.deepEqual(b.did, clockSet ? ['on@0', 'off@21'] : ['on@0']);
-    assert.deepEqual(b.looked, []);
-    // The next show starts the looking afresh.
-    b.unblack(); b.clockSet = true; b.now = at(10, 20, 18);
-    await b.pass(61);
-    assert.deepEqual(b.did.slice(-2), ['on@621', 'on@681']);
-    assert.deepEqual(b.looked, [651, 681]);
-  }
+  const b = lookBox({ power: () => 'standby' });
+  await b.start();
+  await b.pass(20);
+  b.black();
+  await b.pass(600);
+  assert.deepEqual(b.did, ['on@0', 'off@21']);
+  assert.deepEqual(b.looked, []);
+  // The next show starts the looking afresh.
+  b.unblack(); b.now = at(10, 20, 18);
+  await b.pass(61);
+  assert.deepEqual(b.did.slice(-2), ['on@621', 'on@681']);
+  assert.deepEqual(b.looked, [651, 681]);
 });
 
 test('an answer that comes after the box went black is ignored', async () => {
@@ -1108,6 +1108,57 @@ test('the box starts playing once the clock is set', async () => {
   await b.tick();
   assert.equal(b.mpv.playing(), ROOT + '/halloween/fuzzy.mp4');
   assert.equal(b.files[ROOT + '/status'], 'Halloween kid (scheduled until 7:30 PM)\n');
+});
+
+// A box with no network, its steady clock at `b.seconds`.
+function offlineBox(dirs) {
+  let b;
+  const state = { seconds: 1000 };
+  b = box(dirs, { steady: () => state.seconds * 1000 });
+  b.clockSet = false;
+  b.after = async (s) => { state.seconds += s; b.now = new Date(+b.now + s * 1000); await b.tick(); };
+  return b;
+}
+
+test("a box with no network goes by its own clock after 2 minutes", async () => {
+  const b = offlineBox({ halloween: ['fuzzy.mp4'] });
+  await b.tick();
+  await b.after(119);
+  assert.equal(b.mpv.playing(), null, 'still waiting');
+  assert.equal(b.files[ROOT + '/status'], 'black (waiting for the clock to be set)\n');
+  await b.after(1);
+  assert.equal(b.mpv.playing(), ROOT + '/halloween/fuzzy.mp4');
+  assert.equal(b.files[ROOT + '/status'], 'Halloween kid (scheduled until 7:30 PM)\n');
+  await b.after(60);
+  const warning = "WARNING: No time from the network: going by the box's own clock, which may be behind.";
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+  // The network comes back and puts the clock right.
+  b.now = at(10, 20, 23, 30);
+  b.clockSet = true;
+  await b.tick();
+  await b.tick();
+  assert.equal(b.mpv.playing(), null, 'the schedule is followed at the right time');
+  assert.equal(b.logs.filter((l) => l === 'The clock is set from the network.').length, 1, b.logs.join('\n'));
+  // Once known, the time stays known.
+  b.now = at(10, 20, 18);
+  b.clockSet = false;
+  await b.tick();
+  assert.equal(b.mpv.playing(), ROOT + '/halloween/fuzzy.mp4');
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, 'and nothing more is said about it');
+});
+
+test('a pick until cleared plays without waiting for the clock', async () => {
+  const b = offlineBox({ halloween: ['fuzzy.mp4'], christmas: ['santa.mp4'] });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['christmas'], filters: [], setAt: +b.now, expires: null, untilCleared: true });
+  await b.tick();
+  assert.equal(b.mpv.playing(), ROOT + '/christmas/santa.mp4');
+  assert.ok(b.files[ROOT + '/status'].includes('(override until cleared)'), b.files[ROOT + '/status']);
+  // One with an end waits: whether it is over depends on the time.
+  const c = offlineBox({ christmas: ['santa.mp4'] });
+  c.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['christmas'], filters: [], setAt: +c.now, expires: +c.now + 3600000, untilCleared: false });
+  await c.tick();
+  assert.equal(c.mpv.playing(), null);
+  assert.equal(c.files[ROOT + '/status'], 'black (waiting for the clock to be set)\n');
 });
 
 // ---- Reports what it shows ----
@@ -2210,6 +2261,118 @@ test('a site that lets the box in again is shown', async () => {
   assert.ok(!('/run/tvbox/web/note-1.png' in b.files));
 });
 
+
+// ---- Good pictures through a bad network ----
+
+// webBox, where `b.result` ({ incomplete } or { refused }) says how each load
+// goes, and pictures kept on the card are in `b.card`.
+function patchyBox(refreshMinutes = 5, card = {}) {
+  let n = 0;
+  const b = box({}, {
+    webshot: async (url, width, height) => {
+      b.shots.push([url, width, height]);
+      if (b.result.error) throw new Error(b.result.error);
+      const file = '/run/tvbox/web/page-' + (++n) + '.png';
+      b.files[file] = 'png';
+      return Object.assign({ file }, b.result);
+    },
+    savePicture: (url, shape, file) => { b.saves++; card[url + ' ' + shape] = file; },
+    savedPicture: (url, shape) => {
+      if (!card[url + ' ' + shape]) return null;
+      const file = '/run/tvbox/web/saved-' + (++n) + '.png';
+      b.files[file] = 'png';
+      return file;
+    },
+  });
+  Object.assign(b, { shots: [], saves: 0, card, result: {} });
+  b.files[ROOT + '/filters.json'] = webBox(refreshMinutes).files[ROOT + '/filters.json'];
+  b.after = async (minutes) => { b.now = new Date(+b.now + minutes * 60000); await b.tick(); await b.tick(); };
+  return b;
+}
+const PART = '/beans.json: ERR_EMPTY_RESPONSE';
+
+test("a half-loaded page doesn't replace a good picture", async () => {
+  const b = patchyBox(5);
+  await b.after(0);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  b.result = { incomplete: PART };
+  await b.after(5);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png', 'the good picture stays');
+  assert.ok(!('/run/tvbox/web/page-2.png' in b.files), 'the half-loaded one is deleted');
+  await b.after(1);
+  assert.equal(b.shots.length, 3, 'tried again a minute later, not 5');
+  const warning = 'WARNING: Only part of https://example.com/weather loaded for Weather (' + PART + '); keeping its last picture.';
+  assert.equal(b.logs.filter((l) => l === warning).length, 1, b.logs.join('\n'));
+  b.result = {};
+  await b.after(1);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-4.png');
+  assert.ok(b.logs.includes('Loaded https://example.com/weather for Weather again.'), b.logs.join('\n'));
+  await b.after(4);
+  assert.equal(b.shots.length, 4, 'back to its refresh');
+});
+
+test('a page that only ever half loads is shown after an hour', async () => {
+  const b = patchyBox(60);
+  await b.after(0);
+  b.result = { incomplete: PART };
+  await b.after(60);
+  for (let i = 0; i < 59; i++) await b.after(1);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  await b.after(1);
+  assert.notEqual(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  assert.ok(b.mpv.playing().startsWith('/run/tvbox/web/page-'));
+  assert.equal(b.saves, 1, 'a half-loaded picture is never kept on the card');
+});
+
+test('a half-loaded page is shown when there is nothing better', async () => {
+  const b = patchyBox(5);
+  b.result = { incomplete: PART };
+  await b.after(0);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  const warning = 'WARNING: Only part of https://example.com/weather loaded for Weather (' + PART + '); showing it until it loads whole.';
+  assert.ok(b.logs.includes(warning), b.logs.join('\n'));
+  b.result = {};
+  await b.after(1);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-2.png', 'replaced within a minute');
+});
+
+test("a site's refusal doesn't replace a good picture for an hour", async () => {
+  const b = patchyBox(5);
+  await b.after(0);
+  b.result = { refused: 'it answered 503 Service Unavailable' };
+  await b.after(5);
+  assert.equal(b.mpv.playing(), '/run/tvbox/web/page-1.png');
+  assert.ok(b.logs.includes("WARNING: example.com won't let the box show it (it answered 503 Service Unavailable); keeping its last picture."), b.logs.join('\n'));
+  for (let i = 0; i < 60; i++) await b.after(1);
+  assert.notEqual(b.mpv.playing(), '/run/tvbox/web/page-1.png', 'then the note');
+  assert.ok(b.logs.some((l) => l.endsWith('showing a note on the TV instead.')), b.logs.join('\n'));
+});
+
+test('a box started with no network shows the last picture it kept', async () => {
+  const before = patchyBox(5);
+  await before.after(0);
+  for (const bad of [{ error: 'Chromium saved no picture' }, { incomplete: PART }]) {
+    const b = patchyBox(60, before.card); // the same card, after a restart
+    b.result = bad;
+    await b.after(0);
+    assert.equal(b.mpv.playing(), '/run/tvbox/web/saved-' + (bad.error ? 1 : 2) + '.png', JSON.stringify(bad));
+    b.result = {};
+    await b.after(1);
+    assert.ok(b.mpv.playing().startsWith('/run/tvbox/web/page-'), 'the real page a minute after the network is back');
+  }
+  const online = patchyBox(60, before.card);
+  await online.after(0);
+  assert.equal(online.mpv.playing(), '/run/tvbox/web/page-1.png', 'not used when the page loads');
+});
+
+test('a good picture is kept on the card at most once an hour', async () => {
+  const b = patchyBox(5);
+  await b.after(0);
+  for (let i = 0; i < 11; i++) await b.after(5);
+  assert.equal(b.saves, 1);
+  await b.after(5);
+  assert.equal(b.saves, 2);
+});
 
 // ---- Websites taking turns with items ----
 

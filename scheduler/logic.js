@@ -637,6 +637,15 @@ function createScheduler(io) {
     return { filter: name, status: name + ' (scheduled ' + (change ? 'until ' + formatTime(change, now) : 'all day') + ')' };
   }
 
+  // The same while the box doesn't know the time: only what was picked until
+  // cleared, which needs no clock. Null for anything else.
+  function whatToShowWithoutClock(filters, now, overrideState) {
+    const text = readText(OVERRIDE_PATH);
+    const parsed = text === null ? { ok: false } : parseOverride(text);
+    if (!parsed.ok || !parsed.value.untilCleared) return null;
+    return currentOverride(filters, now, overrideState) ? whatToShow(filters, now, overrideState) : null;
+  }
+
   // Reads the override file. Ends an override whose time is up, whose
   // filter is gone, or from before filters, by deleting the file. Returns
   // { filter, until } while one is in force, else null.
@@ -925,9 +934,9 @@ function createScheduler(io) {
       nowPlaying: null, // the playing item, as { name, path }
       filesById: {}, // mpv playlist entry id -> path, to name failed items
       held: null, // mpv playlist entry id of a lone photo held on screen
-      sitePictures: {}, // website url -> { file, shape, note }: the picture its turns show (kept by the player)
+      sitePictures: {}, // website url -> { file, shape, note, good, saved }: the picture its turns show (kept by the player)
       siteOfFile: {}, // a website picture's path -> { url, note }, also for replaced pictures still queued
-      sites: {}, // website url -> { tried, done, stop, failing, refusedUrl, dropped }, the player's
+      sites: {}, // website url -> { tried, done, stop, failing, refusedUrl, badSince, dropped }, the player's
       oldPictures: [], // replaced website pictures, deleted by the player once mpv is past them
       warnings: {},
     };
@@ -1242,7 +1251,7 @@ function createScheduler(io) {
     readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
-    scheduledFilter, nextScheduleChange, whatToShow, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
+    scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };
 }
