@@ -11,7 +11,13 @@ tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box
   <tr>
     <td align="center"><em>A Halloween window,<br>from the street</em></td>
     <td align="center"><em>What's playing<br>on its TV</em></td>
-    <td align="center"><em>The Mochi Cafe sign,<br>beside an espresso machine</em></td>
+    <td align="center"><em>What's playing<br>at Mochi Cafe</em></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="3"><img src="docs/images/cafe-scene.jpg" width="780" alt="A small portrait TV on a stand beside a coffee grinder and an espresso machine, showing the Mochi Cafe sign with today's two coffees"></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="3"><em>Mochi Cafe: the sign beside the grinder and the espresso machine</em></td>
   </tr>
 </table>
 
