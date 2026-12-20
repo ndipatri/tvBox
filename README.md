@@ -45,7 +45,7 @@ The same box works in three quite different ways, and can switch between them wh
 
 **As a sign.** The TV stands in a cafe, a shop, a kitchen or an office, and shows a web page: a menu, today's specials, opening hours, a calendar, the news. You change the page and the TV follows, so there's nothing to update on the box. To set one up:
 
-1. Put your sign on the web as a page that fits the TV's shape. Any web address works. Mochi Cafe's is a free GitHub Pages site, and [its repo](https://github.com/ndipatri/nicks-cafe) is there to copy from: the coffees are a few lines in one file, easily changed from a phone.
+1. Put your sign on the web as a page that fits the TV's shape. Any web address works. Mochi Cafe's is a free GitHub Pages site, and its repo, [Espresso Station](https://github.com/ndipatri/espresso-station), is there to copy from: the coffees are a few lines in one file, easily changed from a phone. It comes with a guide an AI assistant can follow to help you set up the whole thing, this box included.
 2. On the box's advanced page, under **Filters**, make a new filter, tap **Add a website** and type the page's address and how often to load it again (Mochi Cafe uses every 5 minutes).
 3. Pick the filter under **Play** and leave it **Until switched back**, or give it days and times, like opening hours.
 
