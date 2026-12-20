@@ -35,6 +35,7 @@ tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box
 6. [Set it up](#set-it-up)
 7. [Using it](#using-it)
 8. [If something's wrong](#if-somethings-wrong)
+9. [License](#license)
 
 ## Three ways to use it
 
@@ -67,7 +68,7 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 - **Shows your own photos and videos.** Add them from your phone's camera roll. Star them into **Favorites**, give them your own tags, and play them whenever you like or put them on a schedule.
 - **Lets visitors add theirs.** A small QR code in the corner of the TV opens a simple page on their phone: they type their name, pick photos or videos, and tap **Put them on the TV**. Their pictures play straight away, under their own name. Each thumbnail shows whether it's portrait or landscape, with a warning if none fit the way the TV faces.
 - **Works portrait or landscape.** Turn the TV on its mount and tap **Portrait** or **Landscape** (or fit a tiny tilt switch so the box notices by itself). The picture turns to match, and the box plays only what fits that shape.
-- **Shows the time and weather, if you like.** On the box's advanced page, under TV, tick **Show the time and weather on the TV**, type your town (e.g. *Bryn Mawr, PA*, or a ZIP code) and tap **Set**. The time and today's weather show in the bottom corner of the TV over whatever plays, and go away when the screen is dark. Your town stays on the box.
+- **Shows the time and weather, if you like.** On the box's advanced page, under TV, tick **Show the time and weather on the TV**, type your town (e.g. *Portland, OR*, or a ZIP code) and tap **Set**. The time and today's weather show in the bottom corner of the TV over whatever plays, and go away when the screen is dark. Your town stays on the box.
 - **Keeps itself up to date.** New videos and shared filters come from this repo; every box picks them up within the hour.
 - **Is easy to set up, many times over.** One command on a Mac writes ready-to-go SD cards, one per box; each box sets itself up the first time it's plugged in.
 - **No passwords on the home Wi‑Fi.** The page and everything on it is open to anyone on your Wi‑Fi, and only to them.
@@ -433,3 +434,11 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | A filter won't start: `Nothing in … yet` | Nothing has its tags yet: add the tag to something under **Photos and videos**, or edit the filter |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.
+
+## License
+
+tvBox is open source. You're welcome to use it, change it and share it, as long as you keep the credit:
+
+- **Code and documentation:** [Apache License 2.0](LICENSE). If you pass it on, or something built from it, keep the [NOTICE](NOTICE) file with it.
+- **The videos** in `playlists/`: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). If you use or share them, credit "ndipatri/tvBox" with a link to this repo.
+- **The photographs** in `docs/images/` aren't included. Please use your own.

@@ -178,7 +178,7 @@ async function geocode(name, fetchFn = fetch) {
   return (d && d.results) || [];
 }
 
-// How a place is named on the page and in the log: Bryn Mawr, Pennsylvania.
+// How a place is named on the page and in the log: Portland, Oregon.
 function placeLabel(place) {
   return place ? place.name + (place.region ? ', ' + place.region : place.country ? ', ' + place.country : '') : null;
 }

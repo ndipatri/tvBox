@@ -2547,15 +2547,15 @@ test('a website that fails sits out while the photos keep turning', async () => 
 
 // ---- The time and weather strip ----
 
-const BRYN_MAWR = { name: 'Bryn Mawr', region: 'Pennsylvania', country: 'United States', latitude: 40.02, longitude: -75.32 };
-const ARDMORE = { name: 'Ardmore', region: 'Pennsylvania', country: 'United States', latitude: 40.01, longitude: -75.29 };
+const PORTLAND = { name: 'Portland', region: 'Oregon', country: 'United States', latitude: 45.52, longitude: -122.68 };
+const SALEM = { name: 'Salem', region: 'Oregon', country: 'United States', latitude: 44.94, longitude: -123.04 };
 const COLD = { temp: 38.4, code: 2, high: 44.6, low: 31.2 };
 const settle = () => new Promise((resolve) => setImmediate(resolve)); // lets a fetch's answer land
 
 // A box playing two uploads, 10 seconds each, until cleared, with the strip
-// on for Bryn Mawr. b.weather is what the next fetch answers (an Error to
+// on for Portland. b.weather is what the next fetch answers (an Error to
 // fail, or a function returning a promise); b.fetched lists [time, place].
-function stripBox(start = at(12, 8, 19, 42), overlaySetting = { show: true, place: BRYN_MAWR }) {
+function stripBox(start = at(12, 8, 19, 42), overlaySetting = { show: true, place: PORTLAND }) {
   const b = box({ photos: ['00001-a.jpg', '00002-b.jpg'] }, {
     fetchWeather: async (place) => {
       b.fetched.push([b.now.toTimeString().slice(0, 5), place.name]);
@@ -2619,7 +2619,7 @@ test('the weather is fetched every 15 minutes', async () => {
   await b.tick();
   await settle();
   for (let m = 1; m < 15; m++) await b.step(60);
-  assert.deepEqual(b.fetched, [['19:00', 'Bryn Mawr']]);
+  assert.deepEqual(b.fetched, [['19:00', 'Portland']]);
   b.weather = { temp: 36, code: 61, high: 44, low: 30 };
   await b.step(60); // 7:15
   assert.deepEqual(b.fetched.map((f) => f[0]), ['19:00', '19:15']);
@@ -2663,17 +2663,17 @@ test('the weather coming back is logged once', async () => {
 
 test('a weather answer for an old place is thrown away', async () => {
   const b = stripBox(at(12, 8, 19, 0));
-  let answerBrynMawr;
-  b.weather = (place) => (place.name === 'Bryn Mawr'
-    ? new Promise((resolve) => { answerBrynMawr = () => resolve({ temp: 99, code: 0, high: 99, low: 99 }); })
+  let answerPortland;
+  b.weather = (place) => (place.name === 'Portland'
+    ? new Promise((resolve) => { answerPortland = () => resolve({ temp: 99, code: 0, high: 99, low: 99 }); })
     : Promise.resolve({ temp: 40, code: 3, high: 46, low: 33 }));
-  await b.tick(); // Bryn Mawr's fetch starts and waits
-  b.files[ROOT + '/overlay.json'] = JSON.stringify({ show: true, place: ARDMORE });
+  await b.tick(); // Portland's fetch starts and waits
+  b.files[ROOT + '/overlay.json'] = JSON.stringify({ show: true, place: SALEM });
   await b.step();
-  answerBrynMawr();
+  answerPortland();
   await settle();
   await b.step();
-  assert.deepEqual(b.fetched.map((f) => f[1]), ['Bryn Mawr', 'Ardmore']);
+  assert.deepEqual(b.fetched.map((f) => f[1]), ['Portland', 'Salem']);
   assert.deepEqual(b.says(), ['7:00 PM', '☁ 40° Cloudy · H 46° L 33°']);
 });
 
@@ -2706,7 +2706,7 @@ test('switching the overlay off takes the strip away at once', async () => {
   const b = stripBox();
   await b.tick();
   assert.ok(b.strip());
-  b.files[ROOT + '/overlay.json'] = JSON.stringify({ show: false, place: BRYN_MAWR });
+  b.files[ROOT + '/overlay.json'] = JSON.stringify({ show: false, place: PORTLAND });
   await b.step();
   assert.equal(b.strip(), null, 'gone within a tick');
   const draws = b.draws;

@@ -15,7 +15,7 @@ The TV by the espresso machine should show the time and today's weather. Putting
 - It is drawn by the player on top of everything mpv shows (videos, photos, website pictures), stays up from item to item, and turns with the TV, like the address code. It leaves the bottom-right corner to the address code.
 - The time is redrawn at every new minute. The weather is fetched from Open-Meteo (free, no key) every 15 minutes. If the weather can't be fetched, the last weather stays up for up to 3 hours, then the strip shows only the time.
 - It is **hidden whenever the screen is black** (black chosen, nothing scheduled, or nothing that fits the TV), so the window stays dark at night.
-- It is **per box** and **off as shipped**. On the box's website, the TV section gets a Time and weather switch and a Place box (a town, e.g. "Bryn Mawr, PA"). The box looks the place up, says what it found, and saves it only on the box (`~/video-scheduler/overlay.json`), never in the repo or on GitHub.
+- It is **per box** and **off as shipped**. On the box's website, the TV section gets a Time and weather switch and a Place box (a town, e.g. "Portland, OR"). The box looks the place up, says what it found, and saves it only on the box (`~/video-scheduler/overlay.json`), never in the repo or on GitHub.
 - The log says when the overlay is switched on or off, which place it found, and, once per outage, when the weather can't be fetched.
 - The picture of the TV on the website (`/api/tv`) includes the strip, as it includes the address code.
 

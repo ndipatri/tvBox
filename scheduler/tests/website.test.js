@@ -604,8 +604,8 @@ test('the address code is kept up on a dark screen when switched so', async () =
 
 // ---- The time and weather overlay ----
 
-const BRYN_MAWR_PA = { name: 'Bryn Mawr', admin1: 'Pennsylvania', country: 'United States', country_code: 'US', latitude: 40.02, longitude: -75.32 };
-const BRYN_MAWR_CA = { name: 'Bryn Mawr', admin1: 'California', country: 'United States', country_code: 'US', latitude: 34.05, longitude: -117.23 };
+const PORTLAND_OR = { name: 'Portland', admin1: 'Oregon', country: 'United States', country_code: 'US', latitude: 45.52, longitude: -122.68 };
+const PORTLAND_ME = { name: 'Portland', admin1: 'Maine', country: 'United States', country_code: 'US', latitude: 43.66, longitude: -70.26 };
 const OVERLAY = ROOT + '/overlay.json';
 
 test('the overlay is off with no place until set', async () => {
@@ -617,10 +617,10 @@ test('the overlay is off with no place until set', async () => {
 test('the overlay is switched on and off with no PIN', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m) });
-  s.files[OVERLAY] = JSON.stringify({ show: false, place: { name: 'Bryn Mawr', region: 'Pennsylvania', country: 'United States', latitude: 40.02, longitude: -75.32 } });
+  s.files[OVERLAY] = JSON.stringify({ show: false, place: { name: 'Portland', region: 'Oregon', country: 'United States', latitude: 45.52, longitude: -122.68 } });
   let r = await s.call('POST', '/api/overlay', { show: true });
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Bryn Mawr, Pennsylvania' }, 'the place is kept');
+  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Portland, Oregon' }, 'the place is kept');
   assert.ok(logs.includes('Time and weather: on (from the website).'), logs.join('\n'));
   r = await s.call('POST', '/api/overlay', { show: false });
   assert.equal(r.status, 200);
@@ -635,40 +635,40 @@ test('the overlay is switched on and off with no PIN', async () => {
 test('a place is looked up and saved', async () => {
   const logs = [];
   const asked = [];
-  const s = site({}, { log: (m) => logs.push(m), geocode: async (name) => { asked.push(name); return [BRYN_MAWR_PA]; } });
+  const s = site({}, { log: (m) => logs.push(m), geocode: async (name) => { asked.push(name); return [PORTLAND_OR]; } });
   s.files[OVERLAY] = JSON.stringify({ show: true, place: null });
-  const r = await s.call('POST', '/api/overlay', { place: 'Bryn Mawr, PA' });
+  const r = await s.call('POST', '/api/overlay', { place: 'Portland, OR' });
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual(r.json, { message: 'Weather for Bryn Mawr, Pennsylvania.' });
-  assert.deepEqual(asked, ['Bryn Mawr'], 'the town is looked up, the state picks the match');
+  assert.deepEqual(r.json, { message: 'Weather for Portland, Oregon.' });
+  assert.deepEqual(asked, ['Portland'], 'the town is looked up, the state picks the match');
   assert.deepEqual(JSON.parse(s.files[OVERLAY]), {
     show: true,
-    place: { name: 'Bryn Mawr', region: 'Pennsylvania', country: 'United States', latitude: 40.02, longitude: -75.32 },
+    place: { name: 'Portland', region: 'Oregon', country: 'United States', latitude: 45.52, longitude: -122.68 },
   });
-  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Bryn Mawr, Pennsylvania' });
-  assert.ok(logs.includes('Time and weather place: Bryn Mawr, Pennsylvania (from the website).'), logs.join('\n'));
+  assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Portland, Oregon' });
+  assert.ok(logs.includes('Time and weather place: Portland, Oregon (from the website).'), logs.join('\n'));
   assert.ok(!logs.some((l) => /40\.02|75\.32/.test(l)), 'the log names the town only');
 });
 
 test('the state after the comma picks the match', async () => {
-  const s = site({}, { geocode: async () => [BRYN_MAWR_CA, BRYN_MAWR_PA] });
-  const r = await s.call('POST', '/api/overlay', { place: 'Bryn Mawr, PA' });
+  const s = site({}, { geocode: async () => [PORTLAND_ME, PORTLAND_OR] });
+  const r = await s.call('POST', '/api/overlay', { place: 'Portland, OR' });
   assert.equal(r.status, 200, r.body);
-  assert.equal(JSON.parse(s.files[OVERLAY]).place.region, 'Pennsylvania');
+  assert.equal(JSON.parse(s.files[OVERLAY]).place.region, 'Oregon');
 });
 
 test('an empty place clears it', async () => {
-  const s = site({}, { geocode: async () => [BRYN_MAWR_PA] });
+  const s = site({}, { geocode: async () => [PORTLAND_OR] });
   await s.call('POST', '/api/overlay', { show: true });
-  await s.call('POST', '/api/overlay', { place: 'Bryn Mawr, PA' });
+  await s.call('POST', '/api/overlay', { place: 'Portland, OR' });
   const r = await s.call('POST', '/api/overlay', { place: '' });
   assert.equal(r.status, 200, r.body);
   assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: null });
 });
 
 test('a place that can\'t be found is refused', async () => {
-  const s = site({}, { geocode: async (name) => (name === 'Nowheresville' ? [] : [BRYN_MAWR_PA]) });
-  await s.call('POST', '/api/overlay', { place: 'Bryn Mawr' });
+  const s = site({}, { geocode: async (name) => (name === 'Nowheresville' ? [] : [PORTLAND_OR]) });
+  await s.call('POST', '/api/overlay', { place: 'Portland' });
   const before = s.files[OVERLAY];
   let r = await s.call('POST', '/api/overlay', { place: 'Nowheresville' });
   assert.equal(r.status, 400);
@@ -676,7 +676,7 @@ test('a place that can\'t be found is refused', async () => {
   assert.equal(s.files[OVERLAY], before, 'the place it had is kept');
   // Nor when the lookup can't be reached.
   const down = site({}, { geocode: async () => { throw new Error('fetch failed'); } });
-  r = await down.call('POST', '/api/overlay', { place: 'Bryn Mawr' });
+  r = await down.call('POST', '/api/overlay', { place: 'Portland' });
   assert.equal(r.status, 400);
   assert.equal(r.json.error, "Couldn't find that place.");
   assert.equal(down.files[OVERLAY], undefined);

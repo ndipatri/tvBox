@@ -1,0 +1,18 @@
+tvBox
+Copyright 2026 ndipatri
+https://github.com/ndipatri/tvBox
+
+Code and documentation: Apache License, Version 2.0 (see LICENSE). If you pass
+on tvBox or something built from it, keep this notice with it.
+
+Videos in playlists/: Creative Commons Attribution 4.0 International
+(CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. If you use or share
+them, credit "ndipatri/tvBox" with a link to the repository above.
+
+Not covered by either license: the photographs in docs/images/. Please don't
+reuse them.
+
+Material from others
+--------------------
+openspec/schemas/tvbox/ is adapted from OpenSpec, Copyright (c) 2025
+FISSION AI INC, under the MIT License (see openspec/schemas/tvbox/LICENSE).
