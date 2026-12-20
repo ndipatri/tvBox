@@ -1,23 +1,27 @@
 # tvBox
 
-tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box plugged into the TV plays videos and photos full-screen, on a schedule you set: seasonal videos at the right times of year and day, your own photos and videos whenever you like, and pictures that visitors add from their own phones by scanning a QR code on the screen. Everything is run from a web page on your phone, with nothing to install.
-
-The first tvBox is a Halloween window: a portrait TV behind a sheer curtain in an upstairs window. A shadowy woman appears in it, wanders past and presses her hand against the glass; fuzzy googly-eyed creatures crowd the window; Mochi the dog turns into a glowing green-eyed ghost-dog; and in November, an autumn sunset fades into a moonlit night.
+tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box plugged into the TV shows videos, photos and web pages full-screen, on a schedule or whenever you pick them. One box can be a spooky window at Halloween, a "now serving" sign beside the coffee machine, or a picture frame that visitors add to by scanning a QR code on the screen. Everything is run from a web page on your phone, with nothing to install.
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/images/from-the-street.jpg" width="300" alt="At night from the street: an upstairs window glows, with the dark silhouette of a woman standing in it"></td>
-    <td align="center"><img src="docs/images/hero.jpg" width="300" alt="Close-up of the video: the woman's silhouette with her palm pressed against the glass"></td>
+    <td align="center"><img src="docs/images/from-the-street.jpg" width="250" alt="At night from the street: an upstairs window glows, with the dark silhouette of a woman standing in it"></td>
+    <td align="center"><img src="docs/images/hero.jpg" width="250" alt="Close-up of the video: the woman's silhouette with her palm pressed against the glass"></td>
+    <td align="center"><img src="docs/images/cafe-sign.jpg" width="250" alt="A portrait TV showing the Mochi Cafe sign: a man on a recumbent bike holding a small white dog, above the words Now Serving and two bags of coffee, regular and decaf, each with its grind setting"></td>
   </tr>
   <tr>
-    <td align="center"><em>The first tvBox, from the street</em></td>
-    <td align="center"><em>What's playing on its TV</em></td>
+    <td align="center"><em>A Halloween window,<br>from the street</em></td>
+    <td align="center"><em>What's playing<br>on its TV</em></td>
+    <td align="center"><em>The Mochi Cafe sign,<br>beside an espresso machine</em></td>
   </tr>
 </table>
 
+**A holiday window.** The first tvBox is a portrait TV behind a sheer curtain in an upstairs window. A shadowy woman wanders past and presses her hand against the glass; fuzzy googly-eyed creatures crowd the window; Mochi the dog turns into a glowing green-eyed ghost-dog. In November an autumn sunset fades into a moonlit night, and in December snow falls on a little village.
+
+**A cafe sign.** Another tvBox runs the sign for Mochi Cafe, a home espresso bar: which two coffees are in the grinders today, what they taste like, and what to set the grinder to. The sign is an ordinary web page. Change it from a phone, and the TV catches up a few minutes later.
+
 **Contents**
 
-1. [Two ways to use it](#two-ways-to-use-it)
+1. [Three ways to use it](#three-ways-to-use-it)
 2. [What it does](#what-it-does)
 3. [How it works](#how-it-works)
 4. [What's playing](#whats-playing)
@@ -26,11 +30,19 @@ The first tvBox is a Halloween window: a portrait TV behind a sheer curtain in a
 7. [Using it](#using-it)
 8. [If something's wrong](#if-somethings-wrong)
 
-## Two ways to use it
+## Three ways to use it
 
-The same box works in two quite different ways, and can switch between them whenever you like.
+The same box works in three quite different ways, and can switch between them whenever you like.
 
-**As a holiday window display.** The TV faces out of a window, usually standing upright behind a sheer curtain, for people passing in the street. It runs by itself on the shared schedule: Halloween videos in October (gentler ones early in the evening, scarier ones later), Thanksgiving in November, and a black screen the rest of the time. You set it up once and leave it; new videos and schedule changes arrive from this repo by themselves. This is how the first tvBox is used. See "Placing the TV in a window" for getting it to look right from outside.
+**As a holiday window display.** The TV faces out of a window, usually standing upright behind a sheer curtain, for people passing in the street. It runs by itself on the shared schedule: Halloween videos in October (gentler ones early in the evening, scarier ones later), Thanksgiving in November, Christmas in December, and a black screen the rest of the time. You set it up once and leave it; new videos and schedule changes arrive from this repo by themselves. This is how the first tvBox is used. See "Placing the TV in a window" for getting it to look right from outside.
+
+**As a sign.** The TV stands in a cafe, a shop, a kitchen or an office, and shows a web page: a menu, today's specials, opening hours, a calendar, the news. You change the page and the TV follows, so there's nothing to update on the box. To set one up:
+
+1. Put your sign on the web as a page that fits the TV's shape. Any web address works. Mochi Cafe's is a free GitHub Pages site, and [its repo](https://github.com/ndipatri/nicks-cafe) is there to copy from: the coffees are a few lines in one file, easily changed from a phone.
+2. On the box's advanced page, under **Filters**, make a new filter, tap **Add a website** and type the page's address and how often to load it again (Mochi Cafe uses every 5 minutes).
+3. Pick the filter under **Play** and leave it **Until switched back**, or give it days and times, like opening hours.
+
+A filter with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
 **As a picture frame at home.** The TV sits in a room, portrait or landscape, and shows your own photos and videos. Anyone at home can add pictures whenever they like, straight from their phone, with no app and no password:
 
@@ -39,12 +51,13 @@ The same box works in two quite different ways, and can switch between them when
 
 Then pick what the frame shows under **Play** (Favorites, one person's pictures, a tag, or several at once) and leave it **Until switched back**, so it stays on that until someone changes it. Or make your own filter to put a tag on a schedule, like the kids' pictures every morning. If you don't want the QR code on screen, switch it off under **TV**. Choosing **Black** under **Play**, or a time with nothing scheduled, keeps the TV fully dark, with no QR code; for a frame, tick **Keep the address up when the screen is dark** under **TV**, so the QR code stays on screen even then and anyone can always reach the page.
 
-One thing to know when using it as a frame: the shared holiday schedule still applies in its season. Anything you choose **Until switched back** stays on regardless, but if you go **Back to schedule** in October, the Halloween videos take over. A box can happily be a picture frame most of the year and a window display for the holidays.
+One thing to know when using it as a sign or a frame: the shared holiday schedule still applies in its season. Anything you choose **Until switched back** stays on regardless, but if you go **Back to schedule** in October, the Halloween videos take over. A box can happily be a sign or a picture frame most of the year and a window display for the holidays.
 
 ## What it does
 
 - **Plays on a schedule.** Videos come in seasons (Halloween, Thanksgiving, …), and **filters** decide what plays on which days and at which times: gentle "kid" videos early in the evening, scarier ones later, a black screen the rest of the time. A filter is just a set of tags, days and times, and you can add your own.
 - **Plays what you pick, now.** From your phone, play any filter or tag right away, for 15, 30 or 60 minutes, until the schedule changes, or until you switch back. Or show black.
+- **Shows web pages.** Put a menu, a sign, the news or any other page on the TV, on its own or taking turns with photos and videos. The box loads it again as often as you say.
 - **Shows your own photos and videos.** Add them from your phone's camera roll. Star them into **Favorites**, give them your own tags, and play them whenever you like or put them on a schedule.
 - **Lets visitors add theirs.** A small QR code in the corner of the TV opens a simple page on their phone: they type their name, pick photos or videos, and tap **Put them on the TV**. Their pictures play straight away, under their own name. Each thumbnail shows whether it's portrait or landscape, with a warning if none fit the way the TV faces.
 - **Works portrait or landscape.** Turn the TV on its mount and tap **Portrait** or **Landscape** (or fit a tiny tilt switch so the box notices by itself). The picture turns to match, and the box plays only what fits that shape.
@@ -57,10 +70,10 @@ One thing to know when using it as a frame: the shared holiday schedule still ap
 
 ![Side view of the first tvBox: viewer on the street, window, sheer curtain, portrait TV, Raspberry Pi box](docs/images/physical-setup.svg)
 
-A Raspberry Pi box, plugged into the TV's HDMI, plays videos and photos full-screen. What's on screen is decided by **tags** and **filters**:
+A Raspberry Pi box, plugged into the TV's HDMI, shows videos, photos and web pages full-screen. What's on screen is decided by **tags** and **filters**:
 
 - **Tags:** every video has a tag from its folder in this repo (`halloween`, `halloween-grownup`, `thanksgiving`, …). Photos and videos you add are tagged `upload`, and you can give them your own tags, like `favorites` or `family`. A visitor's pictures are tagged with their name.
-- **Filters:** a filter plays everything with its tags, on the days and at the times you give it. Where two overlap, the higher one wins. When no filter is on, the screen is black.
+- **Filters:** a filter plays everything with its tags, and any web pages you give it, on the days and at the times you give it. Where two overlap, the higher one wins. When no filter is on, the screen is black.
 
 The box serves a web page at **http://tvbox.local/** (two pages: a simple one for visitors, and an advanced one for everything else). The videos are kept in this repo, and the box picks up the latest by itself every hour.
 
