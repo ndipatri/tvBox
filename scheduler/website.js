@@ -1071,7 +1071,7 @@ const PAGE = `<!DOCTYPE html>
     <label class="switch"><input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark</label>
     <div class="hint" id="address"></div>
     <label class="switch"><input id="overlay" type="checkbox"> Show the time and weather on the TV</label>
-    <div class="row"><input id="overlayplace" type="text" placeholder="Place, e.g. Bryn Mawr, PA or 19010"><button id="overlayset">Set</button></div>
+    <div class="row"><input id="overlayplace" type="text" placeholder="Place, e.g. Portland, OR or 97201"><button id="overlayset">Set</button></div>
     <div class="hint" id="overlaysays">No place set</div>
     <button id="seetv">See the TV</button>
     <div class="hint" id="tvsays">Shows what the TV is showing right now, the way it looks in front of it.</div>

@@ -81,16 +81,16 @@ test('the strip lets the picture through', () => {
 });
 
 test('a place typed with a state is split for the lookup', () => {
-  assert.deepEqual(splitPlace('Bryn Mawr, PA'), { name: 'Bryn Mawr', within: 'PA' });
-  assert.deepEqual(splitPlace(' 19010 '), { name: '19010', within: '' });
+  assert.deepEqual(splitPlace('Portland, OR'), { name: 'Portland', within: 'OR' });
+  assert.deepEqual(splitPlace(' 97201 '), { name: '97201', within: '' });
   const r = [
-    { name: 'Bryn Mawr', admin1: 'California', country: 'United States', country_code: 'US', latitude: 34, longitude: -117 },
-    { name: 'Bryn Mawr', admin1: 'Pennsylvania', country: 'United States', country_code: 'US', latitude: 40.02, longitude: -75.32 },
+    { name: 'Portland', admin1: 'Maine', country: 'United States', country_code: 'US', latitude: 43.66, longitude: -70.26 },
+    { name: 'Portland', admin1: 'Oregon', country: 'United States', country_code: 'US', latitude: 45.52, longitude: -122.68 },
   ];
-  assert.equal(pickPlace(r, 'pennsylvania').region, 'Pennsylvania');
-  assert.equal(pickPlace(r, '').region, 'California');
+  assert.equal(pickPlace(r, 'oregon').region, 'Oregon');
+  assert.equal(pickPlace(r, '').region, 'Maine');
   assert.equal(pickPlace(r, 'Ohio'), null);
-  assert.equal(placeLabel(pickPlace(r, 'PA')), 'Bryn Mawr, Pennsylvania');
+  assert.equal(placeLabel(pickPlace(r, 'OR')), 'Portland, Oregon');
 });
 
 (async () => {

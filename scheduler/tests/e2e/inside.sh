@@ -424,7 +424,7 @@ sleep 4
 check "with no place, no strip is drawn" bash -c "! strip_up"
 # A place written straight to the box (no lookup in the rehearsal); the
 # weather may not come, but the time line is drawn by the real mpv.
-sudo -u pi bash -c "echo '{\"show\":true,\"place\":{\"name\":\"Bryn Mawr\",\"region\":\"Pennsylvania\",\"country\":\"United States\",\"latitude\":40.02,\"longitude\":-75.32}}' > $VIDEOS/overlay.json"
+sudo -u pi bash -c "echo '{\"show\":true,\"place\":{\"name\":\"Portland\",\"region\":\"Oregon\",\"country\":\"United States\",\"latitude\":45.52,\"longitude\":-122.68}}' > $VIDEOS/overlay.json"
 check "with a place, the strip is drawn as photos play, bottom-right of the panel (bottom-left of the portrait TV)" within 10 strip_placed
 check "mpv takes the strip without an error" bash -c "! tail -n +$strip_from '$LOG' | grep 'ERROR' | grep -qv 'Skipping broken.mp4'"
 echo "   $(post /api/show '{"target":"black","until":"cleared"}')"

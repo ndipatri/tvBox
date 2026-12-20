@@ -27,7 +27,7 @@
 
 ## 5. On the real box
 
-- [ ] 5.1 After setup on tvbox, switch the overlay on with "Bryn Mawr, PA" and check the picture from `/api/tv`, portrait and landscape: the strip shows (so `osd-overlay` works with `--osd-level=0` and in `window` captures), the band lets the picture through, the icon draws (`fc-list | grep -i dejavu`; if ⛅ is missing, Partly cloudy falls back to ☁), and the strip clears the address code. If `osd-overlay` doesn't show, switch to the pixel-overlay fallback in design.md before merging.
+- [ ] 5.1 After setup on tvbox, switch the overlay on with "Portland, OR" and check the picture from `/api/tv`, portrait and landscape: the strip shows (so `osd-overlay` works with `--osd-level=0` and in `window` captures), the band lets the picture through, the icon draws (`fc-list | grep -i dejavu`; if ⛅ is missing, Partly cloudy falls back to ☁), and the strip clears the address code. If `osd-overlay` doesn't show, switch to the pixel-overlay fallback in design.md before merging.
 
 ## Workflow follow-up
 

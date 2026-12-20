@@ -17,18 +17,18 @@ The website SHALL let anyone on the box's network, with no PIN, switch the time 
 - **AND** the log says `Time and weather: on (from the website).`, `{ show: false }` turns it off again, and anything but true or false is refused
 
 #### Scenario: a place is looked up and saved
-- **GIVEN** the lookup for `Bryn Mawr` answering Bryn Mawr, Pennsylvania, United States, at 40.02, -75.32
-- **WHEN** `POST /api/overlay { place: "Bryn Mawr, PA" }` is sent with no PIN
-- **THEN** the box saves that place, keeping the overlay's switch, and answers `{ message: "Weather for Bryn Mawr, Pennsylvania." }`
-- **AND** `GET /api/overlay` answers `place: "Bryn Mawr, Pennsylvania"`, and the log says `Time and weather place: Bryn Mawr, Pennsylvania (from the website).`
+- **GIVEN** the lookup for `Portland` answering Portland, Oregon, United States, at 45.52, -122.68
+- **WHEN** `POST /api/overlay { place: "Portland, OR" }` is sent with no PIN
+- **THEN** the box saves that place, keeping the overlay's switch, and answers `{ message: "Weather for Portland, Oregon." }`
+- **AND** `GET /api/overlay` answers `place: "Portland, Oregon"`, and the log says `Time and weather place: Portland, Oregon (from the website).`
 
 #### Scenario: the state after the comma picks the match
-- **GIVEN** the lookup for `Bryn Mawr` answering Bryn Mawr, California first and Bryn Mawr, Pennsylvania second
-- **WHEN** `POST /api/overlay { place: "Bryn Mawr, PA" }` is sent
-- **THEN** the box saves Bryn Mawr, Pennsylvania
+- **GIVEN** the lookup for `Portland` answering Portland, Maine first and Portland, Oregon second
+- **WHEN** `POST /api/overlay { place: "Portland, OR" }` is sent
+- **THEN** the box saves Portland, Oregon
 
 #### Scenario: an empty place clears it
-- **GIVEN** the box with Bryn Mawr, Pennsylvania as its place
+- **GIVEN** the box with Portland, Oregon as its place
 - **WHEN** `POST /api/overlay { place: "" }` is sent
 - **THEN** the box saves no place, keeping the switch, and `GET /api/overlay` answers `place: null`
 

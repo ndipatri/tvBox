@@ -84,9 +84,9 @@ While the overlay is on with a place, the box SHALL fetch the weather for that p
 - **THEN** it is the time line alone, `7:42 PM`
 
 #### Scenario: a weather answer for an old place is thrown away
-- **GIVEN** a fetch for Bryn Mawr started, and the place changed to Ardmore before it answers
-- **WHEN** the Bryn Mawr answer arrives
-- **THEN** the strip doesn't use it, and Ardmore's weather is fetched
+- **GIVEN** a fetch for Portland started, and the place changed to Salem before it answers
+- **WHEN** the Portland answer arrives
+- **THEN** the strip doesn't use it, and Salem's weather is fetched
 
 ### Requirement: The strip sits along the viewer's bottom-left and turns with the TV
 
