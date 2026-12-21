@@ -453,7 +453,7 @@ function createPlayer(options) {
   const CODE_OVERLAY = 1;
   // The TV's panel, when mpv can't say (it says 0 with no picture output).
   const PANEL = { width: 1920, height: 1080 };
-  const code = { entry: null, shownAt: null, lastShow: null, url: null, made: null, warned: null };
+  const code = { entry: null, hiding: false, shownAt: null, lastShow: null, url: null, made: null, warned: null };
 
   function warnCode(message) {
     if (code.warned !== message) log('WARNING: ' + message);
@@ -501,7 +501,9 @@ function createPlayer(options) {
   // address changes. Down when switched off, and on a black chosen on the
   // website or by the schedule (no filter playing), so the TV is dark then.
   // Taken down for a turn, it is back next tick. Between items (no current
-  // entry for a moment) it is left as it is.
+  // entry for a moment) it is left as it is. Taken down while the picture
+  // of a website that hides it is on screen (not its note), and drawn again
+  // as soon as the next item that isn't one starts.
   const CODE_RETRY_MS = 3000; // with no address or no code, try again this often
   async function followCode() {
     if (signal.dark || !logic.addressCodeOn() || (!active && !logic.addressCodeOnDark())) {
@@ -524,11 +526,22 @@ function createPlayer(options) {
     const entry = entries[at].id !== undefined ? entries[at].id : entries[at].filename + '#' + at;
     if (entry !== code.entry) {
       code.entry = entry;
+      code.hiding = pageHidesCode(entries[at].filename);
+      if (code.hiding) return hideCode();
       const url = addressUrl(options.readAddress(), options.config.box.webPort);
       if (code.shownAt !== null && url === code.url) return;
       return showCode();
     }
+    if (code.hiding) return;
     if (code.shownAt === null && (code.lastShow === null || now().getTime() - code.lastShow >= CODE_RETRY_MS)) await showCode();
+  }
+
+  // Whether the file on screen is the picture of a website whose filter
+  // (any of those playing it) hides the address code.
+  function pageHidesCode(file) {
+    const site = active.siteOfFile[file];
+    if (!site || site.note) return false;
+    return logic.sitesOf(active).some((s) => s.url === site.url && s.hideAddressCode);
   }
 
   // ---------- The time and weather strip ----------

@@ -229,7 +229,10 @@ function createWebsite(options) {
     const sites = f.websites !== undefined ? f.websites : f.website !== undefined ? [f.website] : [];
     const out = { name: f.name };
     if ((f.anyOf && f.anyOf.length) || !sites.length) Object.assign(out, { anyOf: f.anyOf, except: f.except || [] });
-    if (sites.length) out.websites = sites.map((site) => ({ url: site.url, refreshMinutes: site.refreshMinutes || 1 }));
+    if (sites.length) {
+      out.websites = sites.map((site) => Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes || 1 },
+        site.hideAddressCode ? { hideAddressCode: true } : {}));
+    }
     out.schedule = [];
     for (const e of f.schedule || []) {
       const entry = {};
@@ -1602,14 +1605,17 @@ const PAGE = `<!DOCTYPE html>
     return box;
   }
 
-  // One website in the editor: its address and refresh, and Remove.
+  // One website in the editor: its address and refresh, whether the box's
+  // QR code steps aside while it shows, and Remove.
   function siteForm(site) {
     const div = document.createElement('div');
     div.className = 'site';
     div.innerHTML = '<label>Address (e.g. https://example.com/weather)</label><input type="url" class="url" maxlength="2000">' +
-      '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1">';
+      '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1">' +
+      '<div class="ticks"><label><input type="checkbox" class="hide-code">Hide the box\\'s QR code while this page shows</label></div>';
     div.querySelector('.url').value = site.url || '';
     div.querySelector('.refresh').value = site.refreshMinutes ? String(site.refreshMinutes) : '';
+    div.querySelector('.hide-code').checked = site.hideAddressCode === true;
     div.appendChild(button('Remove this website', () => div.remove()));
     return div;
   }
@@ -1641,7 +1647,8 @@ const PAGE = `<!DOCTYPE html>
   function readEditor(ed) {
     const words = (text) => text.split(',').map((x) => x.trim()).filter(Boolean);
     const chosen = (sel) => Array.from(ed.querySelectorAll(sel + ' input:checked')).map((x) => x.dataset.tag);
-    const sites = sitesFrom(Array.from(ed.querySelectorAll('.site')).map((row) => [row.querySelector('.url').value, row.querySelector('.refresh').value]));
+    const sites = sitesFrom(Array.from(ed.querySelectorAll('.site'))
+      .map((row) => [row.querySelector('.url').value, row.querySelector('.refresh').value, row.querySelector('.hide-code').checked]));
     const shows = { anyOf: Array.from(new Set(chosen('.any').concat(words(ed.querySelector('.anymore').value)))), except: chosen('.except') };
     if (sites.length) shows.websites = sites;
     return {
@@ -1836,7 +1843,8 @@ const PAGE = `<!DOCTYPE html>
   function whatItShows(f) {
     const sites = (f.websites || (f.website ? [f.website] : [])).map((site) => {
       const every = site.refreshMinutes || 1;
-      return site.url + ', refreshed every ' + (every === 1 ? 'minute' : every + ' minutes');
+      return site.url + ', refreshed every ' + (every === 1 ? 'minute' : every + ' minutes') +
+        (site.hideAddressCode ? ", without the box's QR code" : '');
     });
     let text = '';
     if ((f.anyOf || []).length) {
@@ -1847,11 +1855,13 @@ const PAGE = `<!DOCTYPE html>
     return (text ? text + '; shows ' : 'Shows ') + sites.join('; ');
   }
 
-  // The editor's website rows, [address, refresh] each, as websites: the
-  // rows with an address, in order, an empty refresh being every minute.
+  // The editor's website rows, [address, refresh, hide the code] each, as
+  // websites: the rows with an address, in order, an empty refresh being
+  // every minute, and hideAddressCode only when ticked.
   function sitesFrom(rows) {
-    return rows.map(([url, every]) => [url.trim(), String(every).trim()]).filter(([url]) => url)
-      .map(([url, every]) => ({ url, refreshMinutes: every === '' ? 1 : Number(every) }));
+    return rows.map(([url, every, hide]) => [url.trim(), String(every).trim(), hide]).filter(([url]) => url)
+      .map(([url, every, hide]) => Object.assign({ url, refreshMinutes: every === '' ? 1 : Number(every) },
+        hide ? { hideAddressCode: true } : {}));
   }
 
   // Play's picks after tapping a choice: tapped again, it's unpicked.

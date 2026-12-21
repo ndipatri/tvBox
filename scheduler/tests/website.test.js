@@ -2060,6 +2060,36 @@ test('the website saves a website filter', async () => {
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING], 'nothing changed');
 });
 
+const SIGN_SITE = { url: 'https://example.com/sign', refreshMinutes: 5, hideAddressCode: true };
+const NEWS_SITE = { url: 'https://example.com/news', refreshMinutes: 1 };
+const CAFE = { name: 'Cafe', websites: [SIGN_SITE, NEWS_SITE], schedule: [] };
+
+test('the page saves a website that hides the address code', async () => {
+  const s = site({}, { filters: [], github: [] });
+  // As the editor sends it: the tick off on the second site is left out, as false would be.
+  const r = await save(s, [{ name: 'Cafe', anyOf: [], except: [], websites: [SIGN_SITE, { url: NEWS_SITE.url, refreshMinutes: 1 }], schedule: [] }]);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [CAFE]);
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.find((f) => f.name === 'Cafe').websites, [SIGN_SITE, NEWS_SITE]);
+  const page = (await s.call('GET', '/advanced')).body;
+  assert.ok(page.includes("Hide the box\\'s QR code while this page shows") && page.includes('class="hide-code"'), 'the tick on each website row');
+  const siteForm = page.slice(page.indexOf('function siteForm('), page.indexOf('function entryForm('));
+  assert.ok(/\.hide-code'\)\.checked = site\.hideAddressCode === true/.test(siteForm), 'unticked unless the site hides the code');
+  const sitesFrom = await pageFunction('sitesFrom');
+  assert.deepEqual(JSON.parse(JSON.stringify(sitesFrom([['https://example.com/sign', '5', true], ['https://example.com/news', '', false]]))),
+    [SIGN_SITE, NEWS_SITE]);
+  const whatItShows = await pageFunction('whatItShows');
+  assert.equal(whatItShows(CAFE),
+    "Shows https://example.com/sign, refreshed every 5 minutes, without the box's QR code; https://example.com/news, refreshed every minute");
+});
+
+test("a website's hide setting is true or left out", async () => {
+  const s = site({}, { filters: [], github: [] });
+  const r = await save(s, [{ name: 'Cafe', websites: [{ url: 'https://example.com/sign', hideAddressCode: 'yes' }], schedule: [] }]);
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, 'Cafe: a website\'s "hideAddressCode" is true or left out.');
+});
+
 test("a GitHub filter edited to show only websites stays the box's edit", async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');

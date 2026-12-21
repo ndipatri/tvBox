@@ -1881,6 +1881,72 @@ test('the address code stays up on a black screen when nothing fits', async () =
   assert.equal(c.state().url, 'http://10.0.0.25/');
 });
 
+// A box with the code on, playing `filters` (the first picked under Play):
+// each a filter of the upload a and its websites. Pages are pictures
+// /run/tvbox/web/page-N.png. `b.on()` says what is on screen: 'a' or a page.
+async function pageCodeBox(filters) {
+  let n = 0;
+  const b = await codeBox({
+    webshot: async () => { const file = '/run/tvbox/web/page-' + (++n) + '.png'; b.files[file] = 'png'; return file; },
+  }, ['00001-a.jpg']);
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: filters.map((f) => Object.assign({ anyOf: ['upload'], except: [], schedule: [] }, f)) });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: [], filters: filters.map((f) => f.name), setAt: +b.now, expires: null, untilCleared: true });
+  b.on = () => { const p = b.mpv.playing() || ''; return p.endsWith('/00001-a.jpg') ? 'a' : p.includes('/web/') ? 'page' : p; };
+  // Ticks (finishing what is on screen) until `what` comes on.
+  b.until = async (what) => {
+    for (let i = 0; i < 20; i++) {
+      if (b.on() === what) return;
+      b.later(1); b.mpv.finish(); await b.tick();
+    }
+    assert.fail('never showed ' + what + ': ' + b.mpv.playing());
+  };
+  return b;
+}
+const SIGN = 'https://example.com/sign';
+const NEWS = 'https://example.com/news';
+
+test('the address code steps aside for a page that hides it', async () => {
+  const b = await pageCodeBox([{ name: 'Cafe', websites: [{ url: SIGN, refreshMinutes: 5, hideAddressCode: true }] }]);
+  await b.tick();
+  await b.tick(); // the page's picture is taken and queued
+  await b.until('a');
+  assert.ok(b.overlay(), 'up while a plays');
+  await b.until('page');
+  assert.equal(b.overlay(), null, 'taken away when the page comes on');
+  assert.deepEqual(b.state(), { showing: false });
+  for (let i = 0; i < 3; i++) { b.later(1); await b.tick(); assert.equal(b.overlay(), null, 'stays away while the page shows'); }
+  const adds = b.adds;
+  await b.until('a');
+  assert.ok(b.overlay(), 'drawn again when a starts');
+  assert.equal(b.adds, adds + 1);
+  assert.equal(b.state().showing, true);
+});
+
+test("a page that doesn't hide the address code keeps it", async () => {
+  const b = await pageCodeBox([{ name: 'Cafe', websites: [{ url: NEWS, refreshMinutes: 5 }] }]);
+  await b.tick();
+  await b.tick();
+  await b.until('a');
+  await b.until('page');
+  assert.ok(b.overlay(), 'up over the page');
+  await b.until('a');
+  assert.ok(b.overlay());
+  assert.equal(b.adds, 1, 'drawn only once');
+});
+
+test('a page shown with another filter that hides it', async () => {
+  const b = await pageCodeBox([
+    { name: 'Morning', websites: [{ url: SIGN, refreshMinutes: 5 }] },
+    { name: 'Cafe', websites: [{ url: SIGN, refreshMinutes: 5, hideAddressCode: true }] },
+  ]);
+  await b.tick();
+  await b.tick(); // the page's picture is taken and queued
+  await b.until('a');
+  assert.ok(b.overlay());
+  await b.until('page');
+  assert.equal(b.overlay(), null, 'taken away: Cafe hides it');
+});
+
 // ---- A picture of the TV ----
 
 test('the box takes a picture of what is on the TV', async () => {
