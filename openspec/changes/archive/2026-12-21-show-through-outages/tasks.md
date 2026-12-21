@@ -18,5 +18,5 @@
 
 ## 5. On the box
 
-- [ ] 5.1 After the merge and setup: the cafe sign still refreshes, and its picture is in `~/video-scheduler/.web-pictures`
-- [ ] 5.2 Archive after `retry-missing-picture` and `keep-tv-on`
+- [x] 5.1 After the merge and setup: the cafe sign still refreshes, and its picture is in `~/video-scheduler/.web-pictures`
+- [x] 5.2 Archive after `retry-missing-picture` and `keep-tv-on`

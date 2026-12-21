@@ -17,5 +17,5 @@
 
 ## 5. On the box
 
-- [ ] 5.1 After the merge and setup on tvbox2: during a show, turn the TV off with its remote; it comes back within 2 minutes, and the log says `it was off during the show` and `it's on again`
-- [ ] 5.2 Archive after `check-tv-came-on`
+- [x] 5.1 After the merge and setup on tvbox2: during a show, turn the TV off with its remote; it comes back within 2 minutes, and the log says `it was off during the show` and `it's on again`
+- [x] 5.2 Archive after `check-tv-came-on`

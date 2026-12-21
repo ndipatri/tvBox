@@ -6,7 +6,7 @@ Puts the right videos on the TV from the Raspberry Pi box through mpv, keeps the
 ## Requirements
 
 ### Requirement: Black until the clock is set
-The box SHALL show black and play nothing until the system says its clock has been set from the network, and SHALL then follow the schedule.
+Until the box knows the time, it SHALL play only an override until cleared, and otherwise show black with the status `black (waiting for the clock to be set)`. It knows the time once the system says the network has set its clock, or 2 minutes after the box starts without that; it SHALL then go by its own clock, log `WARNING: No time from the network: going by the box's own clock, which may be behind.` once, and stay with a clock it knows.
 
 #### Scenario: the box stays black until the clock is set
 - **GIVEN** the starting filters and a `halloween` folder with videos, at 6:00 PM on Oct 20, 2026, with the clock not yet set
@@ -19,6 +19,18 @@ The box SHALL show black and play nothing until the system says its clock has be
 - **WHEN** the clock is set and the box runs again
 - **THEN** mpv plays Halloween kid
 - **AND** the status is `Halloween kid (scheduled until 7:30 PM)`
+
+#### Scenario: a box with no network goes by its own clock after 2 minutes
+- **GIVEN** a box started with no network, its own clock at 6:00 PM on Oct 20, 2026
+- **WHEN** 2 minutes pass
+- **THEN** Halloween kid plays, and the warning is logged once
+- **AND** when the network sets the clock to 11:30 PM, the box goes black as scheduled and logs `The clock is set from the network.`
+
+#### Scenario: a pick until cleared plays without waiting for the clock
+- **GIVEN** a box started with no network, and `christmas` picked until cleared
+- **WHEN** the box runs
+- **THEN** its videos play straight away
+- **AND** a pick with an end waits for the clock
 
 ### Requirement: Recovers when mpv stops
 When mpv exits, the box SHALL log it and exit with an error, so the system service starts the box again with a fresh mpv.
@@ -273,7 +285,7 @@ When none of the picked items is the TV's shape, the box SHALL show black, and l
 - **AND** turned back to portrait, they play again
 
 ### Requirement: Keeps its address on the TV while something plays
-While something plays and the address code is switched on, the box SHALL keep a QR code of its website's address (`http://<its IPv4 address>/`) on top of the picture in the viewer's bottom-right corner, left up from item to item without being redrawn. It SHALL also keep it up while the screen is black because nothing in what is playing (an override or a scheduled filter) is there or fits the TV, redrawing it there only for a new address. It SHALL take it away only when switched off, with no address, or on a black chosen on the website or by the schedule (nothing playing) unless the box is set to keep it up on a dark screen, and put it back straight away after a turn or being switched back on.
+While something plays and the address code is switched on, the box SHALL keep a QR code of its website's address (`http://<its IPv4 address>/`) on top of the picture in the viewer's bottom-right corner, left up from item to item without being redrawn. It SHALL also keep it up while the screen is black because nothing in what is playing (an override or a scheduled filter) is there or fits the TV, redrawing it there only for a new address. It SHALL take it away only when switched off, with no address, or on a black chosen on the website or by the schedule (nothing playing) unless the box is set to keep it up on a dark screen, and put it back straight away after a turn or being switched back on. It SHALL also take it away while the picture of a page whose website hides the address code is on screen, and draw it again as soon as the next item that isn't one starts.
 
 #### Scenario: the address code stays up while items play
 - **GIVEN** the box at 10.0.0.25 with the address code on, playing the uploads a and b, 10 seconds each
@@ -325,6 +337,21 @@ While something plays and the address code is switched on, the box SHALL keep a 
 - **WHEN** nothing is scheduled, and then black is chosen under Play
 - **THEN** the code of `http://10.0.0.25/` is drawn on the black screen and stays up without being redrawn
 - **AND** it moves to the new corner when the TV is turned, and goes when the address code is switched off
+
+#### Scenario: the address code steps aside for a page that hides it
+- **GIVEN** the box at 10.0.0.25 with the address code on, playing a filter of the upload a and the website `https://example.com/sign`, which hides the address code
+- **WHEN** a plays, then the page's picture, then a again
+- **THEN** the code is up while a plays, taken away when the page's picture starts, and drawn again when a starts
+
+#### Scenario: a page that doesn't hide the address code keeps it
+- **GIVEN** the same box playing the upload a and the website `https://example.com/news`, which doesn't hide it
+- **WHEN** a plays, then the page's picture, then a again
+- **THEN** the code stays up the whole time and is drawn only once
+
+#### Scenario: a page shown with another filter that hides it
+- **GIVEN** the box playing Cafe and Morning together, both with the website `https://example.com/sign`, only Cafe's hiding the address code
+- **WHEN** the page's picture is on screen
+- **THEN** the code is taken away
 
 ### Requirement: Turns the picture over when it is flipped
 The box SHALL turn the picture 180 degrees more than `rotate` (portrait) or `landscapeRotate` (landscape) while the picture is turned over for the way the TV faces, as saved from the website, separately for portrait and for landscape; with nothing saved, neither is turned over. When that changes, the box SHALL turn the picture straight away without restarting, keep the item on screen, and log `Screen: <way>, turned over (the picture turned <degrees> degrees).` A box started with the picture turned over SHALL turn it before anything plays. A saved setting that can't be read SHALL be logged once and treated as nothing turned over.
@@ -378,7 +405,7 @@ The box SHALL show a JPEG stored mirrored (EXIF orientation 2, 4, 5 or 7) the wa
 - **AND** the other photo without it
 
 ### Requirement: Takes a picture of the TV
-The player SHALL, when asked, have mpv save what it draws on the TV (the picture as turned for the TV, with the address code) as a JPEG in `/run/tvbox/tv.jpg`, and answer with its bytes and how far mpv turns the picture. When mpv can't take one or the file can't be read, it SHALL answer nothing and log `WARNING: Couldn't take a picture of the TV: <why>`.
+The player SHALL, when asked, have mpv save what it draws on the TV (the picture as turned for the TV, with the address code and the time and weather strip when they are up) as a JPEG in `/run/tvbox/tv.jpg`, and answer with its bytes and how far mpv turns the picture. When mpv can't take one or the file can't be read, it SHALL answer nothing and log `WARNING: Couldn't take a picture of the TV: <why>`.
 
 #### Scenario: the box takes a picture of what is on the TV
 - **GIVEN** a box playing with the TV portrait
@@ -391,3 +418,353 @@ The player SHALL, when asked, have mpv save what it draws on the TV (the picture
 - **GIVEN** mpv refuses to take a screenshot
 - **WHEN** the box is asked for a picture of the TV
 - **THEN** it answers nothing and logs `WARNING: Couldn't take a picture of the TV: ` with mpv's reason
+
+### Requirement: Asks the TV to show the box when something starts
+Whenever the box starts showing a filter after black or another filter (at start-up, from a schedule, an override or Play), it SHALL ask the TV over HDMI-CEC to turn on (Image View On) and show the box's input (Active Source, with the box's physical address), on the first HDMI port whose TV acknowledges, and log `TV: asked it to turn on and show the box (HDMI-CEC on <device>).`. It SHALL NOT ask while black, or again during the same filter once the TV has been seen on.
+
+#### Scenario: the box asks the TV to show it when something starts playing
+- **GIVEN** a box whose TV answers over HDMI-CEC and then says it is on, and Halloween kid scheduled now
+- **WHEN** the box starts
+- **THEN** it asks the TV once and logs `TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).`
+- **AND** while Halloween kid keeps playing it doesn't ask again
+- **AND** when an override moves it to black and back to a filter, it asks once more
+
+#### Scenario: the box doesn't ask the TV while black
+- **GIVEN** a box whose TV answers over HDMI-CEC
+- **WHEN** nothing is scheduled and the window stays black
+- **THEN** the TV is never asked
+
+### Requirement: Copes with a TV that doesn't answer over HDMI-CEC
+One ask SHALL run at a time, without holding up what plays. A TV that doesn't answer SHALL be logged once (`WARNING: Couldn't ask the TV to show the box: <why>`) until an ask works. A box with no HDMI-CEC device SHALL log `TV: no HDMI-CEC here, so the TV isn't asked to show the box.` once and ask nothing. Setup SHALL install `cec-ctl` (v4l-utils).
+
+#### Scenario: a TV that doesn't answer is logged once
+- **GIVEN** a box whose TV doesn't acknowledge
+- **WHEN** two shows start one after the other
+- **THEN** `WARNING: Couldn't ask the TV to show the box: <why>` is logged once
+- **AND** once an ask works, the success is logged
+
+#### Scenario: a box with no HDMI-CEC asks no TV
+- **GIVEN** a box with no /dev/cec device
+- **WHEN** two shows start
+- **THEN** `TV: no HDMI-CEC here, so the TV isn't asked to show the box.` is logged once and nothing else about the TV
+
+#### Scenario: the box sends the TV the HDMI-CEC commands for its input
+- **GIVEN** two HDMI ports, the first with no TV (its command not acknowledged) and the second at physical address 2.0.0.0
+- **WHEN** the TV is asked to show the box
+- **THEN** `cec-ctl` claims a playback address on each port named after the box and sends Image View On to the TV (address 0)
+- **AND** on the second port it then sends Active Source with phys-addr 2.0.0.0 to all, and the answer names that port
+
+#### Scenario: setup installs the HDMI-CEC tools
+- **GIVEN** a fresh box
+- **WHEN** setup runs
+- **THEN** it installs v4l-utils
+
+### Requirement: Turns the TV off when the box goes black
+Whenever the box's screen goes black with its clock set (at start-up with nothing to show, or when a schedule, an override or Play ends), it SHALL ask the TV over HDMI-CEC to go to standby, whatever input the TV is on, on the first HDMI port whose TV acknowledges, and log `TV: turned it off for black (HDMI-CEC on <device>).`. It SHALL ask once per stretch of black and not while waiting for the clock.
+
+#### Scenario: the box turns the TV off when it goes black
+- **GIVEN** a box whose TV answers over HDMI-CEC, and Halloween kid scheduled now
+- **WHEN** an override moves it to black, the box ticks on while black, and the override is cleared
+- **THEN** it asks the TV to turn off once and logs `TV: turned it off for black (HDMI-CEC on /dev/cec0).`
+- **AND** when Halloween kid starts again it asks the TV to turn on
+
+#### Scenario: the box turns the TV off at start-up with nothing scheduled
+- **GIVEN** a box whose TV answers over HDMI-CEC, and nothing scheduled now
+- **WHEN** the box starts and ticks on
+- **THEN** it asks the TV to turn off once and never to turn on
+
+#### Scenario: the box doesn't turn the TV off before the clock is set
+- **GIVEN** a box whose clock isn't set yet
+- **WHEN** it ticks
+- **THEN** the TV isn't asked to turn off until the clock is set
+
+### Requirement: Turns the TV on and off in the order wanted
+Asks to turn the TV on and off SHALL run one at a time, in the order wanted, without holding up what plays; the next show SHALL turn the TV back on. A TV that doesn't turn off SHALL be logged once per reason (`WARNING: Couldn't turn the TV off: <why>`).
+
+#### Scenario: a show starting while the TV is being turned off still turns it on
+- **GIVEN** a box going black whose ask to turn the TV off hasn't finished
+- **WHEN** a show starts
+- **THEN** once the off ask finishes, the TV is asked to turn on
+
+#### Scenario: a TV that doesn't turn off is logged once
+- **GIVEN** a box whose TV doesn't acknowledge
+- **WHEN** the box goes black twice
+- **THEN** `WARNING: Couldn't turn the TV off: <why>` is logged once
+
+#### Scenario: the box sends the TV the HDMI-CEC standby command
+- **GIVEN** two HDMI ports, the first with no TV and the second at physical address 2.0.0.0
+- **WHEN** the TV is turned off
+- **THEN** `cec-ctl` claims a playback address on each port named after the box and sends Standby to the TV (address 0), and the answer names the second port
+
+### Requirement: Turns the TV on and off with a device's power
+While roboPower is switched on for the box on its website (off as shipped, and off when what is saved can't be read, logged once), the box SHALL ask the TV over HDMI-CEC to turn on and show the box as soon as a reading is above the threshold, and to go to standby once readings have stayed at or below it for 5 seconds (at once when it starts following: at start-up, or just switched on). If readings stop and come back, the 5 seconds SHALL start again. It SHALL ask each once per change, and shows starting or the screen going black SHALL NOT turn the TV on or off: this takes the place of "Asks the TV to show the box when something starts" and "Turns the TV off when the box goes black" while it is on. Switched off on the website, the shows SHALL have the TV again at once: on if one is playing, off if black.
+
+#### Scenario: the TV turns on when the device draws power
+- **GIVEN** roboPower on with threshold 200, the TV off because the device has been reading 15, and black scheduled (October 20, 2026 at 11:30 PM)
+- **WHEN** a reading of 1712 arrives
+- **THEN** the box asks the TV to turn on and show the box, and logs `TV: turned it on, the device is drawing power (1712) (HDMI-CEC on /dev/cec0).`
+- **AND** further readings above 200 ask nothing more
+
+#### Scenario: the TV turns off 5 seconds after the device stops drawing power
+- **GIVEN** roboPower on with threshold 200, the device reading 1712 and the TV turned on for it
+- **WHEN** readings of 15 arrive for 4 seconds, then for one second more
+- **THEN** the TV is asked nothing during the 4 seconds, then asked once to go to standby, logging `TV: turned it off, the device stopped drawing power (HDMI-CEC on /dev/cec0).`
+
+#### Scenario: a short drop in the device's power leaves the TV on
+- **GIVEN** roboPower on with threshold 200 and the TV turned on for the device
+- **WHEN** readings of 15 arrive for 3 seconds, then 1712 again, then 15 for another 4 seconds
+- **THEN** the TV is never asked to turn off
+
+#### Scenario: the TV starts off when the device isn't drawing power
+- **GIVEN** roboPower on with threshold 200 and Halloween kid scheduled now (October 20, 2026 at 6 PM)
+- **WHEN** the box starts and its first reading is 15
+- **THEN** Halloween kid plays, and the TV is asked once to go to standby and never to turn on
+
+#### Scenario: switching roboPower on takes the TV from the shows at once
+- **GIVEN** nothing saved about roboPower, the device reading 15, and Halloween kid playing with the TV turned on for it
+- **WHEN** roboPower is switched on on the website
+- **THEN** the TV is asked once to go to standby, without waiting 5 seconds, and Halloween kid plays on
+
+#### Scenario: shows starting and stopping leave the TV to the device
+- **GIVEN** roboPower on, the device drawing power and the TV turned on for it, with Halloween kid playing
+- **WHEN** an override moves it to black, and is cleared again
+- **THEN** the TV is asked nothing more
+
+#### Scenario: a box that stops hearing from roboPower leaves the TV as it is
+- **GIVEN** roboPower on and the TV turned on for the device
+- **WHEN** no reading arrives for 10 seconds, and then for minutes more
+- **THEN** the TV is asked nothing, and `WARNING: No reading from roboPower for 10 seconds: leaving the TV as it is.` is logged once
+- **AND** when readings of 15 come back, `roboPower: reading again.` is logged, and the TV is asked to go to standby only once they have come for 5 seconds
+
+#### Scenario: a box with roboPower off turns the TV on and off with the shows
+- **GIVEN** nothing saved about roboPower (as shipped), and readings of 1712
+- **WHEN** Halloween kid plays, then an override moves it to black
+- **THEN** the TV is asked to turn on when it starts and off when it goes black, as without roboPower
+
+#### Scenario: a box that can't read its roboPower setting doesn't follow it
+- **GIVEN** what is saved about roboPower isn't JSON, and readings of 15
+- **WHEN** Halloween kid plays
+- **THEN** it logs `WARNING: Couldn't read <videoRoot>/power.json: not following roboPower.` once, and the TV is asked to turn on for the show and not off for the device
+
+#### Scenario: switching roboPower off gives the TV back to the shows
+- **GIVEN** roboPower on, Halloween kid playing, and the TV turned off because the device isn't drawing power
+- **WHEN** roboPower is switched off on the website
+- **THEN** the TV is asked once to turn on and show the box, and after an override to black, off
+
+### Requirement: Reads roboPower over USB
+The box SHALL read roboPower from its USB serial port (a Particle device under `/dev/serial/by-id`, or else `/dev/ttyACM0`) as lines of `{"power":<number>}`, keeping the latest number and when it arrived. Other lines SHALL be ignored. A port that is missing or closes SHALL be tried again every 5 seconds, and one that sends no reading for 30 seconds SHALL be let go and tried again the same way, without filling the log, and without a word in it while roboPower is switched off.
+
+#### Scenario: the box reads roboPower's lines
+- **GIVEN** roboPower's port sends `{"power":15}`, a line that isn't JSON, `{"power":"x"}`, and `{"power":1712}`, the last split across two reads
+- **WHEN** the box reads it
+- **THEN** its latest reading is 15 and then 1712, with the time each arrived
+
+#### Scenario: the box finds roboPower's port
+- **GIVEN** `/dev/serial/by-id` holds `usb-Particle_Photon_3a0021-if00`
+- **WHEN** the box looks for roboPower
+- **THEN** it opens that port, and with no such entry it opens `/dev/ttyACM0`
+- **AND** when the port closes or can't be opened, it tries again 5 seconds later and logs `roboPower: no USB port (<why>).` only once until it reads again
+- **AND** while roboPower is switched off it logs nothing about the port
+
+#### Scenario: a port that sends no readings is let go and looked for again
+- **GIVEN** something that isn't roboPower on `/dev/ttyACM0`
+- **WHEN** 30 seconds pass without a reading, and roboPower is then plugged in
+- **THEN** the box lets that port go, logs `roboPower: no USB port (/dev/ttyACM0 sends no readings).`, and 5 seconds later opens roboPower's
+- **AND** a port that keeps sending readings is kept
+
+#### Scenario: a port that can't be opened is said once and never stops the player
+- **WHEN** the port isn't there, isn't a serial port, or the box has no file descriptors left to open it with
+- **THEN** the reader is told why, once, and the player carries on
+
+### Requirement: Setup lets the box read roboPower
+Setup SHALL let the box's service read USB serial ports, so a roboPower plugged in later is read without running setup again.
+
+#### Scenario: setup lets the box read roboPower
+- **WHEN** setup runs
+- **THEN** it adds the box's user to the `dialout` group, the service runs with it, and the sensor reader is copied to `/opt/tvbox`
+
+### Requirement: Puts a screen without HDMI-CEC to sleep for roboPower
+When roboPower's device has stopped drawing power and the screen doesn't answer HDMI-CEC's standby (or the box has no HDMI-CEC), the box SHALL stop playing and turn its picture signal off, so a monitor goes to sleep. The signal SHALL come back, with what should be playing then, as soon as the device draws power or roboPower is switched off. If it can't be turned off, or comes back by itself, the box SHALL play on and log why. A screen that answers SHALL keep its signal.
+
+#### Scenario: a monitor goes to sleep when the device stops drawing power
+- **GIVEN** roboPower on with threshold 200, Halloween kid playing, and a screen that doesn't answer HDMI-CEC
+- **WHEN** readings of 15 have come for 5 seconds after one of 1712
+- **THEN** playing stops, the picture signal is turned off once, and `TV: turned its picture signal off, the device stopped drawing power.` is logged
+- **AND** the website still says `Halloween kid (scheduled until 7:30 PM)`
+
+#### Scenario: a monitor wakes when the device draws power
+- **GIVEN** the picture signal turned off for roboPower while the second of three videos played
+- **WHEN** a reading of 1712 arrives
+- **THEN** on the same tick the signal is back, the videos carry on from where they were, and `TV: turned its picture signal back on.` is logged
+
+#### Scenario: a monitor sleeps and wakes while the box is black
+- **GIVEN** roboPower on, black scheduled, and a screen that doesn't answer HDMI-CEC
+- **WHEN** the device stops drawing power for 5 seconds, and then draws power again
+- **THEN** the signal is turned off with nothing drawn, and then comes back as a black picture, with the address code if it is kept up while dark
+
+#### Scenario: a TV that answers HDMI-CEC keeps its picture signal
+- **GIVEN** roboPower on and a TV that answers HDMI-CEC
+- **WHEN** the device stops drawing power for 5 seconds
+- **THEN** the TV is asked to go to standby, the signal stays on and Halloween kid plays on
+
+#### Scenario: a box with no HDMI-CEC puts its screen to sleep
+- **GIVEN** roboPower on and a box with no HDMI-CEC device
+- **WHEN** the device stops drawing power, time after time
+- **THEN** the picture signal is turned off each time, with the show set aside first
+
+#### Scenario: a device back on before the screen has answered keeps the picture
+- **GIVEN** the box waiting for the screen's answer to standby
+- **WHEN** a reading of 1712 arrives first, and then the screen turns out not to answer
+- **THEN** the picture signal stays on
+
+#### Scenario: switching roboPower off wakes the monitor
+- **GIVEN** the picture signal turned off for roboPower
+- **WHEN** roboPower is switched off on the website
+- **THEN** the signal is back on the next tick, and Halloween kid plays
+
+#### Scenario: a box that can't turn the picture signal off plays on
+- **GIVEN** roboPower on, a screen that doesn't answer HDMI-CEC, and a box whose signal can't be turned off
+- **WHEN** the device stops drawing power for 5 seconds
+- **THEN** Halloween kid plays, and `WARNING: Couldn't turn the picture signal off: <why>` is logged once for the same reason
+
+#### Scenario: a picture signal that comes back by itself is used
+- **GIVEN** the picture signal turned off for roboPower
+- **WHEN** what holds it off ends by itself
+- **THEN** Halloween kid plays on the next tick, and `WARNING: Couldn't keep the picture signal off.` is logged
+
+#### Scenario: a monitor that isn't there when the device draws power is tried until it is
+- **GIVEN** the picture signal turned off for roboPower, and a monitor that has dropped off the HDMI port since
+- **WHEN** the device draws power, and the monitor is back some seconds later
+- **THEN** nothing is queued meanwhile, `WARNING: The screen isn't there to turn back on. Trying until it is.` is logged once, and Halloween kid plays within a tick or two of the monitor being back
+
+#### Scenario: black doesn't put a monitor to sleep without roboPower
+- **GIVEN** roboPower off and a screen that doesn't answer HDMI-CEC
+- **WHEN** an override moves Halloween kid to black
+- **THEN** the picture signal stays on
+
+#### Scenario: a sleeping monitor has no picture to show on the website
+- **GIVEN** the picture signal turned off for roboPower
+- **WHEN** the website asks for a picture of the TV
+- **THEN** there is none, and nothing is logged about it
+
+#### Scenario: kmsblank holds the signal off until it is let go
+- **WHEN** the box turns the signal off
+- **THEN** it counts as off once `kmsblank` has held the screen for half a second, stays off until let go, and is free again when letting go finishes
+- **AND** one that ends well at once is started again with `-w`, as newer versions need
+- **AND** a `kmsblank` that is missing, or ends in that half second otherwise, is a failure that gives its reason
+
+### Requirement: Setup lets the box turn the picture signal off
+Setup SHALL install what turns the picture signal off.
+
+#### Scenario: setup lets the box turn the picture signal off
+- **WHEN** setup runs
+- **THEN** it installs `kms++-utils`, and the code that uses it is copied to `/opt/tvbox`
+
+### Requirement: Looks whether the TV came on for a show
+After asking the TV to turn on for a show, the box SHALL ask it for its power status every 30 seconds, 8 times at most, one at a time with the asks and without holding up what plays. Once the TV says it is on, the box SHALL send it Active Source one more time and stop these looks. When it had to ask again it SHALL then log `TV: it's on now, after being asked <n> times.`
+
+#### Scenario: a TV that came on is told once more to show the box
+- **GIVEN** a box whose TV was asked to turn on for Halloween kid on October 20, 2026 at 6 PM
+- **WHEN** the TV says 30 seconds later that it is on
+- **THEN** it is told once more to show the box, and nothing is logged
+- **AND** it isn't looked at again for 2 minutes
+
+#### Scenario: the box asks the TV for its power over HDMI-CEC
+- **GIVEN** two HDMI ports, the first with no TV and the second at physical address 2.0.0.0
+- **WHEN** the TV is asked for its power
+- **THEN** `cec-ctl` claims a playback address on each port and sends Give Device Power Status to the TV (address 0)
+- **AND** the answer names the second port and its `pwr-state`: on, standby, to-on or to-standby, or none when the TV gives none
+
+#### Scenario: the box tells the TV to show its input
+- **GIVEN** a TV at physical address 2.0.0.0 on /dev/cec1
+- **WHEN** it is told to show the box
+- **THEN** `cec-ctl` sends Active Source with phys-addr 2.0.0.0 to all on that port
+
+### Requirement: Asks again when the TV didn't come on
+At every second look, so 1, 2 and 3 minutes after the first ask, the box SHALL ask the TV again to turn on and show the box if it says it is off or turning off, or doesn't acknowledge. A TV that acknowledges but has never said SHALL be asked again once, and these looks end. At the last look, 4 minutes after the first ask, the box SHALL ask nothing, and log a TV that says it is off: `WARNING: The TV still says it's off, after being asked <n> times to turn on.`
+
+#### Scenario: a TV that is still off is asked again
+- **GIVEN** a box whose TV was asked to turn on for Halloween kid
+- **WHEN** the TV says it is off for the first minute, and then that it is on
+- **THEN** it is asked again once, a minute after the first ask, logging `TV: it was still off, so asked it again to turn on and show the box (HDMI-CEC on /dev/cec0).`
+- **AND** half a minute later the log says `TV: it's on now, after being asked 2 times.`
+
+#### Scenario: a TV that never comes on is given up on
+- **GIVEN** a box whose TV acknowledges but always says it is off
+- **WHEN** Halloween kid plays for 6 minutes
+- **THEN** the TV is asked to turn on 4 times in the first 4 minutes, a minute apart
+- **AND** `WARNING: The TV still says it's off, after being asked 4 times to turn on.` is logged once, 4 minutes after the first ask
+
+#### Scenario: a TV still turning on is left to it
+- **GIVEN** a box whose TV was asked to turn on for Halloween kid
+- **WHEN** it says for a minute and a half that it is turning on, and then that it is on
+- **THEN** it isn't asked to turn on again
+
+#### Scenario: a TV that doesn't say whether it's on is asked once more
+- **GIVEN** a box whose TV acknowledges but never says whether it is on
+- **WHEN** Halloween kid plays for 3 minutes
+- **THEN** the TV is asked to turn on twice, a minute apart, the second logging `TV: it doesn't say whether it's on, so asked it again to turn on and show the box (HDMI-CEC on /dev/cec0).`
+
+#### Scenario: a TV that misses one look is still looked at
+- **GIVEN** a TV that says it is off, then once gives no status, then says it is off again
+- **WHEN** Halloween kid plays for 6 minutes
+- **THEN** the box goes on looking, and asks it again at the minutes it says it is off
+
+#### Scenario: a TV that didn't answer is asked again
+- **GIVEN** a box whose TV doesn't acknowledge the first ask or any look
+- **WHEN** it acknowledges the ask a minute later, and says it is on from then on
+- **THEN** `WARNING: Couldn't ask the TV to show the box: <why>` is logged once, then `TV: it hadn't answered, so asked it again to turn on and show the box (HDMI-CEC on /dev/cec0).`
+- **AND** a TV that never acknowledges is asked 4 times in the first 6 minutes, with no other warning
+
+### Requirement: Stops looking when the TV is no longer wanted on
+The box SHALL stop looking at the TV, and act on no answer still on its way, when the box goes black, when the TV is asked to turn off, when roboPower takes over the TV, and when another show starts (which starts the looking afresh). It SHALL NOT look for roboPower's device, nor on a box with no HDMI-CEC.
+
+#### Scenario: a TV is no longer looked at once the box is black
+- **GIVEN** a box whose TV was asked to turn on 20 seconds ago
+- **WHEN** an override moves the box to black
+- **THEN** the TV is asked to turn off, and never looked at or asked to turn on again
+
+#### Scenario: an answer that comes after the box went black is ignored
+- **GIVEN** a box waiting for the TV's answer about its power
+- **WHEN** an override moves the box to black, and the TV then answers that it is on
+- **THEN** it isn't told to show the box, and is asked to turn off
+
+#### Scenario: another show starts the looking afresh
+- **GIVEN** a TV that always says it is off, asked to turn on for Halloween kid at 7:28:20 PM on October 20, 2026
+- **WHEN** Halloween grownup takes over at 7:30 PM
+- **THEN** the TV is asked then, and 1, 2 and 3 minutes later, and no more for Halloween kid
+
+#### Scenario: roboPower taking over ends the looking
+- **GIVEN** a box whose TV was asked to turn on for Halloween kid 10 seconds ago
+- **WHEN** roboPower is switched on with no readings, and the TV says it is off
+- **THEN** the TV isn't asked to turn on again
+- **AND** nor is it looked at after being turned on for the device
+
+#### Scenario: a box with no HDMI-CEC doesn't look
+- **GIVEN** a box with no /dev/cec device
+- **WHEN** Halloween kid plays for 10 minutes
+- **THEN** the TV's power is never asked
+
+### Requirement: Keeps the TV on for the rest of the show
+Once the looks above end, the box SHALL look at the TV every 2 minutes while the show plays, in the same lane. Said to be on, it SHALL send Active Source. Off, turning off, silent or not acknowledging, it SHALL ask it again to turn on and show the box. Turning on, nothing. It SHALL log `TV: it was off during the show, so asked it again …` and `TV: it's on again.` only when that changes, and stop as the first looks do.
+
+#### Scenario: a TV that is on is told every 2 minutes to show the box
+- **GIVEN** a box whose TV said it was on 30 seconds after Halloween kid started
+- **WHEN** it keeps saying so for 6 more minutes
+- **THEN** it is told to show the box 2, 4 and 6 minutes after that, and nothing more is logged
+
+#### Scenario: a TV that turns off during the show is turned on again
+- **GIVEN** a box whose TV is on for Halloween kid
+- **WHEN** it is turned off by hand
+- **THEN** it is asked to turn on within 2 minutes, logging `TV: it was off during the show, so asked it again to turn on and show the box (HDMI-CEC on /dev/cec0).`, and again every 2 minutes without logging while it stays off
+- **AND** once it says it is on, it is told to show the box and `TV: it's on again.` is logged
+
+#### Scenario: a TV given up on is still asked every 2 minutes
+- **GIVEN** a TV that always says it is off, or never says
+- **WHEN** Halloween kid plays on after the first looks
+- **THEN** it is asked to turn on every 2 minutes, with nothing more logged
+
+#### Scenario: keeping the TV on stops when the box goes black
+- **GIVEN** a box keeping its TV on for Halloween kid
+- **WHEN** an override moves the box to black
+- **THEN** the TV is asked to turn off and isn't looked at again
