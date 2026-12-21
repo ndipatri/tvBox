@@ -35,6 +35,7 @@ function box(dirs = {}, extra = {}) {
     config: extra.config || config,
     readTilt: extra.readTilt,
     readAddress: extra.readAddress,
+    hostname: extra.hostname || 'tvbox',
     makeAddressCode: extra.makeAddressCode,
     fetchWeather: extra.fetchWeather,
     wakeTv: extra.wakeTv,
@@ -2787,6 +2788,108 @@ test('the overlay without a place shows nothing', async () => {
   assert.equal(b.strip(), null);
   assert.equal(b.draws, 0);
   assert.deepEqual(b.fetched, [], 'no place, no weather to fetch');
+});
+
+// ---- Pages hosted on the box ----
+
+// A filter Cafe showing `url` (refreshed every 60 minutes), on a box named
+// tvbox at `address`.
+function boxPageBox(url = 'http://tvbox.local:8090/cafe/', address = '10.0.0.25') {
+  let n = 0;
+  const shots = [];
+  const b = box({}, {
+    readAddress: () => address,
+    webshot: async (u) => {
+      shots.push(u);
+      if (b.pageFails) throw new Error('net::ERR_FAILED');
+      const file = '/run/tvbox/web/page-' + (++n) + '.png';
+      b.files[file] = 'png';
+      return file;
+    },
+  });
+  b.shots = shots;
+  b.now = at(12, 21, 9, 0);
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Cafe',
+    websites: [{ url, refreshMinutes: 60 }], schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.screen = () => b.mpv.entries.map((e) => e.filename);
+  b.at = async (h, m, s = 0) => { b.now = new Date(2026, 11, 21, h, m, s); await b.tick(); await b.tick(); };
+  return b;
+}
+
+test('the box opens its own page by its IP', async () => {
+  const b = boxPageBox('http://tvbox.local:8090/cafe/', '10.0.0.25');
+  await b.at(9, 0);
+  assert.deepEqual(b.shots, ['http://10.0.0.25:8090/cafe/']);
+  assert.ok(b.logs.includes('Cafe: showing http://tvbox.local:8090/cafe/'), b.logs.join('\n'));
+});
+
+test('the box with no IP opens its own page on itself', async () => {
+  const b = boxPageBox('http://tvbox.local:8090/cafe/', null);
+  await b.at(9, 0);
+  assert.deepEqual(b.shots, ['http://127.0.0.1:8090/cafe/']);
+});
+
+test("another site's address is left as it is", async () => {
+  const b = boxPageBox('https://example.com/weather', '10.0.0.25');
+  await b.at(9, 0);
+  assert.deepEqual(b.shots, ['https://example.com/weather']);
+  const own = boxPageBox('http://tvbox.local:8090/weather/', '10.0.0.25');
+  await own.at(9, 0);
+  assert.deepEqual(own.shots, ['http://10.0.0.25:8090/weather/'], "where the box's own is not");
+});
+
+test('saving to a page on the box takes its picture again', async () => {
+  const b = boxPageBox();
+  await b.at(9, 0);
+  assert.equal(b.shots.length, 1);
+  b.now = new Date(2026, 11, 21, 9, 10, 0);
+  b.player.pageChanged('cafe');
+  await b.at(9, 10, 4);
+  assert.equal(b.shots.length, 1, 'not before 5 seconds with no change');
+  await b.at(9, 10, 5);
+  assert.equal(b.shots.length, 2, 'taken again at 9:10:05');
+  assert.deepEqual(b.screen(), ['/run/tvbox/web/page-2.png'], 'the new picture replaces the old');
+  await b.at(9, 30);
+  assert.equal(b.shots.length, 2, 'and then back to its refresh');
+  // Two saves: 5 seconds from the last.
+  b.now = new Date(2026, 11, 21, 9, 40, 0);
+  b.player.pageChanged('cafe');
+  b.now = new Date(2026, 11, 21, 9, 40, 3);
+  b.player.pageChanged('cafe');
+  await b.at(9, 40, 5);
+  assert.equal(b.shots.length, 2);
+  await b.at(9, 40, 8);
+  assert.equal(b.shots.length, 3);
+});
+
+test('a changed page whose picture fails is tried again a minute later', async () => {
+  const b = boxPageBox();
+  await b.at(9, 0);
+  b.now = new Date(2026, 11, 21, 9, 10, 0);
+  b.player.pageChanged('cafe');
+  b.pageFails = true;
+  await b.at(9, 10, 5);
+  assert.equal(b.shots.length, 2);
+  b.pageFails = false;
+  await b.at(9, 11, 4);
+  assert.equal(b.shots.length, 2);
+  await b.at(9, 11, 5);
+  assert.equal(b.shots.length, 3);
+  assert.deepEqual(b.screen(), ['/run/tvbox/web/page-2.png']);
+  await b.at(9, 40);
+  assert.equal(b.shots.length, 3, 'then back to its refresh');
+});
+
+test("saving to another page leaves a website's refresh alone", async () => {
+  const b = boxPageBox();
+  await b.at(9, 0);
+  b.now = new Date(2026, 11, 21, 9, 10, 0);
+  b.player.pageChanged('bakery');
+  await b.at(9, 10, 5);
+  await b.at(9, 59, 59);
+  assert.equal(b.shots.length, 1, 'no new picture before 10:00');
+  await b.at(10, 0);
+  assert.equal(b.shots.length, 2);
 });
 
 (async () => {

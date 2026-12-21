@@ -16,6 +16,7 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              readText, writeText, removeFile, listFolder, log,
 //              mediaSize(path) -> { width, height } or null,
 //              readTilt(gpio) -> promise of 'closed' | 'open' (only while the tilt switch is on),
+//              hostname (the box's name; default os.hostname()),
 //              readAddress() -> the box's IPv4 address or null, and
 //              makeAddressCode(url, maxSize) -> promise of { size, stride, pixels }
 //              (both for the address code; without them it isn't shown), and
@@ -637,6 +638,38 @@ function createPlayer(options) {
   const savedAt = {}; // website url + shape -> when its picture was last kept there
   let chromiumBusy = false; // Chromium is running
 
+  // Pages the box hosts (pages.js): opened by the box's current IP, so links
+  // a page makes from its own address (a QR code) work on any phone, and
+  // taken again PAGE_QUIET_MS after the last change to their files.
+  const PAGE_QUIET_MS = 5 * 1000;
+  const pageChangedAt = {}; // page name -> when its files last changed
+  const ownName = () => ((options.hostname || require('os').hostname()) + '.local').toLowerCase();
+  const ownIp = () => (options.readAddress && options.readAddress()) || '127.0.0.1';
+  function ownAddress(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return url; }
+    if (u.hostname.toLowerCase() !== ownName()) return url;
+    u.hostname = ownIp();
+    return u.href;
+  }
+  // The hosted page a website shows, or null.
+  function hostedPage(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (Number(u.port || 80) !== options.config.box.pagesPort) return null;
+    if (![ownName(), ownIp(), '127.0.0.1'].includes(u.hostname.toLowerCase())) return null;
+    return u.pathname.split('/')[1] || null;
+  }
+  function pageChanged(name) { pageChangedAt[name] = now().getTime(); }
+  // When a website is due for a change to its page that no picture shows
+  // yet; a minute after a try for it that failed.
+  function changeDueAt(site, st) {
+    const page = hostedPage(site.url);
+    const at = page && Object.prototype.hasOwnProperty.call(pageChangedAt, page) ? pageChangedAt[page] : null;
+    if (at === null || (st.pictured !== null && at < st.pictured)) return Infinity;
+    return at >= st.tried.at ? at + PAGE_QUIET_MS : (st.tried.ended || st.tried.at) + MISSING_RETRY_MS;
+  }
+
   function hostOf(url) {
     try { return new URL(url).host; } catch (e) { return url; }
   }
@@ -776,6 +809,7 @@ function createPlayer(options) {
     const finish = (result) => {
       chromiumBusy = false;
       st.tried.ended = now().getTime();
+      if (result.file) st.pictured = st.tried.at;
       st.stop = null;
       if (st.dropped) {
         if (result.file) removeFile(result.file);
@@ -784,7 +818,7 @@ function createPlayer(options) {
       st.done = Object.assign(result, { shape });
     };
     Promise.resolve()
-      .then(() => options.webshot(site.url, width, height, st.stop.signal, site.filter))
+      .then(() => options.webshot(ownAddress(site.url), width, height, st.stop.signal, site.filter))
       .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }
 
@@ -803,7 +837,7 @@ function createPlayer(options) {
     const at = now().getTime();
     let first = false;
     for (const site of sites) {
-      const st = states[site.url] || (states[site.url] = { tried: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
+      const st = states[site.url] || (states[site.url] = { tried: null, pictured: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
       if (st.done && usePicture(playlist, st, site, shape)) first = true;
     }
     if (chromiumBusy) return first;
@@ -822,8 +856,9 @@ function createPlayer(options) {
       const pic = playlist.sitePictures[site.url];
       // Every try has ended here (Chromium isn't busy); t.at is only a fallback.
       // A page that only half loaded is tried again as soon as one with no picture.
-      if (!pic || pic.saved || (st.badSince !== null && !pic.note)) return (t.ended || t.at) + MISSING_RETRY_MS;
-      return t.at + site.refreshMinutes * 60 * 1000;
+      const changed = changeDueAt(site, st);
+      if (!pic || pic.saved || (st.badSince !== null && !pic.note)) return Math.min(changed, (t.ended || t.at) + MISSING_RETRY_MS);
+      return Math.min(changed, t.at + site.refreshMinutes * 60 * 1000);
     };
     const due = unshaped || waiting.filter((site) => at >= dueAt(site)).sort((x, y) => dueAt(x) - dueAt(y))[0];
     if (due) takePicture(states[due.url], due, shape, at);
@@ -994,6 +1029,7 @@ function createPlayer(options) {
   return {
     tick: () => serially(tickNow),
     dropFile: (file) => serially(() => dropFileNow(file)),
+    pageChanged, // a page the box hosts was changed (pages.js)
     // Several saves in a row (tagging one item after another) need one
     // rebuild, not one each: a rebuild still waiting to start covers them all.
     refilter: () => {
@@ -1139,6 +1175,7 @@ async function main() {
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV for See the TV
     powerReading: player.powerReading, // roboPower's reading, beside its switch
+    pageChanged: player.pageChanged, // a hosted page's website is taken again soon
   }), box.webPort);
 
   for (;;) {

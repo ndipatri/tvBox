@@ -149,6 +149,7 @@ test('setup installs Chromium', () => {
   const calls = fs.readFileSync(m.calls, 'utf8');
   assert.ok(/apt-get install .*\bchromium\b/.test(calls), calls);
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'webshot.js')), 'webshot.js is copied to /opt/tvbox');
+  assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'pages.js')), 'pages.js too: the website needs it');
 });
 
 test('setup adds no filters of its own', () => {

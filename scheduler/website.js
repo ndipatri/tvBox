@@ -11,6 +11,7 @@ const { pipeline } = require('stream/promises');
 const { createScheduler } = require('./logic.js');
 const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
+const { createPages } = require('./pages.js');
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
@@ -31,7 +32,8 @@ const GB = 1024 * MB;
 //              freeBytes() -> bytes free on the SD card,
 //              beforeRemove(path) -> promise, run before an upload is deleted,
 //              readAddress() -> the box's IPv4 address or null,
-//              powerReading() -> roboPower's { power, secondsAgo }, or null }
+//              powerReading() -> roboPower's { power, secondsAgo }, or null,
+//              pages (pages.js's, or none) }
 // Uploads are written with Node's fs directly, as they are streamed to disk.
 function createWebsite(options) {
   const { config, videoRoot, now, readText, writeText, removeFile, listFolder, readTail, startSync } = options;
@@ -42,6 +44,8 @@ function createWebsite(options) {
   const PHOTOS_DIR = videoRoot + '/' + logic.PHOTOS;
   const COUNTER_PATH = PHOTOS_DIR + '/.last-number';
   const limits = config.uploads;
+  // The pages the box hosts (pages.js), or none.
+  const pages = options.pages || null;
 
   // Part files left by an upload cut off when the box stopped: no upload can
   // be under way yet, so every one is left over.
@@ -749,8 +753,18 @@ function createWebsite(options) {
 
   async function handle({ method, path, headers, body }) {
     const route = method + ' ' + path.split('?')[0];
-    if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE };
-    if (route === 'GET /advanced') return { status: 200, type: 'text/html', body: PAGE };
+    if (refusedOrigin(method, headers, config.box.webPort)) return json(403, { error: PAGES_REFUSED });
+    if (route === 'GET /api/pages') return json(200, pages ? pages.list() : []);
+    if (route === 'POST /api/pages' || route === 'POST /api/pages/new-key' || route === 'POST /api/pages/remove') {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
+      if (!pages) return json(404, { error: 'Not found.' });
+      const { name, key } = parsed || {};
+      if (route === 'POST /api/pages') return pages.make(name);
+      return route === 'POST /api/pages/new-key' ? pages.newKey(name, key) : pages.remove(name, key);
+    }
+    if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE, headers: NO_FRAMES };
+    if (route === 'GET /advanced') return { status: 200, type: 'text/html', body: PAGE, headers: NO_FRAMES };
     if (route === 'GET /api/status') {
       const text = readText(logic.STATUS_PATH);
       return json(200, { status: text === null ? null : text.trim() });
@@ -852,35 +866,75 @@ function gbText(bytes) {
   return Math.round((bytes / GB) * 10) / 10 + ' GB';
 }
 
+// A request that changes something, sent by a page that isn't the website's
+// own port (a hosted page's, or a sandboxed frame's "null"): refused, so a
+// page's script can't change the box. A request with no Origin (curl, a
+// skill) is taken as before.
+// Nor can a page show the website in a frame and have someone tap in it.
+const NO_FRAMES = { 'X-Frame-Options': 'DENY' };
+const PAGES_REFUSED = "Pages on the box can't change the box.";
+function refusedOrigin(method, headers, webPort) {
+  if (method === 'GET' || method === 'HEAD') return false;
+  const origin = headers && headers.origin;
+  if (origin === undefined) return false;
+  let url;
+  try { url = new URL(origin); } catch (e) { return true; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  return port !== webPort;
+}
+
 function json(status, value) {
   return { status, type: 'application/json', body: JSON.stringify(value) };
 }
 function ok(message) { return json(200, { message }); }
 function fail(error) { return json(400, { error }); }
 
-// Serves the website. A failure to listen is logged, not fatal: the TV
+function contentType(type) {
+  return /^(text\/|application\/json)/.test(type) ? type + '; charset=utf-8' : type;
+}
+function sendAnswer(res, r) {
+  if (res.headersSent || res.destroyed) return;
+  res.writeHead(r.status, Object.assign({ 'Content-Type': contentType(r.type), 'Cache-Control': 'no-store' }, r.headers));
+  res.end(r.body);
+}
+
+// Serves the website, and the pages the box hosts (`options.pages`, or made
+// here from pagesRoot, hostname, readAddress and pageChanged(name), told when
+// a page's files change). A failure to listen is logged, not fatal: the TV
 // keeps playing without it.
 function startWebsite(options, port) {
+  const freeBytes = () => {
+    const s = fs.statfsSync(options.videoRoot);
+    return s.bavail * s.bsize;
+  };
+  const pages = options.pages || createPages({
+    root: options.pagesRoot || options.videoRoot + '/pages',
+    config: options.config,
+    hostname: options.hostname,
+    readAddress: options.readAddress,
+    freeBytes,
+    log: options.log,
+    changed: options.pageChanged,
+  });
+  pages.clearLeftovers();
   const site = createWebsite(Object.assign({
     startSync: syncStarter(options),
-    freeBytes: () => {
-      const s = fs.statfsSync(options.videoRoot);
-      return s.bavail * s.bsize;
-    },
-  }, options));
+    freeBytes,
+  }, options, { pages }));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
-    const send = (r) => {
-      if (res.headersSent || res.destroyed) return;
-      const type = /^(text\/|application\/json)/.test(r.type) ? r.type + '; charset=utf-8' : r.type;
-      res.writeHead(r.status, Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, r.headers));
-      res.end(r.body);
-    };
+    const send = (r) => sendAnswer(res, r);
     const failed = (e) => {
       options.log('ERROR: Website: ' + e.message);
       send(json(500, { error: 'Something went wrong on the box.' }));
     };
     const urlPath = req.url.split('?')[0];
+    // Before anything else, the streamed upload included.
+    if (refusedOrigin(req.method, req.headers, options.config.box.webPort)) {
+      req.resume();
+      return send(json(403, { error: PAGES_REFUSED }));
+    }
 
     if ((req.method === 'GET' || req.method === 'HEAD') && urlPath.startsWith('/photos/')) {
       const r = site.fileResponse(urlPath, req.headers.range);
@@ -928,6 +982,41 @@ function startWebsite(options, port) {
   server.timeout = 120000;
   server.on('error', (e) => options.log('ERROR: Website on port ' + port + ': ' + e.message));
   server.listen(port, () => options.log('Website: http://' + require('os').hostname() + '.local' +
+    (port === 80 ? '' : ':' + port) + '/'));
+  server.pagesServer = startPagesServer(pages, options.config.box.pagesPort, options.log);
+  return server;
+}
+
+// Serves the pages the box hosts on their own port. Saves are streamed to
+// disk once route() has checked them; a failure to listen is logged, not fatal.
+function startPagesServer(pages, port, log) {
+  const server = http.createServer({ requestTimeout: 0, headersTimeout: 60000 }, (req, res) => {
+    const send = (r) => sendAnswer(res, r);
+    const failed = (e) => {
+      log('ERROR: Pages: ' + e.message);
+      send(json(500, { error: 'Something went wrong on the box.' }));
+    };
+    let r;
+    try { r = pages.route(req.method, req.url, req.headers); } catch (e) { req.resume(); return failed(e); }
+    if (r.response) {
+      req.resume();
+      if (!r.response.file) return send(r.response);
+      // A page's file is streamed: many slow phones mustn't fill the memory.
+      // Its length is read from the file opened, which a save can't change.
+      fs.promises.open(r.response.file).then(async (fh) => {
+        const { size } = await fh.stat();
+        res.writeHead(200, Object.assign({ 'Content-Type': contentType(r.response.type) }, r.response.headers, { 'Content-Length': size }));
+        if (req.method === 'HEAD') { await fh.close(); return res.end(); }
+        return pipeStreams(fh.createReadStream(), res, () => {});
+      }).catch(() => send(json(404, { error: 'Not found.' })));
+      return undefined;
+    }
+    pages.receive(Object.assign({ stream: req }, r.receive)).then(send, failed);
+    return undefined;
+  });
+  server.timeout = 120000;
+  server.on('error', (e) => log('ERROR: Pages on port ' + port + ': ' + e.message));
+  server.listen(port, () => log('Pages: http://' + require('os').hostname() + '.local' +
     (port === 80 ? '' : ':' + port) + '/'));
   return server;
 }
@@ -1006,6 +1095,9 @@ const PAGE = `<!DOCTYPE html>
   .note { font-size: 14px; color: var(--accent); margin-top: 8px; }
   .note:empty { display: none; }
   .note.error { color: #ff6b6b; }
+  .page { margin-top: 12px; overflow-wrap: anywhere; }
+  .page .row { align-items: stretch; }
+  .page .row button { margin-top: 8px; }
   button:disabled { opacity: .45; cursor: default; }
   button:active:not(:disabled) { transform: scale(.96); filter: brightness(1.2); }
   .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 12px; background: #2c2c2c; font-size: 13px; }
@@ -1103,6 +1195,13 @@ const PAGE = `<!DOCTYPE html>
 
   <h2>Schedule</h2>
   <button class="primary" id="schedule">Back to schedule</button>
+
+  <h2>Pages</h2>
+  <div class="card">
+    <div class="hint">Web pages this box hosts, such as a sign. Anyone on the Wi‑Fi can look at one; changing or removing it needs its key. A filter can show one: pick it under Websites in the filter.</div>
+    <div id="pagelist">Loading…</div>
+    <div id="page-note" class="note" role="status" aria-live="polite"></div>
+  </div>
 
   <h2>New videos from GitHub</h2>
   <div class="card">
@@ -1610,10 +1709,16 @@ const PAGE = `<!DOCTYPE html>
   function siteForm(site) {
     const div = document.createElement('div');
     div.className = 'site';
-    div.innerHTML = '<label>Address (e.g. https://example.com/weather)</label><input type="url" class="url" maxlength="2000">' +
+    div.innerHTML = boxPageChoice(boxPages) + '<label>Address (e.g. https://example.com/weather)</label><input type="url" class="url" maxlength="2000">' +
       '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1">' +
       '<div class="ticks"><label><input type="checkbox" class="hide-code">Hide the box\\'s QR code while this page shows</label></div>';
     div.querySelector('.url').value = site.url || '';
+    const pick = div.querySelector('.box-page');
+    if (pick) {
+      const current = boxPages.find((p) => p.address === site.url);
+      pick.value = current ? current.name : '';
+      pick.onchange = () => { if (pick.value) div.querySelector('.url').value = boxPageAddress(boxPages, pick.value); };
+    }
     div.querySelector('.refresh').value = site.refreshMinutes ? String(site.refreshMinutes) : '';
     div.querySelector('.hide-code').checked = site.hideAddressCode === true;
     div.appendChild(button('Remove this website', () => div.remove()));
@@ -1709,6 +1814,32 @@ const PAGE = `<!DOCTYPE html>
     ed.scrollIntoView({ block: 'nearest' });
   }
 
+  // The pages this box hosts: listed under Pages, and offered to websites
+  // in the filter editor.
+  let boxPages = [];
+  async function loadPages() {
+    boxPages = await (await fetch('/api/pages')).json();
+    $('pagelist').innerHTML = pagesHtml(boxPages);
+  }
+  $('pagelist').onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const name = b.dataset.page;
+    const note = (text, error) => { $('page-note').textContent = text; $('page-note').className = error ? 'note error' : 'note'; };
+    if (b.classList.contains('new-key')) {
+      const key = prompt('To make a new key for ' + name + ', type its key now. That one stops working at once.');
+      if (!key) return;
+      const r = await post('/api/pages/new-key', { name, key: key.trim() }, true);
+      note(r.ok ? 'New key for ' + name + ' (shown only once): ' + r.key : r.error, !r.ok);
+    } else if (b.classList.contains('remove-page')) {
+      const key = prompt('To remove the page ' + name + ' and everything on it, type its key. This can\\'t be undone.');
+      if (!key) return;
+      const r = await post('/api/pages/remove', { name, key: key.trim() }, true);
+      note(r.ok ? r.message : r.error, !r.ok);
+      loadPages().catch(() => {});
+    }
+  };
+
   async function loadFilters() {
     try {
       const d = await (await fetch('/api/filters')).json();
@@ -1770,6 +1901,7 @@ const PAGE = `<!DOCTYPE html>
   load().catch(() => say("Couldn't reach the box.", true));
   loadItems();
   loadFilters();
+  loadPages().catch(() => { $('pagelist').textContent = "Couldn't reach the box."; });
   refresh();
   setInterval(refresh, 3000);
 </script>
@@ -1837,6 +1969,34 @@ const PAGE = `<!DOCTYPE html>
       return days + ': ' + (times(e.times) || 'all day');
     });
     return whatItShows(f) + '. ' + (entries.length ? entries.join('; ') : 'Only when picked under Play.');
+  }
+
+  // A page's size, in whole KB (at least 1) under 1 MB, else MB.
+  function sizeText(bytes) {
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+  // The box's pages, as the Pages list: each one's address (by IP, which
+  // every phone can open), its size, New key and Remove. Names are only
+  // lowercase letters, digits and dashes, so they are safe in HTML.
+  function pagesHtml(pages) {
+    if (!pages.length) return 'No pages on this box.';
+    return pages.map((p) => {
+      const link = p.ipAddress || p.address;
+      return '<div class="page"><a href="' + link + '" target="_blank" rel="noopener">' + link + '</a> <span class="hint">' + sizeText(p.bytes) + '</span>' +
+        '<div class="row"><button class="new-key" data-page="' + p.name + '">New key</button>' +
+        '<button class="danger remove-page" data-page="' + p.name + '">Remove</button></div></div>';
+    }).join('');
+  }
+  // The filter editor's list of the box's pages, for a website; none with no pages.
+  function boxPageChoice(pages) {
+    if (!pages.length) return '';
+    return '<label>Page on this box</label><select class="box-page"><option value="">None (type an address)</option>' +
+      pages.map((p) => '<option value="' + p.name + '">' + p.name + '</option>').join('') + '</select>';
+  }
+  function boxPageAddress(pages, name) {
+    const page = pages.find((p) => p.name === name);
+    return page ? page.address : '';
   }
 
   // What a filter shows, for its row: its tags, then its websites.
@@ -2154,4 +2314,4 @@ const EASY_PAGE = `<!DOCTYPE html>
 </html>
 `;
 
-module.exports = { createWebsite, startWebsite };
+module.exports = { createWebsite, startWebsite, refusedOrigin };

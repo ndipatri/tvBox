@@ -9,6 +9,7 @@
 #   http://localhost:8080/  the box's website (as http://tvbox.local/)
 #   http://localhost:8081/  the "TV": what mpv is showing, about twice a
 #                           second (a slideshow of frames, no sound)
+#   http://localhost:8090/<page>/  a page the box hosts
 # A phone on the same Wi-Fi can use the Mac's name or address instead of
 # localhost, e.g. http://<this-mac>.local:8080/, to try uploads, tags and filters.
 #
@@ -40,8 +41,8 @@ echo "== Starting the box (Ctrl-C stops it)"
 tty=()
 [ -t 0 ] && tty=(-it) # from a terminal, so Ctrl-C reaches it
 exec docker run --rm ${tty[@]+"${tty[@]}"} --init --platform "$platform" \
-  --name tvbox-emulator \
-  -p 8080:8080 -p 8081:8081 \
+  --name tvbox-emulator --hostname tvbox \
+  -p 8080:8080 -p 8081:8081 -p 8090:8090 \
   -e TZ="${TVBOX_TIMEZONE:-America/New_York}" \
   -v "$repo:/src:ro" \
   -v "$here/fakes:/opt/e2e-fakes:ro" \

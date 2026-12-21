@@ -95,7 +95,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -135,6 +135,7 @@ check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS
 check "the advanced page loads at /advanced" bash -c "curl -fsS $SITE/advanced | grep -q 'Back to schedule'"
 check "the easy page loads at the box's address" bash -c "curl -fsS $SITE/ | grep -q 'Put them on the TV'"
 
+check "the log says where the pages are" logged "Pages: http://$(hostname).local:8090/"
 echo "== Using the website: Halloween grownup, until switched back"
 echo "   $(post /api/show '{"filters":["Halloween grownup"],"until":"cleared"}')"
 check "the status follows the website" within 20 bash -c '[ "$(status)" = "Halloween grownup (override until cleared)" ]'
@@ -493,6 +494,47 @@ check "the edited Christmas is saved as the box's, the other GitHub filters as m
 check "the website lists Christmas as edited" bash -c "curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require(\"fs\").readFileSync(0));
   process.exit(d.filters.some((f) => f.name === \"Christmas\" && f.edited === true) ? 0 : 1);'"
+echo "== A page the box hosts"
+PAGES=http://127.0.0.1:8090
+made=$(post /api/pages '{"name":"cafe"}')
+page_key=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).key || "")' "$made")
+check "making a page gives a key" test "${#page_key}" -ge 32
+check "a page isn't changed without its key" bash -c "
+  [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X PUT --data-binary 'x' $PAGES/cafe/index.html)\" = 403 ]"
+echo '<!doctype html><html><body style="margin:0;background:#00ffff"></body></html>' > "$E/cafe.html"
+check "its key holder saves a file to it" bash -c "
+  curl -fsS -X PUT -H 'X-Page-Key: $page_key' --data-binary @'$E/cafe.html' $PAGES/cafe/index.html >/dev/null &&
+  curl -fsS $PAGES/cafe/ | cmp -s - '$E/cafe.html' && test \"\$(stat -c %U '$VIDEOS/pages/cafe/index.html')\" = pi"
+check "a page can't change the box" bash -c "
+  [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://$(hostname).local:8090' -d '{}' $SITE/api/schedule)\" = 403 ]"
+page_url="http://$(hostname).local:8090/cafe/"
+with_page=$(curl -fsS $SITE/api/filters | node -e '
+  const d = JSON.parse(require("fs").readFileSync(0));
+  d.filters.push({ name: "Cafe page", websites: [{ url: process.argv[1], refreshMinutes: 60 }], schedule: [] });
+  process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));' "$page_url")
+echo "   $(post /api/filters "$with_page")"
+echo "   $(post /api/show '{"filters":["Cafe page"],"until":"cleared"}')"
+check "a filter shows the page" within 120 logged "Cafe page: showing $page_url"
+hosted_shown() { case "$(mpv_get path)" in /run/tvbox/web/*.png) true;; *) false;; esac; }
+check "the page is on the TV" within 10 hosted_shown
+first_png="$(mpv_get path)"
+echo '<!doctype html><html><body style="margin:0;background:#ffff00"></body></html>' |
+  curl -fsS -X PUT -H "X-Page-Key: $page_key" --data-binary @- $PAGES/cafe/index.html >/dev/null
+export first_png
+check "a save shows on the TV within a minute, not at its refresh" within 60 bash -c '
+  p="$(mpv_get path)"; case "$p" in /run/tvbox/web/*.png) [ "$p" != "$first_png" ];; *) false;; esac' ||
+  { echo "   TV shows: $(mpv_get path) (was $first_png)"; tail -6 "$LOG" | sed 's/^/   /'; ls /run/tvbox/web | sed 's/^/   /'; }
+without_page=$(curl -fsS $SITE/api/filters | node -e '
+  const d = JSON.parse(require("fs").readFileSync(0));
+  process.stdout.write(JSON.stringify({ filters: d.filters.filter((f) => f.name !== "Cafe page"), version: d.version }));')
+echo "   $(post /api/filters "$without_page")"
+lost=$(sudo -u pi -H node /opt/tvbox/pages.js new-key cafe)
+check "a lost key is replaced on the box, and the old one stops" bash -c "
+  [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'X-Page-Key: $page_key' --data-binary x $PAGES/cafe/x.txt)\" = 403 ]"
+echo "   $(post /api/pages/remove "{\"name\":\"cafe\",\"key\":\"${lost##* }\"}")"
+check "removing the page takes it away" bash -c "! test -e '$VIDEOS/pages/cafe' && [ \"\$(curl -fsS $SITE/api/pages)\" = '[]' ]"
+echo "   $(post /api/schedule '{}')"
+
 echo "== A website filter"
 export E; export -f post frames_like
 check "setup installs Chromium, for website filters" bash -c "command -v chromium >/dev/null && test -f /opt/tvbox/webshot.js"

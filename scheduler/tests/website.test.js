@@ -72,6 +72,8 @@ function site(dirs = {}, extra = {}) {
     snapshot: extra.snapshot,
     powerReading: extra.powerReading,
     geocode: extra.geocode,
+    pages: extra.pages,
+    hostname: 'tvbox',
   });
   const call = async (method, path, body, headers = {}) => {
     const r = await w.handle({ method, path, headers, body: body === undefined ? '' : JSON.stringify(body) });
@@ -2137,6 +2139,309 @@ test('the page offers website filters', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sitesFrom([['https://a.example', '5'], ['', '3'], [' https://b.example ', '']]))),
     [{ url: 'https://a.example', refreshMinutes: 5 }, { url: 'https://b.example', refreshMinutes: 1 }], 'rows with an address, in order');
   assertScriptCompiles(page);
+});
+
+// ---- Pages hosted on the box ----
+
+const { createPages } = require('../pages.js');
+const { startWebsite } = require('../website.js');
+// Pages in a fresh folder, on a box named tvbox at `address`.
+function hostedPages(address = '10.0.0.25') {
+  const root = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tvbox-site-pages-'));
+  const logs = [];
+  const pages = createPages({ root, config, hostname: 'tvbox', readAddress: () => address, freeBytes: () => 20 * 1024 ** 3, log: (m) => logs.push(m), changed: () => {} });
+  return { root, logs, pages };
+}
+function pageSite(address) {
+  const h = hostedPages(address);
+  const logs = h.logs;
+  const s = site({}, { pages: h.pages, log: (m) => logs.push(m), address, filters: [], github: [] });
+  return Object.assign(s, h);
+}
+const pagesFs = require('fs');
+const pagesPath = require('path');
+
+test('making a page gives its key once', async () => {
+  const s = pageSite('10.0.0.25');
+  const r = await s.call('POST', '/api/pages', { name: 'cafe' });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.name, 'cafe');
+  assert.equal(r.json.address, 'http://tvbox.local:8090/cafe/');
+  assert.equal(r.json.ipAddress, 'http://10.0.0.25:8090/cafe/');
+  assert.ok(typeof r.json.key === 'string' && r.json.key.length >= 32, r.json.key);
+  assert.deepEqual(pagesFs.readdirSync(pagesPath.join(s.root, 'cafe')), []);
+  const stored = pagesFs.readdirSync(s.root).filter((n) => pagesFs.statSync(pagesPath.join(s.root, n)).isFile())
+    .map((n) => pagesFs.readFileSync(pagesPath.join(s.root, n), 'utf8')).join('\n');
+  assert.ok(!stored.includes(r.json.key), 'the key is not kept as it is');
+  assert.ok(s.logs.includes('Pages: made cafe'), s.logs.join('\n'));
+  const listed = (await s.call('GET', '/api/pages')).json;
+  assert.ok(!JSON.stringify(listed).includes(r.json.key), 'and never given again');
+});
+
+test('a page name already in use is refused', async () => {
+  const s = pageSite();
+  const first = await s.call('POST', '/api/pages', { name: 'cafe' });
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'cafe.json'), '{}');
+  const r = await s.call('POST', '/api/pages', { name: 'cafe' });
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.json, { error: "There's already a page called cafe." });
+  assert.deepEqual(pagesFs.readdirSync(pagesPath.join(s.root, 'cafe')), ['cafe.json']);
+  const put = s.pages.route('PUT', '/cafe/x.txt', { 'x-page-key': first.json.key, 'content-length': '1' });
+  assert.ok(put.receive, 'the first key still works');
+});
+
+test('a bad page name is refused', async () => {
+  const s = pageSite();
+  const r = await s.call('POST', '/api/pages', { name: 'Cafe Sign!' });
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.json, { error: 'A page name is 1 to 40 lowercase letters, digits and dashes.' });
+  assert.deepEqual(pagesFs.existsSync(s.root) ? pagesFs.readdirSync(s.root) : [], []);
+});
+
+test('a new key replaces the old one', async () => {
+  const s = pageSite();
+  const old = (await s.call('POST', '/api/pages', { name: 'cafe' })).json.key;
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'cafe.json'), '{"title":"Mochi"}');
+  const r = await s.call('POST', '/api/pages/new-key', { name: 'cafe', key: old });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.key && r.json.key !== old);
+  assert.equal(pagesFs.readFileSync(pagesPath.join(s.root, 'cafe', 'cafe.json'), 'utf8'), '{"title":"Mochi"}');
+  const withOld = s.pages.route('PUT', '/cafe/cafe.json', { 'x-page-key': old, 'content-length': '2' });
+  assert.equal(withOld.response && withOld.response.status, 403);
+  const withNew = s.pages.route('PUT', '/cafe/cafe.json', { 'x-page-key': r.json.key, 'content-length': '2' });
+  assert.ok(withNew.receive, 'the new key is taken');
+  assert.ok(s.logs.includes('Pages: new key for cafe'), s.logs.join('\n'));
+});
+
+test("the website lists the box's pages", async () => {
+  const s = pageSite('10.0.0.25');
+  await s.call('POST', '/api/pages', { name: 'cafe' });
+  await s.call('POST', '/api/pages', { name: 'bakery' });
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'x'.repeat(300));
+  pagesFs.mkdirSync(pagesPath.join(s.root, 'cafe', 'photos'));
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'photos', 'beans.jpg'), 'y'.repeat(1000));
+  const r = await s.call('GET', '/api/pages');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, [
+    { name: 'bakery', address: 'http://tvbox.local:8090/bakery/', ipAddress: 'http://10.0.0.25:8090/bakery/', bytes: 0 },
+    { name: 'cafe', address: 'http://tvbox.local:8090/cafe/', ipAddress: 'http://10.0.0.25:8090/cafe/', bytes: 1300 },
+  ]);
+});
+
+test('the website removes a page', async () => {
+  const s = pageSite();
+  const key = (await s.call('POST', '/api/pages', { name: 'cafe' })).json.key;
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'x');
+  const r = await s.call('POST', '/api/pages/remove', { name: 'cafe', key });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(!pagesFs.existsSync(pagesPath.join(s.root, 'cafe')));
+  assert.ok(!('cafe' in JSON.parse(pagesFs.readFileSync(pagesPath.join(s.root, '.keys.json'), 'utf8'))), 'its key goes too');
+  assert.ok(s.logs.includes('Pages: removed cafe'), s.logs.join('\n'));
+  const put = s.pages.route('PUT', '/cafe/index.html', { 'x-page-key': key, 'content-length': '1' });
+  assert.equal(put.response && put.response.status, 404);
+  assert.deepEqual(JSON.parse(put.response.body), { error: 'Not found.' });
+  assert.deepEqual((await s.call('GET', '/api/pages')).json, []);
+});
+
+const NOT_THE_KEY = { error: "That key can't change the page cafe." };
+
+test("a new key is refused without the page's key", async () => {
+  const s = pageSite();
+  const { key } = (await s.call('POST', '/api/pages', { name: 'cafe' })).json;
+  for (const wrong of [undefined, 'wrong']) {
+    const r = await s.call('POST', '/api/pages/new-key', { name: 'cafe', key: wrong });
+    assert.equal(r.status, 403);
+    assert.deepEqual(r.json, NOT_THE_KEY);
+  }
+  assert.ok(s.pages.route('PUT', '/cafe/x.txt', { 'x-page-key': key, 'content-length': '1' }).receive, 'the key still works');
+});
+
+test("a page isn't removed without its key", async () => {
+  const s = pageSite();
+  await s.call('POST', '/api/pages', { name: 'cafe' });
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'x');
+  for (const wrong of [undefined, 'wrong']) {
+    const r = await s.call('POST', '/api/pages/remove', { name: 'cafe', key: wrong });
+    assert.equal(r.status, 403);
+    assert.deepEqual(r.json, NOT_THE_KEY);
+  }
+  assert.ok(pagesFs.existsSync(pagesPath.join(s.root, 'cafe', 'index.html')));
+});
+
+test("the box's website can't be framed", async () => {
+  for (const path of ['/', '/advanced']) {
+    assert.equal(((await site().call('GET', path)).headers || {})['X-Frame-Options'], 'DENY', path);
+  }
+});
+
+const REFUSED = { error: "Pages on the box can't change the box." };
+
+test("a hosted page's request to the box is refused", async () => {
+  const s = site({}, { filters: [], github: [] });
+  const before = s.files[FILTERS];
+  const { version } = (await s.call('GET', '/api/filters')).json;
+  for (const origin of ['http://tvbox.local:8090', 'http://10.0.0.25:8090', 'null']) {
+    const r = await s.call('POST', '/api/filters', { filters: [late], version }, { origin });
+    assert.equal(r.status, 403, origin);
+    assert.deepEqual(r.json, REFUSED, origin);
+  }
+  assert.equal(s.files[FILTERS], before, 'the filters are unchanged');
+});
+
+test("the box's own page and curl still change the box", async () => {
+  const s = site();
+  for (const headers of [{ origin: 'http://tvbox.local' }, {}]) {
+    const r = await s.call('POST', '/api/schedule', undefined, headers);
+    assert.equal(r.status, 200, JSON.stringify(headers) + ' ' + r.body);
+  }
+  const page = await s.call('POST', '/api/schedule', undefined, { origin: 'http://tvbox.local:8090' });
+  assert.equal(page.status, 403, 'where a hosted page is refused');
+});
+
+test("a hosted page's upload is refused", async () => {
+  const logs = [];
+  const home = pagesFs.mkdtempSync(pagesPath.join(require('os').tmpdir(), 'tvbox-upload-'));
+  const root = pagesPath.join(home, 'video-scheduler');
+  pagesFs.mkdirSync(pagesPath.join(root, 'photos'), { recursive: true });
+  const local = JSON.parse(JSON.stringify(config));
+  local.box.pagesPort = 0;
+  const server = startWebsite({
+    config: local, videoRoot: root, now: () => SIX_PM, log: (l) => logs.push(l),
+    readText: (p) => { try { return pagesFs.readFileSync(p, 'utf8'); } catch (e) { return null; } },
+    writeText: (p, t) => pagesFs.writeFileSync(p, t), removeFile: (p) => pagesFs.rmSync(p, { force: true }),
+    listFolder: (p) => { try { return pagesFs.readdirSync(p); } catch (e) { return null; } },
+    readTail: () => null, readAddress: () => '10.0.0.25', hostname: 'tvbox',
+    pagesRoot: pagesPath.join(root, 'pages'),
+  }, 0);
+  try {
+    await new Promise((r) => (server.listening ? r() : server.once('listening', r)));
+    const r = await fetch('http://127.0.0.1:' + server.address().port + '/api/uploads?name=a.jpg', {
+      method: 'POST', headers: { Origin: 'http://10.0.0.25:8090', 'Content-Type': 'text/plain' }, body: 'JPEG',
+    });
+    assert.equal(r.status, 403);
+    assert.deepEqual(await r.json(), REFUSED);
+    assert.deepEqual(pagesFs.readdirSync(pagesPath.join(root, 'photos')), []);
+    // The pages server itself, over HTTP.
+    const at = 'http://127.0.0.1:' + server.address().port;
+    const { key } = await (await fetch(at + '/api/pages', { method: 'POST', body: '{"name":"cafe"}' })).json();
+    const file = 'http://127.0.0.1:' + server.pagesServer.address().port + '/cafe/a.txt';
+    assert.equal((await fetch(file, { method: 'PUT', body: 'hello' })).status, 403);
+    assert.equal((await fetch(file, { method: 'PUT', body: 'hello', headers: { 'X-Page-Key': key } })).status, 200);
+    const got = await fetch(file);
+    assert.deepEqual([got.status, got.headers.get('content-type'), await got.text()], [200, 'text/plain; charset=utf-8', 'hello']);
+    assert.equal((await fetch(file, { method: 'DELETE', headers: { 'X-Page-Key': key } })).status, 200);
+    assert.equal((await fetch(file)).status, 404);
+    // A full card: the box's fault, logged, and the sender is still told.
+    const real = pagesFs.createWriteStream;
+    // Linux's /dev/full fails every write as a full card does.
+    pagesFs.createWriteStream = () => real('/dev/full', { flags: 'w' });
+    let full;
+    try {
+      full = await fetch(file, { method: 'PUT', body: 'x'.repeat(2 * 1024 * 1024), headers: { 'X-Page-Key': key } });
+    } finally { pagesFs.createWriteStream = real; }
+    assert.equal(full.status, 500);
+    assert.deepEqual(await full.json(), { error: "The box couldn't save a.txt." });
+    assert.ok(logs.some((l) => l.startsWith("ERROR: Pages: couldn't save a.txt: ENOSPC")), logs.join('\n'));
+    assert.deepEqual(pagesFs.readdirSync(pagesPath.join(root, 'pages', 'cafe')), [], 'nothing left');
+  } finally {
+    server.close();
+    if (server.pagesServer) server.pagesServer.close();
+  }
+});
+
+// The page's own Pages section and website form, run with stand-in elements
+// and the real website `s` behind fetch. `keys` answers its questions.
+async function pagesPage(s, keys = []) {
+  const page = (await s.call('GET', '/advanced')).body;
+  assertScriptCompiles(page);
+  assert.ok(page.includes('<h2>Pages</h2>') && page.includes('id="pagelist"'), 'a Pages section');
+  assert.ok(page.includes('\n  loadPages().catch('), 'loaded when the page opens');
+  const from = page.indexOf('  let boxPages = [];');
+  const code = page.slice(from, page.indexOf('async function loadFilters() {', from)) +
+    page.slice(page.indexOf('function siteForm('), page.indexOf('function entryForm('));
+  const els = { pagelist: { innerHTML: 'Loading…' }, 'page-note': {} };
+  // An element whose parts are found by class, if its HTML has them.
+  const element = () => {
+    const parts = {};
+    return {
+      innerHTML: '', appendChild() {},
+      querySelector(sel) {
+        if (!this.innerHTML.includes('class="' + sel.slice(1) + '"')) return null;
+        return parts[sel] || (parts[sel] = { value: '' });
+      },
+    };
+  };
+  const call = async (method, path, body) => { const r = await s.call(method, path, body); return Object.assign({ ok: r.status < 300 }, r.json); };
+  const pure = {};
+  for (const n of ['pagesHtml', 'boxPageChoice', 'boxPageAddress']) pure[n] = await pageFunction(n);
+  const app = new Function('$', 'fetch', 'post', 'prompt', 'document', 'button', 'pagesHtml', 'boxPageChoice', 'boxPageAddress',
+    code + '\nreturn { loadPages, siteForm };')(
+    (id) => els[id], async (path) => ({ json: async () => (await s.call('GET', path)).json }),
+    (path, body) => call('POST', path, body), () => keys.shift(), { createElement: element }, () => ({}),
+    pure.pagesHtml, pure.boxPageChoice, pure.boxPageAddress);
+  await app.loadPages();
+  // Taps a page's button of this class.
+  app.tap = (cls, name) => els.pagelist.onclick({ target: { closest: () => ({ dataset: { page: name }, classList: { contains: (c) => c === cls } }) } });
+  return Object.assign(app, { els });
+}
+
+test("the box's page lists its pages", async () => {
+  const s = pageSite('10.0.0.25');
+  await s.call('POST', '/api/pages', { name: 'cafe' });
+  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'x'.repeat(1300));
+  const html = (await pagesPage(s)).els.pagelist.innerHTML;
+  assert.ok(html.includes('href="http://10.0.0.25:8090/cafe/"'), html);
+  assert.ok(html.includes('1 KB'), html);
+  assert.ok(html.includes('data-page="cafe">New key</button>') && html.includes('data-page="cafe">Remove</button>'), html);
+  const noIp = pageSite(null);
+  await noIp.call('POST', '/api/pages', { name: 'cafe' });
+  assert.ok((await pagesPage(noIp)).els.pagelist.innerHTML.includes('href="http://tvbox.local:8090/cafe/"'), 'the name address with no IP');
+  const sizeText = await pageFunction('sizeText');
+  assert.deepEqual([0, 1300, 900 * 1024, 1024 * 1024 + 1, 5.25 * 1024 * 1024].map(sizeText), ['1 KB', '1 KB', '900 KB', '1.0 MB', '5.3 MB']);
+});
+
+test("the box's page says when there are no pages", async () => {
+  assert.equal((await pagesPage(pageSite())).els.pagelist.innerHTML, 'No pages on this box.');
+});
+
+test("New key and Remove ask for the page's key", async () => {
+  const s = pageSite();
+  const { key } = (await s.call('POST', '/api/pages', { name: 'cafe' })).json;
+  const keys = [null, 'wrong', key];
+  const page = await pagesPage(s, keys);
+  await page.tap('remove-page', 'cafe'); // Cancel
+  assert.equal(page.els['page-note'].textContent, undefined);
+  await page.tap('remove-page', 'cafe');
+  assert.equal(page.els['page-note'].textContent, NOT_THE_KEY.error);
+  await page.tap('new-key', 'cafe');
+  const m = /^New key for cafe \(shown only once\): (\S{32,})$/.exec(page.els['page-note'].textContent);
+  assert.ok(m, page.els['page-note'].textContent);
+  keys.push(m[1]);
+  await page.tap('remove-page', 'cafe');
+  assert.deepEqual((await s.call('GET', '/api/pages')).json, []);
+});
+
+test('picking a page on the box fills in its address', async () => {
+  const s = pageSite();
+  await s.call('POST', '/api/pages', { name: 'cafe' });
+  const form = (await pagesPage(s)).siteForm({ url: '', refreshMinutes: 60 });
+  assert.ok(form.innerHTML.includes('Page on this box') && form.innerHTML.includes('<option value="cafe">cafe</option>'), form.innerHTML);
+  const pick = form.querySelector('.box-page');
+  pick.value = 'cafe';
+  pick.onchange();
+  const url = form.querySelector('.url').value;
+  assert.equal(url, 'http://tvbox.local:8090/cafe/');
+  const sitesFrom = await pageFunction('sitesFrom');
+  const websites = JSON.parse(JSON.stringify(sitesFrom([[url, form.querySelector('.refresh').value, false]])));
+  const r = await save(s, [{ name: 'Cafe', anyOf: [], except: [], websites, schedule: [] }]);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters[0].websites, [{ url: 'http://tvbox.local:8090/cafe/', refreshMinutes: 60 }]);
+});
+
+test('the editor has no page list when the box has no pages', async () => {
+  const form = (await pagesPage(pageSite())).siteForm({ url: '' });
+  assert.equal(form.querySelector('.box-page'), null);
+  assert.ok(form.querySelector('.url'), 'only the address box');
 });
 
 (async () => {
