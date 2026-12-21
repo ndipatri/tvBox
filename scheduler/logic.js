@@ -229,11 +229,13 @@ function createScheduler(io) {
     return f.websites !== undefined ? f.websites : f.website !== undefined ? [f.website] : [];
   }
   function websitesOf(f) {
-    return rawWebsites(f).map((site) => ({ url: site.url, refreshMinutes: site.refreshMinutes || 1 }));
+    return rawWebsites(f).map((site) => Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes || 1 },
+      site.hideAddressCode ? { hideAddressCode: true } : {}));
   }
 
-  // What is wrong with a website filter's page, { url, refreshMinutes }
-  // (refreshed every minute when left out), or null.
+  // What is wrong with a website filter's page, { url, refreshMinutes,
+  // hideAddressCode } (refreshed every minute when left out; the box's
+  // address code taken down while it shows when true), or null.
   function websiteError(site) {
     if (!site || typeof site !== 'object' || Array.isArray(site)) return 'its website should be { url, refreshMinutes }';
     if (typeof site.url !== 'string' || !site.url) return 'it has no website address';
@@ -243,6 +245,7 @@ function createScheduler(io) {
     if (site.url.length > 2000) return 'a website address is at most 2000 characters';
     const r = site.refreshMinutes;
     if (r !== undefined && !(Number.isInteger(r) && r >= 1 && r <= 1440)) return 'a refresh is a whole number of minutes from 1 to 1440';
+    if (site.hideAddressCode !== undefined && site.hideAddressCode !== true) return 'a website\'s "hideAddressCode" is true or left out';
     return null;
   }
 
@@ -1021,18 +1024,20 @@ function createScheduler(io) {
 
   // The websites of what a playlist plays: every picked filter's, in pick
   // order, each address once (the first one's refresh wins), each with the
-  // name of the filter it came from.
+  // name of the filter it came from, and hiding the address code when any
+  // of the filters showing it does.
   function sitesOf(playlist) {
     const filters = readFilters();
     const out = [];
-    const seen = new Set();
     for (const part of playlist.name.split(' + ')) {
       if (part.startsWith('#')) continue;
       const f = findFilter(filters, part);
       for (const site of (f && f.websites) || []) {
-        if (seen.has(site.url)) continue;
-        seen.add(site.url);
-        out.push({ url: site.url, refreshMinutes: site.refreshMinutes, filter: f.name });
+        // One entry per address; it hides the address code if any filter showing it does.
+        const known = out.find((s) => s.url === site.url);
+        if (known) { if (site.hideAddressCode) known.hideAddressCode = true; continue; }
+        out.push(Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes, filter: f.name },
+          site.hideAddressCode ? { hideAddressCode: true } : {}));
       }
     }
     return out;

@@ -683,6 +683,28 @@ test("a GitHub filter edited to show only websites is read as the box's edit", (
   assert.equal(f.edited, true);
 });
 
+test('a website that hides the address code is kept', () => {
+  const cafe = { name: 'Cafe', websites: [{ url: 'https://example.com/sign', refreshMinutes: 5, hideAddressCode: true },
+    { url: 'https://example.com/news' }], schedule: [] };
+  const { T: t, logs } = load({ filters: [cafe] });
+  const f = t.readFilters();
+  assert.deepEqual(f.map((x) => x.name), ['Cafe']);
+  assert.deepEqual(f[0].websites, [{ url: 'https://example.com/sign', refreshMinutes: 5, hideAddressCode: true },
+    { url: 'https://example.com/news', refreshMinutes: 1 }]);
+  assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
+});
+
+test("a website's hide setting is true or left out", () => {
+  for (const bad of ['yes', false, 1, null]) {
+    const cafe = { name: 'Cafe', websites: [{ url: 'https://example.com/sign', hideAddressCode: bad }], schedule: [] };
+    const { T: t, logs } = load({ filters: [cafe] });
+    assert.deepEqual(t.readFilters(), [], JSON.stringify(bad));
+    t.readFilters();
+    const msg = 'ERROR: Ignoring filter 1 (Cafe): a website\'s "hideAddressCode" is true or left out.';
+    assert.equal(logs.filter((l) => l === msg).length, 1, msg + '\n' + logs.join('\n'));
+  }
+});
+
 test('a website filter at the limits, or in the wrong form', () => {
   const usable = (f) => load({ filters: [f] }).T.readFilters().length === 1;
   assert.ok(usable(weather({ websites: [{ url: 'https://example.com/' + 'x'.repeat(2000 - 20) }] })), '2000 characters');
