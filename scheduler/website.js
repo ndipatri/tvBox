@@ -1095,6 +1095,7 @@ const PAGE = `<!DOCTYPE html>
   .note { font-size: 14px; color: var(--accent); margin-top: 8px; }
   .note:empty { display: none; }
   .note.error { color: #ff6b6b; }
+  #page-note { overflow-wrap: anywhere; } /* a new key is one long word */
   .page { margin-top: 12px; overflow-wrap: anywhere; }
   .page .row { align-items: stretch; }
   .page .row button { margin-top: 8px; }

@@ -2356,6 +2356,7 @@ async function pagesPage(s, keys = []) {
   assertScriptCompiles(page);
   assert.ok(page.includes('<h2>Pages</h2>') && page.includes('id="pagelist"'), 'a Pages section');
   assert.ok(page.includes('\n  loadPages().catch('), 'loaded when the page opens');
+  assert.ok(page.includes('#page-note { overflow-wrap: anywhere; }'), 'a new key wraps on a phone');
   const from = page.indexOf('  let boxPages = [];');
   const code = page.slice(from, page.indexOf('async function loadFilters() {', from)) +
     page.slice(page.indexOf('function siteForm('), page.indexOf('function entryForm('));
