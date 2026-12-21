@@ -20,5 +20,5 @@
 
 ## 5. On the box
 
-- [ ] 5.1 After the merge and setup on tvbox2: start a show, turn the TV off with its remote within 20 seconds; it comes back about a minute after the start, and stays off when turned off again
-- [ ] 5.2 Archive after `tv-input-over-hdmi` and `tv-off-when-black`
+- [x] 5.1 After the merge and setup on tvbox2: start a show, turn the TV off with its remote within 20 seconds; it comes back about a minute after the start, and stays off when turned off again
+- [x] 5.2 Archive after `tv-input-over-hdmi` and `tv-off-when-black`

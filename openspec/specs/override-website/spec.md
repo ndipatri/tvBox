@@ -241,7 +241,7 @@ The website SHALL serve the full page (Play, TV, tags, uploads, filters, the log
 - **AND** a link to `/`
 
 ### Requirement: The page edits filters with no PIN
-The page SHALL offer a Filters section listing all the box's filters in one list, in order: its own and the GitHub ones, each to move up or down and edit, and its own to delete, plus adding a new one. Each GitHub filter SHALL say "From GitHub", or "From GitHub, changed on this box" with **Use GitHub's version** when it is the box's version, and keep its name in the editor. Its editor SHALL cover the name, "any of" and "except" tags chosen from the tags in use, and schedule entries (days, weekdays, extra days, times). The editor's button for keeping its changes SHALL be a highlighted button, **Done editing**, next to Cancel. Saving SHALL first keep the changes in an editor still open, as Done editing would, then send the whole list, with no PIN, and show the answer there.
+The page SHALL offer a Filters section listing all the box's filters in one list, in order: its own and the GitHub ones, each to move up or down and edit, and its own to delete, plus adding a new one. Each GitHub filter SHALL say "From GitHub", or "From GitHub, changed on this box" with **Use GitHub's version** when it is the box's version, and keep its name in the editor. Its editor SHALL cover the name, "any of" and "except" tags chosen from the tags in use, and schedule entries (days, weekdays, extra days, times). The editor's button for keeping its changes SHALL be a highlighted button, **Done editing**, next to Cancel. Saving SHALL first keep the changes in an editor still open, as Done editing would, then send the whole list, with no PIN and with the version the page was given, and show the answer there. One save SHALL be sent at a time. The page SHALL keep what was changed on it after a refused save, and what is changed while a save is sent, saying that isn't saved yet. A save with no answer after 30 seconds SHALL be given up, and one that failed for want of an answer can be sent again as it is.
 
 #### Scenario: the website page offers editing filters with no PIN
 - **GIVEN** the website running
@@ -265,6 +265,29 @@ The page SHALL offer a Filters section listing all the box's filters in one list
 - **WHEN** the person edits Christmas to add the tag `upload` and taps Save filters without tapping Done editing
 - **THEN** the list sent is Party, then Christmas with `upload`, marked as GitHub's Christmas and edited
 - **AND** adding a new filter and tapping Save filters sends it at the end of the list
+
+#### Scenario: the page saves with the version it was given
+- **GIVEN** the page filled from the website's filters
+- **WHEN** the person taps Save filters
+- **THEN** the list is sent with the version that came with it
+- **AND** once saved, the page goes on from the version in the answer, so a second change can be saved straight away
+- **AND** a refusal is shown in the section, with the list left as the person changed it
+
+#### Scenario: a change made on the page during a save is kept
+- **GIVEN** a save sent from the page and not answered yet
+- **WHEN** the person adds Party before the answer
+- **THEN** Save filters can't be tapped until the answer, and Party is still on the page after it, with `Changes made since then are not saved yet: tap Save filters.`
+- **AND** saving again saves Party too
+
+#### Scenario: another page saving while a filter is open in the editor is not undone
+- **GIVEN** Late opened in the editor while the page's save is being answered
+- **WHEN** another page gives Late new days and saves, and this page then saves its edit of Late
+- **THEN** this page's save is refused, and Late keeps the other page's days
+
+#### Scenario: a save that gets no answer can be tapped again
+- **GIVEN** a save whose answer is lost on the way, or that isn't answered within 30 seconds
+- **WHEN** the page gives up on it, with `Couldn't reach the box. Tap Save filters again.`, and the person taps Save filters again
+- **THEN** it is saved, whether or not the box took it the first time, as long as nothing else has changed the filters since
 
 ### Requirement: Turns the picture over
 The website SHALL let anyone on the home network say, without the PIN, that the picture comes out upside down (or no longer does) for a way the TV faces. It SHALL save that on the box, apart from which way the TV faces and for portrait and landscape separately, log it, answer `GET /api/flip` with both, and offer a Flip the picture button in the page's TV section that turns the picture over, or back, for the way the box has the TV facing and is marked while it is turned over.
@@ -344,3 +367,68 @@ The website SHALL let anyone on the home network, without the PIN, turn a GitHub
 - **WHEN** someone opens the page
 - **THEN** each GitHub filter has the switch "Plays on its schedule on this box", ticked unless it is in `off` from `/api/filters`
 - **AND** changing it posts the filter's name and the switch to `/api/github-filters`
+
+### Requirement: Switches the time and weather overlay and sets its place
+
+The website SHALL let anyone on the box's network, with no PIN, switch the time and weather overlay on or off and set its place, each saved on the box without changing the other (off, with no place, when never set). A place (a town, a town and its state or country after a comma, or a US ZIP code, searched in the US) SHALL be looked up, giving up after 10 seconds, when it is set: the website SHALL save the first match in the state or country named after the comma (a US state by its name or two-letter code), or the first match when none is named, with its name, region, country, latitude and longitude, and answer with that name, or refuse with "Couldn't find that place." and save nothing when there is no match or the lookup can't be reached. An empty place SHALL clear it, so nothing is drawn. The place SHALL be kept only on the box. The log SHALL say when the overlay is switched and which place was found.
+
+#### Scenario: the overlay is off with no place until set
+- **GIVEN** a box where the overlay was never set
+- **WHEN** the page asks for `GET /api/overlay`
+- **THEN** it answers `{ show: false, place: null }`
+
+#### Scenario: the overlay is switched on and off with no PIN
+- **WHEN** `POST /api/overlay { show: true }` is sent with no PIN
+- **THEN** the box saves it, keeping its place, and `GET /api/overlay` answers `show: true`
+- **AND** the log says `Time and weather: on (from the website).`, `{ show: false }` turns it off again, and anything but true or false is refused
+
+#### Scenario: a place is looked up and saved
+- **GIVEN** the lookup for `Portland` answering Portland, Oregon, United States, at 45.52, -122.68
+- **WHEN** `POST /api/overlay { place: "Portland, OR" }` is sent with no PIN
+- **THEN** the box saves that place, keeping the overlay's switch, and answers `{ message: "Weather for Portland, Oregon." }`
+- **AND** `GET /api/overlay` answers `place: "Portland, Oregon"`, and the log says `Time and weather place: Portland, Oregon (from the website).`
+
+#### Scenario: the state after the comma picks the match
+- **GIVEN** the lookup for `Portland` answering Portland, Maine first and Portland, Oregon second
+- **WHEN** `POST /api/overlay { place: "Portland, OR" }` is sent
+- **THEN** the box saves Portland, Oregon
+
+#### Scenario: an empty place clears it
+- **GIVEN** the box with Portland, Oregon as its place
+- **WHEN** `POST /api/overlay { place: "" }` is sent
+- **THEN** the box saves no place, keeping the switch, and `GET /api/overlay` answers `place: null`
+
+#### Scenario: a place that can't be found is refused
+- **GIVEN** the lookup finding nothing for `Nowheresville`
+- **WHEN** `POST /api/overlay { place: "Nowheresville" }` is sent
+- **THEN** the box answers 400 with `Couldn't find that place.` and keeps the place it had
+
+#### Scenario: the page has the time and weather switch under TV
+- **WHEN** the advanced page loads
+- **THEN** under TV there is a checkbox "Show the time and weather on the TV", ticked as the box has it, and a Place box with a Set button, showing the saved place or "No place set"
+
+### Requirement: Switches roboPower on and off
+The website SHALL let anyone on the home network, without the PIN, switch roboPower on or off and set its threshold (a whole number from 1 to 4095). It SHALL save that on the box, log it, answer `GET /api/power` with it (off, threshold 1000, when nothing is saved) and roboPower's latest reading (none when it is 10 seconds old or more), and offer in the page's TV section a switch "Turn the TV on and off with a device plugged into roboPower", the threshold with a Set button, and the reading.
+
+#### Scenario: the website switches roboPower on and sets its threshold
+- **GIVEN** nothing saved about roboPower
+- **WHEN** someone posts `{"on": true}` to `/api/power`
+- **THEN** the box saves it on with threshold 1000, logs `roboPower: on, threshold 1000 (from the website).`, and answers `The TV turns on while the device reads more than 1000, and off 5 seconds after it stops.`
+- **AND** `GET /api/power` answered off with threshold 1000 before
+- **AND** posting `{"threshold": 900}` keeps it on with threshold 900
+- **AND** posting `{"on": false}` saves it off, keeps threshold 900, logs `roboPower: off (from the website).`, and answers `The TV turns on and off with the shows again.`
+
+#### Scenario: the website refuses a roboPower setting it doesn't understand
+- **WHEN** someone posts `{}`, `{"on": "yes"}`, `{"threshold": 0}`, `{"threshold": 4096}` or `{"threshold": 12.5}` to `/api/power`
+- **THEN** each answer is 400 and nothing is saved
+
+#### Scenario: the website shows roboPower's reading
+- **GIVEN** roboPower's latest reading is 1712, 3 seconds old, with threshold 1000
+- **WHEN** someone gets `/api/power`
+- **THEN** the answer includes the reading 1712, 3 seconds old, and that it is above the threshold
+- **AND** with no reading yet, or one 10 seconds old, the reading is null and not above the threshold
+
+#### Scenario: the page offers roboPower
+- **WHEN** someone opens the advanced page
+- **THEN** its TV section has the roboPower switch, the threshold and Set, and the reading, filled from `/api/power` as the page refreshes
+- **AND** the switch posts `{"on": ...}` and Set posts `{"threshold": ...}` to `/api/power`

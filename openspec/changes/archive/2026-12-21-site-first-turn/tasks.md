@@ -16,4 +16,4 @@
 
 ## 4. On the box
 
-- [ ] 4.1 After the merge and setup on tvbox: with Mochi Cafe on, switch the lamp off and on; the village plays once, then Nick's Cafe
+- [x] 4.1 After the merge and setup on tvbox: with Mochi Cafe on, switch the lamp off and on; the village plays once, then Nick's Cafe
