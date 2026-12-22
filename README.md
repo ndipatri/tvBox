@@ -282,6 +282,17 @@ Some filters are **From GitHub**: the ones every box shares (in the table above)
 
 Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
 
+### Pages the box hosts
+
+The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one, but changing it needs that page's key, a long password made just for it. To show one on the TV, add a website to a filter (above) and choose it under **Page on this box**. When the page changes, the TV follows within a minute.
+
+**Pages**, near the bottom of the advanced page, lists them, each with a link and two buttons:
+
+- **New key** swaps the page's key for a new one and shows it once. Use it if someone else has the key: the old one stops working straight away.
+- **Remove** deletes the page and everything on it.
+
+Both ask for the page's key first. If you've lost it, ask Claude for a new one, on the same Wi‑Fi as the box. To put a page on the box, ask Claude to make one. Pages are kept only on the box's SD card.
+
 ### Put your own photos and videos on the TV
 
 1. On your phone, open **http://tvbox.local/advanced**.

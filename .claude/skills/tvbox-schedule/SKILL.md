@@ -215,7 +215,37 @@ The player serves it (`scheduler/website.js`) as two pages: the **easy page** `E
   | `POST /api/uploads?name=…[&tag=…]` | `Content-Length`; the file as the body | `Added <name>.` | as check; 400 `Bad request.` |
   | `POST /api/uploads/remove` | `{ name }` | `Removed <name>.` | 404 `No upload named <name>.` |
   | `GET /photos/<name>` | optional `Range` | 200 or 206, cacheable for a year | 404 `Not found.`; 416 |
-- Nothing on the website needs a PIN or password: it is only reachable on the home network.
+- Nothing on the website needs a PIN or password: it is only reachable on the home network. (A hosted page's files need that page's key; see below.)
+- **Only its own page changes the box:** any request but `GET`/`HEAD` with an `Origin` on another port than `webPort` (`null` included) gets 403 `Pages on the box can't change the box.` (`refusedOrigin`, run first in `startWebsite`, before the streamed upload, and in `handle`). No `Origin` (curl) is fine.
+
+### Pages the box hosts
+
+`scheduler/pages.js` (`createPages`), started by `startWebsite` on `config.box.pagesPort` (8090), a separate origin from the website. A page is a folder of files, `~/video-scheduler/pages/<name>/`; `pages/.keys.json` keeps the sha256 of each key. Nothing in it knows what a page is for: a skill puts a page's files there, and the page's own script can save its data with the same `PUT`.
+
+| Route | Request | Success | Refusals |
+|---|---|---|---|
+| `POST /api/pages` (website) | `{ name }` (`a-z0-9-`, at most 40) | 201 `{ name, address, ipAddress, key }`; the key is given only here | 400 name; 409 taken |
+| `GET /api/pages` (website) | – | `[{ name, address, ipAddress, bytes }]` | – |
+| `POST /api/pages/new-key`, `/api/pages/remove` (website) | `{ name, key }`, the page's key now | the new `key`; `Removed the page X.` | 403 key; 404 |
+| `GET /<page>/<path>` (8090) | – | the file (`index.html` for a folder) | 404 |
+| `GET /<page>/.files` (8090) | – | `[{ path, bytes }]` | 404 |
+| `PUT /<page>/<path>` (8090) | `X-Page-Key`, `Content-Length`, the file as the body | `Saved <path>.` | 400 `Bad file name.`; 403 key; 411; 413 over 20 MB; 507 under 2 GB free |
+| `DELETE /<page>/<path>` (8090) | `X-Page-Key` | `Removed <path>.` | 400, 403, 404 |
+
+```bash
+BOX=tvbox.local
+curl -sS -X POST -d '{"name":"sign"}' http://$BOX/api/pages          # keep the key it answers
+curl -sS -X PUT -H "X-Page-Key: $KEY" --data-binary @index.html http://$BOX:8090/sign/index.html
+curl -sS http://$BOX:8090/sign/.files
+curl -sS -X POST -d "{\"name\":\"sign\",\"key\":\"$KEY\"}" http://$BOX/api/pages/remove
+```
+
+- **Paths:** each part letters, digits, `-`, `_`, `.`, never starting with a dot; at most 5 folders and 200 characters. Give each file its extension: the type sent comes from it.
+- **A lost key:** `ssh <user>@<box> 'node /opt/tvbox/pages.js new-key <page>'` prints a new one (as the box's user, not with sudo). The website's New key and Remove need the key, since anyone on the Wi‑Fi can open the website.
+- **Keys** go only in the `X-Page-Key` header, never in an address. It's plain HTTP, so someone watching the Wi‑Fi itself could see one. All pages on a box share one origin, so one page's script can read what another keeps in `localStorage`: only put pages you trust on a box.
+- **Addresses:** a filter uses the name address (it survives the box's IP changing). The player opens it by the box's current IP (`ownAddress`), so a QR code a page makes from `location.href` works on Android phones, which often can't open `.local`.
+- **Changes show soon:** `pageChanged` (player.js) makes the page's website due 5 seconds after the last save or removal (a minute after a picture of it that failed); Chromium then takes 10–40 s on the Pi.
+- A save streams to `.part-<random>-<file>` and is renamed over the file when whole; leftovers go when the player starts.
 
 ## Troubleshooting the box
 

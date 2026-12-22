@@ -23,6 +23,13 @@ module.exports = {
     keepFreeBytes: 2 * 1024 ** 3, // refuse an upload that would leave under 2 GB free
   },
 
+  // Pages the box hosts (scheduler/pages.js), at http://<the box>.local:8090/<page>/,
+  // in ~/video-scheduler/pages: each file saved there by the page's key holder.
+  pages: {
+    maxFileBytes: 20 * 1024 ** 2, // at most 20 MB a file
+    keepFreeBytes: 2 * 1024 ** 3, // refuse a save that would leave under 2 GB free
+  },
+
   // A QR code of the website's address (http://<the box's address>/) kept
   // in the TV's bottom-right corner whenever something plays, so phones
   // that can't open tvbox.local can scan it. Switched on and off under TV
@@ -58,6 +65,9 @@ module.exports = {
     powerThreshold: 1000,
     // The website: http://<the box's name>.local/ (port 80 needs no number).
     webPort: 80,
+    // Pages the box hosts: their own server, so a page is never the
+    // website's origin and can't change the box.
+    pagesPort: 8090,
     // systemd-timesyncd creates this once the clock is set from the network.
     clockFile: '/run/systemd/timesync/synchronized',
     // mpv's control socket (systemd's RuntimeDirectory=tvbox makes /run/tvbox).
