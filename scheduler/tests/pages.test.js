@@ -19,23 +19,26 @@ const tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 
 // Pages in a fresh folder, on a box named tvbox at 10.0.0.25, with `free`
-// bytes on the card.
+// bytes on the card (a number, or a function that tells), at `b.clock`. Set
+// b.rename to stand in for the card's renames.
 function pagesBox(free = 20 * GB) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tvbox-pages-'));
   const root = path.join(home, 'video-scheduler', 'pages');
   const logs = [];
   const changed = [];
-  const b = { home, root, logs, changed, free };
+  const b = { home, root, logs, changed, free, clock: at(12, 22, 11, 1, 17), rename: fs.renameSync };
   b.pages = createPages({
     root,
     config,
     hostname: 'tvbox',
     readAddress: () => '10.0.0.25',
-    freeBytes: () => b.free,
+    freeBytes: () => (typeof b.free === 'function' ? b.free() : b.free),
+    now: () => b.clock,
+    rename: (from, to) => b.rename(from, to),
     log: (m) => logs.push(m),
     changed: (name) => changed.push(name),
   });
-  // A page with these files ({ path: text }), and its key.
+  // A page with these files ({ path: text }), put there before the box started.
   b.page = (name, files = {}) => {
     const made = b.pages.make(name);
     assert.equal(made.status, 201, JSON.stringify(made));
@@ -43,13 +46,11 @@ function pagesBox(free = 20 * GB) {
       fs.mkdirSync(path.dirname(path.join(root, name, p)), { recursive: true });
       fs.writeFileSync(path.join(root, name, p), text);
     }
-    return JSON.parse(made.body).key;
   };
   // A request to the pages server; `body` a Buffer or a stream. Tells
   // whether the body was read.
-  b.send = async (method, url, { key, body, length, origin } = {}) => {
-    const headers = {};
-    if (key !== undefined) headers['x-page-key'] = key;
+  b.send = async (method, url, { body, length, host = 'tvbox.local:8090', origin } = {}) => {
+    const headers = { host };
     if (origin) headers.origin = origin;
     let stream = null;
     const answer = { bodyRead: false };
@@ -69,6 +70,20 @@ function pagesBox(free = 20 * GB) {
     return Object.assign(answer, r.response);
   };
   b.file = (p) => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch (e) { return null; } };
+  // One of the pages' functions, which must be there.
+  b.ask = (name, ...args) => {
+    assert.equal(typeof b.pages[name], 'function', 'pages.js has ' + name);
+    return b.pages[name](...args);
+  };
+  // Saves `text` to a file of a page at `clock`; it must be taken.
+  b.save = async (url, text, clock = b.clock) => {
+    b.clock = clock;
+    const done = await b.send('PUT', url, { body: Buffer.from(text) });
+    assert.equal(done.status, 200, JSON.stringify(done));
+  };
+  // A page's versions, newest first, and a file of one of them.
+  b.versions = (page) => JSON.parse(b.ask('versions', page).body).map((v) => v.version);
+  b.kept = (page, version, file) => b.file('.versions/' + page + '/' + version + '/' + file);
   // Every file under the video folder, relative to it.
   b.all = () => {
     const out = [];
@@ -82,6 +97,19 @@ function pagesBox(free = 20 * GB) {
     return out.sort();
   };
   return b;
+}
+// A time in 2026 (2027 in January), by the box's clock.
+function at(month, day, hour, minute, second = 0) { return new Date(month === 1 ? 2027 : 2026, month - 1, day, hour, minute, second); }
+const later = (b, ms) => { b.clock = new Date(b.clock.getTime() + ms); };
+// A page's versions made by hand, as { version: { path: text } }.
+function versionsOf(b, page, all) {
+  for (const [version, files] of Object.entries(all)) {
+    for (const [p, text] of Object.entries(files)) {
+      const to = path.join(b.root, '.versions', page, version, p);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, text);
+    }
+  }
 }
 const json = (r) => JSON.parse(r.body.toString());
 
@@ -139,32 +167,19 @@ test("the pages server doesn't answer for the box", async () => {
 
 // ---- Saving and removing ----
 
-test('a key holder saves a file to a page', async () => {
+test('a file is saved to a page', async () => {
   const b = pagesBox();
-  const key = b.page('cafe');
+  b.page('cafe');
   const data = Buffer.alloc(1000, 7);
-  const r = await b.send('PUT', '/cafe/photos/beans.jpg', { key, body: data });
+  const r = await b.send('PUT', '/cafe/photos/beans.jpg', { body: data });
   assert.equal(r.status, 200, JSON.stringify(r));
   assert.ok(fs.readFileSync(path.join(b.root, 'cafe/photos/beans.jpg')).equals(data));
   assert.deepEqual(b.changed, ['cafe'], 'the box hears the page changed');
 });
 
-test("a save without the page's key is refused", async () => {
-  const b = pagesBox();
-  b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
-  for (const key of ['not-the-key', undefined]) {
-    const r = await b.send('PUT', '/cafe/cafe.json', { key, body: Buffer.from('{"title":"Hacked"}') });
-    assert.equal(r.status, 403);
-    assert.deepEqual(json(r), { error: "That key can't change the page cafe." });
-    assert.equal(r.bodyRead, false);
-  }
-  assert.equal(b.file('cafe/cafe.json'), '{"title":"Mochi"}');
-  assert.deepEqual(b.changed, []);
-});
-
 test('a save that stops partway leaves the old file', async () => {
   const b = pagesBox();
-  const key = b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
+  b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
   let sent = false;
   const stream = new Readable({
     read() {
@@ -173,7 +188,7 @@ test('a save that stops partway leaves the old file', async () => {
       this.push(Buffer.alloc(200, 1));
     },
   });
-  const r = await b.send('PUT', '/cafe/cafe.json', { key, body: stream, length: 500 });
+  const r = await b.send('PUT', '/cafe/cafe.json', { body: stream, length: 500 });
   assert.notEqual(r.status, 200);
   assert.equal(b.file('cafe/cafe.json'), '{"title":"Mochi"}');
   assert.deepEqual(fs.readdirSync(path.join(b.root, 'cafe')), ['cafe.json'], 'no part file left');
@@ -182,10 +197,10 @@ test('a save that stops partway leaves the old file', async () => {
 
 test('a path out of the page is refused', async () => {
   const b = pagesBox();
-  const key = b.page('cafe');
+  b.page('cafe');
   const before = b.all();
   for (const url of ['/cafe/../filters.json', '/cafe/%2E%2E/filters.json', '/cafe/.hidden', '/cafe/a//b.txt', '/cafe/a%5Cb.txt']) {
-    const r = await b.send('PUT', url, { key, body: Buffer.from('x') });
+    const r = await b.send('PUT', url, { body: Buffer.from('x') });
     assert.equal(r.status, 400, url);
     assert.deepEqual(json(r), { error: 'Bad file name.' }, url);
     assert.equal(r.bodyRead, false, url);
@@ -193,25 +208,14 @@ test('a path out of the page is refused', async () => {
   assert.deepEqual(b.all(), before);
 });
 
-test('a key holder removes a file from a page', async () => {
+test('a file is removed from a page', async () => {
   const b = pagesBox();
-  const key = b.page('cafe', { 'photos/beans.jpg': 'JPEG' });
-  const r = await b.send('DELETE', '/cafe/photos/beans.jpg', { key });
+  b.page('cafe', { 'photos/beans.jpg': 'JPEG' });
+  const r = await b.send('DELETE', '/cafe/photos/beans.jpg');
   assert.equal(r.status, 200);
   assert.ok(!fs.existsSync(path.join(b.root, 'cafe/photos')), 'the emptied folder goes too');
   assert.ok(fs.existsSync(path.join(b.root, 'cafe')), "but not the page's own folder");
   assert.deepEqual(b.changed, ['cafe']);
-  const again = await b.send('PUT', '/cafe/index.html', { key, body: Buffer.from('x') });
-  assert.equal(again.status, 200, 'the key still works');
-});
-
-test("a removal without the page's key is refused", async () => {
-  const b = pagesBox();
-  b.page('cafe', { 'photos/beans.jpg': 'JPEG' });
-  const r = await b.send('DELETE', '/cafe/photos/beans.jpg', { key: 'wrong' });
-  assert.equal(r.status, 403);
-  assert.deepEqual(json(r), { error: "That key can't change the page cafe." });
-  assert.equal(b.file('cafe/photos/beans.jpg'), 'JPEG');
 });
 
 test("a page's files are listed", async () => {
@@ -226,60 +230,371 @@ test("a page's files are listed", async () => {
 
 test('a file over 20 MB is refused', async () => {
   const b = pagesBox(20 * GB);
-  const key = b.page('cafe');
-  const r = await b.send('PUT', '/cafe/big.jpg', { key, body: Buffer.from('x'), length: 20 * MB + 1 });
+  b.page('cafe');
+  const r = await b.send('PUT', '/cafe/big.jpg', { body: Buffer.from('x'), length: 20 * MB + 1 });
   assert.equal(r.status, 413);
   assert.deepEqual(json(r), { error: 'Too big: one file on a page can be at most 20 MB.' });
   assert.equal(r.bodyRead, false);
   assert.deepEqual(fs.readdirSync(path.join(b.root, 'cafe')), []);
-  assert.ok(b.pages.route('PUT', '/cafe/big.jpg', { 'x-page-key': key, 'content-length': String(20 * MB) }).receive, '20 MB is fine');
+  assert.ok(b.pages.route('PUT', '/cafe/big.jpg', { host: 'tvbox.local:8090', 'content-length': String(20 * MB) }).receive, '20 MB is fine');
 });
 
 test('a save that would leave under 2 GB free is refused', async () => {
   const b = pagesBox(2 * GB + MB);
-  const key = b.page('cafe');
-  const r = await b.send('PUT', '/cafe/beans.jpg', { key, body: Buffer.from('x'), length: 5 * MB });
+  b.page('cafe');
+  const r = await b.send('PUT', '/cafe/beans.jpg', { body: Buffer.from('x'), length: 5 * MB });
   assert.equal(r.status, 507);
   assert.deepEqual(json(r), { error: 'Not enough room on the box for beans.jpg: 2 GB must stay free.' });
   assert.equal(r.bodyRead, false);
   assert.deepEqual(fs.readdirSync(path.join(b.root, 'cafe')), []);
 });
 
-// ---- Keys ----
-
-test('a save under way when the key is replaced is refused', async () => {
-  const b = pagesBox();
-  const key = b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
-  const stream = new Readable({ read() {} });
-  const save = b.send('PUT', '/cafe/cafe.json', { key, body: stream, length: 10 });
-  stream.push(Buffer.from('12345'));
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(b.pages.newKey('cafe', key).status, 200);
-  stream.push(Buffer.from('67890'));
-  stream.push(null);
-  assert.equal((await save).status, 403);
-  assert.equal(b.file('cafe/cafe.json'), '{"title":"Mochi"}');
-  assert.deepEqual(fs.readdirSync(path.join(b.root, 'cafe')), ['cafe.json']);
-});
-
-test('a lost key is replaced on the box', async () => {
-  const b = pagesBox();
-  const old = b.page('cafe');
-  const out = require('child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'pages.js'), 'new-key', 'cafe'],
-    { env: Object.assign({}, process.env, { HOME: b.home }) }).toString();
-  const m = /^New key for cafe: (\S{32,})\n$/.exec(out);
-  assert.ok(m, out);
-  assert.equal((await b.send('PUT', '/cafe/a.txt', { key: old, body: Buffer.from('x') })).status, 403);
-  assert.equal((await b.send('PUT', '/cafe/a.txt', { key: m[1], body: Buffer.from('x') })).status, 200);
-});
-
-test("a key file that can't be read is never written over", async () => {
+test('an old version makes way for a new file', async () => {
   const b = pagesBox();
   b.page('cafe');
-  fs.writeFileSync(path.join(b.root, '.keys.json'), '{"cafe": "abc');
-  assert.throws(() => b.pages.make('bakery'));
-  assert.equal(b.file('.keys.json'), '{"cafe": "abc');
-  assert.ok(!fs.existsSync(path.join(b.root, 'bakery')), 'and no page without a key');
+  versionsOf(b, 'bakery', { '2026-12-20-09-30-00': { 'a.jpg': 'x'.repeat(5 * MB) } });
+  versionsOf(b, 'cafe', { '2026-12-21-09-30-00': { 'b.jpg': 'x'.repeat(5 * MB) } });
+  // What the card has free grows as versions go.
+  const held = () => b.all().filter((p) => p.includes('.versions/')).length * 5 * MB;
+  b.free = () => 2 * GB + 11 * MB - held();
+  const r = await b.send('PUT', '/cafe/beans.jpg', { body: Buffer.alloc(4 * MB) });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.deepEqual(b.versions('bakery'), []);
+  assert.deepEqual(b.versions('cafe'), ['2026-12-21-09-30-00']);
+  assert.ok(b.logs.includes('Pages: removed the oldest earlier versions to make room.'), b.logs.join('\n'));
+});
+
+test("no version is lost to a file that won't fit anyway", async () => {
+  const b = pagesBox(2 * GB + MB);
+  b.page('cafe', { 'same.jpg': 'x'.repeat(12 * MB) });
+  versionsOf(b, 'cafe', { '2026-12-21-09-30-00': { 'b.jpg': 'x'.repeat(5 * MB) } });
+  // A file the page still uses would free nothing.
+  fs.linkSync(path.join(b.root, 'cafe/same.jpg'), path.join(b.root, '.versions/cafe/2026-12-21-09-30-00/same.jpg'));
+  const r = await b.send('PUT', '/cafe/beans.jpg', { body: Buffer.from('x'), length: 15 * MB });
+  assert.equal(r.status, 507);
+  assert.deepEqual(json(r), { error: 'Not enough room on the box for beans.jpg: 2 GB must stay free.' });
+  assert.deepEqual(b.versions('cafe'), ['2026-12-21-09-30-00']);
+  assert.equal(b.kept('cafe', '2026-12-21-09-30-00', 'b.jpg').length, 5 * MB);
+});
+
+// ---- Who may change a page ----
+
+const OWN_ADDRESS = { error: 'Open the box by its own address to change it.' };
+
+test("a site made to look like the box can't change a page", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
+  const evil = 'evil.example.com:8090';
+  const r = await b.send('PUT', '/cafe/cafe.json', { host: evil, origin: 'http://' + evil, body: Buffer.from('{}') });
+  assert.equal(r.status, 403);
+  assert.deepEqual(json(r), OWN_ADDRESS);
+  assert.equal(r.bodyRead, false);
+  assert.equal(b.file('cafe/cafe.json'), '{"title":"Mochi"}');
+});
+
+test("another site can't change a page", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': '{}' });
+  for (const origin of ['http://example.com', 'null']) {
+    const r = await b.send('DELETE', '/cafe/cafe.json', { host: '10.0.0.25:8090', origin });
+    assert.equal(r.status, 403, origin);
+    assert.deepEqual(json(r), OWN_ADDRESS, origin);
+  }
+  assert.equal(b.file('cafe/cafe.json'), '{}');
+});
+
+test("a page and an agent change a page by the box's address", async () => {
+  const b = pagesBox();
+  b.page('cafe');
+  for (const from of [{ host: '10.0.0.25:8090', origin: 'http://10.0.0.25:8090' }, { host: 'tvbox.local:8090' }]) {
+    const r = await b.send('PUT', '/cafe/cafe.json', Object.assign({ body: Buffer.from('{}') }, from));
+    assert.equal(r.status, 200, JSON.stringify(from));
+  }
+});
+
+test("which addresses are the box's own", () => {
+  const { fromOwnAddress } = require('../pages.js');
+  assert.equal(typeof fromOwnAddress, 'function', 'pages.js has fromOwnAddress');
+  for (const host of ['10.0.0.25', '10.0.0.25:8090', '[fe80::1]:8090', '[::1]', 'localhost:8080', 'tvbox', 'TVBOX.Local', 'tvbox.local.', 'tvbox.lan',
+    'tvbox.localdomain', 'tvbox.home', 'tvbox.home.arpa', 'tvbox.internal']) {
+    assert.equal(fromOwnAddress({ host }), true, host);
+    assert.equal(fromOwnAddress({ host, origin: 'http://' + host }), true, 'http://' + host);
+  }
+  for (const host of [undefined, '', 'example.com', 'tvbox.local.example.com', '10.0.0.25.example.com', 'tvboxlocal.com', 'a b', 'x@tvbox.local', '.local', 'tvbox.local/x', 'tvbox.local:x']) assert.equal(fromOwnAddress({ host }), false, String(host));
+  assert.equal(fromOwnAddress({ host: 'tvbox.local', origin: 'http://tvbox.local:80' }), true, 'the default port');
+  for (const origin of ['http://tvbox.local:8090', 'https://tvbox.local', 'http://10.0.0.25', 'null', '', 'nonsense', 'file://']) {
+    assert.equal(fromOwnAddress({ host: 'tvbox.local', origin }), false, 'from ' + origin);
+  }
+});
+
+test("a page can't be framed by another site", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'index.html': 'x' });
+  assert.equal((await b.send('GET', '/cafe/')).headers['X-Frame-Options'], 'SAMEORIGIN');
+});
+
+// ---- Earlier versions ----
+
+test('a page is kept before it changes', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
+  await b.save('/cafe/cafe.json', '{"title":"Harbor"}', at(12, 22, 11, 1, 17));
+  assert.deepEqual(b.versions('cafe'), ['2026-12-22-11-01-17']);
+  assert.equal(b.kept('cafe', '2026-12-22-11-01-17', 'cafe.json'), '{"title":"Mochi"}');
+  assert.equal(b.file('cafe/cafe.json'), '{"title":"Harbor"}');
+});
+
+test('changes close together make one version', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'beans.json': 'old', 'photos/old.jpg': 'OLD' });
+  await b.save('/cafe/photos/new.jpg', 'NEW', at(12, 22, 11, 1));
+  await b.save('/cafe/beans.json', 'new', at(12, 22, 11, 4));
+  b.clock = at(12, 22, 11, 8);
+  assert.equal((await b.send('DELETE', '/cafe/photos/old.jpg')).status, 200);
+  assert.deepEqual(b.versions('cafe'), ['2026-12-22-11-01-00']);
+  assert.deepEqual(b.all().filter((p) => p.includes('.versions')).map((p) => p.split('11-01-00/')[1]), ['beans.json', 'photos/old.jpg']);
+  assert.equal(b.kept('cafe', '2026-12-22-11-01-00', 'beans.json'), 'old');
+});
+
+test('a change after five quiet minutes makes another version', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': 'one' });
+  await b.save('/cafe/cafe.json', 'two', at(12, 22, 11, 1));
+  await b.save('/cafe/cafe.json', 'three', at(12, 22, 11, 7));
+  assert.deepEqual(b.versions('cafe'), ['2026-12-22-11-07-00', '2026-12-22-11-01-00']);
+  assert.equal(b.kept('cafe', '2026-12-22-11-07-00', 'cafe.json'), 'two');
+  // A removal is a change too.
+  b.clock = at(12, 22, 11, 20);
+  await b.send('DELETE', '/cafe/cafe.json');
+  assert.equal(b.kept('cafe', '2026-12-22-11-20-00', 'cafe.json'), 'three');
+});
+
+test('only the ten newest versions are kept', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': 'now' });
+  const ten = Array.from({ length: 10 }, (_, i) => '2026-12-' + (10 + i) + '-09-00-00');
+  versionsOf(b, 'cafe', Object.fromEntries(ten.map((v) => [v, { 'cafe.json': v }])));
+  await b.save('/cafe/cafe.json', 'new');
+  assert.deepEqual(b.versions('cafe'), ['2026-12-22-11-01-17', ...ten.slice(1).reverse()]);
+});
+
+test('a version made after the clock goes back is still the newest', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': 'now' });
+  // Nine older ones too: the one just made must not be the one dropped.
+  versionsOf(b, 'cafe', Object.fromEntries(['2026-11-01-01-50-00', ...Array.from({ length: 9 }, (_, i) => '2026-10-1' + i + '-09-00-00')].map((v) => [v, { 'cafe.json': 'old' }])));
+  await b.save('/cafe/cafe.json', 'new', new Date(2026, 10, 1, 1, 10));
+  assert.equal(b.versions('cafe')[0], '2026-11-01-01-50-00-2');
+  assert.equal(b.kept('cafe', '2026-11-01-01-50-00-2', 'cafe.json'), 'now');
+  // The clock back again: not taken for a change moments later. -10 comes after -9.
+  versionsOf(b, 'cafe', { '2026-11-01-01-50-00-9': { a: 'x' } });
+  await b.save('/cafe/cafe.json', 'newer', new Date(2026, 10, 1, 1, 0));
+  await b.save('/cafe/cafe.json', 'newest', new Date(2026, 10, 1, 1, 30));
+  assert.deepEqual(b.versions('cafe').slice(0, 3), ['2026-11-01-01-50-00-11', '2026-11-01-01-50-00-10', '2026-11-01-01-50-00-9']);
+});
+
+test("a page's versions can't be opened as a page", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': 'one' });
+  await b.save('/cafe/cafe.json', 'two');
+  assert.equal(b.versions('cafe').length, 1);
+  for (const url of ['/.versions/cafe/', '/cafe/.versions/', '/.versions/cafe/2026-12-22-11-01-17/cafe.json']) {
+    const r = await b.send('GET', url);
+    assert.equal(r.status, 404, url);
+    assert.deepEqual(json(r), { error: 'Not found.' });
+  }
+  assert.deepEqual(json(await b.send('GET', '/cafe/.files')), [{ path: 'cafe.json', bytes: 3 }]);
+  assert.deepEqual(b.pages.list().map((p) => p.name), ['cafe']);
+});
+
+test("a page that can't be kept is still changed", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': 'one' });
+  fs.writeFileSync(path.join(b.root, '.versions'), 'a file in the way');
+  await b.save('/cafe/cafe.json', 'two');
+  assert.equal(b.file('cafe/cafe.json'), 'two');
+  assert.ok(b.logs.some((l) => l.startsWith("WARNING: Pages: couldn't keep the earlier cafe: ")), b.logs.join('\n'));
+});
+
+test("a page's versions are listed newest first", async () => {
+  const b = pagesBox();
+  b.page('cafe');
+  b.page('bakery');
+  versionsOf(b, 'cafe', { '2026-12-20-09-30-00': { 'a.txt': 'x'.repeat(300) }, '2026-12-22-11-01-17': { 'a.txt': 'x'.repeat(300), 'photos/b.jpg': 'x'.repeat(1000) } });
+  assert.deepEqual(json(b.ask('versions', 'cafe')), [{ version: '2026-12-22-11-01-17', bytes: 1300 }, { version: '2026-12-20-09-30-00', bytes: 300 }]);
+  assert.deepEqual(json(b.ask('versions', 'bakery')), []);
+  assert.deepEqual(json(b.ask('versions', '../pages')), []);
+  assert.equal(b.ask('versions', undefined).status, 400);
+});
+
+// The page cafe as in the spec: its version has the title Mochi, and it now
+// has the title Harbor and a new photo.
+async function harbor() {
+  const b = pagesBox();
+  b.page('cafe', { 'cafe.json': '{"title":"Mochi"}' });
+  await b.save('/cafe/photos/bag.jpg', 'JPEG');
+  await b.save('/cafe/cafe.json', '{"title":"Harbor"}');
+  b.changed.length = 0;
+  later(b, 60 * 1000);
+  return b;
+}
+const FIRST = '2026-12-22-11-01-17';
+
+test('an earlier version is put back', async () => {
+  const b = await harbor();
+  const r = b.ask('restore', 'cafe', FIRST);
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(json(r), { message: 'Put cafe back to ' + FIRST + '.' });
+  assert.deepEqual(json(await b.send('GET', '/cafe/.files')), [{ path: 'cafe.json', bytes: 17 }]);
+  assert.equal(b.file('cafe/cafe.json'), '{"title":"Mochi"}');
+  assert.deepEqual(b.changed, ['cafe'], 'the box hears the page changed');
+  assert.ok(b.versions('cafe').includes(FIRST));
+  assert.ok(b.logs.includes('Pages: put cafe back to ' + FIRST), b.logs.join('\n'));
+});
+
+test('the version put back is never the one dropped', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': 'now' });
+  versionsOf(b, 'cafe', Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['2026-12-1' + i + '-09-00-00', { 'a.txt': String(i) }])));
+  assert.equal(b.ask('restore', 'cafe', '2026-12-10-09-00-00').status, 200);
+  assert.equal(b.file('cafe/a.txt'), '0');
+  assert.equal(b.versions('cafe').length, 11);
+  assert.equal(b.versions('cafe').pop(), '2026-12-10-09-00-00');
+});
+
+test('putting a version back can be undone', async () => {
+  const b = await harbor();
+  b.ask('restore', 'cafe', FIRST);
+  const newest = b.versions('cafe')[0];
+  assert.notEqual(newest, FIRST);
+  assert.equal(b.ask('restore', 'cafe', newest).status, 200);
+  assert.equal(b.file('cafe/cafe.json'), '{"title":"Harbor"}');
+  assert.equal(b.file('cafe/photos/bag.jpg'), 'JPEG');
+});
+
+test('changing a page put back leaves its version as it was', async () => {
+  const b = await harbor();
+  b.ask('restore', 'cafe', FIRST);
+  await b.save('/cafe/cafe.json', '{"title":"Harbor"}');
+  assert.equal(b.kept('cafe', FIRST, 'cafe.json'), '{"title":"Mochi"}');
+});
+
+test("a version that isn't there is refused", async () => {
+  const b = await harbor();
+  b.page('bakery', { 'index.html': 'x' });
+  const before = b.all();
+  for (const version of ['2020-01-01-00-00-00', '../bakery']) {
+    const r = b.ask('restore', 'cafe', version);
+    assert.equal(r.status, 404, version);
+    assert.deepEqual(json(r), { error: 'Not found.' });
+  }
+  assert.equal(b.ask('restore', '../video-scheduler', FIRST).status, 404);
+  assert.deepEqual(b.all(), before);
+});
+
+const NOT_KEPT = { error: "The box couldn't keep cafe as it is, so nothing was changed." };
+
+test("a page that can't be kept isn't removed", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'index.html': 'x' });
+  fs.writeFileSync(path.join(b.root, '.versions'), 'a file in the way');
+  const r = b.ask('remove', 'cafe');
+  assert.equal(r.status, 500);
+  assert.deepEqual(json(r), NOT_KEPT);
+  assert.equal(b.file('cafe/index.html'), 'x');
+  assert.ok(b.logs.some((l) => l.startsWith("ERROR: Pages: couldn't keep cafe: ")), b.logs.join('\n'));
+});
+
+test("a page is left as it was when a version can't take its place", async () => {
+  const b = await harbor();
+  const before = b.all();
+  const page = path.join(b.root, 'cafe');
+  let failed = 0;
+  b.rename = (from, to) => {
+    if (to === page && path.basename(from).startsWith('.new-')) { failed++; throw new Error('EIO: i/o error'); }
+    fs.renameSync(from, to);
+  };
+  const r = b.ask('restore', 'cafe', FIRST);
+  assert.equal(failed, 1);
+  assert.equal(r.status, 500);
+  assert.deepEqual(json(r), NOT_KEPT);
+  assert.deepEqual(b.all(), before);
+  assert.equal(b.file('cafe/cafe.json'), '{"title":"Harbor"}');
+});
+
+test('a save under way when its page is put back or removed is refused', async () => {
+  for (const [how, status] of [[(b) => b.ask('restore', 'cafe', FIRST), 500], [(b) => b.ask('remove', 'cafe'), 404]]) {
+    const b = await harbor();
+    const stream = new Readable({ read() {} });
+    const save = b.send('PUT', '/cafe/menu.txt', { body: stream, length: 10 });
+    stream.push(Buffer.from('12345'));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(how(b).status, 200);
+    stream.push(Buffer.from('67890'));
+    stream.push(null);
+    assert.equal((await save).status, status);
+    assert.equal(b.file('cafe/menu.txt'), null);
+    b.pages.clearLeftovers();
+    assert.deepEqual(b.all().filter((p) => p.includes('.part-') || p.includes('menu')), []);
+  }
+});
+
+// ---- Removed pages ----
+
+test('a removed page is brought back', async () => {
+  const b = pagesBox();
+  const data = Buffer.from([0xff, 0xd8, 0, 1]);
+  b.page('cafe', { 'index.html': 'x', 'photos/beans.jpg': data });
+  assert.equal(b.ask('remove', 'cafe').status, 200);
+  assert.deepEqual(b.pages.list(), []);
+  const removed = b.ask('removed');
+  assert.deepEqual(removed, [{ name: 'cafe', version: FIRST }]);
+  assert.equal(b.ask('restore', 'cafe', removed[0].version).status, 200);
+  assert.deepEqual(json(await b.send('GET', '/cafe/.files')).map((f) => f.path), ['index.html', 'photos/beans.jpg']);
+  assert.ok(fs.readFileSync(path.join(b.root, 'cafe/photos/beans.jpg')).equals(data));
+  assert.deepEqual(b.pages.list().map((p) => p.name), ['cafe']);
+  assert.deepEqual(b.ask('removed'), []);
+});
+
+test('a removed page is gone after 30 days', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'index.html': 'x' });
+  b.page('bakery', { 'index.html': 'x' });
+  versionsOf(b, 'bakery', { '2026-12-22-12-00-00': { 'index.html': 'old' } });
+  // The page's own versions are older than its removal, which is what counts.
+  versionsOf(b, 'cafe', { '2026-11-01-09-00-00': { 'index.html': 'old' } });
+  b.clock = at(12, 22, 12, 0);
+  b.ask('remove', 'cafe');
+  b.clock = at(1, 20, 12, 0);
+  b.ask('forget');
+  assert.deepEqual(b.ask('removed'), [{ name: 'cafe', version: '2026-12-22-12-00-00' }]);
+  b.clock = at(1, 22, 12, 0);
+  assert.deepEqual(b.ask('removed'), [], 'not offered even before the check');
+  b.ask('forget');
+  assert.deepEqual(b.versions('cafe'), []);
+  assert.deepEqual(b.versions('bakery'), ['2026-12-22-12-00-00']);
+});
+
+test('a page emptied, then removed, can be brought back for 30 days from then', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'index.html': 'x' });
+  b.clock = at(11, 1, 9, 0);
+  await b.send('DELETE', '/cafe/index.html');
+  b.clock = at(12, 22, 12, 0);
+  assert.equal(b.ask('remove', 'cafe').status, 200);
+  b.clock = at(1, 20, 12, 0);
+  b.ask('forget');
+  assert.deepEqual(b.ask('removed'), [{ name: 'cafe', version: '2026-11-01-09-00-00' }]);
+});
+
+test('a page made again under a removed name starts empty', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'index.html': 'x' });
+  b.ask('remove', 'cafe');
+  assert.equal(b.pages.make('cafe').status, 201);
+  assert.deepEqual(json(await b.send('GET', '/cafe/.files')), []);
+  assert.deepEqual(b.ask('removed'), []);
+  assert.deepEqual(b.versions('cafe'), [FIRST]);
 });
 
 // ---- Around the edges ----
@@ -287,28 +602,31 @@ test("a key file that can't be read is never written over", async () => {
 test('part files left from before are cleared, and only those', async () => {
   const b = pagesBox();
   b.page('cafe', { 'index.html': 'x', 'photos/.part-abc-beans.jpg': 'half', 'photos/beans.jpg': 'JPEG' });
+  fs.mkdirSync(path.join(b.root, '.versions/.new-abc/photos'), { recursive: true });
+  fs.writeFileSync(path.join(b.root, '.versions/.new-abc/photos/a.jpg'), 'x');
+  fs.writeFileSync(path.join(b.root, '.keys.json.0a1b'), '{}');
+  versionsOf(b, 'cafe', { '2026-12-20-09-30-00': { 'index.html': 'old', '.part-abc-x': 'half' } });
   b.pages.clearLeftovers();
-  assert.deepEqual(b.all(), ['pages/.keys.json', 'pages/cafe/index.html', 'pages/cafe/photos/beans.jpg']);
+  assert.deepEqual(b.all(), ['pages/.versions/cafe/2026-12-20-09-30-00/index.html', 'pages/cafe/index.html', 'pages/cafe/photos/beans.jpg']);
+  assert.ok(!fs.existsSync(path.join(b.root, '.versions/.new-abc')));
 });
 
 test('a save the box fails to write is logged, not blamed on the sender', async () => {
   const b = pagesBox();
-  const key = b.page('cafe');
-  const real = fs.renameSync;
-  fs.renameSync = () => { throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); };
-  let r;
-  try { r = await b.send('PUT', '/cafe/a.txt', { key, body: Buffer.from('x') }); } finally { fs.renameSync = real; }
+  b.page('cafe');
+  b.rename = () => { throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); };
+  const r = await b.send('PUT', '/cafe/a.txt', { body: Buffer.from('x') });
   assert.equal(r.status, 500);
   assert.ok(b.logs.some((l) => l.includes("couldn't save a.txt: EIO")), b.logs.join('\n'));
 });
 
 test('removing the last file of a folder while a save goes into it', async () => {
   const b = pagesBox();
-  const key = b.page('cafe', { 'photos/old.jpg': 'OLD' });
+  b.page('cafe', { 'photos/old.jpg': 'OLD' });
   const stream = new Readable({ read() {} });
-  const save = b.send('PUT', '/cafe/photos/new.jpg', { key, body: stream, length: 3 });
+  const save = b.send('PUT', '/cafe/photos/new.jpg', { body: stream, length: 3 });
   // At once, before the save's part file is open.
-  assert.equal((await b.send('DELETE', '/cafe/photos/old.jpg', { key })).status, 200);
+  assert.equal((await b.send('DELETE', '/cafe/photos/old.jpg')).status, 200);
   stream.push(Buffer.from('NEW'));
   stream.push(null);
   assert.equal((await save).status, 200);
@@ -317,8 +635,8 @@ test('removing the last file of a folder while a save goes into it', async () =>
 
 test("a file can't be saved under another file", async () => {
   const b = pagesBox();
-  const key = b.page('cafe', { 'a.txt': 'x' });
-  const r = await b.send('PUT', '/cafe/a.txt/b.txt', { key, body: Buffer.from('x') });
+  b.page('cafe', { 'a.txt': 'x' });
+  const r = await b.send('PUT', '/cafe/a.txt/b.txt', { body: Buffer.from('x') });
   assert.equal(r.status, 400);
   assert.equal(b.file('cafe/a.txt'), 'x');
 });

@@ -121,6 +121,8 @@ check "setup run again removes an old upload PIN and says so" \
   bash -c "test ! -e '$VIDEOS/upload-pin' && grep -q 'The upload PIN is no longer used, so it was removed.' '$E/setup2.out'"
 
 echo "== The player, as tvbox.service runs it (website on 8080 instead of 80)"
+# Keys an older box kept for its pages: gone once the player starts.
+sudo -u pi mkdir -p "$VIDEOS/pages" && echo '{"cafe":"abc"}' | sudo -u pi tee "$VIDEOS/pages/.keys.json" >/dev/null
 # What systemd would provide: /run/tvbox, and the clock set from the network.
 # And a TV: the player looks for /dev/cec* by name, and fakes/cec-ctl answers.
 touch /dev/cec0
@@ -496,15 +498,19 @@ check "the website lists Christmas as edited" bash -c "curl -fsS $SITE/api/filte
   process.exit(d.filters.some((f) => f.name === \"Christmas\" && f.edited === true) ? 0 : 1);'"
 echo "== A page the box hosts"
 PAGES=http://127.0.0.1:8090
+check "the keys an older box kept are gone" test ! -e "$VIDEOS/pages/.keys.json"
 made=$(post /api/pages '{"name":"cafe"}')
-page_key=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).key || "")' "$made")
-check "making a page gives a key" test "${#page_key}" -ge 32
-check "a page isn't changed without its key" bash -c "
-  [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X PUT --data-binary 'x' $PAGES/cafe/index.html)\" = 403 ]"
+check "making a page gives its address" grep -qF "\"address\":\"http://$(hostname).local:8090/cafe/\"" <<<"$made"
 echo '<!doctype html><html><body style="margin:0;background:#00ffff"></body></html>' > "$E/cafe.html"
-check "its key holder saves a file to it" bash -c "
-  curl -fsS -X PUT -H 'X-Page-Key: $page_key' --data-binary @'$E/cafe.html' $PAGES/cafe/index.html >/dev/null &&
+check "a file is saved to it" bash -c "
+  curl -fsS -X PUT --data-binary @'$E/cafe.html' $PAGES/cafe/index.html >/dev/null &&
   curl -fsS $PAGES/cafe/ | cmp -s - '$E/cafe.html' && test \"\$(stat -c %U '$VIDEOS/pages/cafe/index.html')\" = pi"
+check "another site can't change the page, or the box" bash -c "
+  code() { curl -s -o /dev/null -w '%{http_code}' \"\$@\"; }
+  [ \"\$(code -X PUT -H 'Origin: http://example.com' --data-binary x $PAGES/cafe/index.html)\" = 403 ] &&
+  [ \"\$(code -X POST -H 'Origin: http://example.com' -d '{}' $SITE/api/schedule)\" = 403 ] &&
+  [ \"\$(code -X POST -H 'Host: evil.example.com' -d '{\"name\":\"cafe\"}' $SITE/api/pages/remove)\" = 403 ] &&
+  curl -fsS $PAGES/cafe/ | cmp -s - '$E/cafe.html'"
 check "a page can't change the box" bash -c "
   [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://$(hostname).local:8090' -d '{}' $SITE/api/schedule)\" = 403 ]"
 page_url="http://$(hostname).local:8090/cafe/"
@@ -519,7 +525,7 @@ hosted_shown() { case "$(mpv_get path)" in /run/tvbox/web/*.png) true;; *) false
 check "the page is on the TV" within 10 hosted_shown
 first_png="$(mpv_get path)"
 echo '<!doctype html><html><body style="margin:0;background:#ffff00"></body></html>' |
-  curl -fsS -X PUT -H "X-Page-Key: $page_key" --data-binary @- $PAGES/cafe/index.html >/dev/null
+  curl -fsS -X PUT --data-binary @- $PAGES/cafe/index.html >/dev/null
 export first_png
 check "a save shows on the TV within a minute, not at its refresh" within 60 bash -c '
   p="$(mpv_get path)"; case "$p" in /run/tvbox/web/*.png) [ "$p" != "$first_png" ];; *) false;; esac' ||
@@ -528,18 +534,26 @@ without_page=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
   process.stdout.write(JSON.stringify({ filters: d.filters.filter((f) => f.name !== "Cafe page"), version: d.version }));')
 echo "   $(post /api/filters "$without_page")"
-lost=$(sudo -u pi -H node /opt/tvbox/pages.js new-key cafe)
-check "a lost key is replaced on the box, and the old one stops" bash -c "
-  [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'X-Page-Key: $page_key' --data-binary x $PAGES/cafe/x.txt)\" = 403 ]"
-echo "   $(post /api/pages/remove "{\"name\":\"cafe\",\"key\":\"${lost##* }\"}")"
+echo "   $(post /api/pages/remove '{"name":"cafe"}')"
 check "removing the page takes it away" bash -c "! test -e '$VIDEOS/pages/cafe' && [ \"\$(curl -fsS $SITE/api/pages)\" = '[]' ]"
+# "$page_file" as the page has it now, and the page's newest version.
+export page_file=$VIDEOS/pages/cafe/index.html
+newest() { curl -fsS "$SITE/api/pages/versions?name=cafe" | node -e 'process.stdout.write((JSON.parse(require("fs").readFileSync(0))[0] || {}).version || "")'; }
+echo "   $(post /api/pages/restore "{\"name\":\"cafe\",\"version\":\"$(newest)\"}")"
+check "a removed page is brought back as it was" bash -c "grep -q ffff00 '$page_file' && test \"\$(stat -c %U '$page_file')\" = pi"
+# An older version, made by hand as the box's user: the first color again.
+sudo -u pi mkdir -p "$VIDEOS/pages/.versions/cafe/2026-01-01-09-00-00"
+sudo -u pi cp "$E/cafe.html" "$VIDEOS/pages/.versions/cafe/2026-01-01-09-00-00/index.html"
+echo "   $(post /api/pages/restore '{"name":"cafe","version":"2026-01-01-09-00-00"}')"
+check "a page is put back to an earlier version, and that can be undone" bash -c "
+  curl -fsS $PAGES/cafe/ | cmp -s - '$E/cafe.html' && grep -q ffff00 '$VIDEOS/pages/.versions/cafe/$(newest)/index.html'"
+echo "   $(post /api/pages/remove '{"name":"cafe"}')"
 echo "   $(post /api/schedule '{}')"
 
 echo "== The espresso sign as a page"
 SIGN=$PAGES/harbor
-made=$(post /api/pages '{"name":"harbor"}')
-sign_key=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).key || "")' "$made")
-TVBOX_PAGE_KEY="$sign_key" node "$REPO/scheduler/page-copy.js" put "$REPO/pages/espresso-station" $SIGN/ | sed 's/^/   /'
+post /api/pages '{"name":"harbor"}' >/dev/null
+node "$REPO/scheduler/page-copy.js" put "$REPO/pages/espresso-station" $SIGN/ | sed 's/^/   /'
 check "the sign's files are on the page, byte for byte" bash -c "
   for f in grind.html qr.js store.js icons/grind-512.png; do curl -fsS $SIGN/\$f | cmp -s - '$REPO/pages/espresso-station/'\$f || exit 1; done"
 check "a new sign has no coffees of anyone's" bash -c "
@@ -559,7 +573,7 @@ without_sign=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
   process.stdout.write(JSON.stringify({ filters: d.filters.filter((f) => f.name !== "Harbor"), version: d.version }));')
 echo "   $(post /api/filters "$without_sign")"
-echo "   $(post /api/pages/remove "{\"name\":\"harbor\",\"key\":\"$sign_key\"}")"
+echo "   $(post /api/pages/remove '{"name":"harbor"}')"
 check "removing the sign's page takes it away" bash -c "! test -e '$VIDEOS/pages/harbor'"
 echo "   $(post /api/schedule '{}')"
 

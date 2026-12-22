@@ -24,7 +24,7 @@ module.exports = {
   },
 
   // Pages the box hosts (scheduler/pages.js), at http://<the box>.local:8090/<page>/,
-  // in ~/video-scheduler/pages: each file saved there by the page's key holder.
+  // in ~/video-scheduler/pages: each file saved there by anyone on the Wi-Fi.
   pages: {
     maxFileBytes: 20 * 1024 ** 2, // at most 20 MB a file
     keepFreeBytes: 2 * 1024 ** 3, // refuse a save that would leave under 2 GB free

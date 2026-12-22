@@ -51,7 +51,7 @@ The same box works in three quite different ways, and can switch between them wh
 
 A filter with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
-The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, put its key in once (you get it when the sign is set up), and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture:
+The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture:
 
 <img src="docs/images/phone-app.jpg" width="420" alt="The sign's phone app: the regular and decaf coffees, each with a photo, its name and tasting notes, and its grind setting between minus and plus buttons; and the cafe's name and picture, with a slider and boxes to change them">
 
@@ -288,14 +288,20 @@ Your filters, and your changes to GitHub's, are kept on this box only, and aren'
 
 ### Pages the box hosts
 
-The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one, but changing it needs that page's key, a long password made just for it. To show one on the TV, add a website to a filter (above) and choose it under **Page on this box**. When the page changes, the TV follows within a minute.
+The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one and change it, like everything else on the box, so in a cafe or shop keep the box off the customers' Wi‑Fi. To show one on the TV, add a website to a filter (above) and choose it under **Page on this box**. When the page changes, the TV follows within a minute.
 
-**Pages**, near the bottom of the advanced page, lists them, each with a link and two buttons:
+**Pages**, near the bottom of the advanced page, lists them, each with a link and these buttons:
 
-- **New key** swaps the page's key for a new one and shows it once. Use it if someone else has the key: the old one stops working straight away.
-- **Remove** deletes the page and everything on it.
+- **Undo changes** puts the page back to how it was before a change. The box keeps the last ten, and counts changes less than five minutes apart as one. If that wasn't the one you wanted, you can undo it too.
+- **Remove** takes the page away. It stays on the list for 30 days with **Bring back**.
 
-Both ask for the page's key first. If you've lost it, ask Claude for a new one, on the same Wi‑Fi as the box. To put a page on the box, ask Claude to make one. Pages are kept only on the box's SD card.
+If the box's card gets nearly full, the oldest of these go first to make room. Pages are kept only on the box's SD card.
+
+To make a page, or change one, ask an AI assistant (next section).
+
+### Ask an AI assistant to do it
+
+An assistant that can run commands on a computer on your Wi‑Fi, such as Claude Code, can do most of what's here for you. Point it at this repo: "Read `github.com/ndipatri/tvBox`, then put our beach photos on the TV until 9". The repo tells it how to talk to a box, what to ask you first, and how to undo a change. No keys or passwords are needed.
 
 ### Put your own photos and videos on the TV
 
@@ -422,6 +428,7 @@ Open http://tvbox.local/advanced first: it says what should be on screen and why
 | A new box's page never opens | The first setup takes up to 20 minutes, and needs the Wi‑Fi you typed for the card. If it's longer: `ssh tvbox.local` (your box's name), then `cat /var/log/tvbox-firstboot.log` shows how far it got |
 | It says `waiting for the clock to be set` | The box has just started and can't reach the internet to get the time. After 2 minutes it goes by its own clock, which is behind by as long as the power was out, so a show may start late until the Wi‑Fi is back. Something you picked **until I clear it** plays straight away |
 | The internet is down | Nothing to do: photos and videos play from the box, and websites keep their last good picture until they load properly again |
+| It says `Open the box by its own address to change it.` | Open the box's page by its number address (scan the QR code on the TV) or by `tvbox.local`, not by another name |
 | Saving filters says they `have changed since this page was opened` | Nothing was saved. Note down your change, reload the page, and make it again |
 | The wrong thing is playing | Check the filters' days and times, and their order, under **Filters** |
 | It says `nothing scheduled` | No filter is scheduled right now, so black is expected |

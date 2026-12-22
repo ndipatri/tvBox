@@ -5,7 +5,7 @@
 // Node 18 or later. It knows nothing of what a page is for.
 //
 //   node scheduler/page-copy.js save http://tvbox.local:8090/<page>/ <new folder>
-//   TVBOX_PAGE_KEY="$(cat <key file>)" node scheduler/page-copy.js put <folder> http://tvbox.local:8090/<page>/
+//   node scheduler/page-copy.js put <folder> http://tvbox.local:8090/<page>/
 //
 // Exits 0 when done, 1 when it couldn't (and says why), 2 when asked wrongly.
 'use strict';
@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 
 const USAGE = 'Use: node scheduler/page-copy.js save <page address> <new folder>\n' +
-  '     node scheduler/page-copy.js put <folder> <page address>   (the page\'s key in TVBOX_PAGE_KEY)';
+  '     node scheduler/page-copy.js put <folder> <page address>';
 
 class Problem extends Error {
   constructor(message, code = 1) { super(message); this.code = code; }
@@ -78,15 +78,10 @@ function filesIn(folder, rel = '') {
 }
 
 async function put(folder, at) {
-  const key = (process.env.TVBOX_PAGE_KEY || '').trim();
-  if (!key) throw new Problem("Put the page's key in TVBOX_PAGE_KEY first.", 2);
-  const refused = "That key can't change the page " + at.page + '.';
-  if (!/^[\x21-\x7e]+$/.test(key)) throw new Problem(refused); // can't be sent
   if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new Problem("There's no folder " + folder + '.');
   let done = 0;
   for (const file of filesIn(folder)) {
-    const r = await ask(at, webPath(file), { method: 'PUT', headers: { 'X-Page-Key': key }, body: fs.readFileSync(path.join(folder, file)) });
-    if (r.status === 403) throw new Problem(refused);
+    const r = await ask(at, webPath(file), { method: 'PUT', body: fs.readFileSync(path.join(folder, file)) });
     if (r.status === 404) throw new Problem("There's no page " + at.page + ' on that box.');
     if (!r.ok) {
       let why = 'the box answered ' + r.status + '.';

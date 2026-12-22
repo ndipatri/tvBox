@@ -52,7 +52,7 @@ const CHANGED = 'The coffees changed since this page opened. Check them and make
 // its save, `sent` the requests it makes ("PUT beans.json").
 async function withSign(files, use_) {
   await withBox(async (box) => {
-    const { address, key } = await box.page('mochi-cafe', files);
+    const { address } = await box.page('mochi-cafe', files);
     const sent = [];
     const watched = (url, options = {}) => {
       if (options.method && options.method !== 'GET') sent.push(options.method + ' ' + String(url).slice(address.length));
@@ -60,10 +60,10 @@ async function withSign(files, use_) {
     };
     const opened = { beans: await use('readFile')(address, 'beans.json', fetch), cafe: await use('readFile')(address, 'cafe.json', fetch) };
     await use_({
-      box, address, key, sent, opened,
-      save: (changes, photos, key_ = key) => use('saveBeans')({ base: address, key: key_, fetch: watched, opened: opened.beans, changes, photos }),
-      saveCafe: (changes, picture) => use('saveCafe')({ base: address, key, fetch: watched, opened: opened.cafe, changes, picture }),
-      other: (file, body) => box.put('mochi-cafe', key, file, typeof body === 'string' ? body : json(body)),
+      box, address, sent, opened,
+      save: (changes, photos) => use('saveBeans')({ base: address, fetch: watched, opened: opened.beans, changes, photos }),
+      saveCafe: (changes, picture) => use('saveCafe')({ base: address, fetch: watched, opened: opened.cafe, changes, picture }),
+      other: (file, body) => box.put('mochi-cafe', file, typeof body === 'string' ? body : json(body)),
       beans: () => JSON.parse(box.file('mochi-cafe/beans.json')),
       cafe: () => JSON.parse(box.file('mochi-cafe/cafe.json')),
     });
@@ -164,22 +164,30 @@ test('the phone app names no other host', () => {
   assert.ok(app.includes('<script src="store.js"></script>'));
 });
 
-test('two signs on one box keep their own keys', () => {
+test('the phone app forgets the key it kept', async () => {
   const storage = phone();
-  const pageOf = use('pageOf');
-  const mochi = pageOf({ pathname: '/mochi-cafe/grind.html' });
-  const bakery = pageOf({ pathname: '/bakery/grind.html' });
-  use('saveKey')(storage, mochi, 'the mochi key');
-  assert.equal(use('loadKey')(storage, bakery), null);
-  assert.equal(use('loadKey')(storage, mochi), 'the mochi key');
-  use('saveKey')(storage, bakery, 'the bakery key');
-  use('saveKey')(storage, bakery, null); // forgotten
-  assert.equal(use('loadKey')(storage, bakery), null);
-  assert.equal(use('loadKey')(storage, mochi), 'the mochi key');
-  // The app itself: it asks for a key only where it has none.
-  const at = 'http://127.0.0.1:9/';
-  assert.equal(open('grind.html', at + 'mochi-cafe/', storage).el('setup').hidden, true);
-  assert.equal(open('grind.html', at + 'bakery/', storage).el('setup').hidden, false);
+  for (const page of ['mochi-cafe', 'bakery']) storage.setItem('tvbox-page-key:' + page, 'the ' + page + ' key');
+  open('grind.html', 'http://127.0.0.1:9/mochi-cafe/', storage);
+  assert.equal(storage.getItem('tvbox-page-key:mochi-cafe'), null);
+  assert.equal(storage.getItem('tvbox-page-key:bakery'), 'the bakery key');
+  // A phone that keeps nothing (a private tab) still opens it.
+  const none = { get getItem() { throw new Error('denied'); }, get removeItem() { throw new Error('denied'); } };
+  open('grind.html', 'http://127.0.0.1:9/mochi-cafe/', none);
+});
+
+test('the phone app saves with nothing set up', async () => {
+  await withSign(FILES, async (s) => {
+    const app = open('grind.html', s.address);
+    await until('the app has read the coffees', () => app.el('regular', 'h2').textContent === 'Fast Forward' && !app.el('cafe', '.pick').disabled);
+    app.el('regular', '.up').onclick();
+    assert.equal(app.el('save').disabled, false);
+    await app.el('save').onclick();
+    assert.equal(app.el('said').textContent, 'Saved. The TV shows it within about a minute.');
+    assert.equal(s.beans().regular.grind, 12);
+    assert.ok(!/\bkeys?\b/i.test(template('grind.html').split('<script')[0]), 'it asks for no key');
+  });
+  // Without this a browser may hide where a save comes from, and the box refuses it.
+  assert.ok(template('grind.html').includes('<meta name="referrer" content="same-origin">'));
 });
 
 test('the phone app saves a new regular coffee', async () => {
@@ -213,9 +221,7 @@ test('a save after another phone switched the coffee is refused', async () => {
   await withSign(FILES, async (s) => {
     const theirs = Object.assign({}, BEANS, { regular: { name: 'Hologram', grind: 11.5 } });
     // The app itself, opened before the switch, with a change to each coffee.
-    const storage = phone();
-    use('saveKey')(storage, 'mochi-cafe', s.key);
-    const app = open('grind.html', s.address, storage);
+    const app = open('grind.html', s.address);
     await until('the app has read the coffees', () => app.el('regular', 'h2').textContent === 'Fast Forward' && !app.el('cafe', '.pick').disabled);
     await s.other('beans.json', theirs);
     app.el('regular', '.up').onclick();
@@ -263,7 +269,7 @@ test('a change saved while a photo is on its way is kept', async () => {
       }
       return r;
     };
-    await use('saveBeans')({ base: s.address, key: s.key, fetch: slow, opened: s.opened.beans, changes: {}, photos: { decaf: photo('decaf-new.jpg') } });
+    await use('saveBeans')({ base: s.address, fetch: slow, opened: s.opened.beans, changes: {}, photos: { decaf: photo('decaf-new.jpg') } });
     assert.equal(s.beans().regular.grind, 12);
     assert.equal(s.beans().decaf.photo, 'decaf-new.jpg');
   });
@@ -287,9 +293,9 @@ test('a photo still named elsewhere is kept', async () => {
   // The cafe's own picture counts too, and nothing goes when cafe.json can't be read.
   for (const cafe of [json({ picture: 'bag.jpg' }), '{"picture": ']) {
     await withBox(async (box) => {
-      const { address, key } = await box.page('sign', { 'beans.json': json({ regular: { name: 'A', photo: 'bag.jpg' } }), 'cafe.json': cafe, 'photos/bag.jpg': 'x' });
+      const { address } = await box.page('sign', { 'beans.json': json({ regular: { name: 'A', photo: 'bag.jpg' } }), 'cafe.json': cafe, 'photos/bag.jpg': 'x' });
       const opened = await use('readFile')(address, 'beans.json', fetch);
-      await use('saveBeans')({ base: address, key, fetch, opened, changes: {}, photos: { regular: photo('new.jpg') } });
+      await use('saveBeans')({ base: address, fetch, opened, changes: {}, photos: { regular: photo('new.jpg') } });
       assert.equal(String(box.file('sign/photos/bag.jpg')), 'x', 'kept with cafe.json ' + cafe);
     });
   }
@@ -304,32 +310,19 @@ test("another phone's new photo is never removed", async () => {
   });
 });
 
-test('the phone app says when its key is wrong', async () => {
-  const wrong = "This key can't change the sign. Ask for a new one, then put it in again.";
-  await withSign(FILES, async (s) => {
-    // The second can't even be sent: a browser refuses it in a header.
-    for (const key of ['not-the-key', 'a “pasted” key']) {
-      await assert.rejects(s.save({ regular: { grind: 12 } }, {}, key), (e) => { assert.equal(e.wrongKey, true); return says(wrong)(e); });
-    }
-    assert.deepEqual(s.beans(), BEANS);
-  });
-});
-
 test("the phone app says when it can't reach the box", async () => {
   // A port nothing listens on: a server's, once it has closed.
   const gone = await new Promise((done) => {
     const server = require('net').createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)); });
   });
-  const save = use('saveBeans')({ base: 'http://127.0.0.1:' + gone + '/mochi-cafe/', key: 'k', fetch, opened: BEANS, changes: { regular: { grind: 12 } } });
+  const save = use('saveBeans')({ base: 'http://127.0.0.1:' + gone + '/mochi-cafe/', fetch, opened: BEANS, changes: { regular: { grind: 12 } } });
   await assert.rejects(save, says("Couldn't reach the box. Is this phone on the same Wi‑Fi?"));
   // The app, when the box can't be reached for the coffees at first: it says
   // so and keeps trying, even if the cafe's name is saved meanwhile.
   await withSign(FILES, async (s) => {
-    const storage = phone();
-    use('saveKey')(storage, 'mochi-cafe', s.key);
     let away = true;
     const flaky = (url, options) => (away && String(url).endsWith('beans.json') ? Promise.reject(new TypeError('Failed to fetch')) : fetch(url, options));
-    const app = open('grind.html', s.address, storage, flaky);
+    const app = open('grind.html', s.address, phone(), flaky);
     await until('the app says so', () => app.el('said').textContent);
     assert.equal(app.el('said').textContent, "Couldn't reach the box. Is this phone on the same Wi‑Fi?");
     app.timers.length = 0; // the try waiting now is overtaken by the save
@@ -348,12 +341,59 @@ test('the phone app says why the box refused a save', async () => {
   const full = 'Not enough room on the box for beans.json: 2 GB must stay free.';
   const onPut = (answer) => (url, options = {}) => (options.method === 'PUT' ? answer() : fetch(url, options));
   await withSign(FILES, async (s) => {
-    const save = (answer) => use('saveBeans')({ base: s.address, key: s.key, fetch: onPut(answer), opened: s.opened.beans, changes: { regular: { grind: 12 } } });
+    const save = (answer) => use('saveBeans')({ base: s.address, fetch: onPut(answer), opened: s.opened.beans, changes: { regular: { grind: 12 } } });
     await assert.rejects(save(async () => new Response(JSON.stringify({ error: full }), { status: 507 })), says(full));
     await assert.rejects(save(async () => new Response('?', { status: 500 })), says('The box answered 500. Try again.'));
+    const elsewhere = 'Open the box by its own address to change it.';
+    await assert.rejects(save(async () => new Response(JSON.stringify({ error: elsewhere }), { status: 403 })), says(elsewhere));
     // The Wi-Fi going between the read and the save.
     await assert.rejects(save(async () => { throw new TypeError('Failed to fetch'); }), says("Couldn't reach the box. Is this phone on the same Wi‑Fi?"));
     assert.deepEqual(s.beans(), BEANS);
+  });
+});
+
+// Runs sign.js; `code` is how it ended.
+function sign(...args) {
+  return new Promise((done) => {
+    require('child_process').execFile(process.execPath, [path.join(__dirname, '..', 'sign.js'), ...args], (e, stdout, stderr) =>
+      done({ code: e ? e.code : 0, stdout, said: stderr.trim() }));
+  });
+}
+
+test('a command changes a coffee', async () => {
+  await withSign(FILES, async (s) => {
+    const r = await sign(s.address, 'regular', '{"grind":12}');
+    assert.equal(r.code, 0, r.said);
+    const now = Object.assign({}, BEANS, { regular: Object.assign({}, BEANS.regular, { grind: 12 }) });
+    assert.deepEqual(s.beans(), now);
+    assert.deepEqual(JSON.parse(r.stdout), now);
+    // With a photo, which gets a name of its own, as the phone app gives.
+    const picture = path.join(s.box.home, 'my bag.PNG');
+    fs.writeFileSync(picture, 'a new photo');
+    assert.equal((await sign(s.address, 'decaf', '{}', picture)).code, 0);
+    const { photo: file } = s.beans().decaf;
+    assert.match(file, /^decaf-\d{4}(-\d\d){5}\.png$/);
+    assert.equal(String(s.box.file('mochi-cafe/photos/' + file)), 'a new photo');
+    assert.equal((await sign(s.address, 'cafe', '{"top":"HARBOR"}')).code, 0);
+    assert.deepEqual(s.cafe(), Object.assign({}, CAFE, { top: 'HARBOR' }));
+  });
+});
+
+test('a command that saves nothing says why', async () => {
+  let gone;
+  await withBox(async (box) => { gone = box.pagesAt + 'mochi-cafe/'; });
+  const r = await sign(gone, 'regular', '{"grind":12}');
+  assert.deepEqual([r.code, r.said], [1, "Couldn't reach the box. Is this phone on the same Wi‑Fi?"]);
+  await withSign(FILES, async (s) => {
+    for (const wrong of [['regular', '{"grid":12}'], ['regular', '{"grind":"fine"}'], ['regular', '{"grind":1e9}'], ['regular', '{"name":5}'], ['cafe', '{"name":"x"}'], ['cafe', '{"position":"left"}'],
+      ['tea', '{}'], ['regular', 'grind 12'], ['regular', '[]'], ['regular', '{}'], ['regular', '{}', '/nowhere.jpg'], ['regular', '{}', __filename]]) {
+      const bad = await sign(s.address, ...wrong);
+      assert.equal(bad.code, 2, wrong.join(' ') + ': ' + bad.said);
+      assert.ok(bad.said && !bad.said.includes('    at '), bad.said);
+    }
+    assert.deepEqual(s.beans(), BEANS);
+    // No page of that name: said, not made.
+    assert.equal((await sign(s.box.pagesAt + 'harbor/', 'regular', '{"grind":12}')).code, 1);
   });
 });
 

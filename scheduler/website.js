@@ -11,7 +11,7 @@ const { pipeline } = require('stream/promises');
 const { createScheduler } = require('./logic.js');
 const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
-const { createPages } = require('./pages.js');
+const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
@@ -330,7 +330,7 @@ function createWebsite(options) {
       }
     }
     const total = files.reduce((sum, f) => sum + f.bytes, 0);
-    if (options.freeBytes() - total < limits.keepFreeBytes) {
+    if (options.freeBytes() - total < limits.keepFreeBytes && !(pages && pages.makeRoom(total, limits.keepFreeBytes))) {
       const what = files.length === 1 ? files[0].name : 'these ' + files.length + ' files';
       return json(507, { error: 'Not enough room on the box for ' + what + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
     }
@@ -755,13 +755,17 @@ function createWebsite(options) {
     const route = method + ' ' + path.split('?')[0];
     if (refusedOrigin(method, headers, config.box.webPort)) return json(403, { error: PAGES_REFUSED });
     if (route === 'GET /api/pages') return json(200, pages ? pages.list() : []);
-    if (route === 'POST /api/pages' || route === 'POST /api/pages/new-key' || route === 'POST /api/pages/remove') {
+    if (route === 'GET /api/pages/removed') return json(200, pages ? pages.removed() : []);
+    if (route === 'GET /api/pages/versions') {
+      return pages ? pages.versions(new URL(path, 'http://box').searchParams.get('name')) : json(200, []);
+    }
+    if (route === 'POST /api/pages' || route === 'POST /api/pages/remove' || route === 'POST /api/pages/restore') {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       if (!pages) return json(404, { error: 'Not found.' });
-      const { name, key } = parsed || {};
+      const { name, version } = parsed || {};
       if (route === 'POST /api/pages') return pages.make(name);
-      return route === 'POST /api/pages/new-key' ? pages.newKey(name, key) : pages.remove(name, key);
+      return route === 'POST /api/pages/remove' ? pages.remove(name) : pages.restore(name, version);
     }
     if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE, headers: NO_FRAMES };
     if (route === 'GET /advanced') return { status: 200, type: 'text/html', body: PAGE, headers: NO_FRAMES };
@@ -869,7 +873,8 @@ function gbText(bytes) {
 // A request that changes something, sent by a page that isn't the website's
 // own port (a hosted page's, or a sandboxed frame's "null"): refused, so a
 // page's script can't change the box. A request with no Origin (curl, a
-// skill) is taken as before.
+// skill) is taken as before. (Which other sites are refused: fromOwnAddress
+// in pages.js, where the requests come in, in startWebsite.)
 // Nor can a page show the website in a frame and have someone tap in it.
 const NO_FRAMES = { 'X-Frame-Options': 'DENY' };
 const PAGES_REFUSED = "Pages on the box can't change the box.";
@@ -913,11 +918,15 @@ function startWebsite(options, port) {
     config: options.config,
     hostname: options.hostname,
     readAddress: options.readAddress,
-    freeBytes,
+    freeBytes: options.freeBytes || freeBytes,
     log: options.log,
     changed: options.pageChanged,
+    now: options.now,
   });
   pages.clearLeftovers();
+  pages.forget();
+  const daily = setInterval(pages.forget, 24 * 3600 * 1000);
+  daily.unref();
   const site = createWebsite(Object.assign({
     startSync: syncStarter(options),
     freeBytes,
@@ -934,6 +943,10 @@ function startWebsite(options, port) {
     if (refusedOrigin(req.method, req.headers, options.config.box.webPort)) {
       req.resume();
       return send(json(403, { error: PAGES_REFUSED }));
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !fromOwnAddress(req.headers)) {
+      req.resume();
+      return send(json(403, { error: OWN_ADDRESS }));
     }
 
     if ((req.method === 'GET' || req.method === 'HEAD') && urlPath.startsWith('/photos/')) {
@@ -983,6 +996,7 @@ function startWebsite(options, port) {
   server.on('error', (e) => options.log('ERROR: Website on port ' + port + ': ' + e.message));
   server.listen(port, () => options.log('Website: http://' + require('os').hostname() + '.local' +
     (port === 80 ? '' : ':' + port) + '/'));
+  server.on('close', () => clearInterval(daily));
   server.pagesServer = startPagesServer(pages, options.config.box.pagesPort, options.log);
   return server;
 }
@@ -1095,7 +1109,6 @@ const PAGE = `<!DOCTYPE html>
   .note { font-size: 14px; color: var(--accent); margin-top: 8px; }
   .note:empty { display: none; }
   .note.error { color: #ff6b6b; }
-  #page-note { overflow-wrap: anywhere; } /* a new key is one long word */
   .page { margin-top: 12px; overflow-wrap: anywhere; }
   .page .row { align-items: stretch; }
   .page .row button { margin-top: 8px; }
@@ -1199,7 +1212,7 @@ const PAGE = `<!DOCTYPE html>
 
   <h2>Pages</h2>
   <div class="card">
-    <div class="hint">Web pages this box hosts, such as a sign. Anyone on the Wi‑Fi can look at one; changing or removing it needs its key. A filter can show one: pick it under Websites in the filter.</div>
+    <div class="hint">Web pages this box hosts, such as a sign. Anyone on the Wi‑Fi can look at one and change it; earlier versions are kept, so a mistake can be undone. A filter can show one: pick it under Websites in the filter.</div>
     <div id="pagelist">Loading…</div>
     <div id="page-note" class="note" role="status" aria-live="polite"></div>
   </div>
@@ -1818,27 +1831,34 @@ const PAGE = `<!DOCTYPE html>
   // The pages this box hosts: listed under Pages, and offered to websites
   // in the filter editor.
   let boxPages = [];
+  let undoing = null; // the page whose versions are listed
   async function loadPages() {
-    boxPages = await (await fetch('/api/pages')).json();
-    $('pagelist').innerHTML = pagesHtml(boxPages);
+    const get = async (path) => (await fetch(path)).json();
+    boxPages = await get('/api/pages');
+    const versions = {};
+    for (const p of boxPages) versions[p.name] = (await get('/api/pages/versions?name=' + p.name)).map((v) => v.version);
+    $('pagelist').innerHTML = pagesHtml(boxPages, versions, await get('/api/pages/removed'), undoing);
   }
   $('pagelist').onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    const name = b.dataset.page;
-    const note = (text, error) => { $('page-note').textContent = text; $('page-note').className = error ? 'note error' : 'note'; };
-    if (b.classList.contains('new-key')) {
-      const key = prompt('To make a new key for ' + name + ', type its key now. That one stops working at once.');
-      if (!key) return;
-      const r = await post('/api/pages/new-key', { name, key: key.trim() }, true);
-      note(r.ok ? 'New key for ' + name + ' (shown only once): ' + r.key : r.error, !r.ok);
+    const name = b.dataset.page, version = b.dataset.version;
+    const note = (r, done) => { $('page-note').textContent = r.ok ? done : r.error; $('page-note').className = r.ok ? 'note' : 'note error'; };
+    if (b.classList.contains('undo-page')) {
+      undoing = undoing === name ? null : name;
+    } else if (b.classList.contains('put-back')) {
+      const when = 'how it was before ' + versionText(version);
+      if (!confirm('Put ' + name + ' back to ' + when + '?')) return;
+      note(await post('/api/pages/restore', { name, version }, true), name + ' is back to ' + when + '.');
+      undoing = null;
+    } else if (b.classList.contains('bring-back')) {
+      note(await post('/api/pages/restore', { name, version }, true), name + ' is back.');
     } else if (b.classList.contains('remove-page')) {
-      const key = prompt('To remove the page ' + name + ' and everything on it, type its key. This can\\'t be undone.');
-      if (!key) return;
-      const r = await post('/api/pages/remove', { name, key: key.trim() }, true);
-      note(r.ok ? r.message : r.error, !r.ok);
-      loadPages().catch(() => {});
+      if (!confirm('Remove the page ' + name + '? You can bring it back for 30 days.')) return;
+      note(await post('/api/pages/remove', { name }, true), 'Removed the page ' + name + '.');
+      undoing = null;
     }
+    await loadPages().catch(() => {});
   };
 
   async function loadFilters() {
@@ -1977,17 +1997,30 @@ const PAGE = `<!DOCTYPE html>
     if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
     return Math.max(1, Math.round(bytes / 1024)) + ' KB';
   }
+  // When a version was made, from its name: 'Tue, Dec 22, 11:01 AM'. By the
+  // box's clock, so not through this phone's time zone.
+  function versionText(version) {
+    const [year, month, day, hour, minute, , again] = version.split('-').map(Number);
+    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+    const name = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1];
+    return weekday + ', ' + name + ' ' + day + ', ' + (hour % 12 || 12) + ':' + String(minute).padStart(2, '0') + (hour < 12 ? ' AM' : ' PM') + (again ? ' (' + again + ')' : '');
+  }
   // The box's pages, as the Pages list: each one's address (by IP, which
-  // every phone can open), its size, New key and Remove. Names are only
-  // lowercase letters, digits and dashes, so they are safe in HTML.
-  function pagesHtml(pages) {
-    if (!pages.length) return 'No pages on this box.';
-    return pages.map((p) => {
+  // every phone can open), its size, Undo changes (when it has versions,
+  // listed under the page named undoing) and Remove; then the removed ones.
+  // Names are only lowercase letters, digits and dashes, and versions digits
+  // and dashes, so they are safe in HTML.
+  function pagesHtml(pages, versions, removed, undoing) {
+    const button = (kind, name, text, version) => '<button class="' + kind + '" data-page="' + name + '"' + (version ? ' data-version="' + version + '"' : '') + '>' + text + '</button>';
+    const shown = pages.map((p) => {
       const link = p.ipAddress || p.address;
+      const kept = versions[p.name] || [];
       return '<div class="page"><a href="' + link + '" target="_blank" rel="noopener">' + link + '</a> <span class="hint">' + sizeText(p.bytes) + '</span>' +
-        '<div class="row"><button class="new-key" data-page="' + p.name + '">New key</button>' +
-        '<button class="danger remove-page" data-page="' + p.name + '">Remove</button></div></div>';
+        '<div class="row">' + (kept.length ? button('undo-page', p.name, 'Undo changes') : '') + button('danger remove-page', p.name, 'Remove') + '</div>' +
+        (undoing === p.name ? kept.map((v) => button('put-back', p.name, 'As it was before ' + versionText(v), v)).join('') : '') + '</div>';
     }).join('');
+    return (shown || 'No pages on this box.') + removed.map((p) =>
+      '<div class="page"><span class="hint">' + p.name + ', removed</span><div class="row">' + button('bring-back', p.name, 'Bring back', p.version) + '</div></div>').join('');
   }
   // The filter editor's list of the box's pages, for a website; none with no pages.
   function boxPageChoice(pages) {
