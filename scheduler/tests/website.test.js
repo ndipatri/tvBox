@@ -2286,6 +2286,7 @@ test("the box's own page and curl still change the box", async () => {
 // path, headers, body) sends the website a request with any headers, Host too.
 async function withServer(use, prepare = () => {}, freeBytes) {
   const logs = [];
+  const changed = [];
   const home = pagesFs.mkdtempSync(pagesPath.join(require('os').tmpdir(), 'tvbox-upload-'));
   const root = pagesPath.join(home, 'video-scheduler');
   pagesFs.mkdirSync(pagesPath.join(root, 'photos'), { recursive: true });
@@ -2300,6 +2301,7 @@ async function withServer(use, prepare = () => {}, freeBytes) {
     listFolder: (p) => { try { return pagesFs.readdirSync(p); } catch (e) { return null; } },
     readTail: () => null, readAddress: () => '10.0.0.25', hostname: 'tvbox',
     pagesRoot: pagesPath.join(root, 'pages'),
+    pageChanged: (name) => changed.push(name),
   }, freeBytes && { freeBytes }), 0);
   const ready = (x) => new Promise((r) => (x.listening ? r() : x.once('listening', r)));
   const ask = (method, path, headers = {}, body = '') => new Promise((done, failed) => {
@@ -2314,7 +2316,7 @@ async function withServer(use, prepare = () => {}, freeBytes) {
   try {
     await ready(server);
     await ready(server.pagesServer);
-    await use({ server, root, logs, ask });
+    await use({ server, root, logs, changed, ask });
   } finally {
     server.close();
     server.pagesServer.close();
@@ -2356,33 +2358,50 @@ test('the box is changed by any of its own addresses', async () => {
   });
 });
 
+// A page removed long ago, by the versions it left.
+function longGone(pages) {
+  const old = pagesPath.join(pages, '.versions/bakery');
+  pagesFs.mkdirSync(pagesPath.join(old, '2026-01-01-09-00-00'), { recursive: true });
+  pagesFs.writeFileSync(pagesPath.join(old, '2026-01-01-09-00-00/a.txt'), 'x');
+  pagesFs.utimesSync(old, new Date(2026, 0, 1), new Date(2026, 0, 1));
+}
+
 test("an updated box forgets its pages' keys", async () => {
-  await withServer(async ({ server, root }) => {
+  const real = setInterval;
+  let daily = null; // the pages' daily check, run by hand
+  global.setInterval = (fn, ms, ...rest) => { if (ms >= 3600 * 1000) daily = { fn, ms }; return real(fn, ms, ...rest); };
+  try { await withServer(async ({ server, root, changed }) => {
     const pages = pagesPath.join(root, 'pages');
     assert.deepEqual(pagesFs.readdirSync(pages), ['.versions', 'cafe']);
     assert.deepEqual(pagesFs.readdirSync(pagesPath.join(pages, '.versions')), [], 'the long gone page too');
     assert.equal(pagesFs.readFileSync(pagesPath.join(pages, 'cafe/index.html'), 'utf8'), 'the sign');
     const r = await fetch('http://127.0.0.1:' + server.pagesServer.address().port + '/cafe/a.txt', { method: 'PUT', body: 'x' });
     assert.equal(r.status, 200);
+    assert.deepEqual(changed, ['cafe'], 'and the player hears of it');
     assert.deepEqual(pagesFs.readdirSync(pagesPath.join(pages, '.versions/cafe')), ['2026-10-20-18-00-00'], "kept by the box's clock");
+    longGone(pages);
+    assert.equal(daily && daily.ms, 24 * 3600 * 1000);
+    daily.fn();
+    assert.deepEqual(pagesFs.readdirSync(pagesPath.join(pages, '.versions')), ['cafe'], 'and each day after');
   }, (root) => {
     const pages = pagesPath.join(root, 'pages');
     pagesFs.mkdirSync(pagesPath.join(pages, 'cafe'), { recursive: true });
     pagesFs.writeFileSync(pagesPath.join(pages, 'cafe/index.html'), 'the sign');
     pagesFs.writeFileSync(pagesPath.join(pages, '.keys.json'), '{"cafe":"abc"}');
-    // A page removed long ago goes when the website starts.
-    const old = pagesPath.join(pages, '.versions/bakery');
-    pagesFs.mkdirSync(pagesPath.join(old, '2026-01-01-09-00-00'), { recursive: true });
-    pagesFs.writeFileSync(pagesPath.join(old, '2026-01-01-09-00-00/a.txt'), 'x');
-    pagesFs.utimesSync(old, new Date(2026, 0, 1), new Date(2026, 0, 1));
-  });
+    longGone(pages);
+  }); } finally { global.setInterval = real; }
 });
 
-test('an earlier version makes way for an upload', async () => {
+// A 4 MB upload, with room for it only if a page's 5 MB version goes: asked about, and then sent.
+async function uploadIntoVersion(send) {
   const held = (root) => (pagesFs.existsSync(pagesPath.join(root, 'pages/.versions/cafe/2026-01-01-09-00-00')) ? 5 * 1024 ** 2 : 0);
   let at;
   await withServer(async ({ root, ask }) => {
-    assert.equal((await ask('POST', '/api/uploads?name=a.jpg', {}, 'x'.repeat(2 * 1024 ** 2))).status, 200);
+    const asked = await ask('POST', '/api/uploads/check', {}, JSON.stringify({ files: [{ name: 'a.jpg', bytes: 4 * 1024 ** 2 }] }));
+    assert.deepEqual(asked.json, { message: 'Ready to add 1 file.' });
+    assert.ok(held(root), 'the version is still there');
+    if (!send) return;
+    assert.equal((await ask('POST', '/api/uploads?name=a.jpg', {}, 'x'.repeat(4 * 1024 ** 2))).status, 200);
     assert.equal(held(root), 0, 'the version went');
   }, (root) => {
     at = root;
@@ -2390,7 +2409,9 @@ test('an earlier version makes way for an upload', async () => {
     pagesFs.mkdirSync(pagesPath.join(root, 'pages/.versions/cafe/2026-01-01-09-00-00'), { recursive: true });
     pagesFs.writeFileSync(pagesPath.join(root, 'pages/.versions/cafe/2026-01-01-09-00-00/a.jpg'), 'x'.repeat(5 * 1024 ** 2));
   }, () => 2 * 1024 ** 3 + 6 * 1024 ** 2 - held(at));
-});
+}
+test('asking whether uploads fit removes nothing', () => uploadIntoVersion(false));
+test('an earlier version makes way for an upload', () => uploadIntoVersion(true));
 
 test("a hosted page's upload is refused", async () => {
   await withServer(async ({ server, root, logs }) => {
@@ -2400,6 +2421,11 @@ test("a hosted page's upload is refused", async () => {
     assert.equal(r.status, 403);
     assert.deepEqual(await r.json(), REFUSED);
     assert.deepEqual(pagesFs.readdirSync(pagesPath.join(root, 'photos')), []);
+  });
+});
+
+test('the pages server saves, serves and removes, and says when the card is full', async () => {
+  await withServer(async ({ server, root, logs }) => {
     // The pages server itself, over HTTP.
     const at = 'http://127.0.0.1:' + server.address().port;
     await fetch(at + '/api/pages', { method: 'POST', body: '{"name":"cafe"}' });

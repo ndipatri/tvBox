@@ -45,7 +45,7 @@ All pages share the origin `<box>:8090`, so a script on one hosted page can now 
 - **How many:** after keeping, all but the ten newest go, never the one just made or being put back, so there can be eleven until the next. Names sort by their time, then their number as a number.
 - **The clock:** a new version's name always comes after the page's newest: when the box's time doesn't, it takes the newest one's time and the next number. A gap below zero counts as over five minutes.
 - **A new page's first files** make no version, since there was nothing to keep. The guide says so.
-- **Room:** `makeRoom(bytes)` runs before a page's save or an upload would be refused. It adds up what the versions alone hold (files whose every hard link is under `.versions`), and only when that is enough deletes the oldest until `freeBytes()` allows it.
+- **Room:** `makeRoom(bytes)` runs before a page's save or an upload would be refused. It adds up what the versions alone hold (files whose every hard link is under `.versions`), and only when that is enough deletes the oldest that hold some of it, a removed page's newest last, until `freeBytes()` allows it. `hasRoom()` answers the same without deleting, for the check before a batch of uploads.
 - **A failure to keep** before a save or a file's removal is logged and the change goes ahead (removing or putting back a whole page is refused instead): a full card already refuses saves at 2 GB free, and a sign that can't be changed is worse than one that can't be undone.
 - *Alternatives:* copying files (7 MB a time for the cafe's GIF); a git repo per page (git is on the box, but the first commit of each picture doubles it, and undo becomes a chain of commands); keeping single replaced files (a coffee and its photo would be undone separately).
 
@@ -87,6 +87,8 @@ A new page file on an old box would be refused for its key, so the box is update
 - [An agent misreads the guide and changes the wrong thing] → `Ask first`, a look before each change, `Undo` for pages, and filters refused when their `version` is old.
 - [The guide drifts from the box] → `agents.test.js` checks its addresses on every test run.
 - [The box's clock is wrong until the network sets it] → a version made then may show an odd time, but keeps its place in the order.
+
+- [The box was off for a month, starts with an old clock, and a page is removed before the network sets it] → that page may go at the next daily check. Accepted: it needs all three at once.
 
 ## Getting it onto the box
 

@@ -252,16 +252,46 @@ test('a save that would leave under 2 GB free is refused', async () => {
 test('an old version makes way for a new file', async () => {
   const b = pagesBox();
   b.page('cafe');
-  versionsOf(b, 'bakery', { '2026-12-20-09-30-00': { 'a.jpg': 'x'.repeat(5 * MB) } });
+  b.page('zoo');
+  versionsOf(b, 'zoo', { '2026-12-20-09-30-00': { 'a.jpg': 'x'.repeat(5 * MB) } });
   versionsOf(b, 'cafe', { '2026-12-21-09-30-00': { 'b.jpg': 'x'.repeat(5 * MB) } });
   // What the card has free grows as versions go.
   const held = () => b.all().filter((p) => p.includes('.versions/')).length * 5 * MB;
   b.free = () => 2 * GB + 11 * MB - held();
   const r = await b.send('PUT', '/cafe/beans.jpg', { body: Buffer.alloc(4 * MB) });
   assert.equal(r.status, 200, JSON.stringify(r));
-  assert.deepEqual(b.versions('bakery'), []);
+  assert.deepEqual(b.versions('zoo'), []);
   assert.deepEqual(b.versions('cafe'), ['2026-12-21-09-30-00']);
-  assert.ok(b.logs.includes('Pages: removed the oldest earlier versions to make room.'), b.logs.join('\n'));
+  assert.ok(b.logs.includes('Pages: removed earlier versions to make room, from zoo'), b.logs.join('\n'));
+});
+
+test('a removed page is the last to make way', async () => {
+  const b = pagesBox();
+  b.clock = at(12, 20, 9, 0);
+  b.page('bakery', { 'a.jpg': 'x'.repeat(5 * MB) });
+  b.ask('remove', 'bakery');
+  const dir = path.join(b.root, '.versions/bakery');
+  const removedAt = fs.statSync(dir).mtimeMs;
+  // A version that shares all it has with its page frees nothing, so it stays.
+  b.page('same', { 'b.jpg': 'x'.repeat(5 * MB) });
+  versionsOf(b, 'same', { '2026-12-01-09-00-00': {} });
+  fs.mkdirSync(path.join(b.root, '.versions/same/2026-12-01-09-00-00'), { recursive: true });
+  fs.linkSync(path.join(b.root, 'same/b.jpg'), path.join(b.root, '.versions/same/2026-12-01-09-00-00/b.jpg'));
+  b.page('cafe');
+  versionsOf(b, 'cafe', { '2026-12-21-09-30-00': { 'b.jpg': 'x'.repeat(5 * MB) } });
+  const held = () => b.all().filter((p) => /versions\/(bakery|cafe)/.test(p)).length * 5 * MB;
+  b.free = () => 2 * GB + 11 * MB - held();
+  assert.equal((await b.send('PUT', '/cafe/beans.jpg', { body: Buffer.alloc(4 * MB) })).status, 200);
+  assert.deepEqual(b.versions('cafe'), []);
+  assert.deepEqual(b.versions('same'), ['2026-12-01-09-00-00']);
+  assert.deepEqual(b.ask('removed').map((p) => p.name), ['bakery']);
+  // Only it is left to give: it goes, and what else it has keeps its time.
+  versionsOf(b, 'bakery', { '2026-12-01-09-00-00': { 'c.txt': 'x' } });
+  fs.utimesSync(dir, removedAt / 1000, removedAt / 1000);
+  b.free = () => 2 * GB + (b.versions('bakery').includes('2026-12-01-09-00-00') ? 0 : MB);
+  assert.equal(b.ask('makeRoom', 1, 2 * GB), true);
+  assert.deepEqual(b.versions('bakery'), ['2026-12-20-09-00-00']);
+  assert.equal(fs.statSync(dir).mtimeMs, removedAt, 'its 30 days go on');
 });
 
 test("no version is lost to a file that won't fit anyway", async () => {
@@ -488,7 +518,7 @@ test("a version that isn't there is refused", async () => {
     assert.equal(r.status, 404, version);
     assert.deepEqual(json(r), { error: 'Not found.' });
   }
-  assert.equal(b.ask('restore', '../video-scheduler', FIRST).status, 404);
+  assert.equal(b.ask('restore', 'x/../cafe', FIRST).status, 404);
   assert.deepEqual(b.all(), before);
 });
 
@@ -501,6 +531,11 @@ test("a page that can't be kept isn't removed", async () => {
   const r = b.ask('remove', 'cafe');
   assert.equal(r.status, 500);
   assert.deepEqual(json(r), NOT_KEPT);
+  // Nor one whose files can't be listed, which could be taken for empty.
+  fs.rmSync(path.join(b.root, '.versions'));
+  const real = fs.readdirSync;
+  fs.readdirSync = (dir, ...rest) => { if (dir === path.join(b.root, 'cafe')) throw new Error('EMFILE'); return real(dir, ...rest); };
+  try { assert.deepEqual([b.ask('remove', 'cafe').status, b.file('cafe/index.html')], [500, 'x']); } finally { fs.readdirSync = real; }
   assert.equal(b.file('cafe/index.html'), 'x');
   assert.ok(b.logs.some((l) => l.startsWith("ERROR: Pages: couldn't keep cafe: ")), b.logs.join('\n'));
 });
@@ -565,6 +600,7 @@ test('a removed page is gone after 30 days', async () => {
   versionsOf(b, 'cafe', { '2026-11-01-09-00-00': { 'index.html': 'old' } });
   b.clock = at(12, 22, 12, 0);
   b.ask('remove', 'cafe');
+  assert.equal(fs.statSync(path.join(b.root, '.versions/cafe')).mtimeMs, b.clock.getTime(), "by the box's clock");
   b.clock = at(1, 20, 12, 0);
   b.ask('forget');
   assert.deepEqual(b.ask('removed'), [{ name: 'cafe', version: '2026-12-22-12-00-00' }]);
@@ -598,6 +634,128 @@ test('a page made again under a removed name starts empty', async () => {
 });
 
 // ---- Around the edges ----
+
+// `n` versions a day apart from December 10, each with a.txt.
+const daily = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['2026-12-1' + i + '-09-00-00', { 'a.txt': String(i) }]));
+const halfMade = (b) => fs.readdirSync(path.join(b.root, '.versions')).filter((n) => n.startsWith('.new-'));
+
+test('changes exactly five minutes apart still make one version', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': '1' });
+  await b.save('/cafe/a.txt', '2', at(12, 22, 11, 1));
+  await b.save('/cafe/a.txt', '3', at(12, 22, 11, 6));
+  assert.equal(b.versions('cafe').length, 1);
+  await b.save('/cafe/a.txt', '4', at(12, 22, 11, 11, 1));
+  assert.equal(b.versions('cafe').length, 2);
+});
+
+test('a removal and a putting back count as changes', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': '1', 'b.txt': '2' });
+  await b.send('DELETE', '/cafe/a.txt');
+  later(b, 60 * 1000);
+  await b.save('/cafe/b.txt', '3');
+  assert.equal(b.versions('cafe').length, 1);
+  later(b, 3600 * 1000);
+  b.ask('restore', 'cafe', FIRST);
+  later(b, 60 * 1000);
+  await b.save('/cafe/b.txt', '4');
+  assert.equal(b.versions('cafe').length, 2, 'the first, and the page before it was put back');
+});
+
+test('a removed page is offered for exactly 30 days', () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': '1' });
+  b.ask('remove', 'cafe');
+  assert.deepEqual(b.changed, ['cafe'], 'the box hears of the removal');
+  later(b, 30 * 24 * 3600 * 1000);
+  assert.equal(b.ask('removed').length, 1);
+  later(b, 60 * 1000);
+  assert.equal(b.ask('removed').length, 0);
+});
+
+test('putting back and removing keep to ten versions', () => {
+  for (const change of [(b) => b.ask('restore', 'cafe', '2026-12-19-09-00-00'), (b) => b.ask('remove', 'cafe')]) {
+    const b = pagesBox();
+    b.page('cafe', { 'a.txt': 'now' });
+    versionsOf(b, 'cafe', daily(10));
+    assert.equal(change(b).status, 200);
+    assert.equal(b.versions('cafe').length, 10);
+  }
+});
+
+test('a version that fails leaves nothing half made', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': '1' });
+  b.rename = (from, to) => { if (to.includes('.versions')) throw new Error('EIO'); fs.renameSync(from, to); };
+  await b.save('/cafe/a.txt', '2');
+  assert.deepEqual(halfMade(b), []);
+  b.rename = fs.renameSync;
+  later(b, 3600 * 1000);
+  const real = fs.linkSync;
+  fs.linkSync = () => { throw new Error('EMLINK'); };
+  try { await b.save('/cafe/a.txt', '3'); } finally { fs.linkSync = real; }
+  assert.deepEqual(halfMade(b), []);
+  assert.equal(b.file('cafe/a.txt'), '3');
+});
+
+test('a save that keeps failing makes only one version', async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': '1' });
+  b.rename = (from, to) => { if (to.endsWith('a.txt')) throw new Error('EIO'); fs.renameSync(from, to); };
+  for (let i = 0; i < 3; i++) assert.equal((await b.send('PUT', '/cafe/a.txt', { body: Buffer.from('2') })).status, 500);
+  assert.equal(b.versions('cafe').length, 1);
+});
+
+test('a version is put back over an empty page', () => {
+  const b = pagesBox();
+  b.page('cafe');
+  fs.mkdirSync(path.join(b.root, 'cafe/photos'));
+  versionsOf(b, 'cafe', daily(1));
+  b.rename = () => { throw new Error('EIO'); };
+  assert.equal(b.ask('restore', 'cafe', '2026-12-10-09-00-00').status, 500);
+  assert.deepEqual(b.pages.list().map((p) => p.name), ['cafe'], 'still there when that fails');
+  b.rename = fs.renameSync;
+  assert.equal(b.ask('restore', 'cafe', '2026-12-10-09-00-00').status, 200);
+  assert.equal(b.file('cafe/a.txt'), '0');
+});
+
+test("a version takes no room for what didn't change", async () => {
+  const b = pagesBox();
+  b.page('cafe', { 'a.txt': '1', 'big.jpg': 'JPEG' });
+  await b.save('/cafe/a.txt', '2');
+  assert.equal(fs.statSync(path.join(b.root, 'cafe/big.jpg')).nlink, 2);
+});
+
+test('a save counts those still arriving', async () => {
+  const b = pagesBox(2 * GB + 5 * MB);
+  b.page('cafe');
+  const stream = new Readable({ read() {} });
+  const first = b.send('PUT', '/cafe/a.jpg', { body: stream, length: 4 * MB });
+  const second = await b.send('PUT', '/cafe/b.jpg', { body: Buffer.from('x'), length: 4 * MB });
+  stream.destroy(new Error('gone'));
+  await first;
+  assert.equal(second.status, 507);
+});
+
+test('how long and deep names can be', () => {
+  const b = pagesBox();
+  b.page('cafe');
+  const taken = (p) => !!b.pages.route('PUT', '/cafe/' + p, { host: 'tvbox', 'content-length': '1' }).receive;
+  assert.deepEqual(['1/2/3/4/5/f', '1/2/3/4/5/6/f', 'a'.repeat(200), 'a'.repeat(201)].map(taken), [true, false, true, false]);
+  assert.deepEqual(['a'.repeat(40), 'a'.repeat(41), '-a'].map((n) => b.pages.make(n).status), [201, 400, 400]);
+});
+
+test("a leftover that can't be cleared never stops the box starting", () => {
+  const b = pagesBox();
+  b.page('cafe', { '.part-x': '' });
+  fs.mkdirSync(path.join(b.root, '.versions/.new-x'), { recursive: true });
+  const real = fs.rmSync;
+  fs.rmSync = () => { throw new Error('EACCES'); };
+  try { b.pages.clearLeftovers(); } finally { fs.rmSync = real; }
+  assert.equal(b.logs.filter((l) => l.startsWith("WARNING: Pages: couldn't clear")).length, 2);
+});
+
 
 test('part files left from before are cleared, and only those', async () => {
   const b = pagesBox();

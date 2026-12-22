@@ -16,12 +16,12 @@ BOX=tvbox.local
 curl -sS --max-time 5 http://$BOX/api/status
 ```
 
-No answer? This computer may not look up `.local` names, or the box has another name. Ask the person for the address: it's under the QR code's corner of the TV (scan it), or in their router's list, such as `10.0.0.25`. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
+No answer? This computer may not look up `.local` names, or the box has another name. Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone, or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
 
 ## See what's on
 
 - `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
-- `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means it can't tell now.
+- `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means it can't tell now: go by `/api/status` and the log instead, and say that you haven't seen the picture.
 - `GET /api/choices`: the tags and filters that can be played.
 - `GET /api/log`: the last lines of the box's log, for finding out why.
 
@@ -38,7 +38,9 @@ curl -sS -X POST -d '{"filters":["Christmas"],"until":60}' http://$BOX/api/show 
 curl -sS -X POST -d '{}' http://$BOX/api/schedule                                 # back to the schedule
 ```
 
-`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay. If something was already picked by hand (`override` in the status), say that you're replacing it.
+`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay. 
+
+If something was already picked by hand (`override` in the status), say that you're replacing it. When your time is up the box goes back to the **schedule**, not to that pick: to bring it back, show it again. A pick also hides the schedule until it ends, so a filter you add won't show on time under a pick that is `until cleared`: say so.
 
 ## Change the schedule
 
@@ -52,7 +54,7 @@ curl -sS http://$BOX/api/filters > filters.json      # keep this: it is also you
 curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 ```
 
-- One of the box's own, on Fridays in December: `{"name":"Family","anyOf":["family"],"except":[],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked.
+- One of the box's own, on Fridays in December: `{"name":"Family","anyOf":["family"],"except":[],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any filter on at the same time, such as Christmas, or it never shows.
 - A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without tags.
 - Leave `github` and `edited` as they came on filters that have them: those come from the shared repo.
 - 409 means someone else changed the filters: read them again and redo the change.
@@ -82,12 +84,13 @@ curl -sS http://$BOX:8090/menu/index.html -o index.html                         
 curl -sS -X PUT --data-binary @index.html http://$BOX:8090/menu/index.html              # save a file
 curl -sS -X DELETE http://$BOX:8090/menu/photos/old.jpg                                 # remove a file
 curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages                             # make a new, empty page
+curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove                      # remove a page: ask first
 ```
 
 - File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
 - Make a page fit the TV: often upright, 1080 × 1920. It's shown as a still picture.
-- To show a page, add a filter with its address in `websites`. The TV follows a change within about a minute.
-- **A page with `beans.json` and `grind.html` is an espresso sign.** Change its coffees with `scheduler/sign.js` from a copy of the repo (see the `espresso-station` guide), or tell the person to use its phone app. Writing `beans.json` by hand can lose someone else's change.
+- To show a page, add a filter with its address in `websites`. The TV follows a change within about a minute. Removing a page leaves its filter, with nothing to show: ask whether that goes too.
+- **A page with `beans.json` and `grind.html` is an espresso sign.** Change its coffees with `scheduler/sign.js` from a copy of the repo (see the `espresso-station` guide, and one named after the page if there is one), or tell the person to use its phone app. Writing `beans.json` by hand can lose someone else's change.
 - Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, and never a page from someone the person doesn't trust: its script could change the other pages.
 
 ## Ask first
@@ -103,16 +106,18 @@ Do what they asked and no more. If the box shows something you didn't expect, sa
 
 ## Undo
 
-**A page:** the box keeps it as it was before each change (changes less than five minutes apart count as one), the last ten times.
+**A page:** save the files you're about to change first. Putting those back is the surest undo, and the only one if the page had already changed in the five minutes before.
+
+The box also keeps the page as it was before each change, the last ten times. Changes less than five minutes apart count as one, so a version can also undo what someone else did just before you: check its time.
 
 ```bash
 curl -sS "http://$BOX/api/pages/versions?name=menu"      # newest first
 curl -sS -X POST -d '{"name":"menu","version":"2026-12-22-11-01-17"}' http://$BOX/api/pages/restore
 ```
 
-Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change. Putting one back keeps the page as it is now too, so that can be undone as well. The first files put on a new, empty page have nothing to go back to.
+Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change, or the last few made close together. Putting one back keeps the page as it is now too, so that can be undone as well. The first files put on a new, empty page have nothing to go back to.
 
-A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way.
+A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way. When the card runs short, the box deletes the oldest versions early.
 
 **The schedule:** send the `filters` you saved before the change, with the `version` it has now. **What's playing:** `/api/schedule`. **An upload:** can't be undone.
 

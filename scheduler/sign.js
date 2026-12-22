@@ -24,6 +24,8 @@ const number = (least, most) => (v) => typeof v === 'number' && v >= least && v 
 const COFFEE = { name: text, roaster: text, notes: text, grind: (v) => v === '' || number(0, 50)(v) };
 const CAFE = { top: text, bottom: text, line: text, position: number(0, 100) };
 
+const GIF_MOST = 8e6; // the phone app's limit too
+
 class Wrong extends Error {}
 
 function read([address, what, said, photo, ...more]) {
@@ -41,6 +43,7 @@ function read([address, what, said, photo, ...more]) {
     const ext = path.extname(photo).slice(1).toLowerCase();
     if (!PICTURES.includes(ext)) throw new Wrong('A photo must be one of: ' + PICTURES.join(', ') + '.');
     try { picture = { file: store.photoName(what, new Date(), ext), body: fs.readFileSync(photo) }; } catch (e) { throw new Wrong("Couldn't read " + photo + '.'); }
+    if (ext === 'gif' && picture.body.length > GIF_MOST) throw new Wrong('That GIF is too big. Use one under 8 MB, or a photo.');
   }
   if (!picture && !Object.keys(changes).length) throw new Wrong('Nothing to change.');
   return { base: address.replace(/\/*$/, '/'), what, changes, picture };
@@ -55,6 +58,6 @@ async function main(args) {
 }
 
 main(process.argv.slice(2)).then((now) => console.log(JSON.stringify(now, null, 2)), (e) => {
-  console.error(e.message);
+  console.error(e.message.replace('Is this phone on', 'Is this computer on'));
   process.exitCode = e instanceof Wrong ? 2 : 1;
 });

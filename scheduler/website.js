@@ -319,8 +319,9 @@ function createWebsite(options) {
   }
 
   // null if the box can take every one of `files` ({ name, bytes }),
-  // otherwise the refusal.
-  function checkFiles(files) {
+  // otherwise the refusal. Room can come from pages' earlier versions, which
+  // go only when a file is really on its way (`arriving`).
+  function checkFiles(files, arriving = false) {
     for (const f of files) {
       if (!logic.isVideoFile(f.name, true)) {
         return json(400, { error: 'Only JPEG or PNG photos and MP4, MOV or M4V videos can be added.' });
@@ -330,7 +331,7 @@ function createWebsite(options) {
       }
     }
     const total = files.reduce((sum, f) => sum + f.bytes, 0);
-    if (options.freeBytes() - total < limits.keepFreeBytes && !(pages && pages.makeRoom(total, limits.keepFreeBytes))) {
+    if (options.freeBytes() - total < limits.keepFreeBytes && !(pages && pages[arriving ? 'makeRoom' : 'hasRoom'](total, limits.keepFreeBytes))) {
       const what = files.length === 1 ? files[0].name : 'these ' + files.length + ' files';
       return json(507, { error: 'Not enough room on the box for ' + what + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
     }
@@ -377,7 +378,7 @@ function createWebsite(options) {
   // With `tag` (from the easy page) the saved file gets that box tag.
   async function receiveUpload({ name, length, stream, tag }) {
     if (typeof name !== 'string' || !Number.isInteger(length) || length < 0) return fail('Bad request.');
-    const refused = checkVisitorTag(tag) || checkFiles([{ name, bytes: length }]);
+    const refused = checkVisitorTag(tag) || checkFiles([{ name, bytes: length }], true);
     if (refused) return refused;
 
     fs.mkdirSync(PHOTOS_DIR, { recursive: true });

@@ -13,7 +13,7 @@
 #### Scenario: a command that saves nothing says why
 - **GIVEN** no box answering at the page's address
 - **WHEN** `sign.js` runs with a new grind for the regular
-- **THEN** it prints `Couldn't reach the box. Is this phone on the same Wi‑Fi?` and exits 1
+- **THEN** it prints `Couldn't reach the box. Is this computer on the same Wi‑Fi?` and exits 1
 
 ### Requirement: The phone app says why nothing was saved
 A save that can't reach the box SHALL say `Couldn't reach the box. Is this phone on the same Wi‑Fi?`, and change no file. Any other refusal SHALL be shown with the reason the box gives, and never as saved.

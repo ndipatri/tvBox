@@ -164,12 +164,22 @@ When the page as it is can't be kept first, or the version can't be put in its p
 - **THEN** it answers 500, and cafe has exactly the files it had
 
 ### Requirement: Earlier versions make way when the card is short of room
-When a page's file or an upload would be refused only for want of room, and deleting earlier versions would make enough, the box SHALL delete the oldest, whichever page's they are, until there is, and log `Pages: removed the oldest earlier versions to make room.` When it wouldn't be enough, it SHALL delete none and refuse as before.
+When a page's file or an upload arrives and would be refused only for want of room, and deleting earlier versions would make enough, the box SHALL delete the oldest, whichever page's they are, until there is, and log which pages they were from. It SHALL leave versions that would free nothing, and take a removed page's newest only after the rest. When it wouldn't be enough, it SHALL delete none and refuse as before.
 
 #### Scenario: an old version makes way for a new file
 - **GIVEN** two versions of 5 MB each that nothing else uses, and 2 GB and 1 MB free
 - **WHEN** `PUT /cafe/beans.jpg` of 4 MB is sent
 - **THEN** it answers 200, the older version is gone and the newer is still there
+
+#### Scenario: a removed page is the last to make way
+- **GIVEN** the page `bakery` removed on December 20 with 5 MB, and a version of `cafe` from December 21 holding 5 MB nothing else uses, and 2 GB and 1 MB free
+- **WHEN** `PUT /cafe/beans.jpg` of 4 MB is sent
+- **THEN** it answers 200, cafe's version is gone, and bakery can still be brought back
+
+#### Scenario: asking whether uploads fit removes nothing
+- **GIVEN** a version of 5 MB that nothing else uses, and 2 GB and 1 MB free
+- **WHEN** the website is asked whether an upload of 4 MB fits, with `POST /api/uploads/check`
+- **THEN** it answers `Ready to add 1 file.`, and the version is still there
 
 #### Scenario: no version is lost to a file that won't fit anyway
 - **GIVEN** a version of 5 MB that nothing else uses, and 2 GB and 1 MB free

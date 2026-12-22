@@ -86,10 +86,15 @@ function open(file, address, storage = phone(), fetch_ = fetch) {
   const byId = new Map();
   Object.assign(doc, {
     getElementById: (id) => { if (!byId.has(id)) byId.set(id, element()); return byId.get(id); },
-    addEventListener() {}, createElement: element, fonts: { load: () => Promise.resolve() },
+    addEventListener() {}, fonts: { load: () => Promise.resolve() },
   });
+  // A canvas draws nothing, and gives a JPEG that says so.
+  doc.createElement = (kind) => (kind !== 'canvas' ? element() : Object.assign(element(), {
+    getContext: () => ({ fillRect() {}, drawImage() {} }), toBlob: (done, type) => done(new Blob(['drawn afresh'], { type })),
+  }));
   const timers = [];
-  const page = { document: doc, location: new URL(file, address), localStorage: storage, fetch: fetch_, URL, AbortSignal, Blob, Image: function Image() { return element(); },
+  const page = { document: doc, location: new URL(file, address), localStorage: storage, fetch: fetch_, URL, AbortSignal, Blob, Uint8Array, Image: function Image() { return element(); },
+    createImageBitmap: async () => ({ width: 4000, height: 3000, close() {} }),
     setTimeout: (fn) => { timers.push(fn); }, console };
   vm.createContext(page);
   for (const [, src, code] of template(file).matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) vm.runInContext(src ? template(src) : code, page);
@@ -275,6 +280,74 @@ test('a change saved while a photo is on its way is kept', async () => {
   });
 });
 
+test("another phone's new photo or picture isn't written over", async () => {
+  await withSign(FILES, async (s) => {
+    const theirs = Object.assign({}, BEANS, { regular: Object.assign({}, BEANS.regular, { photo: 'theirs.jpg' }) });
+    await s.other('beans.json', theirs);
+    await assert.rejects(s.save({}, { regular: photo('mine.jpg') }), says(CHANGED));
+    // The cafe's, saved by another phone while this one's picture goes up.
+    const slow = async (url, options = {}) => {
+      const r = await fetch(url, options);
+      if (options.method === 'PUT' && String(url).includes('photos/')) await s.other('cafe.json', { top: 'THEIRS' });
+      return r;
+    };
+    await assert.rejects(use('saveCafe')({ base: s.address, fetch: slow, opened: s.opened.cafe, changes: {}, picture: photo('mine.jpg') }), /changed since/);
+    assert.deepEqual(s.cafe(), { top: 'THEIRS' });
+  });
+});
+
+test('a picture gets longer to go up than the words do', async () => {
+  await withSign(FILES, async (s) => {
+    const real = AbortSignal.timeout;
+    const waits = {};
+    const timed = (url, options = {}) => { if (options.method === 'PUT') waits[String(url).includes('photos/')] = options.signal.ms; return fetch(url, options); };
+    AbortSignal.timeout = (ms) => Object.assign(real.call(AbortSignal, ms), { ms });
+    try { await use('saveBeans')({ base: s.address, fetch: timed, opened: s.opened.beans, changes: {}, photos: { regular: photo('new.jpg') } }); } finally { AbortSignal.timeout = real; }
+    assert.deepEqual(waits, { true: 120000, false: 15000 });
+  });
+});
+
+// The phone app opened on a sign with stand-ins for the browser's pictures.
+async function appWithPictures(s, fetch_) {
+  const app = open('grind.html', s.address, phone(), fetch_);
+  await until('the app has read the sign', () => app.el('regular', 'h2').textContent === 'Fast Forward' && !app.el('cafe', '.pick').disabled);
+  return app;
+}
+const FILE_NAME = (slot, ext) => new RegExp('^' + slot + '-\\d{4}(-\\d\\d){5}\\.' + ext + '$');
+
+test('the phone app sends a new photo and picture itself', async () => {
+  await withSign(FILES, async (s) => {
+    const app = await appWithPictures(s);
+    await app.el('regular', '.file').onchange({ target: { files: [new Blob(['HEIC with a place'])], value: 'x' } });
+    // A smallest GIF, with a comment that must not go up.
+    const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.from([1, 0, 1, 0, 0, 0, 0]), Buffer.from([0x21, 0xfe, 4]), Buffer.from('home'), Buffer.from([0]),
+      Buffer.from([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0, 0, 0x3b])]);
+    await app.el('cafe', '.file').onchange({ target: { files: [new Blob([gif])], value: 'x' } });
+    app.el('cafe', '.in-top').oninput({ target: { value: 'HARBOR' } });
+    await app.el('save').onclick();
+    assert.equal(app.el('said').textContent, 'Saved. The TV shows it within about a minute.');
+    assert.match(s.beans().regular.photo, FILE_NAME('regular', 'jpg'));
+    assert.equal(String(s.box.file('mochi-cafe/photos/' + s.beans().regular.photo)), 'drawn afresh');
+    assert.match(s.cafe().picture, FILE_NAME('cafe', 'gif'));
+    const sent = String(s.box.file('mochi-cafe/photos/' + s.cafe().picture));
+    assert.ok(sent.startsWith('GIF89a') && !sent.includes('home'), 'it moves, without its notes');
+    assert.equal(s.cafe().top, 'HARBOR');
+  });
+});
+
+test('the phone app says when only the coffees were saved', async () => {
+  await withSign(FILES, async (s) => {
+    const app = await appWithPictures(s);
+    await s.other('cafe.json', Object.assign({}, CAFE, { top: 'THEIRS' }));
+    app.el('regular', '.up').onclick();
+    app.el('cafe', '.in-line').oninput({ target: { value: 'COFFEE' } });
+    await app.el('save').onclick();
+    assert.match(app.el('said').textContent, /^The coffees are saved, but not the rest\. The cafe's name or picture changed/);
+    assert.equal(s.beans().regular.grind, 12);
+    assert.equal(app.el('cafe', '.t').textContent, 'THEIRS', 'it shows what is there now');
+  });
+});
+
 test('the photo a save replaces is removed from the box', async () => {
   await withSign(FILES, async (s) => {
     await s.save({ regular: { name: 'Hologram' } }, { regular: photo('regular-new.jpg') });
@@ -346,6 +419,15 @@ test('the phone app says why the box refused a save', async () => {
     await assert.rejects(save(async () => new Response('?', { status: 500 })), says('The box answered 500. Try again.'));
     const elsewhere = 'Open the box by its own address to change it.';
     await assert.rejects(save(async () => new Response(JSON.stringify({ error: elsewhere }), { status: 403 })), says(elsewhere));
+    // The app itself shows the reason, and never says it saved.
+    for (const [answer, why] of [[async () => new Response(JSON.stringify({ error: full }), { status: 507 }), full],
+      [async () => { throw new TypeError('Failed to fetch'); }, "Couldn't reach the box. Is this phone on the same Wi‑Fi?"]]) {
+      const app = await appWithPictures(s, onPut(answer));
+      app.el('regular', '.up').onclick();
+      await app.el('save').onclick();
+      assert.equal(app.el('said').textContent, why);
+      assert.equal(app.el('save').disabled, false, 'the change still waits');
+    }
     // The Wi-Fi going between the read and the save.
     await assert.rejects(save(async () => { throw new TypeError('Failed to fetch'); }), says("Couldn't reach the box. Is this phone on the same Wi‑Fi?"));
     assert.deepEqual(s.beans(), BEANS);
@@ -376,6 +458,8 @@ test('a command changes a coffee', async () => {
     assert.equal(String(s.box.file('mochi-cafe/photos/' + file)), 'a new photo');
     assert.equal((await sign(s.address, 'cafe', '{"top":"HARBOR"}')).code, 0);
     assert.deepEqual(s.cafe(), Object.assign({}, CAFE, { top: 'HARBOR' }));
+    assert.equal((await sign(s.address, 'cafe', '{}', picture)).code, 0);
+    assert.match(s.cafe().picture, /^cafe-.*\.png$/);
   });
 });
 
@@ -383,14 +467,16 @@ test('a command that saves nothing says why', async () => {
   let gone;
   await withBox(async (box) => { gone = box.pagesAt + 'mochi-cafe/'; });
   const r = await sign(gone, 'regular', '{"grind":12}');
-  assert.deepEqual([r.code, r.said], [1, "Couldn't reach the box. Is this phone on the same Wi‑Fi?"]);
+  assert.deepEqual([r.code, r.said], [1, "Couldn't reach the box. Is this computer on the same Wi‑Fi?"]);
   await withSign(FILES, async (s) => {
-    for (const wrong of [['regular', '{"grid":12}'], ['regular', '{"grind":"fine"}'], ['regular', '{"grind":1e9}'], ['regular', '{"name":5}'], ['cafe', '{"name":"x"}'], ['cafe', '{"position":"left"}'],
+    for (const wrong of [['regular', '{"grid":12}'], ['regular', '{"grind":"fine"}'], ['regular', '{"grind":50.5}'], ['regular', '{"name":5}'], ['cafe', '{"name":"x"}'], ['cafe', '{"position":"left"}'],
       ['tea', '{}'], ['regular', 'grind 12'], ['regular', '[]'], ['regular', '{}'], ['regular', '{}', '/nowhere.jpg'], ['regular', '{}', __filename]]) {
       const bad = await sign(s.address, ...wrong);
       assert.equal(bad.code, 2, wrong.join(' ') + ': ' + bad.said);
       assert.ok(bad.said && !bad.said.includes('    at '), bad.said);
     }
+    fs.writeFileSync(path.join(s.box.home, 'big.gif'), Buffer.alloc(8e6 + 1));
+    assert.equal((await sign(s.address, 'cafe', '{}', path.join(s.box.home, 'big.gif'))).said, 'That GIF is too big. Use one under 8 MB, or a photo.');
     assert.deepEqual(s.beans(), BEANS);
     // No page of that name: said, not made.
     assert.equal((await sign(s.box.pagesAt + 'harbor/', 'regular', '{"grind":12}')).code, 1);

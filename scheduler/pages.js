@@ -102,7 +102,7 @@ function createPages(options) {
     const to = path.join(versionsRoot, NEW_PREFIX + crypto.randomBytes(6).toString('hex'));
     try {
       fs.mkdirSync(to, { recursive: true });
-      for (const f of filesOf(from)) {
+      for (const f of allFilesOf(from)) {
         fs.mkdirSync(path.dirname(path.join(to, f.path)), { recursive: true });
         fs.linkSync(path.join(from, f.path), path.join(to, f.path));
       }
@@ -134,10 +134,11 @@ function createPages(options) {
   function keep(name) {
     const last = lastChange.get(name);
     const quiet = last === undefined ? Infinity : now().getTime() - last;
+    touched(name);
     if (quiet >= 0 && quiet <= QUIET) return;
     let copy = null;
     try {
-      if (!filesOf(pageDir(name)).length) return;
+      if (!allFilesOf(pageDir(name)).length) return;
       copy = linked(pageDir(name));
       dropOldest(name, [moveToVersions(name, copy)]);
     } catch (e) {
@@ -165,7 +166,7 @@ function createPages(options) {
     let empty = false;
     try {
       copy = linked(path.join(versionsDir(name), version));
-      empty = exists(name) && !filesOf(page).length;
+      empty = exists(name) && !allFilesOf(page).length;
       if (exists(name)) {
         if (!empty) kept = moveToVersions(name, page);
         else fs.rmSync(page, { recursive: true, force: true });
@@ -205,39 +206,55 @@ function createPages(options) {
     }
   }
 
-  // Whether `bytes` more fit on the card with `keepFree` left. If not, and
-  // deleting earlier versions would do it, the oldest go until they fit.
+  // Whether `bytes` more would fit on the card with `keepFree` left, deleting
+  // earlier versions if need be. Deletes nothing.
+  function hasRoom(bytes, keepFree) {
+    const short = shortBy(bytes, keepFree);
+    return short <= 0 || held().bytes >= short;
+  }
+  // The same, and makes that room: the oldest versions go until they fit, but
+  // not those that would free nothing, and a removed page's newest, the only
+  // copy of it, after the rest. When all of them wouldn't be enough, none go.
   function makeRoom(bytes, keepFree) {
-    if (!options.freeBytes) return true;
-    const short = () => keepFree + arriving + bytes - options.freeBytes();
-    if (short() <= 0) return true;
-    // What only versions hold: files whose every link is in one.
-    const held = new Map(); // inode -> { left: links outside the versions, bytes }
-    const all = [];
-    for (const name of namesIn(versionsRoot).filter((n) => NAME.test(n))) {
-      for (const version of versionsOf(name)) {
-        all.push({ name, version });
-        const dir = path.join(versionsDir(name), version);
-        for (const f of filesOf(dir)) {
-          const stat = fs.statSync(path.join(dir, f.path));
-          const file = held.get(stat.ino) || { left: stat.nlink, bytes: stat.size };
-          file.left--;
-          held.set(stat.ino, file);
-        }
-      }
-    }
-    const could = [...held.values()].reduce((sum, f) => sum + (f.left === 0 ? f.bytes : 0), 0);
-    if (could < short()) return false;
-    all.sort((a, b) => byAge(a.version, b.version));
-    while (short() > 0 && all.length) {
-      const { name, version } = all.shift();
+    if (shortBy(bytes, keepFree) <= 0) return true;
+    if (!hasRoom(bytes, keepFree)) return false;
+    const last = (v) => (!exists(v.name) && versionsOf(v.name)[0] === v.version ? 1 : 0);
+    const queue = held().versions.map((v) => Object.assign(v, { last: last(v) }))
+      .sort((a, b) => a.last - b.last || byAge(a.version, b.version));
+    const from = new Set();
+    while (queue.length && shortBy(bytes, keepFree) > 0) {
+      const { name, version } = queue.shift();
       // The folder's time says when a page was removed: it stays.
       const { atime, mtime } = fs.statSync(versionsDir(name));
       clear(path.join(versionsDir(name), version));
       fs.utimesSync(versionsDir(name), atime, mtime);
+      from.add(name);
     }
-    log('Pages: removed the oldest earlier versions to make room.');
-    return short() <= 0;
+    log('Pages: removed earlier versions to make room, from ' + [...from].sort().join(', '));
+    return shortBy(bytes, keepFree) <= 0;
+  }
+  const shortBy = (bytes, keepFree) => (options.freeBytes ? keepFree + arriving + bytes - options.freeBytes() : 0);
+  // What only versions hold, files whose every link is in one: how many bytes,
+  // and which versions hold any of it.
+  function held() {
+    const files = new Map(); // inode -> { left: links outside the versions, bytes, versions }
+    for (const name of namesIn(versionsRoot).filter((n) => NAME.test(n))) {
+      for (const version of versionsOf(name)) {
+        const dir = path.join(versionsDir(name), version);
+        for (const f of filesOf(dir)) {
+          const stat = fs.statSync(path.join(dir, f.path));
+          const file = files.get(stat.ino) || { left: stat.nlink, bytes: stat.size, versions: [] };
+          file.left--;
+          file.versions.push(name + '/' + version);
+          files.set(stat.ino, file);
+        }
+      }
+    }
+    const theirs = [...files.values()].filter((f) => f.left === 0 && f.bytes > 0);
+    return {
+      bytes: theirs.reduce((sum, f) => sum + f.bytes, 0),
+      versions: [...new Set(theirs.flatMap((f) => f.versions))].map((v) => ({ name: v.split('/')[0], version: v.split('/')[1] })),
+    };
   }
 
   // ---- The box's website: make, list, remove ----
@@ -256,7 +273,7 @@ function createPages(options) {
     if (typeof name !== 'string' || !name) return badRequest();
     if (!exists(name)) return notFound();
     try {
-      if (filesOf(pageDir(name)).length) dropOldest(name, [moveToVersions(name, pageDir(name))]);
+      if (allFilesOf(pageDir(name)).length) dropOldest(name, [moveToVersions(name, pageDir(name))]);
       else fs.rmSync(pageDir(name), { recursive: true, force: true });
     } catch (e) { return cantKeep(name, e); }
     try { if (fs.existsSync(versionsDir(name))) fs.utimesSync(versionsDir(name), now(), now()); } catch (e) {
@@ -269,12 +286,16 @@ function createPages(options) {
   }
 
   // The finished files of a page's folder, or a version's, as { path, bytes },
-  // in path order.
-  function filesOf(folder) {
+  // in path order. A folder that can't be read counts as empty, except with
+  // `strict`: then it throws, for what would otherwise lose files.
+  function filesOf(folder, strict = false) {
     const out = [];
     const walk = (dir, rel) => {
       let entries;
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
+        if (strict) throw e;
+        return;
+      }
       for (const e of entries) {
         if (e.name.startsWith('.')) continue;
         if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/');
@@ -285,6 +306,7 @@ function createPages(options) {
     return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
+  const allFilesOf = (folder) => filesOf(folder, true);
   const bytesIn = (folder) => filesOf(folder).reduce((n, f) => n + f.bytes, 0);
   function list() {
     return namesIn(root).filter(exists).sort().map((name) => Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }));
@@ -352,7 +374,6 @@ function createPages(options) {
       if (!stat || !stat.isFile()) return { response: notFound() };
       keep(name);
       fs.unlinkSync(full);
-      touched(name);
       prune(name, path.dirname(full));
       changed(name);
       return { response: answer(200, { message: 'Removed ' + rel + '.' }) };
@@ -431,7 +452,6 @@ function createPages(options) {
       if (!exists(page)) { drop(); return notFound(); }
       keep(page);
       rename(part, full);
-      touched(page);
     } catch (e) {
       drop();
       return cantSave(rel, e);
@@ -480,7 +500,7 @@ function createPages(options) {
     walk(root);
   }
 
-  return { make, list, remove, versions, restore, removed, forget, makeRoom, route, receive, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, clearLeftovers };
 }
 
 // Whether a request that changes something was sent by the box's own address,

@@ -38,6 +38,8 @@
   - a page that can't be kept isn't removed (`pages.test.js`, new)
   - a page is left as it was when a version can't take its place (`pages.test.js`, new)
   - an old version makes way for a new file (`pages.test.js`, new)
+  - a removed page is the last to make way (`pages.test.js`, new)
+  - asking whether uploads fit removes nothing (`website.test.js`, new)
   - no version is lost to a file that won't fit anyway (`pages.test.js`, new)
   - a page can't be framed by another site (`pages.test.js`, new)
   - a removed page is brought back (`pages.test.js`, new)

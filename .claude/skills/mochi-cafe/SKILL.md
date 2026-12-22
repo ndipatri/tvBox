@@ -72,7 +72,7 @@ The TV shows it within about a minute, if Mochi Cafe is what tvbox is showing (`
 
 ## 5. Undo, backups, and a newer sign
 
-The box keeps the page as it was before each of its last ten changes (changes less than five minutes apart count as one). `curl -sS "http://$BOX/api/pages/versions?name=$PAGE"` lists them, newest first; putting the newest back undoes the last change, and can itself be undone:
+The box keeps the page as it was before each of its last ten changes (changes less than five minutes apart count as one, so keep your own copy of `beans.json` from before, too). `curl -sS "http://$BOX/api/pages/versions?name=$PAGE"` lists them, newest first; putting the newest back undoes the last change, and can itself be undone:
 
 ```bash
 curl -sS -X POST -d '{"name":"mochi-cafe","version":"<version>"}' http://$BOX/api/pages/restore

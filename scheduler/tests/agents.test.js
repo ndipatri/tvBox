@@ -59,7 +59,7 @@ test('the guide to using a box is short', () => {
 
 test('the guide says what to ask first and how to undo', () => {
   const ask = part('Ask first').toLowerCase();
-  for (const what of [/remov\w+ a page/, /upload/, /filter/, /from github/]) assert.match(ask, what);
+  for (const what of [/remove a page/, /remove an upload/, /remove a filter/, /turn off a filter from github/]) assert.match(ask, what);
   const undo = part('Undo');
   for (const at of ['/api/pages/versions', '/api/pages/restore']) assert.ok(undo.includes(at), at);
 });

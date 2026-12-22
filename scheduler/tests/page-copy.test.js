@@ -134,9 +134,22 @@ test('files starting with a dot are left out', async () => {
   });
 });
 
+test('folders go first, and index.html last', async () => {
+  const sent = [];
+  await withStandIn((q, r) => { sent.push(q.method + ' ' + q.url); q.resume(); r.end('{}'); }, async (home, address) => {
+    folder(path.join(home, 'sign'), { 'index.html': 'x', 'a.txt': 'x', 'z/pic.jpg': 'x', 'a#b.txt': 'x' });
+    assert.equal((await run(home, ['put', 'sign', address])).code, 0);
+    assert.deepEqual(sent, ['z/pic.jpg', 'a%23b.txt', 'a.txt', 'index.html'].map((f) => 'PUT /mochi-cafe/' + f));
+    assert.equal((await run(home, ['put', 'sign'])).code, 2);
+    assert.equal((await run(home, ['get', 'sign', address])).code, 2);
+  });
+});
+
 test('a file the box refuses stops the put and is named', async () => {
   await withBox(async (box) => {
     const { address } = await box.page('mochi-cafe');
+    folder(path.join(box.home, 'bad'), { 'b c.txt': 'b' });
+    assert.equal((await run(box.home, ['put', 'bad', address])).said, "Couldn't put b c.txt: Bad file name.");
     folder(path.join(box.home, 'sign'), { 'a.txt': 'a', 'b c.txt': 'b', 'index.html': 'last' });
     assert.deepEqual(await run(box.home, ['put', 'sign', address]),
       { code: 1, said: "Couldn't put b c.txt: Bad file name. The 1 file before it went on the page." });
