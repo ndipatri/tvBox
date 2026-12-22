@@ -23,7 +23,7 @@ tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box
 
 **A holiday window.** The first tvBox is a portrait TV behind a sheer curtain in an upstairs window. A shadowy woman wanders past and presses her hand against the glass; fuzzy googly-eyed creatures crowd the window; Mochi the dog turns into a glowing green-eyed ghost-dog. In November an autumn sunset fades into a moonlit night, and in December snow falls on a little village.
 
-**A cafe sign.** Another tvBox runs the sign for Mochi Cafe, a home espresso bar: which two coffees are in the grinders today, what they taste like, and what to set the grinder to. The sign is an ordinary web page. Change it from a phone, and the TV catches up a few minutes later.
+**A cafe sign.** Another tvBox runs the sign for Mochi Cafe, a home espresso bar: which two coffees are in the grinders today, what they taste like, and what to set the grinder to. The sign is a small web page the box keeps itself. Change it from a phone, and the TV catches up within about a minute.
 
 **Contents**
 
@@ -45,11 +45,15 @@ The same box works in three quite different ways, and can switch between them wh
 
 **As a sign.** The TV stands in a cafe, a shop, a kitchen or an office, and shows a web page: a menu, today's specials, opening hours, a calendar, the news. You change the page and the TV follows, so there's nothing to update on the box. To set one up:
 
-1. Put your sign on the web as a page that fits the TV's shape. Any web address works. Mochi Cafe's is a free GitHub Pages site, and its repo, [Espresso Station](https://github.com/ndipatri/espresso-station), is there to copy from: the coffees are a few lines in one file, easily changed from a phone. It comes with a guide an AI assistant can follow to help you set up the whole thing, this box included.
-2. On the box's advanced page, under **Filters**, make a new filter, tap **Add a website** and type the page's address and how often to load it again (Mochi Cafe uses every 5 minutes).
+1. Make your sign a page that fits the TV's shape. It can be any page on the web, or one the box keeps itself (see [Pages the box hosts](#pages-the-box-hosts)). Mochi Cafe's is on its box, and you can have your own like it: ask an AI assistant such as Claude Code to help you set up an espresso station from `github.com/ndipatri/tvBox`. This repo has a guide the assistant follows, from making the box to your first coffee.
+2. On the box's advanced page, under **Filters**, make a new filter, tap **Add a website** and type the page's address and how often to load it again. For a page on the box, pick it under **Page on this box** instead; a change to it shows within about a minute, however often you load it.
 3. Pick the filter under **Play** and leave it **Until switched back**, or give it days and times, like opening hours.
 
 A filter with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
+
+The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, put its key in once (you get it when the sign is set up), and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture:
+
+<img src="docs/images/phone-app.jpg" width="420" alt="The sign's phone app: the regular and decaf coffees, each with a photo, its name and tasting notes, and its grind setting between minus and plus buttons; and the cafe's name and picture, with a slider and boxes to change them">
 
 **As a picture frame at home.** The TV sits in a room, portrait or landscape, and shows your own photos and videos. Anyone at home can add pictures whenever they like, straight from their phone, with no app and no password:
 

@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now Serving</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cabin+Sketch:wght@700&display=block" rel="stylesheet">
+<style>
+  :root {
+    --paper: #efe3c4;
+    --ink: #1d1a17;
+    --red: #c8372d;
+    --yellow: #e9b124;
+    --blue: #1f4f7d;
+  }
+  html, body { margin: 0; height: 100%; }
+  /* The poster is 9:16 and as big as fits; --u is a hundredth of its width. */
+  :root { --u: min(1vw, 0.5625vh); }
+  body {
+    background: var(--ink);
+    font-family: "Liberation Sans Narrow", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", sans-serif;
+    font-stretch: condensed;
+    color: var(--ink);
+  }
+  .poster {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: calc(100 * var(--u) - 2 * 1.6 * var(--u)); height: calc(177.78 * var(--u) - 2 * 1.6 * var(--u));
+    box-sizing: border-box;
+    background:
+      radial-gradient(ellipse at 20% 10%, rgba(255,255,255,.35), transparent 55%),
+      radial-gradient(ellipse at 85% 90%, rgba(120,80,20,.18), transparent 60%),
+      var(--paper);
+    border: calc(.5 * var(--u)) solid var(--ink);
+    outline: calc(.5 * var(--u)) solid var(--paper); outline-offset: calc(-1.6 * var(--u));
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  /* The top: the cafe's picture, with its name over it (both from cafe.json). */
+  .hero { background: #2e3a33; position: relative; flex: 0 0 47%; overflow: hidden; }
+  /* The name, chalked on a little board over the top-left of the picture. */
+  .title {
+    position: absolute; left: 3%; width: 37.4%; top: 3%; z-index: 1;
+    text-align: center; line-height: .86; padding: calc(1 * var(--u)) 0 calc(1.2 * var(--u));
+    background:
+      radial-gradient(ellipse at 30% 20%, rgba(255,255,255,.10), transparent 60%),
+      radial-gradient(ellipse at 75% 85%, rgba(255,255,255,.07), transparent 55%),
+      #2e3a33;
+    border: calc(1.4 * var(--u)) solid #8a5a2b;
+    border-radius: calc(1 * var(--u));
+    box-shadow: inset 0 0 calc(3 * var(--u)) rgba(0,0,0,.55), calc(.8 * var(--u)) calc(.8 * var(--u)) 0 var(--ink);
+    font-family: "Cabin Sketch", "Chalkboard SE", "Comic Sans MS", cursive;
+    font-stretch: normal;
+  }
+  .title[hidden], .picture[hidden] { display: none; }
+  .title .chalk { filter: url(#chalk); }
+  /* --fit makes words too long for their space smaller (see fit below). */
+  .fit { width: max-content; margin-left: auto; margin-right: auto; white-space: pre; }
+  .title .name { font-weight: 700; font-size: calc(6.05 * var(--u) * var(--fit, 1)); letter-spacing: calc(.88 * var(--u) * var(--fit, 1)); color: #ffe680; text-shadow: 0 0 calc(.8 * var(--u)) rgba(255,230,128,.45); }
+  .title .cafe { font-weight: 700; font-size: calc(9.35 * var(--u) * var(--fit, 1)); letter-spacing: calc(.88 * var(--u) * var(--fit, 1)); color: #ff9a86; text-shadow: 0 0 calc(.8 * var(--u)) rgba(255,154,134,.45); }
+  .title .swash { display: block; width: 62%; height: calc(3 * var(--u)); margin: calc(.4 * var(--u)) auto 0; }
+  /* The picture, filling the top. */
+  .picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; display: block; }
+  .strap {
+    background: var(--blue); color: var(--paper);
+    text-align: center; font-weight: bold; letter-spacing: calc(1.6 * var(--u));
+    font-size: calc(5 * var(--u)); padding: calc(1.3 * var(--u)) 0; border-top: calc(.6 * var(--u)) solid var(--ink); border-bottom: calc(.6 * var(--u)) solid var(--ink);
+  }
+  .strap small { display: block; font-size: calc(2.2 * var(--u) * var(--fit, 1)); letter-spacing: calc(1 * var(--u) * var(--fit, 1)); color: var(--yellow); margin-top: calc(.4 * var(--u)); font-family: "DejaVu Sans", sans-serif; font-weight: normal; }
+  .beans { flex: 1; display: flex; gap: calc(3 * var(--u)); padding: calc(3 * var(--u)) calc(3 * var(--u)) calc(2 * var(--u)); min-height: 0; }
+  .bean { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .photo {
+    flex: 1; min-height: 0; position: relative;
+    border: calc(.6 * var(--u)) solid var(--ink);
+    background: #fff center / cover no-repeat;
+    box-shadow: calc(1.2 * var(--u)) calc(1.2 * var(--u)) 0 var(--ink);
+  }
+  /* A race number pinned to each photo. */
+  .bib {
+    position: absolute; top: calc(-1 * var(--u)); left: 50%; transform: translateX(-50%) rotate(-3deg);
+    background: #fbf7ec; border: calc(.4 * var(--u)) solid var(--ink); padding: calc(.4 * var(--u)) calc(2.4 * var(--u)) calc(.8 * var(--u));
+    text-align: center; font-weight: bold; line-height: 1; white-space: nowrap;
+    box-shadow: calc(.5 * var(--u)) calc(.5 * var(--u)) 0 rgba(0,0,0,.35);
+  }
+  .bib .no { font-size: calc(2 * var(--u)); letter-spacing: calc(.4 * var(--u)); font-family: "DejaVu Sans", sans-serif; }
+  .bib .kind { font-size: calc(5 * var(--u)); letter-spacing: calc(.6 * var(--u)); }
+  .regular .bib .kind { color: var(--red); }
+  .decaf .bib .kind { color: var(--blue); }
+  .bib::before, .bib::after { content: ""; position: absolute; top: calc(.8 * var(--u)); width: calc(1 * var(--u)); height: calc(1 * var(--u)); border-radius: 50%; background: #999; }
+  .bib::before { left: calc(.8 * var(--u)); } .bib::after { right: calc(.8 * var(--u)); }
+  /* The grinder's setting for this bean: a dial in the photo's corner. */
+  .grind {
+    position: absolute; right: calc(1.2 * var(--u)); bottom: calc(1.2 * var(--u));
+    width: calc(15 * var(--u)); height: calc(15 * var(--u)); border-radius: 50%; box-sizing: border-box;
+    border: calc(.5 * var(--u)) solid var(--ink);
+    background:
+      radial-gradient(circle, var(--ink) 0 57%, transparent 57.5%),
+      repeating-conic-gradient(from -1.5deg, var(--ink) 0 3deg, var(--paper) 3deg 15deg);
+    box-shadow: calc(.5 * var(--u)) calc(.5 * var(--u)) 0 rgba(0,0,0,.35);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--paper); font-weight: bold; line-height: 1;
+  }
+  .grind[hidden] { display: none; }
+  .grind::before { content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%); border: calc(1 * var(--u)) solid transparent; border-top: calc(2.2 * var(--u)) solid var(--red); border-bottom: 0; }
+  .grind .word { font-family: "DejaVu Sans", sans-serif; font-size: calc(1.7 * var(--u)); letter-spacing: calc(.2 * var(--u)); color: var(--yellow); }
+  .grind .size { font-size: calc(5.6 * var(--u)); margin-top: calc(.3 * var(--u)); }
+  .info { padding-top: calc(2.4 * var(--u)); text-align: center; min-height: calc(20 * var(--u)); }
+  .info h2 { margin: 0; font-size: calc(5.6 * var(--u)); line-height: 1; letter-spacing: calc(.2 * var(--u)); text-transform: uppercase; }
+  .roaster { font-family: "DejaVu Sans", sans-serif; font-size: calc(2.3 * var(--u)); letter-spacing: calc(.6 * var(--u)); text-transform: uppercase; margin-top: calc(.8 * var(--u)); }
+  .notes { font-family: "DejaVu Serif", serif; font-style: italic; font-size: calc(2.8 * var(--u)); margin-top: calc(.6 * var(--u)); color: #4a4036; }
+  .oops { text-align: center; color: var(--red); font-family: "DejaVu Sans", sans-serif; font-size: calc(2.2 * var(--u)); }
+  .oops:empty { display: none; }
+
+  /* Room at the bottom for what the TV draws over the page (the time and weather), and the sign's own
+     QR code in the corner: a phone that scans it opens the app that changes the sign (grind.html). */
+  .foot { flex: 0 0 calc(12 * var(--u)); position: relative; }
+  .change {
+    position: absolute; right: calc(2.4 * var(--u)); bottom: calc(1.6 * var(--u));
+    display: flex; align-items: center; gap: calc(1.4 * var(--u));
+    color: var(--ink); text-decoration: none; text-align: right;
+    font-family: "DejaVu Sans", sans-serif; font-size: calc(1.7 * var(--u)); letter-spacing: calc(.3 * var(--u)); line-height: 1.3;
+  }
+  .change .code { width: calc(10.5 * var(--u)); height: calc(10.5 * var(--u)); display: block; box-shadow: calc(.5 * var(--u)) calc(.5 * var(--u)) 0 rgba(0,0,0,.35); }
+  .change .words { text-transform: uppercase; }
+  .change .link { display: none; }
+  /* On a phone, the sign itself can't be scanned: a link instead. */
+  @media (max-width: 700px) {
+    .change { bottom: calc(3 * var(--u)); }
+    .change .code, .change .words { display: none; }
+    .change .link { display: inline; font-size: max(14px, calc(2.4 * var(--u))); text-decoration: underline; color: var(--blue); }
+  }
+
+  .left, .right { display: contents; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="left">
+    <div class="hero">
+      <img class="picture" alt="" hidden>
+      <div class="title" hidden>
+        <div class="chalk">
+          <div class="name fit"></div>
+          <div class="cafe fit"></div>
+          <svg class="swash" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M2 6 Q30 1 52 5 T98 4" fill="none" stroke="#a8e2ff" stroke-width="3" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <!-- Chalk: rough edges, and gaps where the board shows through. -->
+        <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="grain"/>
+          <feDisplacementMap in="SourceGraphic" in2="grain" scale="3" xChannelSelector="R" yChannelSelector="G" result="rough"/>
+          <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="9" result="dust"/>
+          <feColorMatrix in="dust" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.3 1.55" result="holes"/>
+          <feComposite in="rough" in2="holes" operator="in"/>
+        </filter>
+      </svg>
+    </div>
+    <div class="strap">NOW SERVING<small class="fit"></small></div>
+  </div>
+  <div class="right">
+    <div class="beans">
+      <div class="bean regular" id="regular">
+        <div class="photo"><div class="bib"><div class="no">No. 1</div><div class="kind">REGULAR</div></div><div class="grind" hidden><div class="word">GRIND</div><div class="size"></div></div></div>
+        <div class="info"><h2></h2><div class="roaster"></div><div class="notes"></div></div>
+      </div>
+      <div class="bean decaf" id="decaf">
+        <div class="photo"><div class="bib"><div class="no">No. 2</div><div class="kind">DECAF</div></div><div class="grind" hidden><div class="word">GRIND</div><div class="size"></div></div></div>
+        <div class="info"><h2></h2><div class="roaster"></div><div class="notes"></div></div>
+      </div>
+    </div>
+    <div class="oops" id="oops"></div>
+    <div class="foot"><a class="change" href="grind.html"><span class="words">Change<br>the sign</span><span class="link">Change the sign</span><svg class="code" aria-hidden="true"></svg></a></div>
+  </div>
+</div>
+<script src="qr.js"></script>
+<script src="store.js"></script>
+<script>
+  // A plain paper bag, for a bean with no photo yet.
+  function bag(bg, color) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 130" preserveAspectRatio="xMidYMid slice">' +
+      '<rect width="100" height="130" fill="' + bg + '"/>' +
+      '<path d="M22 16 h56 l7 104 h-70 z" fill="' + color + '"/>' +
+      '<path d="M22 16 h56 v9 h-56 z" fill="#0004"/>' +
+      '<rect x="32" y="52" width="36" height="30" rx="3" fill="#f3ecdc"/></svg>';
+    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+  }
+  const STAND_IN = { regular: bag('#d9cbb0', '#8a5a2b'), decaf: bag('#cfd6d9', '#3b5b7a') };
+
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+
+  // Fills one slot from beans.json; anything missing is left out.
+  function show(slot, bean) {
+    bean = bean || {};
+    const el = document.getElementById(slot);
+    el.querySelector('h2').textContent = text(bean.name) || 'Coming soon';
+    el.querySelector('.roaster').textContent = text(bean.roaster);
+    el.querySelector('.notes').textContent = text(bean.notes);
+    const grind = typeof bean.grind === 'number' ? String(bean.grind) : text(bean.grind);
+    el.querySelector('.grind').hidden = !grind;
+    el.querySelector('.size').textContent = grind;
+    const photo = text(bean.photo);
+    el.querySelector('.photo').style.backgroundImage = photo
+      ? 'url("photos/' + encodeURIComponent(photo) + '"), ' + STAND_IN[slot]
+      : STAND_IN[slot];
+  }
+
+  // Makes each line that is too wide for its space just small enough.
+  function fit() {
+    for (const el of document.querySelectorAll('.fit')) {
+      el.style.setProperty('--fit', 1);
+      const room = el.closest('.title, .strap').clientWidth * 0.96;
+      if (el.offsetWidth > room) el.style.setProperty('--fit', room / el.offsetWidth);
+    }
+  }
+
+  // The cafe's name, line and picture, from cafe.json; anything missing is left out.
+  function showCafe(cafe) {
+    const top = text(cafe.top), bottom = text(cafe.bottom), picture = text(cafe.picture);
+    document.title = [top, bottom].filter(Boolean).join(' ') || 'Now Serving';
+    document.querySelector('.title').hidden = !top && !bottom;
+    document.querySelector('.title .name').textContent = top;
+    document.querySelector('.title .cafe').textContent = bottom;
+    document.querySelector('.strap small').textContent = text(cafe.line);
+    const img = document.querySelector('.picture');
+    // Which part shows when the picture is taller or wider than its space: 0 is the top (or left), 100 the bottom (or right).
+    const at = typeof cafe.position === 'number' ? Math.min(100, Math.max(0, cafe.position)) : 50;
+    img.style.objectPosition = at + '% ' + at + '%';
+    img.hidden = !picture;
+    img.onerror = () => { img.hidden = true; };
+    if (picture) img.src = 'photos/' + encodeURIComponent(picture);
+    fit();
+    document.fonts.load('700 20px "Cabin Sketch"').then(fit, () => {});
+  }
+
+  // Each file on its own: a mistake in one doesn't take the other off the sign.
+  function read(file, then) {
+    espressoStore.readFile(new URL('.', location.href).href, file, fetch)
+      .then(then)
+      .catch((e) => { document.getElementById('oops').textContent += e.message + ' '; });
+  }
+
+  // The QR code of this sign's phone app (grind.html beside this page), with a white border two modules wide.
+  function showCode() {
+    const svg = document.querySelector('.change .code');
+    try {
+      const code = qr(espressoStore.codeAddress(location.href));
+      const side = code.size + 4;
+      let d = '';
+      code.dark.forEach((row, y) => row.forEach((on, x) => { if (on) d += 'M' + (x + 2) + ' ' + (y + 2) + 'h1v1h-1z'; }));
+      svg.setAttribute('viewBox', '0 0 ' + side + ' ' + side);
+      svg.setAttribute('shape-rendering', 'crispEdges');
+      svg.innerHTML = '<rect width="' + side + '" height="' + side + '" fill="#fff"/><path fill="#000" d="' + d + '"/>';
+    } catch (e) {
+      svg.remove();
+    }
+  }
+
+  showCode();
+  show('regular'); show('decaf');
+  read('cafe.json', showCafe);
+  read('beans.json', (beans) => { show('regular', beans.regular); show('decaf', beans.decaf); });
+</script>
+</body>
+</html>
