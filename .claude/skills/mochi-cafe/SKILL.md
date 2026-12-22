@@ -42,7 +42,7 @@ Get, for the slot being changed (`regular` or `decaf`; a bag marked decaf goes i
 - **grind**: only if the user says it; never guess it.
 - **name**, **roaster**, **notes**: read them off the bag photo when you can, then show the user what you read and let them correct it before you change anything. Keep notes short (three or four words, joined with ` · `).
 
-Fields the user doesn't mention stay as they are.
+Fields the user doesn't mention stay as they are. Not for a new coffee, though: ask for its notes, or clear them with `"notes":""`, since the old ones are the old coffee's.
 
 ## 2. Get the photo ready
 

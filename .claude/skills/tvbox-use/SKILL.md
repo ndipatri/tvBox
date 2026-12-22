@@ -115,7 +115,7 @@ curl -sS "http://$BOX/api/pages/versions?name=menu"      # newest first
 curl -sS -X POST -d '{"name":"menu","version":"2026-12-22-11-01-17"}' http://$BOX/api/pages/restore
 ```
 
-Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change, or the last few made close together. Putting one back keeps the page as it is now too, so that can be undone as well. The first files put on a new, empty page have nothing to go back to.
+Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change, or the last few made close together. Putting one back keeps the page as it is now too, so that can be undone as well. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
 
 A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way. When the card runs short, the box deletes the oldest versions early.
 
