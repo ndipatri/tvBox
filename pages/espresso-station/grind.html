@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- This page holds the sign's key: it may talk to its own box and nothing else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Espresso Station</title>
+<!-- Installs as an app on a phone. -->
+<link rel="manifest" href="grind.webmanifest">
+<link rel="icon" href="icons/grind-192.png">
+<link rel="apple-touch-icon" href="icons/grind-180.png">
+<meta name="apple-mobile-web-app-title" content="Espresso">
+<meta name="theme-color" content="#efe3c4">
+<style>
+  :root { --paper: #efe3c4; --ink: #1d1a17; --red: #c8372d; --yellow: #e9b124; --blue: #1f4f7d; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0 auto; max-width: 480px; padding: 16px; background: var(--paper); color: var(--ink); font: 17px/1.4 "Helvetica Neue", Arial, sans-serif; }
+  h1 { margin: 0 0 16px; font-size: 24px; }
+  .bean { border: 3px solid var(--ink); background: #fbf7ec; padding: 14px; margin-bottom: 16px; }
+  .kind { font-weight: bold; font-size: 14px; letter-spacing: 2px; color: var(--red); }
+  #decaf .kind { color: var(--blue); }
+  h2 { margin: 2px 0 12px; font-size: 21px; line-height: 1.2; }
+  .bag { display: flex; gap: 14px; margin: 6px 0 12px; }
+  /* Cropped the way the sign crops it. */
+  .shot { flex: 0 0 132px; height: 120px; border: 3px solid var(--ink); background: #d9cbb0; overflow: hidden; }
+  .shot > * { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .words { min-width: 0; overflow-wrap: anywhere; }
+  .words h2 { margin: 0 0 4px; }
+  .words p { margin: 0; font-size: 15px; color: #5d5246; }
+  .two { display: flex; gap: 10px; margin-bottom: 14px; }
+  .two button { flex: 1; background: none; color: var(--ink); padding: 8px 6px; }
+  .edit label { display: block; font-size: 15px; }
+  details { margin-bottom: 16px; }
+  summary { font-weight: bold; font-size: 19px; padding: 10px 0; cursor: pointer; }
+  details .bean { margin: 0; }
+  details .two { margin-top: 12px; }
+  .board[hidden] { display: none; }
+  /* The top of the sign, in the sign's own shape: 1cqw here is .96 of the sign's unit. */
+  .sign { container-type: inline-size; position: relative; aspect-ratio: 1.174; background: #2e3a33; overflow: hidden; border: 3px solid var(--ink); }
+  .sign .pic > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .board { position: absolute; left: 3%; top: 3%; width: 40.3%; padding: 1cqw 0 5cqw; border: 1.4cqw solid #8a5a2b; border-radius: 1cqw; background: #2e3a33; text-align: center; line-height: .9; font-family: "Chalkboard SE", "Comic Sans MS", cursive; font-weight: bold; overflow: hidden; }
+  .board .fit, .line .fit { width: max-content; margin: 0 auto; white-space: pre; }
+  .board .t { color: #ffe680; font-size: calc(6.3cqw * var(--fit, 1)); letter-spacing: calc(.9cqw * var(--fit, 1)); min-height: 1px; }
+  .board .b { color: #ff9a86; font-size: calc(9.7cqw * var(--fit, 1)); letter-spacing: calc(.9cqw * var(--fit, 1)); min-height: 1px; }
+  .line { background: var(--blue); color: var(--yellow); text-align: center; font-size: 13px; padding: 6px 0; min-height: 30px; overflow: hidden; }
+  .line .fit { font-size: calc(13px * var(--fit, 1)); letter-spacing: calc(3px * var(--fit, 1)); }
+  input[type=range] { padding: 0; border: 0; background: none; accent-color: var(--red); margin-bottom: 4px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  button { font: inherit; font-weight: bold; border: 3px solid var(--ink); background: var(--ink); color: var(--paper); min-height: 48px; padding: 8px 16px; touch-action: manipulation; }
+  button:disabled { opacity: .35; }
+  .step { width: 76px; height: 76px; border-radius: 50%; font-size: 38px; line-height: 1; padding: 0; }
+  .size { font-weight: bold; font-size: 52px; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
+  .was { min-height: 24px; text-align: center; font-size: 15px; color: #5d5246; margin-top: 8px; }
+  .tick { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+  .tick input { width: 24px; height: 24px; margin: 0; padding: 0; flex: none; }
+  .plain { background: none; border: 0; color: var(--blue); text-decoration: underline; padding: 8px 0; font-weight: normal; }
+  #save { width: 100%; font-size: 21px; min-height: 60px; background: var(--red); color: #fff; }
+  #said { min-height: 26px; margin: 14px 0; font-weight: bold; text-align: center; }
+  #said.bad { color: var(--red); }
+  input { font: inherit; width: 100%; min-height: 48px; padding: 8px; border: 3px solid var(--ink); background: #fff; margin: 8px 0 12px; }
+  a { color: var(--blue); }
+  li { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1>Espresso Station</h1>
+<section class="bean" id="regular"></section>
+<section class="bean" id="decaf"></section>
+<details id="cafe">
+  <summary>The cafe's name and picture</summary>
+  <section class="bean">
+    <div class="sign"><div class="pic"></div><div class="board"><div class="t fit"></div><div class="b fit"></div></div></div>
+    <div class="line"><div class="l fit"></div></div>
+    <div class="two"><button class="pick" type="button">New picture</button></div>
+    <input class="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+    <div class="edit">
+      <label>Move the picture<input class="in-position" type="range" min="0" max="100" step="5"></label>
+      <label>Name, top line<input class="in-top" type="text" maxlength="20" autocomplete="off"></label>
+      <label>Name, bottom line<input class="in-bottom" type="text" maxlength="20" autocomplete="off"></label>
+      <label>Small line under NOW SERVING<input class="in-line" type="text" maxlength="50" autocomplete="off"></label>
+    </div>
+    <div class="was"></div>
+  </section>
+</details>
+<button id="save" type="button" disabled>Save</button>
+<p id="said" role="status"></p>
+<p class="was">Anyone on this Wi‑Fi can see the photos. The place a photo was taken is removed before it's saved.</p>
+
+<section id="setup" hidden>
+  <h2>One-time setup</h2>
+  <p>Saving needs this sign's key: the long one you were given when the sign was set up. Copy it and paste it here.</p>
+  <p>On an iPhone, first add this page to your home screen (<b>Share</b>, then <b>Add to Home Screen</b>), open it from there, and put the key in there.</p>
+  <label for="key">The sign's key</label>
+  <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label class="tick"><input id="showkey" type="checkbox"> Show the key</label>
+  <button id="keep" type="button">Keep it on this phone</button>
+</section>
+<button class="plain" id="forget" type="button" hidden>Forget the key on this phone</button>
+
+<script src="store.js"></script>
+<script>
+  const { WORDS, TITLES, tidy, beanOf, cafeOf } = espressoStore;
+  const BASE = new URL('.', location.href).href;  // this sign's page on the box
+  const PAGE = espressoStore.pageOf(location);
+  const theKey = () => espressoStore.loadKey(localStorage, PAGE);
+  const SLOTS = ['regular', 'decaf'];
+  const STEP = 0.5, MOST = 50, LONGEST = 1600, GIF_MOST = 8e6;
+  const $ = (id) => document.getElementById(id);
+  const saved = {};  // what beans.json says: { name, roaster, notes, photo, grind }, grind null when not set
+  const want = {};   // what the page shows; photo is a file name, or a new picture: { canvas, body, file }
+  const fresh = {};  // a picture just saved, to go on showing
+  let savedCafe = null, wantCafe = null, freshCafe = null;  // the same for cafe.json: { top, bottom, line, picture, position }
+  let openBeans = {}, openCafe = {};  // the two files as this page read them
+  let busy = false, wrongKey = false;
+  let loads = 0, loadFailed = false;  // which read of the files is the latest, and whether it failed
+
+  const label = (g) => (g === null ? 'not set' : String(g));
+  const differs = (slot, k) => (WORDS.includes(k) ? tidy(want[slot][k]) : want[slot][k]) !== saved[slot][k];
+  const changes = (slot) => (saved[slot] ? [...WORDS, 'photo', 'grind'].filter((k) => differs(slot, k)) : []);
+  const cafeChanges = () => (savedCafe ? [...TITLES, 'picture', 'position'].filter((k) => (TITLES.includes(k) ? tidy(wantCafe[k]) : wantCafe[k]) !== savedCafe[k]) : []);
+  const changed = () => SLOTS.filter((s) => changes(s).length);
+
+  function say(text, bad) { $('said').textContent = text; $('said').className = bad ? 'bad' : ''; }
+
+  for (const slot of SLOTS) {
+    $(slot).innerHTML = '<div class="kind"></div>' +
+      '<div class="bag"><div class="shot"></div><div class="words"><h2>…</h2><p class="roaster"></p><p class="notes"></p></div></div>' +
+      '<div class="two"><button class="pick" type="button">New photo</button><button class="reword" type="button" aria-expanded="false">Change words</button></div>' +
+      '<input class="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>' +
+      '<div class="edit" hidden>' + [['name', 'Coffee'], ['roaster', 'Roaster'], ['notes', 'Tasting notes']].map(([k, what]) =>
+        '<label>' + what + '<input class="in-' + k + '" type="text" maxlength="60" autocomplete="off"></label>').join('') + '</div>' +
+      '<div class="row">' +
+      '<button class="step down" type="button">−</button><div class="size">–</div><button class="step up" type="button">+</button></div>' +
+      '<div class="was"></div><button class="plain clear" type="button">Not dialed in yet</button>';
+    const q = (c) => $(slot).querySelector(c);
+    q('.kind').textContent = slot.toUpperCase();
+    q('.down').setAttribute('aria-label', slot + ' finer');
+    q('.up').setAttribute('aria-label', slot + ' coarser');
+    q('.pick').setAttribute('aria-label', 'New photo for ' + slot);
+    q('.reword').setAttribute('aria-label', 'Change words for ' + slot);
+    const move = (by) => {
+      // Starting from nothing begins at 10, a usual place to start for espresso.
+      want[slot].grind = want[slot].grind === null ? 10 : Math.min(MOST, Math.max(0, want[slot].grind + by));
+      say(''); draw();
+    };
+    q('.down').onclick = () => move(-STEP);
+    q('.up').onclick = () => move(STEP);
+    q('.clear').onclick = () => { want[slot].grind = null; say(''); draw(); };
+    q('.reword').onclick = () => {
+      q('.edit').hidden = !q('.edit').hidden;
+      q('.reword').setAttribute('aria-expanded', String(!q('.edit').hidden));
+    };
+    for (const k of WORDS) q('.in-' + k).oninput = (e) => { want[slot][k] = e.target.value; say(''); draw(); };
+    q('.pick').onclick = () => q('.file').click();
+    q('.file').onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';  // so the same file can be picked again
+      if (!file) return;
+      busy = true; say('Getting the photo ready…'); draw();
+      try { want[slot].photo = await prepare(file, slot); say(''); } catch { say("This phone can't open that picture. Try another, or a screenshot of it.", true); }
+      busy = false; draw();
+    };
+  }
+
+  // The picture as it will be uploaded: drawn afresh, at most LONGEST on its long side.
+  // Only the drawing goes up, so nothing hidden in the phone's file does, like where it was taken.
+  async function prepare(file, slot) {
+    const picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, LONGEST / Math.max(picture.width, picture.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(picture.width * scale));
+    canvas.height = Math.max(1, Math.round(picture.height * scale));
+    const pen = canvas.getContext('2d');
+    pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    picture.close();
+    const body = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+    if (!body || body.type !== 'image/jpeg') throw new Error('no picture');
+    return { canvas, body, file: espressoStore.photoName(slot, new Date(), 'jpg') };
+  }
+
+  // A GIF goes up as it is, so it still moves, but without its notes: only the blocks that draw or repeat it are kept.
+  function plainGif(bytes) {
+    const bad = () => { throw new Error('not a GIF'); };
+    const keep = [];
+    const table = (flags) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+    const blocks = (i) => { while (bytes[i]) i += bytes[i] + 1; if (i >= bytes.length) bad(); return i + 1; };
+    if (!/^GIF8[79]a$/.test(String.fromCharCode(...bytes.subarray(0, 6)))) bad();
+    let i = 13 + table(bytes[10]);
+    keep.push(bytes.subarray(0, i));
+    while (i < bytes.length && bytes[i] !== 0x3b) {
+      const from = i;
+      let wanted = true;
+      if (bytes[i] === 0x2c) i = blocks(i + 10 + table(bytes[i + 9]) + 1);
+      else if (bytes[i] === 0x21) {
+        wanted = bytes[i + 1] === 0xf9 || (bytes[i + 1] === 0xff && /^(NETSCAPE2\.0|ANIMEXTS1\.0)$/.test(String.fromCharCode(...bytes.subarray(i + 3, i + 14))));
+        i = blocks(i + 2);
+      } else bad();
+      if (wanted) keep.push(bytes.subarray(from, i));
+    }
+    return new Blob([...keep, new Uint8Array([0x3b])], { type: 'image/gif' });
+  }
+
+  async function prepareCafe(file) {
+    const start = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+    if (String.fromCharCode(...start) !== 'GIF') return prepare(file, 'cafe');
+    if (file.size > GIF_MOST) throw new Error('too big');
+    const picture = await prepare(file, 'cafe');
+    return { ...picture, body: plainGif(new Uint8Array(await file.arrayBuffer())), file: picture.file.replace(/jpg$/, 'gif'), moves: true };
+  }
+
+  const cafe = (c) => $('cafe').querySelector(c);
+  for (const k of TITLES) cafe('.in-' + k).oninput = (e) => { wantCafe[k] = e.target.value; say(''); draw(); };
+  cafe('.in-position').oninput = (e) => { wantCafe.position = Number(e.target.value); say(''); draw(); };
+  cafe('.pick').onclick = () => cafe('.file').click();
+  cafe('.file').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    busy = true; say('Getting the picture ready…'); draw();
+    try { wantCafe.picture = await prepareCafe(file); wantCafe.position = 50; say(''); } catch (e) {
+      say(e.message === 'too big' ? 'That GIF is too big. Use one under 8 MB, or a photo.' : "This phone can't open that picture. Try another, or a screenshot of it.", true);
+    }
+    busy = false; draw();
+  };
+  // Hidden words can't be measured.
+  $('cafe').ontoggle = () => draw();
+
+  // Makes each line that is too wide for its space just small enough, as the sign does.
+  function fit() {
+    for (const el of $('cafe').querySelectorAll('.fit')) {
+      el.style.setProperty('--fit', 1);
+      const room = el.parentElement.clientWidth * 0.96;
+      if (room && el.offsetWidth > room) el.style.setProperty('--fit', room / el.offsetWidth);
+    }
+  }
+
+  function drawCafe() {
+    const known = !!savedCafe;
+    for (const c of ['.pick', '.in-position', '.in-top', '.in-bottom', '.in-line']) cafe(c).disabled = busy || !known;
+    if (!known) return;
+    const w = wantCafe;
+    for (const k of [...TITLES, 'position']) if (cafe('.in-' + k).value !== String(w[k])) cafe('.in-' + k).value = w[k];
+    cafe('.t').textContent = tidy(w.top); cafe('.b').textContent = tidy(w.bottom); cafe('.l').textContent = tidy(w.line);
+    cafe('.board').hidden = !tidy(w.top) && !tidy(w.bottom);
+    drawPicture(cafe('.pic'), w.picture, freshCafe);
+    if (cafe('.pic').firstChild) cafe('.pic').firstChild.style.objectPosition = w.position + '% ' + w.position + '%';
+    cafe('.was').textContent = w.picture.moves ? 'It moves in a browser. The TV shows a still.' : '';
+    fit();
+  }
+
+  // The photo in its box: the new picture, or the box's copy of the one it has.
+  function drawPicture(box, photo, recent) {
+    const canvas = photo.canvas || (recent && recent.file === photo && recent.canvas);
+    if (canvas) { if (box.firstChild !== canvas) box.replaceChildren(canvas); return; }
+    if (box.dataset.photo === photo && box.querySelector('img')) return;
+    box.dataset.photo = photo;
+    box.replaceChildren();
+    if (!photo) return;
+    const img = new Image();
+    img.alt = '';
+    img.onerror = () => img.remove();
+    img.src = 'photos/' + encodeURIComponent(photo);
+    box.append(img);
+  }
+
+  function draw() {
+    for (const slot of SLOTS) {
+      const q = (c) => $(slot).querySelector(c);
+      const known = !!saved[slot];
+      for (const c of ['.pick', '.reword', '.in-name', '.in-roaster', '.in-notes']) q(c).disabled = busy || !known;
+      q('.clear').hidden = !known || want[slot].grind === null;
+      q('.clear').disabled = busy;
+      q('.down').disabled = busy || !known || want[slot].grind === 0;
+      q('.up').disabled = busy || !known || want[slot].grind === MOST;
+      if (!known) continue;
+      const w = want[slot], was = saved[slot].grind;
+      q('h2').textContent = tidy(w.name) || 'Coming soon';
+      q('.roaster').textContent = tidy(w.roaster);
+      q('.notes').textContent = tidy(w.notes);
+      for (const k of WORDS) if (q('.in-' + k).value !== w[k]) q('.in-' + k).value = w[k];
+      drawPicture(q('.shot'), w.photo, fresh[slot]);
+      q('.size').textContent = w.grind === null ? '–' : String(w.grind);
+      q('.was').textContent = w.grind !== was ? 'was ' + label(was)
+        : differs(slot, 'name') && was !== null ? 'New coffee? ' + was + ' was for the last one.' : '';
+    }
+    const key = theKey();
+    $('setup').hidden = !!key && !wrongKey;
+    $('forget').hidden = !key;
+    $('forget').disabled = busy;
+    drawCafe();
+    $('save').disabled = busy || !key || !(changed().length || cafeChanges().length);
+    $('save').textContent = busy ? 'Working…' : 'Save';
+  }
+
+  // Shows the coffees as read or saved. Changes waiting on the slots in `keep` stay.
+  function take(beans, keep = []) {
+    openBeans = beans;
+    for (const slot of SLOTS) {
+      const waiting = keep.includes(slot) ? changes(slot).map((k) => [k, want[slot][k]]) : [];
+      saved[slot] = beanOf(beans[slot]);
+      want[slot] = { ...saved[slot], ...Object.fromEntries(waiting) };
+    }
+  }
+  function takeCafe(cafe) { openCafe = cafe; savedCafe = cafeOf(cafe); wantCafe = { ...savedCafe }; }
+
+  // Reads what the box has. A first read is always taken; a later one not over
+  // something changed or saved here while it was on its way.
+  async function load() {
+    const mine = ++loads;
+    const current = () => mine === loads && !busy;
+    let failed = '';
+    try {
+      const beans = await espressoStore.readNow(BASE, 'beans.json', fetch);
+      if (!saved.regular || (current() && !changed().length)) take(beans);
+    } catch (e) { failed = e.message; }
+    draw();
+    try {
+      const cafe = await espressoStore.readNow(BASE, 'cafe.json', fetch);
+      if (!savedCafe || (current() && !cafeChanges().length)) takeCafe(cafe);
+    } catch (e) { failed = e.message; }
+    draw();
+    if (mine !== loads) return;
+    if (!busy) {
+      if (failed) say(failed, true); else if (loadFailed) say('');
+      loadFailed = !!failed;
+    }
+    // Nothing can be changed until both are read, so keep trying.
+    if (!saved.regular || !savedCafe) setTimeout(() => { if (mine === loads && !document.hidden) load(); }, 5000);
+  }
+
+  async function writeCafe() {
+    const changes = {}, w = wantCafe;
+    let picture = null;
+    for (const k of cafeChanges()) if (k === 'picture') picture = w.picture; else changes[k] = k === 'position' ? w.position : tidy(w[k]);
+    const cafe = await espressoStore.saveCafe({ base: BASE, key: theKey(), fetch, opened: openCafe, changes, picture });
+    if (picture) freshCafe = picture;
+    takeCafe(cafe);
+  }
+
+  async function writeBeans() {
+    const all = {}, photos = {};
+    for (const s of changed()) {
+      all[s] = {};
+      for (const k of changes(s)) {
+        if (k === 'photo') photos[s] = want[s].photo;
+        else all[s][k] = k === 'grind' ? (want[s].grind === null ? '' : want[s].grind) : tidy(want[s][k]);
+      }
+    }
+    const beans = await espressoStore.saveBeans({ base: BASE, key: theKey(), fetch, opened: openBeans, changes: all, photos });
+    Object.assign(fresh, photos);
+    take(beans);
+  }
+
+  $('save').onclick = async () => {
+    busy = true; loads++; loadFailed = false; say(''); draw();
+    let done = '';
+    try {
+      if (changed().length) {
+        try { await writeBeans(); } catch (e) {
+          if (e.now) take(e.now, SLOTS.filter((s) => !e.slots.includes(s)));
+          throw e;
+        }
+        done = 'The coffees are saved, but not the rest. ';
+      }
+      if (cafeChanges().length) {
+        try { await writeCafe(); } catch (e) { if (e.now) takeCafe(e.now); throw e; }
+      }
+      say('Saved. The TV shows it within about a minute.');
+    } catch (e) { wrongKey = !!e.wrongKey; say(done + e.message, true); }
+    busy = false; draw();
+    if (!saved.regular || !savedCafe) load();  // not read yet when the save began
+  };
+  $('keep').onclick = () => {
+    const key = $('key').value.trim();
+    if (!key) return;
+    espressoStore.saveKey(localStorage, PAGE, key); $('key').value = ''; wrongKey = false;
+    say('Key kept on this phone.'); draw();
+    if (!saved.regular || !savedCafe) load();
+  };
+  $('showkey').onchange = (e) => { $('key').type = e.target.checked ? 'text' : 'password'; };
+  $('forget').onclick = () => { espressoStore.saveKey(localStorage, PAGE, null); wrongKey = false; say('Key forgotten.'); draw(); };
+  // Coming back to a page left open: show what is there now, unless a change is waiting.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy && !changed().length && !cafeChanges().length) load(); });
+
+  draw(); load();
+</script>
+</body>
+</html>

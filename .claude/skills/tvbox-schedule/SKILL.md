@@ -246,6 +246,13 @@ curl -sS -X POST -d "{\"name\":\"sign\",\"key\":\"$KEY\"}" http://$BOX/api/pages
 - **Addresses:** a filter uses the name address (it survives the box's IP changing). The player opens it by the box's current IP (`ownAddress`), so a QR code a page makes from `location.href` works on Android phones, which often can't open `.local`.
 - **Changes show soon:** `pageChanged` (player.js) makes the page's website due 5 seconds after the last save or removal (a minute after a picture of it that failed); Chromium then takes 10–40 s on the Pi.
 - A save streams to `.part-<random>-<file>` and is renamed over the file when whole; leftovers go when the player starts.
+- **Copies of a page:** `scheduler/page-copy.js` (tests: `page-copy.test.js`) runs on the computer the copy goes to, not on the box: setup doesn't install it. `save` needs no key and refuses a folder that exists; `put` leaves files not in the folder as they are. Keep each page's key in a file outside every repo, and backups in a new dated folder; never print a key.
+
+  ```bash
+  node scheduler/page-copy.js save http://$BOX:8090/<page>/ ~/tvbox-backups/<page>-$(date +%Y-%m-%d-%H%M)
+  TVBOX_PAGE_KEY="$(cat ~/tvbox-keys/<box>-<page>.key)" node scheduler/page-copy.js put <folder> http://$BOX:8090/<page>/
+  ```
+- **The espresso sign** is one such page: its files are `pages/espresso-station/` (tests: `espresso.test.js`), put there by the espresso-station skill. The box doesn't install or know of it.
 
 ## Troubleshooting the box
 

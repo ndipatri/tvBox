@@ -1,0 +1,145 @@
+---
+name: espresso-station
+description: Set up and look after a "Now Serving" espresso sign for someone who isn't technical - their own two-coffee sign, kept on their tvBox (a Raspberry Pi) and shown on a TV beside their espresso machine. Use when someone wants a sign like this for their own espresso or coffee station, is part-way through setting one up, has switched beans or grind settings, wants to change the sign's name, picture or hours, wants a backup of it, or says the sign or its TV isn't right.
+---
+
+# Espresso station
+
+One Raspberry Pi does everything:
+
+- **The box:** a tvBox, plugged into a TV. Its guide is this repo's [README](../../../README.md). Read it before helping with the box, and trust it over this file if they differ.
+- **The sign:** a page the box keeps and shows, with two coffees (photo, name, roaster, tasting notes, grind setting). Its files are in this repo, `pages/espresso-station/`; the person's own coffees, name and pictures are only on their box.
+- **The phone app:** a second page beside the sign, which changes it from a phone on the same Wi-Fi.
+
+Nothing goes on the internet, and no account is needed. It also means the sign can only be changed at home, and that the box's SD card holds the only copy until you make a backup (step 6).
+
+## How to help
+
+The person may never have used a terminal.
+
+- **One step at a time.** Say what to do and what they should see, then wait. No jargon without a plain word for it.
+- **Do what you can yourself.** If you can run commands on a computer on the same Wi-Fi as the box, do the work and show the result. If you can only chat, give one command to paste at a time. Some parts are always theirs: plugging things in, typing passwords.
+- **Never ask for, accept or type a password or Wi-Fi password.** They type those straight into the program that asks. If one is pasted into the chat, tell them to change it.
+- **The sign's key never goes in the chat, a repo or a web address.** The commands below put it straight in a file only they can read. Don't print that file.
+- **Check, don't assume.** After each part, look at the real page or the box's status before calling it done.
+- **Ask before** anything gets bought or erased.
+
+Start by finding out where they are: nothing yet, a box but no sign, or all working and something to change. `curl -s http://tvbox.local/api/pages` lists the pages on a box.
+
+## 1. Plan (nothing yet)
+
+Ask, a few at a time: the cafe's name; a picture for the top (their machine, a pet, anything of theirs); the two coffees; whether there's a TV or monitor to stand **upright** beside the machine (the poster is tall, so on a wide TV it's small, with dark sides); and which computer they have (a Mac makes the box's card most easily).
+
+What to have:
+
+- a TV or monitor with HDMI, and a stand or mount that holds it upright. The sign needs it to itself: while the sign is on, the box turns the TV back on and back to the sign within 2 minutes if someone turns it off or watches something else;
+- a Raspberry Pi 5, its official 27 W power supply, a microSD card of 32 GB or more, a micro-HDMI to HDMI cable;
+- a computer with an SD card slot or reader, with Git and Node.js 18 or later;
+- Wi-Fi where the station is.
+
+Check today's prices rather than quoting from memory. Keep screens and cables clear of water and steam.
+
+## 2. The box
+
+Follow **Set it up** in the README. In short:
+
+1. **Make the card.** On a Mac, the README's commands ask for the Wi-Fi, a username and password for the box, and the time zone, then write the card. They run it themselves in Terminal, since it asks for passwords. It **erases the card it writes to**: unplug other drives first, and have them check the size and name it shows before they type it.
+   On Windows or Linux, that program can't write cards. Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) to write **Raspberry Pi OS Lite (64-bit)**, filling in its settings: hostname `tvbox`, a username and password, the Wi-Fi, and SSH on. Start the Pi with the card, wait a few minutes, then `ssh <username>@tvbox.local` and, with their own time zone:
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git
+   git clone https://github.com/ndipatri/tvBox.git ~/tvBox
+   cd ~/tvBox && sudo TVBOX_TIMEZONE=America/Chicago bash scheduler/setup.sh
+   ```
+   This runs the same setup the card does, but it's the less-travelled way: tell them so.
+2. **Plug in:** card in the Pi, Pi to the TV, then power. The first start takes 10 to 20 minutes.
+3. **Check it:** `http://tvbox.local/advanced` opens on the same Wi-Fi. If it doesn't, a QR code on the TV has the box's address: many Android phones can't open `.local` names. Use that address wherever `tvbox.local` is written here.
+4. **Turn the picture** to match the TV, under **TV**: **Portrait** or **Landscape**, and **Flip the picture** if it's upside down.
+
+Tell them the box's page has no password: anyone on their Wi-Fi can use it, and nobody outside can. That matters if guests or customers are on the same Wi-Fi. Changing the sign itself does need its key.
+
+## 3. Their sign
+
+On a computer on the same Wi-Fi as the box, in a copy of this repo (`git clone https://github.com/ndipatri/tvBox.git && cd tvBox`). Agree a short page name, small letters, digits and dashes, like `harbor-coffee`. Change the first line (`NAME` is the box's name, and stays the same if you have to use its number address for `BOX`). On Windows, use Git Bash:
+
+```bash
+NAME=tvbox; BOX=$NAME.local; PAGE=harbor-coffee
+KEYFILE=~/tvbox-keys/$NAME-$PAGE.key
+mkdir -p ~/tvbox-keys && chmod 700 ~/tvbox-keys
+[ -e "$KEYFILE" ] && echo "There's a key for $PAGE already" || (umask 077; curl -sS -X POST -d "{\"name\":\"$PAGE\"}" http://$BOX/api/pages |
+  node -e 'const a = JSON.parse(require("fs").readFileSync(0)); if (a.key) console.log(a.key); else { console.error(a.error); process.exitCode = 1; }' > "$KEYFILE") || rm -f "$KEYFILE"
+TVBOX_PAGE_KEY="$(cat "$KEYFILE")" node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
+```
+
+It should end `Put 8 files on harbor-coffee.` If the box has no `/api/pages`, or the last line can't reach it, its software is older than December 2026: update it (step 6).
+
+**Check it.** Open `http://tvbox.local:8090/harbor-coffee/`: a sign with two plain paper bags, both "Coming soon", and a QR code. That's a new sign. Show them.
+
+## 4. Put the sign on the TV
+
+Agree the hours the sign should be on. Hours are better than always on: the same still picture all day and night can mark some screens, and outside them the box goes black and asks the TV to turn off (a computer monitor usually stays on, showing black).
+
+At `http://tvbox.local/advanced`:
+
+1. Under **Filters**, **New filter**. Name it after the cafe. **Add a website**, and under **Page on this box** pick the sign, which fills in its address. **Refresh every** 60 minutes is plenty: the TV shows a change to the sign within about a minute anyway. Tick **Hide the box's QR code while this page shows**: the sign has its own, for the phone app, in the same corner. Tap **Add days and times**: days `01-01` to `12-31`, times like `06:00-21:00` (without these it never comes on by itself). **Done editing**.
+2. Move it to the top of the list with **↑**, then **Save filters**.
+3. In the list itself, not under Edit, untick **Plays on its schedule on this box** on each filter marked **From GitHub**. It takes effect at once. Those are tvBox's holiday window videos, some made to be scary, and otherwise they'd play in their seasons whenever the sign is off.
+4. **Back to schedule**.
+
+**Check it:** during the hours, the status on the advanced page names the cafe, and **See the TV** shows the sign (the first picture can take half a minute). Outside the hours black is right: pick the cafe under **Play** for 15 minutes to see it. To use the TV for something else during the hours, choose **Black** under **Play** (or unplug the box), and **Back to schedule** afterwards.
+
+**Extras, if they want them:** the time and weather in the corner, and turning the box's QR code off everywhere, both under **TV**. A TV that follows the coffee machine's power needs roboPower, a home-made device wired to mains power: don't suggest building one to a beginner.
+
+## 5. The phone app: their coffees, name and picture
+
+They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the phone app.
+
+1. **On an iPhone, first** use **Share → Add to Home Screen**, then open it from there and do the rest inside it: the app may not see a key kept in Safari. On Android, use Chrome's menu, **Add to Home screen**, before or after.
+2. They put the sign's key in, once. It's in the file from step 3. They get it to the phone themselves: on a Mac with an iPhone, `pbcopy < "$KEYFILE"` copies it without showing it, and it pastes on the phone if both use the same Apple account. Otherwise they open the file and type it, with **Show the key** ticked. Not by email or a chat.
+3. For each coffee: **New photo**, **Change words** (name, roaster, tasting notes), − or + for the grind, or **Not dialed in yet**.
+4. **The cafe's name and picture**, closed at the bottom, changes the top of the sign.
+5. **Save.** The TV shows it within about a minute.
+
+- **Name:** the board suits about five letters a line. Longer ones are made smaller to fit, so past about twelve letters they get hard to read.
+- **Picture at the top:** a little wider than tall (about 6:5), with nothing important in the top left, where the board sits. A still or a GIF under 8 MB. The TV shows a still of a GIF. With no picture, that space is plain green.
+- **Photos:** the app shrinks each one and removes where it was taken. Anyone on the Wi-Fi can see them.
+- A new sign's picture and words are theirs to choose: the Mochi Cafe pictures in this repo's `docs/images/` aren't for reuse.
+
+Anyone using a phone that holds the key can change the sign. Tap **Forget the key on this phone** before lending it or passing it on.
+
+## 6. Looking after it
+
+The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name`, `roaster`, `notes`, `grind`, `photo`), `cafe.json` (`top`, `bottom`, `line`, `picture`, and `position`, which part of the picture shows: 0 the top or left, 100 the bottom or right), and `photos/`. Anything missing or `""` is left off; a coffee with no name reads "Coming soon". With `NAME`, `BOX`, `PAGE` and `KEYFILE` set as in step 3:
+
+| They say | Do |
+|---|---|
+| "I opened a new bag", "I changed the grind", "Change the name or picture" | Their phone app is quickest. To do it for them, see the `mochi-cafe` skill's steps, with their page and key file |
+| "Different hours" | The filter's times, on the box's page |
+| "Keep it on late tonight" | Pick the cafe under **Play**, **Until switched back**, then **Back to schedule** at bedtime. Otherwise it stays on every night |
+| "Show our photos too" | Add them on the box's page under **Photos and videos**, give them a tag, and add that tag to the cafe's filter: the sign takes turns with them |
+| "Back it up" | `node scheduler/page-copy.js save http://$BOX:8090/$PAGE/ ~/tvbox-backups/$PAGE-$(date +%Y-%m-%d-%H%M)`. A new folder each time, outside any repo. Offer one after setting up, after a big change, and before an update |
+| "Put a backup back" | The `put` line from step 3, with the backup's folder instead of `pages/espresso-station`. On a new card, make the page first (move the old key file away: a new page has a new key) |
+| "Get the newest sign" | A backup, `git pull`, then the `put` line from step 3. It never touches their coffees, name or pictures: those files aren't in `pages/espresso-station/` |
+| "Update the box" | `ssh <username>@tvbox.local`, then `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`. Only when there's a reason, and not while they need the sign. If the box isn't on US Eastern time, put `TVBOX_TIMEZONE=<theirs>` right after `sudo`, or setup changes its clock. The sign stays |
+
+## 7. When something's wrong
+
+Work from the page to the TV, and stop at the first thing that's wrong:
+
+1. **Open the sign on a phone** (`http://tvbox.local:8090/<page>/`, or the box's number address). Wrong there too? Then it's the sign.
+   - "Couldn't read beans.json" (or `cafe.json`): it was changed by hand and a quote or comma went missing. Fix it, or put that file back from a backup.
+   - A plain paper bag instead of the photo: `photo` doesn't match the file's name exactly (`curl -s http://$BOX:8090/$PAGE/.files` lists them).
+   - `Not found`: the page was removed, or the name is wrong. `/api/pages` lists them.
+2. **Right on the phone, wrong on the TV?** Wait a minute, then open the box's advanced page and read the status and **Recent activity**. **See the TV** shows what the box is sending. If that's right, the trouble is the TV: its input, power or cable.
+3. **Nothing opens?** Same Wi-Fi? Try the address from the QR code. Then unplug the box, plug it back in and wait two minutes.
+4. **The internet is down?** The sign and the phone app still work. Only the board's chalk lettering may look plainer.
+
+In the phone app:
+
+- **"This key can't change the sign":** the key was mistyped, or replaced. Put it in again from the key file. If it's lost, make a new one (the old one stops working), with `<username>` the box's:
+  ```bash
+  (umask 077; ssh <username>@$BOX "node /opt/tvbox/pages.js new-key $PAGE" | awk '/^New key for / { print $NF }' > "$KEYFILE.new") && [ -s "$KEYFILE.new" ] && mv "$KEYFILE.new" "$KEYFILE"
+  ```
+- **"Couldn't reach the box":** the phone is on mobile data or another Wi-Fi, or the box's number address has changed: scan the sign's QR code again, then add it to the home screen afresh and put the key in there.
+- **"The coffees changed since this page opened":** someone else changed them. It now shows theirs: make the change again.
+
+For anything else, use **If something's wrong** in the README.

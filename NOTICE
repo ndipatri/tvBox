@@ -16,3 +16,11 @@ Material from others
 --------------------
 openspec/schemas/tvbox/ is adapted from OpenSpec, Copyright (c) 2025
 FISSION AI INC, under the MIT License (see openspec/schemas/tvbox/LICENSE).
+
+pages/espresso-station/qr.js is based on Project Nayuki's QR Code generator
+library (https://www.nayuki.io/page/qr-code-generator-library), under the MIT
+License; its notice is at the top of the file.
+
+The espresso sign loads the Cabin Sketch font from Google Fonts; it has its
+own license (SIL Open Font License) and isn't included here. Coffee names,
+bags and logos in pictures belong to their roasters.
