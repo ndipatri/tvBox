@@ -1,0 +1,130 @@
+---
+name: tvbox-use
+description: Use a tvBox (the Raspberry Pi that runs a TV) over the home Wi-Fi - see what is on the TV, play something else for a while, change its schedule and filters, add photos or videos, or change a page it hosts such as a sign, and undo a mistake. Use when someone wants something on their TV, sign or box changed, or asks what it is showing. Needs only curl, not a copy of the repo.
+---
+
+# Using a tvBox
+
+Everything is plain HTTP on the same Wi‑Fi, with no password. Changes work at once and other people may use the same box, so: look, change one thing, check it.
+
+## Find the box
+
+Use the address the person gives. Otherwise try the usual name:
+
+```bash
+BOX=tvbox.local
+curl -sS --max-time 5 http://$BOX/api/status
+```
+
+No answer? This computer may not look up `.local` names, or the box has another name. Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone, or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
+
+## See what's on
+
+- `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
+- `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means it can't tell now: go by `/api/status` and the log instead, and say that you haven't seen the picture.
+- `GET /api/choices`: the tags and filters that can be played.
+- `GET /api/log`: the last lines of the box's log, for finding out why.
+
+```bash
+curl -sS -o tv.jpg http://$BOX/api/tv
+```
+
+If the box follows a device's power, `status` says so when that device is off: the TV is then off on purpose.
+
+## Play something now
+
+```bash
+curl -sS -X POST -d '{"filters":["Christmas"],"until":60}' http://$BOX/api/show   # 60 minutes
+curl -sS -X POST -d '{}' http://$BOX/api/schedule                                 # back to the schedule
+```
+
+`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay. 
+
+If something was already picked by hand (`override` in the status), say that you're replacing it. When your time is up the box goes back to the **schedule**, not to that pick: to bring it back, show it again. A pick also hides the schedule until it ends, so a filter you add won't show on time under a pick that is `until cleared`: say so.
+
+## Change the schedule
+
+A **filter** says what plays (`anyOf` tags, without the `except` tags, and `websites`) and when (`schedule`). Where two overlap, the one higher in the list wins. Outside them all, the TV is black.
+
+`GET /api/filters` answers `{ filters, github, off, version }`. To change it, send the whole `filters` list back with its `version`, changing only what was asked:
+
+```bash
+curl -sS http://$BOX/api/filters > filters.json      # keep this: it is also your undo
+# edit "filters", then write { "filters": [...], "version": "..." } to new.json
+curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
+```
+
+- One of the box's own, on Fridays in December: `{"name":"Family","anyOf":["family"],"except":[],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any filter on at the same time, such as Christmas, or it never shows.
+- A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without tags.
+- Leave `github` and `edited` as they came on filters that have them: those come from the shared repo.
+- 409 means someone else changed the filters: read them again and redo the change.
+- `POST /api/github-filters` with `{"name":"Christmas","on":false}` stops a shared filter's schedule on this box; `true` puts it back.
+
+## Photos and videos
+
+```bash
+curl -sS -X POST -H 'Content-Type: application/octet-stream' --data-binary @beach.jpg "http://$BOX/api/uploads?name=beach.jpg"
+```
+
+JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads with their `path` and tags. Tag one so that a filter picks it up:
+
+```bash
+curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$BOX/api/tags
+```
+
+`"remove"` in place of `"add"` takes a tag off. An upload is removed for good with `POST /api/uploads/remove` and `{"name":"00001-beach.jpg"}`: there's no undo.
+
+## Pages
+
+The box can host small web pages, such as a sign, at `http://$BOX:8090/<page>/`. `GET /api/pages` lists them with their addresses.
+
+```bash
+curl -sS http://$BOX:8090/menu/.files                                                   # what's on the page
+curl -sS http://$BOX:8090/menu/index.html -o index.html                                 # read before you change
+curl -sS -X PUT --data-binary @index.html http://$BOX:8090/menu/index.html              # save a file
+curl -sS -X DELETE http://$BOX:8090/menu/photos/old.jpg                                 # remove a file
+curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages                             # make a new, empty page
+curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove                      # remove a page: ask first
+```
+
+- File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
+- Make a page fit the TV: often upright, 1080 × 1920. It's shown as a still picture.
+- To show a page, add a filter with its address in `websites`. The TV follows a change within about a minute. Removing a page leaves its filter, with nothing to show: ask whether that goes too.
+- **A page with `beans.json` and `grind.html` is an espresso sign.** Change its coffees with `scheduler/sign.js` from a copy of the repo (see the `espresso-station` guide, and one named after the page if there is one), or tell the person to use its phone app. Writing `beans.json` by hand can lose someone else's change.
+- Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, and never a page from someone the person doesn't trust: its script could change the other pages.
+
+## Ask first
+
+Tell the person exactly what would go, and wait for a yes, before you:
+
+- remove a page, or most of the files on one;
+- remove an upload (`/api/uploads/remove`) or all of them;
+- remove a filter, or replace one that isn't yours to change;
+- turn off a filter from GitHub.
+
+Do what they asked and no more. If the box shows something you didn't expect, say so rather than tidy it.
+
+## Undo
+
+**A page:** save the files you're about to change first. Putting those back is the surest undo, and the only one if the page had already changed in the five minutes before.
+
+The box also keeps the page as it was before each change, the last ten times. Changes less than five minutes apart count as one, so a version can also undo what someone else did just before you: check its time.
+
+```bash
+curl -sS "http://$BOX/api/pages/versions?name=menu"      # newest first
+curl -sS -X POST -d '{"name":"menu","version":"2026-12-22-11-01-17"}' http://$BOX/api/pages/restore
+```
+
+Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change, or the last few made close together. Putting one back keeps the page as it is now too, so that can be undone as well. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
+
+A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way. When the card runs short, the box deletes the oldest versions early.
+
+**The schedule:** send the `filters` you saved before the change, with the `version` it has now. **What's playing:** `/api/schedule`. **An upload:** can't be undone.
+
+## When it's refused
+
+The answer is JSON with an `error` that says why, in words. Tell the person that, and don't work around it.
+
+- `Open the box by its own address to change it.`: use its number address or `<name>.local`, and send no `Origin` header.
+- `Not enough room on the box …`: something has to go first; ask what.
+- `Not found.`: the page, version or address isn't there. If `/api/pages/versions` itself isn't, the box's software is older than this guide: its owner can update it (see the repo's README).

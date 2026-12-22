@@ -1,0 +1,22 @@
+# tvBox, for an AI agent
+
+tvBox is a Raspberry Pi plugged into a TV. It plays photos, videos and web pages on a schedule, and anyone on the same Wi‑Fi can change it, by a web page or as an agent can, with plain HTTP. There are no passwords or keys.
+
+Someone pointed you here to do one of these. Read that guide before you act:
+
+| The job | The guide |
+|---|---|
+| Use a box: see or change what's on the TV, its photos, its schedule, or a page such as a sign | [tvbox-use](.claude/skills/tvbox-use/SKILL.md) |
+| Set up or look after an espresso station's sign (two coffees, grind settings) | [espresso-station](.claude/skills/espresso-station/SKILL.md) |
+| Make a new box, or explain one to its owner | [README](README.md) |
+| Change tvBox itself, or the holiday schedule every box shares | [tvbox-schedule](.claude/skills/tvbox-schedule/SKILL.md) |
+| Try a change with no box, on a computer | [tvbox-emulator](.claude/skills/tvbox-emulator/SKILL.md) |
+| Make a video for the TV | [tvbox-video](.claude/skills/tvbox-video/SKILL.md) |
+
+Always:
+
+- **Only on the person's own Wi‑Fi, and only their own box.** You must run on a computer that's on it.
+- **Look first, then change, then check** the TV or the page before you say it's done.
+- **Ask before you remove anything.** Other people may be using the same box.
+- **Never type or ask for a password.** The person types their own.
+- **This repo is public:** never put anyone's photos, home town, or box address in it.

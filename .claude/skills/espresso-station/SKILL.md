@@ -20,7 +20,6 @@ The person may never have used a terminal.
 - **One step at a time.** Say what to do and what they should see, then wait. No jargon without a plain word for it.
 - **Do what you can yourself.** If you can run commands on a computer on the same Wi-Fi as the box, do the work and show the result. If you can only chat, give one command to paste at a time. Some parts are always theirs: plugging things in, typing passwords.
 - **Never ask for, accept or type a password or Wi-Fi password.** They type those straight into the program that asks. If one is pasted into the chat, tell them to change it.
-- **The sign's key never goes in the chat, a repo or a web address.** The commands below put it straight in a file only they can read. Don't print that file.
 - **Check, don't assume.** After each part, look at the real page or the box's status before calling it done.
 - **Ask before** anything gets bought or erased.
 
@@ -55,22 +54,19 @@ Follow **Set it up** in the README. In short:
 3. **Check it:** `http://tvbox.local/advanced` opens on the same Wi-Fi. If it doesn't, a QR code on the TV has the box's address: many Android phones can't open `.local` names. Use that address wherever `tvbox.local` is written here.
 4. **Turn the picture** to match the TV, under **TV**: **Portrait** or **Landscape**, and **Flip the picture** if it's upside down.
 
-Tell them the box's page has no password: anyone on their Wi-Fi can use it, and nobody outside can. That matters if guests or customers are on the same Wi-Fi. Changing the sign itself does need its key.
+Tell them the box's page has no password: anyone on their Wi-Fi can use it, and nobody outside can. The same goes for the sign, though a change to it can be undone. If customers or guests they don't trust use the same Wi-Fi, help them put the box on a separate one.
 
 ## 3. Their sign
 
-On a computer on the same Wi-Fi as the box, in a copy of this repo (`git clone https://github.com/ndipatri/tvBox.git && cd tvBox`). Agree a short page name, small letters, digits and dashes, like `harbor-coffee`. Change the first line (`NAME` is the box's name, and stays the same if you have to use its number address for `BOX`). On Windows, use Git Bash:
+On a computer on the same Wi-Fi as the box, in a copy of this repo (`git clone https://github.com/ndipatri/tvBox.git && cd tvBox`). Agree a short page name, small letters, digits and dashes, like `harbor-coffee`. Change the first line (use the box's number address for `BOX` if its name doesn't answer). On Windows, use Git Bash:
 
 ```bash
-NAME=tvbox; BOX=$NAME.local; PAGE=harbor-coffee
-KEYFILE=~/tvbox-keys/$NAME-$PAGE.key
-mkdir -p ~/tvbox-keys && chmod 700 ~/tvbox-keys
-[ -e "$KEYFILE" ] && echo "There's a key for $PAGE already" || (umask 077; curl -sS -X POST -d "{\"name\":\"$PAGE\"}" http://$BOX/api/pages |
-  node -e 'const a = JSON.parse(require("fs").readFileSync(0)); if (a.key) console.log(a.key); else { console.error(a.error); process.exitCode = 1; }' > "$KEYFILE") || rm -f "$KEYFILE"
-TVBOX_PAGE_KEY="$(cat "$KEYFILE")" node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
+BOX=tvbox.local; PAGE=harbor-coffee
+curl -sS -X POST -d "{\"name\":\"$PAGE\"}" http://$BOX/api/pages
+node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
 ```
 
-It should end `Put 8 files on harbor-coffee.` If the box has no `/api/pages`, or the last line can't reach it, its software is older than December 2026: update it (step 6).
+It should end `Put 8 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
 
 **Check it.** Open `http://tvbox.local:8090/harbor-coffee/`: a sign with two plain paper bags, both "Coming soon", and a QR code. That's a new sign. Show them.
 
@@ -93,33 +89,48 @@ At `http://tvbox.local/advanced`:
 
 They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the phone app.
 
-1. **On an iPhone, first** use **Share → Add to Home Screen**, then open it from there and do the rest inside it: the app may not see a key kept in Safari. On Android, use Chrome's menu, **Add to Home screen**, before or after.
-2. They put the sign's key in, once. It's in the file from step 3. They get it to the phone themselves: on a Mac with an iPhone, `pbcopy < "$KEYFILE"` copies it without showing it, and it pastes on the phone if both use the same Apple account. Otherwise they open the file and type it, with **Show the key** ticked. Not by email or a chat.
-3. For each coffee: **New photo**, **Change words** (name, roaster, tasting notes), − or + for the grind, or **Not dialed in yet**.
-4. **The cafe's name and picture**, closed at the bottom, changes the top of the sign.
-5. **Save.** The TV shows it within about a minute.
+1. To keep it like an app: on an iPhone, **Share → Add to Home Screen**; on Android, Chrome's menu, **Add to Home screen**.
+2. For each coffee: **New photo**, **Change words** (name, roaster, tasting notes), − or + for the grind, or **Not dialed in yet**.
+3. **The cafe's name and picture**, closed at the bottom, changes the top of the sign.
+4. **Save.** The TV shows it within about a minute.
 
 - **Name:** the board suits about five letters a line. Longer ones are made smaller to fit, so past about twelve letters they get hard to read.
 - **Picture at the top:** a little wider than tall (about 6:5), with nothing important in the top left, where the board sits. A still or a GIF under 8 MB. The TV shows a still of a GIF. With no picture, that space is plain green.
 - **Photos:** the app shrinks each one and removes where it was taken. Anyone on the Wi-Fi can see them.
 - A new sign's picture and words are theirs to choose: the Mochi Cafe pictures in this repo's `docs/images/` aren't for reuse.
 
-Anyone using a phone that holds the key can change the sign. Tap **Forget the key on this phone** before lending it or passing it on.
+Anyone on the Wi-Fi who opens the app can change the sign; nothing has to be set up on the phone.
 
 ## 6. Looking after it
 
-The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name`, `roaster`, `notes`, `grind`, `photo`), `cafe.json` (`top`, `bottom`, `line`, `picture`, and `position`, which part of the picture shows: 0 the top or left, 100 the bottom or right), and `photos/`. Anything missing or `""` is left off; a coffee with no name reads "Coming soon". With `NAME`, `BOX`, `PAGE` and `KEYFILE` set as in step 3:
+The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name`, `roaster`, `notes`, `grind`, `photo`), `cafe.json` (`top`, `bottom`, `line`, `picture`, and `position`, which part of the picture shows: 0 the top or left, 100 the bottom or right), and `photos/`. Anything missing or `""` is left off; a coffee with no name reads "Coming soon". With `BOX` and `PAGE` set as in step 3:
 
 | They say | Do |
 |---|---|
-| "I opened a new bag", "I changed the grind", "Change the name or picture" | Their phone app is quickest. To do it for them, see the `mochi-cafe` skill's steps, with their page and key file |
+| "I opened a new bag", "I changed the grind", "Change the name or picture" | Their phone app is quickest. To do it for them: **Changing it by command**, below |
+| "That was a mistake", "Put it back" | **Undo changes** beside the page, under **Pages** on the box's page; or see **Undo** in the [tvbox-use](../tvbox-use/SKILL.md) guide. The box keeps the last ten changes |
 | "Different hours" | The filter's times, on the box's page |
 | "Keep it on late tonight" | Pick the cafe under **Play**, **Until switched back**, then **Back to schedule** at bedtime. Otherwise it stays on every night |
 | "Show our photos too" | Add them on the box's page under **Photos and videos**, give them a tag, and add that tag to the cafe's filter: the sign takes turns with them |
 | "Back it up" | `node scheduler/page-copy.js save http://$BOX:8090/$PAGE/ ~/tvbox-backups/$PAGE-$(date +%Y-%m-%d-%H%M)`. A new folder each time, outside any repo. Offer one after setting up, after a big change, and before an update |
-| "Put a backup back" | The `put` line from step 3, with the backup's folder instead of `pages/espresso-station`. On a new card, make the page first (move the old key file away: a new page has a new key) |
+| "Put a backup back" | The `put` line from step 3, with the backup's folder instead of `pages/espresso-station`. On a new card, make the page first |
 | "Get the newest sign" | A backup, `git pull`, then the `put` line from step 3. It never touches their coffees, name or pictures: those files aren't in `pages/espresso-station/` |
 | "Update the box" | `ssh <username>@tvbox.local`, then `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`. Only when there's a reason, and not while they need the sign. If the box isn't on US Eastern time, put `TVBOX_TIMEZONE=<theirs>` right after `sudo`, or setup changes its clock. The sign stays |
+
+**Changing it by command.** From a copy of this repo, on a computer on the same Wi-Fi. It follows the phone app's rules: it leaves the other coffee alone, never writes over someone else's change, and removes the photo a new one replaces.
+
+```bash
+node scheduler/sign.js http://$BOX:8090/$PAGE/ regular '{"name":"Hologram","roaster":"Counter Culture","notes":"berry · chocolate","grind":12}' bag.jpg
+node scheduler/sign.js http://$BOX:8090/$PAGE/ cafe '{"top":"HARBOR"}'
+```
+
+Give only what changes; the photo at the end is optional. A **new coffee** changes all of it: the old tasting notes and bag photo stay on the sign unless you give new ones, so ask for them, or clear the notes with `"notes":""` and say the old bag's photo is still there. Save a copy of `beans.json` first (`curl -sS http://$BOX:8090/$PAGE/beans.json -o beans-before.json`), to put back if they change their mind. `grind` is a number, or `""` for not dialed in yet: a new coffee starts at `""` unless they give a number, since the old one was for the old coffee. Read the name, roaster and notes off the bag if they send a photo, and have them check it before you save. It prints the sign's coffees as they are now.
+
+Shrink a photo to 1600 px or less first, and take out where it was taken, since anyone on the Wi-Fi can see it. On a Mac, going through BMP does that (a straight `sips` to JPEG keeps the place):
+
+```bash
+sips -Z 1600 -s format bmp photo.heic --out /tmp/bag.bmp && sips -s format jpeg -s formatOptions 85 /tmp/bag.bmp --out bag.jpg
+```
 
 ## 7. When something's wrong
 
@@ -135,11 +146,8 @@ Work from the page to the TV, and stop at the first thing that's wrong:
 
 In the phone app:
 
-- **"This key can't change the sign":** the key was mistyped, or replaced. Put it in again from the key file. If it's lost, make a new one (the old one stops working), with `<username>` the box's:
-  ```bash
-  (umask 077; ssh <username>@$BOX "node /opt/tvbox/pages.js new-key $PAGE" | awk '/^New key for / { print $NF }' > "$KEYFILE.new") && [ -s "$KEYFILE.new" ] && mv "$KEYFILE.new" "$KEYFILE"
-  ```
-- **"Couldn't reach the box":** the phone is on mobile data or another Wi-Fi, or the box's number address has changed: scan the sign's QR code again, then add it to the home screen afresh and put the key in there.
+- **"Open the box by its own address to change it":** they opened it by another name. Scan the sign's QR code instead.
+- **"Couldn't reach the box":** the phone is on mobile data or another Wi-Fi, or the box's number address has changed: scan the sign's QR code again, then add it to the home screen afresh.
 - **"The coffees changed since this page opened":** someone else changed them. It now shows theirs: make the change again.
 
 For anything else, use **If something's wrong** in the README.

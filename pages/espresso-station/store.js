@@ -12,19 +12,14 @@
   const WAIT = 15000, PICTURE_WAIT = 120000;
   const within = (ms) => (AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}); // not on an older phone
   const UNREACHABLE = "Couldn't reach the box. Is this phone on the same Wi‑Fi?";
-  const WRONG_KEY = "This key can't change the sign. Ask for a new one, then put it in again.";
 
   const tidy = (text) => text.trim().replace(/\s+/g, ' ');
   const textOf = (o, k) => (o && typeof o[k] === 'string' ? tidy(o[k]) : '');
 
   // The page's name, the first part of its address: a box can have several.
   const pageOf = (location) => location.pathname.split('/').filter(Boolean)[0] || '';
-  const keyName = (page) => 'tvbox-page-key:' + page;
-  const loadKey = (storage, page) => storage.getItem(keyName(page)) || null;
-  // No key forgets the one kept.
-  function saveKey(storage, page, key) {
-    if (key) storage.setItem(keyName(page), key); else storage.removeItem(keyName(page));
-  }
+  // Saving once needed a key, kept on the phone for each page.
+  const forgetKey = (storage, page) => storage.removeItem('tvbox-page-key:' + page);
 
   // The phone app beside the sign, where the sign itself was opened.
   const codeAddress = (href) => new URL('grind.html', href).href;
@@ -71,17 +66,13 @@
       position: typeof at === 'number' ? Math.min(100, Math.max(0, at)) : 50 };
   }
 
-  // One change to the box, with the page's key.
-  async function send({ base, key, fetch }, method, path, body) {
-    const wrongKey = () => Object.assign(new Error(WRONG_KEY), { wrongKey: true });
-    // Anything else can't go in a header, and fetch would say it couldn't connect.
-    if (!/^[\x21-\x7e]+$/.test(key || '')) throw wrongKey();
+  // One change to the box.
+  async function send({ base, fetch }, method, path, body) {
     let r, said;
     try {
-      r = await fetch(base + path, { method, headers: { 'X-Page-Key': key }, body, ...within(method === 'PUT' && path.startsWith('photos/') ? PICTURE_WAIT : WAIT) });
+      r = await fetch(base + path, { method, body, ...within(method === 'PUT' && path.startsWith('photos/') ? PICTURE_WAIT : WAIT) });
       said = await r.text();
     } catch (e) { throw new Error(UNREACHABLE); }
-    if (r.status === 403) throw wrongKey();
     if (r.ok) return;
     let why;
     try { why = JSON.parse(said).error; } catch (e) { /* no reason given */ }
@@ -97,8 +88,8 @@
   // Saves changes to the coffees: `opened` is beans.json as the app read it,
   // `changes` { regular: { grind: 12 } } only what the owner changed, and
   // `photos` { regular: picture } new photos. Returns beans.json as saved.
-  async function saveBeans({ base, key, fetch, opened, changes, photos }) {
-    const where = { base, key, fetch };
+  async function saveBeans({ base, fetch, opened, changes, photos }) {
+    const where = { base, fetch };
     photos = photos || {};
     const slots = [...new Set([...Object.keys(changes), ...Object.keys(photos)])];
     // beans.json as it is now, if nothing being changed here was changed meanwhile.
@@ -130,8 +121,8 @@
   // The same for cafe.json: `changes` { top: 'HARBOR' }, `picture` a new one.
   // Its fields go together (the position is the picture's), so any change
   // meanwhile counts.
-  async function saveCafe({ base, key, fetch, opened, changes, picture }) {
-    const where = { base, key, fetch };
+  async function saveCafe({ base, fetch, opened, changes, picture }) {
+    const where = { base, fetch };
     const unchanged = async () => {
       const cafe = await readNow(base, 'cafe.json', fetch);
       if (JSON.stringify(cafeOf(cafe)) !== JSON.stringify(cafeOf(opened))) {
@@ -164,7 +155,7 @@
     } catch (e) { /* left behind */ }
   }
 
-  const store = { WORDS, TITLES, tidy, pageOf, loadKey, saveKey, codeAddress, photoName, readFile, readNow, beanOf, cafeOf,
+  const store = { WORDS, TITLES, tidy, pageOf, forgetKey, codeAddress, photoName, readFile, readNow, beanOf, cafeOf,
     saveBeans, saveCafe };
   if (typeof module === 'object' && module.exports) module.exports = store;
   else root.espressoStore = store;

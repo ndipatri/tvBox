@@ -1,10 +1,13 @@
 // Pages the box hosts: each a named folder of files in ~/video-scheduler/pages,
 // served at http://<box>.local:8090/<page>/ (config.box.pagesPort). Anyone on
-// the Wi-Fi can read a page; only the holder of its key can save or remove
-// its files (PUT and DELETE, with the key in X-Page-Key), get a new key or
-// remove the page. The box's website makes and lists pages (website.js).
-// Nothing here knows what a page is for. A lost key is replaced on the box:
-//   node /opt/tvbox/pages.js new-key <page>
+// the Wi-Fi can read a page, and save or remove its files (PUT and DELETE);
+// no other website can (fromOwnAddress). The box's website makes, lists,
+// removes and puts back pages (website.js). Nothing here knows what a page is
+// for.
+//
+// A page's earlier versions are in pages/.versions/<page>/<date and time>/,
+// each the page's files as hard links: they take no room until a file is
+// replaced, and nothing here ever writes into a file in place.
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
@@ -17,7 +20,13 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const PART = /^[A-Za-z0-9_.-]+$/; // one part of a file's path, once decoded
 const MAX_FOLDERS = 5;
 const MAX_PATH = 200;
-const KEYS = '.keys.json';
+const KEYS = '.keys.json'; // left by earlier software, when each page had a key
+const VERSIONS = '.versions';
+const NEW_PREFIX = '.new-'; // a version, or a page put back, not yet whole
+const VERSION = /^(\d{4}(?:-\d\d){5})(?:-(\d+))?$/;
+const MOST_VERSIONS = 10;
+const QUIET = 5 * 60 * 1000; // changes closer together than this make one version
+const REMOVED_FOR = 30 * 24 * 3600 * 1000; // how long a removed page is kept
 const PART_PREFIX = '.part-';
 
 const TYPES = {
@@ -35,7 +44,8 @@ function sizeText(bytes) {
 
 // `options`: { root, config, hostname (default the box's), readAddress() ->
 //   the box's IPv4 address or null, freeBytes() -> bytes free on the card,
-//   log, changed(name) -> told after a page's files change }
+//   log, changed(name) -> told after a page's files change,
+//   now() -> Date, rename(from, to) (default fs's) }
 function createPages(options) {
   const root = options.root;
   const config = options.config;
@@ -44,7 +54,10 @@ function createPages(options) {
   const log = options.log || (() => {});
   const changed = options.changed || (() => {});
   const hostname = () => options.hostname || os.hostname();
-  const keysFile = path.join(root, KEYS);
+  const now = options.now || (() => new Date());
+  const rename = options.rename || ((from, to) => fs.renameSync(from, to));
+  const versionsRoot = path.join(root, VERSIONS);
+  const lastChange = new Map(); // page -> when it last changed, in ms, since the box started
   let arriving = 0; // bytes of the saves under way, not yet all on the card
   const saving = new Map(); // folder -> how many saves into it are under way
 
@@ -59,102 +72,244 @@ function createPages(options) {
     };
   }
 
-  // ---- Keys: only their hashes are kept ----
-  const hash = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
-  // Only a missing file means no keys: a file that can't be read must not
-  // be written over, or every page would lose its key.
-  function readKeys() {
-    let text;
-    try { text = fs.readFileSync(keysFile, 'utf8'); } catch (e) {
-      if (e.code === 'ENOENT') return {};
-      throw e;
-    }
-    return JSON.parse(text);
-  }
-  function writeKeys(keys) {
-    fs.mkdirSync(root, { recursive: true });
-    const tmp = keysFile + '.' + crypto.randomBytes(6).toString('hex');
-    fs.writeFileSync(tmp, JSON.stringify(keys, null, 2) + '\n');
-    fs.renameSync(tmp, keysFile);
-  }
-  function giveKey(name) {
-    const key = crypto.randomBytes(32).toString('base64url');
-    const keys = readKeys();
-    keys[name] = hash(key);
-    writeKeys(keys);
-    return key;
-  }
-  function keyFits(name, key) {
-    const kept = readKeys()[name];
-    if (typeof kept !== 'string' || typeof key !== 'string' || !key) return false;
-    const a = Buffer.from(hash(key), 'hex');
-    const b = Buffer.from(kept, 'hex');
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  // ---- Earlier versions ----
+  const versionsDir = (name) => path.join(versionsRoot, name);
+  const parts = (version) => { const m = VERSION.exec(version); return [m[1], Number(m[2] || 1)]; };
+  const byAge = (a, b) => {
+    const [timeA, nA] = parts(a), [timeB, nB] = parts(b);
+    return timeA < timeB ? -1 : timeA > timeB ? 1 : nA - nB;
+  };
+  // The names under a folder; none when it isn't there.
+  const namesIn = (dir) => { try { return fs.readdirSync(dir); } catch (e) { return []; } };
+  // A page's versions, newest first. The page may be gone.
+  const versionsOf = (name) => namesIn(versionsDir(name)).filter((v) => VERSION.test(v)).sort(byAge).reverse();
+
+  // The next version's name: the box's time, or, when that isn't after the
+  // newest one's (the clock went back), the newest one's and the next number.
+  function nextVersion(name) {
+    const t = now();
+    const two = (n) => String(n).padStart(2, '0');
+    const time = [t.getFullYear(), two(t.getMonth() + 1), two(t.getDate()), two(t.getHours()), two(t.getMinutes()), two(t.getSeconds())].join('-');
+    const [newest] = versionsOf(name);
+    if (!newest || parts(newest)[0] < time) return time;
+    const [last, n] = parts(newest);
+    return last + '-' + (n + 1);
   }
 
-  // ---- The box's website: make, list, new key, remove ----
+  // The finished files of a folder as hard links in a new folder beside the
+  // versions, which it returns.
+  function linked(from) {
+    const to = path.join(versionsRoot, NEW_PREFIX + crypto.randomBytes(6).toString('hex'));
+    try {
+      fs.mkdirSync(to, { recursive: true });
+      for (const f of allFilesOf(from)) {
+        fs.mkdirSync(path.dirname(path.join(to, f.path)), { recursive: true });
+        fs.linkSync(path.join(from, f.path), path.join(to, f.path));
+      }
+    } catch (e) {
+      clear(to);
+      throw e;
+    }
+    return to;
+  }
+  // Deletes a folder; what can't be deleted is logged, never fatal.
+  function clear(dir) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { log("WARNING: Pages: couldn't clear " + path.basename(dir) + ': ' + e.message); }
+  }
+  // Moves a folder to be the page's newest version, and returns its name.
+  function moveToVersions(name, dir) {
+    const version = nextVersion(name);
+    fs.mkdirSync(versionsDir(name), { recursive: true });
+    rename(dir, path.join(versionsDir(name), version));
+    return version;
+  }
+  // All but the ten newest go, though never one in `keep`.
+  function dropOldest(name, keep) {
+    for (const v of versionsOf(name).slice(MOST_VERSIONS)) if (!keep.includes(v)) clear(path.join(versionsDir(name), v));
+  }
+
+  // Before a page's files change: keeps it as it is, unless it changed in the
+  // last five minutes. A failure doesn't stop the change: a page that can't
+  // be changed is worse than one that can't be undone.
+  function keep(name) {
+    const last = lastChange.get(name);
+    const quiet = last === undefined ? Infinity : now().getTime() - last;
+    touched(name);
+    if (quiet >= 0 && quiet <= QUIET) return;
+    let copy = null;
+    try {
+      if (!allFilesOf(pageDir(name)).length) return;
+      copy = linked(pageDir(name));
+      dropOldest(name, [moveToVersions(name, copy)]);
+    } catch (e) {
+      if (copy) clear(copy);
+      log("WARNING: Pages: couldn't keep the earlier " + name + ': ' + e.message);
+    }
+  }
+  const touched = (name) => lastChange.set(name, now().getTime());
+
+  function versions(name) {
+    if (typeof name !== 'string' || !name) return badRequest();
+    return answer(200, (NAME.test(name) ? versionsOf(name) : []).map((version) =>
+      ({ version, bytes: bytesIn(path.join(versionsDir(name), version)) })));
+  }
+
+  // Makes the page exactly one of its versions, keeping it first as it is. A
+  // removed page comes back the same way. If the box stops between the two
+  // renames, the page shows as removed, and its newest version is what it was.
+  function restore(name, version) {
+    if (typeof name !== 'string' || !name || typeof version !== 'string' || !version) return badRequest();
+    if (!NAME.test(name) || !versionsOf(name).includes(version)) return notFound();
+    const page = pageDir(name);
+    let copy = null;
+    let kept = null;
+    let empty = false;
+    try {
+      copy = linked(path.join(versionsDir(name), version));
+      empty = exists(name) && !allFilesOf(page).length;
+      if (exists(name)) {
+        if (!empty) kept = moveToVersions(name, page);
+        else fs.rmSync(page, { recursive: true, force: true });
+      }
+      rename(copy, page);
+    } catch (e) {
+      if (copy) clear(copy);
+      if (kept) rename(path.join(versionsDir(name), kept), page);
+      if (empty) fs.mkdirSync(page, { recursive: true });
+      return cantKeep(name, e);
+    }
+    dropOldest(name, [version, kept]);
+    touched(name);
+    log('Pages: put ' + name + ' back to ' + version);
+    changed(name);
+    return answer(200, { message: 'Put ' + name + ' back to ' + version + '.' });
+  }
+  function cantKeep(name, e) {
+    log("ERROR: Pages: couldn't keep " + name + ': ' + e.message);
+    return answer(500, { error: "The box couldn't keep " + name + ' as it is, so nothing was changed.' });
+  }
+
+  // When a page was removed is its versions folder's modified time.
+  const removedAt = (name) => fs.statSync(versionsDir(name)).mtimeMs;
+  const gone = () => namesIn(versionsRoot).filter((name) => NAME.test(name) && !exists(name) && versionsOf(name).length);
+  const tooOld = (name) => now().getTime() - removedAt(name) > REMOVED_FOR;
+
+  // The pages removed in the last 30 days, each with its newest version.
+  function removed() {
+    return gone().filter((name) => !tooOld(name)).sort().map((name) => ({ name, version: versionsOf(name)[0] }));
+  }
+  // Deletes the versions of pages removed longer ago: at start, and daily.
+  function forget() {
+    for (const name of gone().filter(tooOld)) {
+      clear(versionsDir(name));
+      log('Pages: deleted ' + name + ', removed over 30 days ago');
+    }
+  }
+
+  // Whether `bytes` more would fit on the card with `keepFree` left, deleting
+  // earlier versions if need be. Deletes nothing.
+  function hasRoom(bytes, keepFree) {
+    const short = shortBy(bytes, keepFree);
+    return short <= 0 || held().bytes >= short;
+  }
+  // The same, and makes that room: the oldest versions go until they fit, but
+  // not those that would free nothing, and a removed page's newest, the only
+  // copy of it, after the rest. When all of them wouldn't be enough, none go.
+  function makeRoom(bytes, keepFree) {
+    if (shortBy(bytes, keepFree) <= 0) return true;
+    if (!hasRoom(bytes, keepFree)) return false;
+    const last = (v) => (!exists(v.name) && versionsOf(v.name)[0] === v.version ? 1 : 0);
+    const queue = held().versions.map((v) => Object.assign(v, { last: last(v) }))
+      .sort((a, b) => a.last - b.last || byAge(a.version, b.version));
+    const from = new Set();
+    while (queue.length && shortBy(bytes, keepFree) > 0) {
+      const { name, version } = queue.shift();
+      // The folder's time says when a page was removed: it stays.
+      const { atime, mtime } = fs.statSync(versionsDir(name));
+      clear(path.join(versionsDir(name), version));
+      fs.utimesSync(versionsDir(name), atime, mtime);
+      from.add(name);
+    }
+    log('Pages: removed earlier versions to make room, from ' + [...from].sort().join(', '));
+    return shortBy(bytes, keepFree) <= 0;
+  }
+  const shortBy = (bytes, keepFree) => (options.freeBytes ? keepFree + arriving + bytes - options.freeBytes() : 0);
+  // What only versions hold, files whose every link is in one: how many bytes,
+  // and which versions hold any of it.
+  function held() {
+    const files = new Map(); // inode -> { left: links outside the versions, bytes, versions }
+    for (const name of namesIn(versionsRoot).filter((n) => NAME.test(n))) {
+      for (const version of versionsOf(name)) {
+        const dir = path.join(versionsDir(name), version);
+        for (const f of filesOf(dir)) {
+          const stat = fs.statSync(path.join(dir, f.path));
+          const file = files.get(stat.ino) || { left: stat.nlink, bytes: stat.size, versions: [] };
+          file.left--;
+          file.versions.push(name + '/' + version);
+          files.set(stat.ino, file);
+        }
+      }
+    }
+    const theirs = [...files.values()].filter((f) => f.left === 0 && f.bytes > 0);
+    return {
+      bytes: theirs.reduce((sum, f) => sum + f.bytes, 0),
+      versions: [...new Set(theirs.flatMap((f) => f.versions))].map((v) => ({ name: v.split('/')[0], version: v.split('/')[1] })),
+    };
+  }
+
+  // ---- The box's website: make, list, remove ----
   function make(name) {
     if (typeof name !== 'string' || !NAME.test(name)) {
       return answer(400, { error: 'A page name is 1 to 40 lowercase letters, digits and dashes.' });
     }
     if (exists(name)) return answer(409, { error: "There's already a page called " + name + '.' });
     fs.mkdirSync(pageDir(name), { recursive: true });
-    let key;
-    try { key = giveKey(name); } catch (e) {
-      fs.rmSync(pageDir(name), { recursive: true, force: true }); // no page without a key
-      throw e;
-    }
     log('Pages: made ' + name);
-    return answer(201, Object.assign({ name }, addresses(name), { key }));
+    return answer(201, Object.assign({ name }, addresses(name)));
   }
 
-  // A new key for a page, in exchange for its key now.
-  function newKey(name, oldKey) {
-    if (typeof name !== 'string' || !exists(name)) return notFound();
-    if (!keyFits(name, oldKey)) return wrongKey(name);
-    return resetKey(name);
-  }
-  // The same with no key, for a lost one: only from the box itself (see the end).
-  function resetKey(name) {
+  // The whole folder becomes a version, so the page can be brought back.
+  function remove(name) {
+    if (typeof name !== 'string' || !name) return badRequest();
     if (!exists(name)) return notFound();
-    const key = giveKey(name);
-    log('Pages: new key for ' + name);
-    return answer(200, Object.assign({ name }, addresses(name), { key }));
-  }
-
-  function remove(name, key) {
-    if (typeof name !== 'string' || !exists(name)) return notFound();
-    if (!keyFits(name, key)) return wrongKey(name);
-    fs.rmSync(pageDir(name), { recursive: true, force: true });
-    const keys = readKeys();
-    delete keys[name];
-    writeKeys(keys);
+    try {
+      if (allFilesOf(pageDir(name)).length) dropOldest(name, [moveToVersions(name, pageDir(name))]);
+      else fs.rmSync(pageDir(name), { recursive: true, force: true });
+    } catch (e) { return cantKeep(name, e); }
+    try { if (fs.existsSync(versionsDir(name))) fs.utimesSync(versionsDir(name), now(), now()); } catch (e) {
+      log("WARNING: Pages: couldn't note when " + name + ' was removed: ' + e.message);
+    }
+    lastChange.delete(name);
     log('Pages: removed ' + name);
     changed(name);
     return answer(200, { message: 'Removed the page ' + name + '.' });
   }
 
-  // A page's finished files, as { path, bytes }, in path order.
-  function filesOf(name) {
+  // The finished files of a page's folder, or a version's, as { path, bytes },
+  // in path order. A folder that can't be read counts as empty, except with
+  // `strict`: then it throws, for what would otherwise lose files.
+  function filesOf(folder, strict = false) {
     const out = [];
     const walk = (dir, rel) => {
       let entries;
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
+        if (strict) throw e;
+        return;
+      }
       for (const e of entries) {
         if (e.name.startsWith('.')) continue;
         if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/');
         else if (e.isFile()) out.push({ path: rel + e.name, bytes: fs.statSync(path.join(dir, e.name)).size });
       }
     };
-    walk(pageDir(name), '');
+    walk(folder, '');
     return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
+  const allFilesOf = (folder) => filesOf(folder, true);
+  const bytesIn = (folder) => filesOf(folder).reduce((n, f) => n + f.bytes, 0);
   function list() {
-    let names;
-    try { names = fs.readdirSync(root); } catch (e) { names = []; }
-    return names.filter(exists).sort().map((name) =>
-      Object.assign({ name }, addresses(name), { bytes: filesOf(name).reduce((n, f) => n + f.bytes, 0) }));
+    return namesIn(root).filter(exists).sort().map((name) => Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }));
   }
 
   // ---- The pages server ----
@@ -182,9 +337,8 @@ function createPages(options) {
 
   // One request to the pages server, before its body is read: a response
   // (with `file`, its path, in place of a body for a page's file), or
-  // { receive: { page, path, length, key } } for a save to go on. A removal
-  // is done here. OPTIONS is refused like any other method, so a browser
-  // never lets another site's script send a key.
+  // { receive: { page, path, length } } for a save to go on. A removal is
+  // done here. OPTIONS is refused like any other method.
   function route(method, rawUrl, headers = {}) {
     const rawPath = String(rawUrl).split('?')[0].split('#')[0];
     if (!['GET', 'HEAD', 'PUT', 'DELETE'].includes(method)) return { response: answer(405, { error: 'Not allowed.' }) };
@@ -199,7 +353,7 @@ function createPages(options) {
     }
     let rest = parts.slice(1);
     if (method === 'GET' || method === 'HEAD') {
-      if (rest.length === 1 && rest[0] === '.files') return { response: answer(200, filesOf(name)) };
+      if (rest.length === 1 && rest[0] === '.files') return { response: answer(200, filesOf(pageDir(name))) };
       if (rest[rest.length - 1] === '') rest = rest.slice(0, -1).concat(['index.html']);
       const rel = filePath(rest);
       const full = rel && inside(name, rel);
@@ -210,16 +364,15 @@ function createPages(options) {
       return { response: { status: 200, type: typeOf(rel), file: full, headers: baseHeaders() } };
     }
     // A save or removal.
+    if (!fromOwnAddress(headers)) return { response: answer(403, { error: OWN_ADDRESS }) };
     const rel = filePath(rest);
     const full = rel && inside(name, rel);
     if (!full) return { response: answer(400, { error: 'Bad file name.' }) };
-    if (!keyFits(name, headers['x-page-key'])) {
-      return { response: wrongKey(name) };
-    }
     let stat = null;
     try { stat = fs.statSync(full); } catch (e) { stat = null; }
     if (method === 'DELETE') {
       if (!stat || !stat.isFile()) return { response: notFound() };
+      keep(name);
       fs.unlinkSync(full);
       prune(name, path.dirname(full));
       changed(name);
@@ -233,16 +386,17 @@ function createPages(options) {
     if (length > limits.maxFileBytes) {
       return { response: answer(413, { error: 'Too big: one file on a page can be at most ' + sizeText(limits.maxFileBytes) + '.' }) };
     }
-    if (options.freeBytes && options.freeBytes() - arriving - length < limits.keepFreeBytes) {
+    if (!makeRoom(length, limits.keepFreeBytes)) {
       return { response: answer(507, { error: 'Not enough room on the box for ' + path.basename(rel) + ': ' + sizeText(limits.keepFreeBytes) + ' must stay free.' }) };
     }
-    return { receive: { page: name, path: rel, length, key: headers['x-page-key'] } };
+    return { receive: { page: name, path: rel, length } };
   }
 
   // Saves the body of a save route() allowed: to a part file, renamed over
   // the file once all of it has arrived; nothing is left if it doesn't. The
-  // key is checked again then, in case it was replaced meanwhile.
-  async function receive({ page, path: rel, length, key, stream }) {
+  // page may have been removed or put back meanwhile: then the part file went
+  // with its old folder, and the save is refused.
+  async function receive({ page, path: rel, length, stream }) {
     const full = inside(page, rel);
     const dir = path.dirname(full);
     const part = path.join(dir, PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(full));
@@ -296,8 +450,8 @@ function createPages(options) {
     }
     try {
       if (!exists(page)) { drop(); return notFound(); }
-      if (!keyFits(page, key)) { drop(); return wrongKey(page); }
-      fs.renameSync(part, full);
+      keep(page);
+      rename(part, full);
     } catch (e) {
       drop();
       return cantSave(rel, e);
@@ -326,8 +480,9 @@ function createPages(options) {
     }
   }
 
-  // Part files left by saves cut off when the box stopped. One that can't be
-  // removed is logged, never fatal: the TV must still start.
+  // What was left half done when the box stopped, and the keys earlier
+  // software kept. One that can't be removed is logged, never fatal: the TV
+  // must still start.
   function clearLeftovers() {
     const drop = (p) => {
       try { fs.rmSync(p, { force: true }); } catch (e) { log("WARNING: Pages: couldn't clear a leftover: " + e.message); }
@@ -337,44 +492,50 @@ function createPages(options) {
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
       for (const e of entries) {
         const p = path.join(dir, e.name);
-        if (e.isDirectory()) walk(p);
-        else if (e.name.startsWith(PART_PREFIX) || (dir === root && e.name.startsWith(KEYS + '.'))) drop(p);
+        if (e.isDirectory() && dir === versionsRoot && e.name.startsWith(NEW_PREFIX)) clear(p);
+        else if (e.isDirectory()) walk(p);
+        else if (e.name.startsWith(PART_PREFIX) || (dir === root && (e.name === KEYS || e.name.startsWith(KEYS + '.')))) drop(p);
       }
     };
     walk(root);
   }
 
-  return { make, newKey, resetKey, remove, list, route, receive, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, clearLeftovers };
+}
+
+// Whether a request that changes something was sent by the box's own address,
+// for the pages server and the website. A browser says in Origin which page
+// sent it, and in Host which name it looked up: another website's page fails
+// the first, and one whose own name was pointed at the box fails the second,
+// as none of these kinds of name can be had by a stranger. A request with no
+// Origin (curl, an agent) needs only the Host.
+const OWN_ADDRESS = 'Open the box by its own address to change it.';
+const OWN_NAME = /^([^.]+|.+\.(local|lan|localdomain|home|home\.arpa|internal))$/;
+function fromOwnAddress(headers) {
+  const m = /^(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(:\d+)?$/i.exec((headers && headers.host) || '');
+  if (!m) return false;
+  const name = m[1].toLowerCase().replace(/\.$/, '');
+  if (!name.startsWith('[') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(name) && !OWN_NAME.test(name)) return false;
+  const { origin } = headers;
+  if (origin === undefined) return true;
+  try {
+    const from = new URL(origin);
+    return from.protocol === 'http:' && from.host === new URL('http://' + headers.host).host;
+  } catch (e) { return false; }
 }
 
 function baseHeaders() {
-  return { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  // No other site may show a page in a frame and have someone tap in it.
+  return { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN' };
 }
 function answer(status, value) {
   return { status, type: 'application/json', body: JSON.stringify(value), headers: baseHeaders() };
 }
 function notFound() { return answer(404, { error: 'Not found.' }); }
-function wrongKey(name) { return answer(403, { error: "That key can't change the page " + name + '.' }); }
+function badRequest() { return answer(400, { error: 'Bad request.' }); }
 function typeOf(rel) {
   const ext = rel.includes('.') ? rel.split('.').pop().toLowerCase() : '';
   return TYPES[ext] || 'application/octet-stream';
 }
 
-module.exports = { createPages };
-
-// On the box, for a page whose key is lost, as the box's user.
-if (require.main === module) {
-  const [command, name] = process.argv.slice(2);
-  if (command !== 'new-key' || !name) {
-    console.error('Usage: node pages.js new-key <page>');
-    process.exit(2);
-  }
-  const config = require('./config.js');
-  const videoRoot = config.box.videoRoot || path.join(os.homedir(), 'video-scheduler');
-  const r = createPages({ root: path.join(videoRoot, 'pages'), config }).resetKey(name);
-  if (r.status !== 200) {
-    console.error('No page called ' + name + ' on this box.');
-    process.exit(1);
-  }
-  console.log('New key for ' + name + ': ' + JSON.parse(r.body).key);
-}
+module.exports = { createPages, fromOwnAddress, OWN_ADDRESS };

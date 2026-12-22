@@ -15,13 +15,10 @@ let passed = 0;
 const tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 
-// Runs page-copy.js in `cwd`; `key` is TVBOX_PAGE_KEY (left out: not set).
-function run(cwd, args, key) {
-  const env = Object.assign({}, process.env);
-  delete env.TVBOX_PAGE_KEY;
-  if (key !== undefined) env.TVBOX_PAGE_KEY = key;
+// Runs page-copy.js in `cwd`.
+function run(cwd, args) {
   return new Promise((done) => {
-    execFile(process.execPath, [COMMAND, ...args], { cwd, env }, (e, stdout, stderr) =>
+    execFile(process.execPath, [COMMAND, ...args], { cwd }, (e, stdout, stderr) =>
       done({ code: e ? e.code : 0, said: (stdout + stderr).trim() }));
   });
 }
@@ -119,10 +116,10 @@ test('a file listed outside the page is never written', async () => {
 
 test('putting a folder on a page saves every file', async () => {
   await withBox(async (box) => {
-    const { address, key } = await box.page('mochi-cafe', { 'beans.json': 'the owner’s' });
+    const { address } = await box.page('mochi-cafe', { 'beans.json': 'the owner’s' });
     const files = { 'index.html': 'the sign', 'cafe.json': '{"top":"MOCHI"}', 'photos/mochi-ride.gif': BYTES };
     folder(path.join(box.home, 'sign'), files);
-    assert.deepEqual(await run(box.home, ['put', 'sign', address], key), { code: 0, said: 'Put 3 files on mochi-cafe.' });
+    assert.deepEqual(await run(box.home, ['put', 'sign', address]), { code: 0, said: 'Put 3 files on mochi-cafe.' });
     for (const [file, body] of Object.entries(files)) assert.ok(Buffer.from(body).equals(box.file('mochi-cafe/' + file)), file);
     assert.equal(String(box.file('mochi-cafe/beans.json')), 'the owner’s', 'a file not in the folder is left');
   });
@@ -130,48 +127,35 @@ test('putting a folder on a page saves every file', async () => {
 
 test('files starting with a dot are left out', async () => {
   await withBox(async (box) => {
-    const { address, key } = await box.page('mochi-cafe');
+    const { address } = await box.page('mochi-cafe');
     folder(path.join(box.home, 'sign'), { 'index.html': 'the sign', '.DS_Store': 'x', '.git/config': 'x', 'photos/.DS_Store': 'x' });
-    assert.equal((await run(box.home, ['put', 'sign', address], key)).code, 0);
+    assert.equal((await run(box.home, ['put', 'sign', address])).code, 0);
     assert.deepEqual(await box.files('mochi-cafe'), ['index.html']);
   });
 });
 
-test('putting with a wrong key changes nothing', async () => {
-  await withBox(async (box) => {
-    const { address } = await box.page('mochi-cafe', { 'index.html': 'old' });
-    folder(path.join(box.home, 'sign'), { 'index.html': 'new', 'more.txt': 'x' });
-    assert.deepEqual(await run(box.home, ['put', 'sign', address], 'not-the-key'), { code: 1, said: "That key can't change the page mochi-cafe." });
-    assert.equal(String(box.file('mochi-cafe/index.html')), 'old');
-    assert.deepEqual(await box.files('mochi-cafe'), ['index.html']);
+test('folders go first, and index.html last', async () => {
+  const sent = [];
+  await withStandIn((q, r) => { sent.push(q.method + ' ' + q.url); q.resume(); r.end('{}'); }, async (home, address) => {
+    folder(path.join(home, 'sign'), { 'index.html': 'x', 'a.txt': 'x', 'z/pic.jpg': 'x', 'a#b.txt': 'x' });
+    assert.equal((await run(home, ['put', 'sign', address])).code, 0);
+    assert.deepEqual(sent, ['z/pic.jpg', 'a%23b.txt', 'a.txt', 'index.html'].map((f) => 'PUT /mochi-cafe/' + f));
+    assert.equal((await run(home, ['put', 'sign'])).code, 2);
+    assert.equal((await run(home, ['get', 'sign', address])).code, 2);
   });
 });
 
 test('a file the box refuses stops the put and is named', async () => {
   await withBox(async (box) => {
-    const { address, key } = await box.page('mochi-cafe');
+    const { address } = await box.page('mochi-cafe');
+    folder(path.join(box.home, 'bad'), { 'b c.txt': 'b' });
+    assert.equal((await run(box.home, ['put', 'bad', address])).said, "Couldn't put b c.txt: Bad file name.");
     folder(path.join(box.home, 'sign'), { 'a.txt': 'a', 'b c.txt': 'b', 'index.html': 'last' });
-    assert.deepEqual(await run(box.home, ['put', 'sign', address], key),
+    assert.deepEqual(await run(box.home, ['put', 'sign', address]),
       { code: 1, said: "Couldn't put b c.txt: Bad file name. The 1 file before it went on the page." });
     assert.deepEqual(await box.files('mochi-cafe'), ['a.txt']);
-    assert.deepEqual(await run(box.home, ['put', 'sign', box.pagesAt + 'harbor/'], key), { code: 1, said: "There's no page harbor on that box." });
+    assert.deepEqual(await run(box.home, ['put', 'sign', box.pagesAt + 'harbor/']), { code: 1, said: "There's no page harbor on that box." });
   });
-});
-
-test('putting with no key is refused before sending anything', async () => {
-  let asked = 0;
-  const server = require('http').createServer((q, r) => { asked++; r.end(); });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tvbox-copy-'));
-  try {
-    folder(path.join(home, 'sign'), { 'index.html': 'new' });
-    const address = 'http://127.0.0.1:' + server.address().port + '/mochi-cafe/';
-    assert.deepEqual(await run(home, ['put', 'sign', address]), { code: 2, said: "Put the page's key in TVBOX_PAGE_KEY first." });
-    assert.equal(asked, 0);
-  } finally {
-    server.close();
-    fs.rmSync(home, { recursive: true, force: true });
-  }
 });
 
 (async () => {

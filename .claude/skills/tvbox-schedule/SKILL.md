@@ -5,7 +5,7 @@ description: "Add or change a season, its videos, tags, or the GitHub filters an
 
 # tvBox schedule
 
-For ndipatri/tvBox: a Raspberry Pi box ("the box") plugged into a portrait TV plays videos from `~/video-scheduler/` through mpv. A Node player (`scheduler/player.js`, run by systemd as `tvbox.service`) decides what plays from the box's **filters** (`~/video-scheduler/filters.json`) over **tags**, using the logic in `scheduler/logic.js`, and serves a website for choosing a filter, tagging items and editing filters. Videos come from the repo's `playlists/` via `~/video-scheduler/sync`, run hourly by `tvbox-sync.timer`. The Mac version is kept only at the git tag `mac-legacy`. Use this skill for any change to *what plays when*. For making a new video, use the tvbox-video skill.
+For ndipatri/tvBox: a Raspberry Pi box ("the box") plugged into a portrait TV plays videos from `~/video-scheduler/` through mpv. A Node player (`scheduler/player.js`, run by systemd as `tvbox.service`) decides what plays from the box's **filters** (`~/video-scheduler/filters.json`) over **tags**, using the logic in `scheduler/logic.js`, and serves a website for choosing a filter, tagging items and editing filters. Videos come from the repo's `playlists/` via `~/video-scheduler/sync`, run hourly by `tvbox-sync.timer`. The Mac version is kept only at the git tag `mac-legacy`. Use this skill for any change to *what plays when* on every box, and to tvBox's own code. To use one box as it is (play something, change its own filters, a page), the [tvbox-use](../tvbox-use/SKILL.md) skill is shorter. For making a new video, use the tvbox-video skill.
 
 ## How tags, filters and schedules fit together
 
@@ -215,42 +215,46 @@ The player serves it (`scheduler/website.js`) as two pages: the **easy page** `E
   | `POST /api/uploads?name=…[&tag=…]` | `Content-Length`; the file as the body | `Added <name>.` | as check; 400 `Bad request.` |
   | `POST /api/uploads/remove` | `{ name }` | `Removed <name>.` | 404 `No upload named <name>.` |
   | `GET /photos/<name>` | optional `Range` | 200 or 206, cacheable for a year | 404 `Not found.`; 416 |
-- Nothing on the website needs a PIN or password: it is only reachable on the home network. (A hosted page's files need that page's key; see below.)
+- Nothing on the website needs a PIN or password: it is only reachable on the home network.
 - **Only its own page changes the box:** any request but `GET`/`HEAD` with an `Origin` on another port than `webPort` (`null` included) gets 403 `Pages on the box can't change the box.` (`refusedOrigin`, run first in `startWebsite`, before the streamed upload, and in `handle`). No `Origin` (curl) is fine.
+- **Only from the box's own address:** the same requests, and `PUT`/`DELETE` on the pages server, also need a `Host` that is an IP, `localhost`, a name with no dot or one ending in `.local`, `.lan`, `.localdomain`, `.home`, `.home.arpa` or `.internal`, and an `Origin`, if any, equal to it: else 403 `Open the box by its own address to change it.` (`fromOwnAddress` in pages.js, run in `startWebsite` and `route`, not in `handle`). It stops other websites, and names pointed at the box, from changing it.
 
 ### Pages the box hosts
 
-`scheduler/pages.js` (`createPages`), started by `startWebsite` on `config.box.pagesPort` (8090), a separate origin from the website. A page is a folder of files, `~/video-scheduler/pages/<name>/`; `pages/.keys.json` keeps the sha256 of each key. Nothing in it knows what a page is for: a skill puts a page's files there, and the page's own script can save its data with the same `PUT`.
+`scheduler/pages.js` (`createPages`), started by `startWebsite` on `config.box.pagesPort` (8090), a separate origin from the website. A page is a folder of files, `~/video-scheduler/pages/<name>/`; its earlier versions are in `pages/.versions/<name>/<yyyy-mm-dd-hh-mm-ss>/`. Nothing in it knows what a page is for: a skill puts a page's files there, and the page's own script can save its data with the same `PUT`.
 
 | Route | Request | Success | Refusals |
 |---|---|---|---|
-| `POST /api/pages` (website) | `{ name }` (`a-z0-9-`, at most 40) | 201 `{ name, address, ipAddress, key }`; the key is given only here | 400 name; 409 taken |
+| `POST /api/pages` (website) | `{ name }` (`a-z0-9-`, at most 40) | 201 `{ name, address, ipAddress }` | 400 name; 409 taken |
 | `GET /api/pages` (website) | – | `[{ name, address, ipAddress, bytes }]` | – |
-| `POST /api/pages/new-key`, `/api/pages/remove` (website) | `{ name, key }`, the page's key now | the new `key`; `Removed the page X.` | 403 key; 404 |
+| `POST /api/pages/remove` (website) | `{ name }` | `Removed the page X.` | 400; 404; 500 not kept |
+| `GET /api/pages/versions?name=…` (website) | – | `[{ version, bytes }]`, newest first | 400 no name |
+| `GET /api/pages/removed` (website) | – | `[{ name, version }]`, the last 30 days' | – |
+| `POST /api/pages/restore` (website) | `{ name, version }` | `Put X back to <version>.` | 400; 404; 500 not kept |
 | `GET /<page>/<path>` (8090) | – | the file (`index.html` for a folder) | 404 |
 | `GET /<page>/.files` (8090) | – | `[{ path, bytes }]` | 404 |
-| `PUT /<page>/<path>` (8090) | `X-Page-Key`, `Content-Length`, the file as the body | `Saved <path>.` | 400 `Bad file name.`; 403 key; 411; 413 over 20 MB; 507 under 2 GB free |
-| `DELETE /<page>/<path>` (8090) | `X-Page-Key` | `Removed <path>.` | 400, 403, 404 |
+| `PUT /<page>/<path>` (8090) | `Content-Length`, the file as the body | `Saved <path>.` | 400 `Bad file name.`; 403 address; 411; 413 over 20 MB; 507 under 2 GB free |
+| `DELETE /<page>/<path>` (8090) | – | `Removed <path>.` | 400, 403, 404 |
 
 ```bash
 BOX=tvbox.local
-curl -sS -X POST -d '{"name":"sign"}' http://$BOX/api/pages          # keep the key it answers
-curl -sS -X PUT -H "X-Page-Key: $KEY" --data-binary @index.html http://$BOX:8090/sign/index.html
+curl -sS -X POST -d '{"name":"sign"}' http://$BOX/api/pages
+curl -sS -X PUT --data-binary @index.html http://$BOX:8090/sign/index.html
 curl -sS http://$BOX:8090/sign/.files
-curl -sS -X POST -d "{\"name\":\"sign\",\"key\":\"$KEY\"}" http://$BOX/api/pages/remove
+curl -sS -X POST -d '{"name":"sign"}' http://$BOX/api/pages/remove
 ```
 
 - **Paths:** each part letters, digits, `-`, `_`, `.`, never starting with a dot; at most 5 folders and 200 characters. Give each file its extension: the type sent comes from it.
-- **A lost key:** `ssh <user>@<box> 'node /opt/tvbox/pages.js new-key <page>'` prints a new one (as the box's user, not with sudo). The website's New key and Remove need the key, since anyone on the Wi‑Fi can open the website.
-- **Keys** go only in the `X-Page-Key` header, never in an address. It's plain HTTP, so someone watching the Wi‑Fi itself could see one. All pages on a box share one origin, so one page's script can read what another keeps in `localStorage`: only put pages you trust on a box.
+- **Earlier versions:** `keep()` runs just before a page changes, unless it changed in the last 5 minutes: hard links of its files in a new folder, so they take no room until a file is replaced. Never write into a page's file in place, on the box either: the versions share it (`cp` over one does; `mv` doesn't). Ten are kept (`dropOldest`). A version is the page as it was *before* the change at that time. `remove()` makes the page's folder a version; the folder's modified time is when it was removed, and `forget()` (at start and daily) deletes those over 30 days. `makeRoom()` drops the oldest versions, any page's, before a save or an upload is refused for room.
+- All pages on a box share one origin, so one page's script can change another: only put pages you trust on a box. Pages send `X-Frame-Options: SAMEORIGIN`.
 - **Addresses:** a filter uses the name address (it survives the box's IP changing). The player opens it by the box's current IP (`ownAddress`), so a QR code a page makes from `location.href` works on Android phones, which often can't open `.local`.
 - **Changes show soon:** `pageChanged` (player.js) makes the page's website due 5 seconds after the last save or removal (a minute after a picture of it that failed); Chromium then takes 10–40 s on the Pi.
-- A save streams to `.part-<random>-<file>` and is renamed over the file when whole; leftovers go when the player starts.
-- **Copies of a page:** `scheduler/page-copy.js` (tests: `page-copy.test.js`) runs on the computer the copy goes to, not on the box: setup doesn't install it. `save` needs no key and refuses a folder that exists; `put` leaves files not in the folder as they are. Keep each page's key in a file outside every repo, and backups in a new dated folder; never print a key.
+- A save streams to `.part-<random>-<file>` and is renamed over the file when whole; leftovers go when the player starts (`clearLeftovers`, which also deletes `.keys.json`, from when pages had keys).
+- **Copies of a page:** `scheduler/page-copy.js` (tests: `page-copy.test.js`) runs on the computer the copy goes to, not on the box: setup doesn't install it. `save` refuses a folder that exists; `put` leaves files not in the folder as they are. Keep backups in a new dated folder, outside every repo.
 
   ```bash
   node scheduler/page-copy.js save http://$BOX:8090/<page>/ ~/tvbox-backups/<page>-$(date +%Y-%m-%d-%H%M)
-  TVBOX_PAGE_KEY="$(cat ~/tvbox-keys/<box>-<page>.key)" node scheduler/page-copy.js put <folder> http://$BOX:8090/<page>/
+  node scheduler/page-copy.js put <folder> http://$BOX:8090/<page>/
   ```
 - **The espresso sign** is one such page: its files are `pages/espresso-station/` (tests: `espresso.test.js`), put there by the espresso-station skill. The box doesn't install or know of it.
 

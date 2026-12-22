@@ -9,8 +9,8 @@ const config = require('../config.js');
 const { startWebsite } = require('../website.js');
 
 // Runs `use(box)`, then stops the servers and clears the folder. `box`:
-// { home, pagesAt (http://127.0.0.1:<port>/), page(name, files) -> { address, key },
-//   file(path) -> its bytes or null, files(page) -> its paths, put(page, key, path, body) }
+// { home, site (the website's address), pagesAt (http://127.0.0.1:<port>/), page(name, files) -> { address },
+//   file(path) -> its bytes or null, files(page) -> its paths, put(page, path, body) }
 async function withBox(use) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tvbox-hosted-'));
   const root = path.join(home, 'video-scheduler');
@@ -34,15 +34,16 @@ async function withBox(use) {
     const pagesAt = 'http://127.0.0.1:' + server.pagesServer.address().port + '/';
     const box = {
       home,
+      site,
       pagesAt,
-      put: async (page, key, file, body) => {
-        const r = await fetch(pagesAt + page + '/' + file, { method: 'PUT', headers: { 'X-Page-Key': key }, body });
+      put: async (page, file, body) => {
+        const r = await fetch(pagesAt + page + '/' + file, { method: 'PUT', body });
         if (!r.ok) throw new Error('the test could not save ' + file + ': ' + r.status);
       },
       page: async (name, files = {}) => {
-        const { key } = await (await fetch(site + '/api/pages', { method: 'POST', body: JSON.stringify({ name }) })).json();
-        for (const [file, body] of Object.entries(files)) await box.put(name, key, file, body);
-        return { address: pagesAt + name + '/', key };
+        await fetch(site + '/api/pages', { method: 'POST', body: JSON.stringify({ name }) });
+        for (const [file, body] of Object.entries(files)) await box.put(name, file, body);
+        return { address: pagesAt + name + '/' };
       },
       file: (p) => { try { return fs.readFileSync(path.join(pagesRoot, p)); } catch (e) { return null; } },
       files: async (page) => (await (await fetch(pagesAt + page + '/.files')).json()).map((f) => f.path),
