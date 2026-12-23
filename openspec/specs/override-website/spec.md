@@ -348,26 +348,6 @@ The website SHALL let anyone on the home network, without the PIN, see a picture
 - **THEN** its TV section has a See the TV button that fetches `/api/tv` and draws it on the page turned back upright
 - **AND** a picture turned 270 is turned 90 more, one turned 0 not at all, 90 by 270, and 180 by 180
 
-### Requirement: Turns GitHub filters off and on
-The website SHALL let anyone on the home network, without the PIN, turn a GitHub filter off on this box or back on (`POST /api/github-filters {name, on}`), save it in `github-filters-off.json`, log it, and answer `GET /api/filters` with the names turned off (`off`). It SHALL refuse a name that isn't a GitHub filter, or an `on` that isn't true or false. The page SHALL show a switch under each GitHub filter, "Plays on its schedule on this box", ticked unless the filter is turned off.
-
-#### Scenario: the website turns a GitHub filter off and on
-- **GIVEN** the starting filters, none turned off
-- **WHEN** someone posts `{"name": "Christmas", "on": false}` to `/api/github-filters`
-- **THEN** the box saves `{"off": ["Christmas"]}`, logs `GitHub filter Christmas: off on this box (from the website).`, and answers `Christmas won't play on its schedule on this box. It still plays when picked under Play.`
-- **AND** `GET /api/filters` answers `off` as `["Christmas"]` (it was `[]` before)
-- **AND** posting `{"name": "Christmas", "on": true}` logs `GitHub filter Christmas: on (from the website).`, answers `Christmas plays on its schedule again.`, and `off` is `[]` again
-
-#### Scenario: the website refuses to turn off a filter that isn't from GitHub
-- **GIVEN** the custom filter Party and the starting GitHub filters
-- **WHEN** someone posts Party, Easter, no name, or Christmas with `on` as `"no"`
-- **THEN** each answer is 400 and nothing is saved
-
-#### Scenario: the page offers turning GitHub filters off
-- **WHEN** someone opens the page
-- **THEN** each GitHub filter has the switch "Plays on its schedule on this box", ticked unless it is in `off` from `/api/filters`
-- **AND** changing it posts the filter's name and the switch to `/api/github-filters`
-
 ### Requirement: Switches the time and weather overlay and sets its place
 
 The website SHALL let anyone on the box's network, with no PIN, switch the time and weather overlay on or off and set its place, each saved on the box without changing the other (off, with no place, when never set). A place (a town, a town and its state or country after a comma, or a US ZIP code, searched in the US) SHALL be looked up, giving up after 10 seconds, when it is set: the website SHALL save the first match in the state or country named after the comma (a US state by its name or two-letter code), or the first match when none is named, with its name, region, country, latitude and longitude, and answer with that name, or refuse with "Couldn't find that place." and save nothing when there is no match or the lookup can't be reached. An empty place SHALL clear it, so nothing is drawn. The place SHALL be kept only on the box. The log SHALL say when the overlay is switched and which place was found.
@@ -450,3 +430,58 @@ The website SHALL refuse any request other than `GET` or `HEAD`, uploads include
 - **GIVEN** a box named `tvbox` at `10.0.0.25`
 - **WHEN** the website is sent `POST /api/schedule` with the `Host`, and an `Origin` to match, of `tvbox.local`, `10.0.0.25`, `tvbox`, `tvbox.lan` and `localhost`, and then with `Host: 10.0.0.25` and no `Origin`
 - **THEN** it answers 200 each time
+
+### Requirement: Turns filters off and on
+The website SHALL let anyone on the home network, without the PIN, turn any filter off on this box or back on (`POST /api/github-filters {name, on}`), save it (a GitHub filter's name in `github-filters-off.json`, `off` in one of the box's own), log it, and answer `GET /api/filters` with the names of the GitHub filters turned off (`off`). It SHALL refuse a name that isn't a filter on the box, or an `on` that isn't true or false.
+
+#### Scenario: the website turns a GitHub filter off and on
+- **GIVEN** the starting filters, none turned off
+- **WHEN** someone posts `{"name": "Christmas", "on": false}` to `/api/github-filters`
+- **THEN** the box saves `{"off": ["Christmas"]}`, logs `GitHub filter Christmas: off on this box (from the website).`, and answers `Christmas won't play on its schedule on this box. It still plays when picked under Play.`
+- **AND** `GET /api/filters` answers `off` as `["Christmas"]` (it was `[]` before)
+- **AND** posting `{"name": "Christmas", "on": true}` logs `GitHub filter Christmas: on (from the website).`, answers `Christmas plays on its schedule again.`, and `off` is `[]` again
+
+#### Scenario: the website turns one of the box's own filters off and on
+- **GIVEN** the box's own filter Party, on, with days and times
+- **WHEN** someone posts `{"name": "Party", "on": false}` to `/api/github-filters`
+- **THEN** Party has `off` true in `filters.json`, the log says `Filter Party: off on this box (from the website).`, and the answer is `Party won't play on its schedule on this box. It still plays when picked under Play.`
+- **AND** posting it with `on` true takes `off` out, logs `Filter Party: on (from the website).`, and answers `Party plays on its schedule again.`
+
+#### Scenario: turning on a filter with no days and times says so
+- **GIVEN** the box's own filter Party, with no days and times
+- **WHEN** it is turned on
+- **THEN** the answer is `Party is on, but it has no days and times, so it only plays when picked under Play.`
+
+#### Scenario: the website refuses to turn off a filter it doesn't have
+- **GIVEN** the custom filter Party and the starting GitHub filters
+- **WHEN** someone posts Easter, no name, or Christmas or Party with `on` as `"no"`
+- **THEN** each answer is 400 and nothing is saved
+
+### Requirement: The page has a switch on every filter with a schedule
+The page SHALL show a switch under each GitHub filter, and each of the box's own that has days and times or is off, "Plays on its schedule on this box", ticked unless the filter is turned off.
+
+#### Scenario: the page offers turning GitHub filters off
+- **WHEN** someone opens the page
+- **THEN** each GitHub filter has the switch "Plays on its schedule on this box", ticked unless it is in `off` from `/api/filters`
+- **AND** changing it posts the filter's name and the switch to `/api/github-filters`
+
+#### Scenario: the page offers turning the box's own filters off
+- **GIVEN** the box's own filters Cafe, off, and Late, on, both with days and times, and Party with none
+- **WHEN** someone opens the page
+- **THEN** Cafe has the switch, not ticked, Late has it ticked, and Party has none
+- **AND** changing Cafe's keeps changes on the page that aren't saved yet
+
+#### Scenario: the page keeps a filter off when it is edited
+- **GIVEN** the page's editor open on Cafe, which is off
+- **WHEN** its name and hours are changed, and it is done editing
+- **THEN** the filter in the page's list is still off
+
+#### Scenario: a switch changed during a save stays as it was left
+- **GIVEN** a page saving its filters, with Late on
+- **WHEN** Late is turned off before the save's answer arrives
+- **THEN** the page still shows Late off once it has
+
+#### Scenario: a filter renamed in a save the page has moved on from keeps its switch
+- **GIVEN** a page saving Cafe, on, renamed `Old`, and `Cafe page`, off, renamed `Cafe`
+- **WHEN** the list is reordered before the save's answer arrives, and saved again
+- **THEN** `Old` is still on and `Cafe` still off

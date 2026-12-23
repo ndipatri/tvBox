@@ -67,7 +67,7 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 
 #### Scenario: the box lists its tools
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_shared_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `make_page`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `make_page`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
 
 #### Scenario: every change the advanced page makes has a tool
 - **GIVEN** every address the advanced page's code posts to, at least 14 of them, its uploads included
@@ -75,11 +75,11 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 - **THEN** none is missing, but `/api/uploads/remove-all`, which has none on purpose, and `/api/uploads/check`, which only asks
 
 ### Requirement: Tools that delete say so
-`remove_filter`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_shared_filter`, for turning one off, and `save_filter`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
+`remove_filter`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_filter`, for turning one off, and `save_filter`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
 
 #### Scenario: tools that delete are marked
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_shared_filter` and `save_filter` have `Ask the person first`
+- **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_filter` and `save_filter` have `Ask the person first`
 - **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `get_tv_settings`, `list_pages` and `read_log` are marked read-only
 
 ### Requirement: A refusal reaches the agent in words
@@ -139,7 +139,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error and says `Play black on its own.`, and nothing is picked
 
 #### Scenario: an agent isn't told of buttons it doesn't have
-- **WHEN** `play` is called with `Christmas` until `cleared`, `get_new_videos` is called, Christmas is switched off with `switch_shared_filter`, and the tilt switch is turned off
+- **WHEN** `play` is called with `Christmas` until `cleared`, `get_new_videos` is called, Christmas is switched off with `switch_filter`, and the tilt switch is turned off
 - **THEN** none of the results has `Back to schedule`, `Recent activity`, `under Play` or `Tap`
 
 #### Scenario: an agent goes back to the schedule
@@ -194,7 +194,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 
 #### Scenario: an agent can't remove a shared filter
 - **WHEN** `remove_filter` is called with `Christmas`, which comes from GitHub
-- **THEN** the result is marked an error and says `Christmas comes from GitHub. Turn it off on this box with switch_shared_filter.`
+- **THEN** the result is marked an error and says `Christmas comes from GitHub. Turn it off on this box with switch_filter.`
 
 ### Requirement: An agent moves a filter
 `move_filter` SHALL put a filter just above the one named in `above`, or last with `last`, and change nothing in it. It SHALL need exactly one of the two, and refuse a filter above itself.
@@ -225,7 +225,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error naming `weekdays`, and nothing is saved
 
 ### Requirement: An agent changes a shared filter without losing where it's from
-`save_filter` on a filter that comes from GitHub SHALL keep it tied to GitHub's, as the advanced page does, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_shared_filter` SHALL turn one off on this box, or on again.
+`save_filter` on a filter that comes from GitHub SHALL keep it tied to GitHub's, as the advanced page does, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_filter` SHALL turn one, or any other filter, off on this box, or on again.
 
 #### Scenario: a shared filter an agent changes stays tied to GitHub
 - **GIVEN** Christmas from GitHub, unchanged on this box
@@ -238,7 +238,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** Christmas has GitHub's times again, in the same place in the list
 
 #### Scenario: an agent turns a shared filter off
-- **WHEN** `switch_shared_filter` is called with `Christmas`, off
+- **WHEN** `switch_filter` is called with `Christmas`, off
 - **THEN** Christmas is off on this box
 
 ### Requirement: An agent looks after the uploads
@@ -297,7 +297,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error and says `Say which setting to change.`
 
 ### Requirement: An agent looks after the pages the box hosts
-`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to read and save a page's files. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the advanced page does.
+`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to read and save a page's files. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which filter shows the page, when that filter is off that `switch_filter` turns it on, and that the version of the filters has changed when one was added.
 
 #### Scenario: an agent lists the pages and how to change them
 - **GIVEN** the page `menu` with one earlier version, and `old`, removed yesterday
@@ -313,6 +313,15 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **WHEN** `make_page` is called with `menu`, a file is saved to it, `remove_page` is called, and `restore_page` is called with the version `list_pages` gives
 - **THEN** the page is there again with its file
 
+#### Scenario: an agent is told when a shared filter that shows the page is off
+- **GIVEN** the filter Sign from GitHub, which shows the page `menu`, turned off on this box
+- **WHEN** `make_page` is called with `menu`
+- **THEN** the answer says Sign shows it already, is off, and is turned on with `switch_filter`
+
+#### Scenario: an agent makes a page and turns its filter on
+- **WHEN** `make_page` is called with `menu`, then `switch_filter` with the filter it names, on
+- **THEN** the answer to the first says the filter Menu was made and is off, and Menu is then what is scheduled
+
 ### Requirement: An agent reads the log and gets new videos
 `read_log` SHALL give the log lines the advanced page shows. `get_new_videos` SHALL start a check of GitHub.
 
@@ -324,3 +333,25 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 #### Scenario: an agent checks for new videos
 - **WHEN** `get_new_videos` is called
 - **THEN** a sync starts, and the result says `Checking GitHub for new videos. New ones play within a minute or two.`
+
+### Requirement: An agent adds and renames filters without losing the switch
+`save_filter` SHALL take `off` in a filter. A new filter with it SHALL be off. A filter the box has SHALL stay off or on, renamed or not, whatever is sent, and only `switch_filter` SHALL change it.
+
+#### Scenario: an agent adds a filter that is off
+- **WHEN** `save_filter` is called with a new filter Party with `off` true
+- **THEN** Party is on the box, off
+
+#### Scenario: an agent renames a filter that is off
+- **GIVEN** the box's own filter Cafe, off
+- **WHEN** `save_filter` is called with `Coffee`, without `off`, in place of Cafe
+- **THEN** Coffee is off
+
+#### Scenario: an agent renaming a filter that is on can't turn it off
+- **GIVEN** the box's own filter Cafe, on
+- **WHEN** `save_filter` is called with `Coffee`, `off` true, in place of Cafe
+- **THEN** Coffee is on
+
+#### Scenario: an agent turns one of the box's own filters on
+- **GIVEN** the box's own filter Cafe, off
+- **WHEN** `switch_filter` is called with `Cafe`, on
+- **THEN** Cafe is on, and the version `get_filters` gave before still works
