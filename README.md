@@ -303,6 +303,19 @@ To make a page, or change one, ask an AI assistant (next section).
 
 An assistant that can run commands on a computer on your Wi‑Fi, such as Claude Code, can do most of what's here for you. Point it at this repo: "Read `github.com/ndipatri/tvBox`, then put our beach photos on the TV until 9". The repo tells it how to talk to a box, what to ask you first, and how to undo a change. No keys or passwords are needed.
 
+Claude Code can also be connected to the box, so it has the box's own tools and doesn't need this repo. Do this once, on a computer on the same Wi‑Fi as the box:
+
+1. Find the box's address: scan the QR code on the TV, and it's what the phone opens, such as `http://10.0.0.25/`.
+2. In a terminal on the computer, run this with your box's address:
+
+   ```bash
+   claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp
+   ```
+
+3. Start Claude Code and ask "What's on the TV?". It can look at the TV, play something for a while, change what plays when, look after your photos, and change the TV's settings.
+
+If you have two boxes, do it again for the other with another name in place of `tvbox`. If the box's address changes, run `claude mcp remove --scope user tvbox` and add it again. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Anyone on your Wi‑Fi can connect one, as with everything else on the box.
+
 ### Put your own photos and videos on the TV
 
 1. On your phone, open **http://tvbox.local/advanced**.
@@ -320,6 +333,8 @@ The box's address, **http://tvbox.local/**, and the QR code on the TV open the e
 
 1. They type **their name** and tap **Choose photos or videos**. Each one shows as a thumbnail marked **Portrait**, **Landscape** or **Square**. If none of them fit the way the TV faces now (say, all landscape on a portrait TV), the page warns them: those won't show until the TV is turned.
 2. They tap **Put them on the TV**. Each file is sent, and once they're all added the TV plays their pictures, and only theirs, until someone changes it on either page.
+
+To stop them, tap **Back to the schedule** below. It ends whatever was picked, by anyone, and deletes no pictures.
 
 Their name becomes a tag (`Sue Smith` → `sue-smith`) on everything they add, so you'll find it under Play and on each upload on the advanced page. The same name next time replaces what they added before: once the new pictures are all on the box, their earlier ones under that name are deleted, so only the latest batch plays. A name that would make a tag the box already uses for something else (`upload`, `portrait`, `landscape`, `square`, or a GitHub folder's, like `halloween`) is refused: "That name is taken by the box. Try adding your last name." **Advanced** at the bottom goes to the full page, which has **Easy page** at the top to come back.
 

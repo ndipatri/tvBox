@@ -12,6 +12,7 @@ const { createScheduler } = require('./logic.js');
 const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
+const mcp = require('./mcp.js');
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
@@ -22,6 +23,7 @@ const CONTENT_TYPES = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
   mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v',
 };
+const MOST_MINUTES = 366 * 24 * 60; // the longest something can be picked for
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
@@ -590,6 +592,7 @@ function createWebsite(options) {
     if (until !== 'schedule' && until !== 'cleared' && !(Number.isInteger(minutes) && minutes > 0)) {
       return fail('Not a number of minutes: ' + until);
     }
+    if (minutes > MOST_MINUTES) return fail('At most a year, which is ' + MOST_MINUTES + ' minutes.');
 
     const at = now();
     const override = {
@@ -932,6 +935,7 @@ function startWebsite(options, port) {
     startSync: syncStarter(options),
     freeBytes,
   }, options, { pages }));
+  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort });
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
     const send = (r) => sendAnswer(res, r);
@@ -974,8 +978,9 @@ function startWebsite(options, port) {
       return undefined;
     }
 
-    // A list of filters can be long; anything else is small.
-    const cap = urlPath === '/api/filters' ? 200000 : 10000;
+    // A list of filters can be long, and so can an agent's; anything else is small.
+    const forAgents = urlPath === '/mcp';
+    const cap = forAgents ? mcp.MAX_LENGTH : urlPath === '/api/filters' ? 200000 : 10000;
     let body = '';
     let tooLong = false;
     req.setEncoding('utf8');
@@ -985,6 +990,7 @@ function startWebsite(options, port) {
       if (body.length > cap) tooLong = true;
     });
     req.on('end', () => {
+      if (forAgents) return agents.answer({ method: req.method, headers: req.headers, body, tooLong }).then(send, failed);
       if (tooLong) {
         return send(json(413, { error: urlPath === '/api/filters' ? 'That list of filters is too long.' : 'That request is too long.' }));
       }
@@ -2133,6 +2139,9 @@ const EASY_PAGE = `<!DOCTYPE html>
   #message { min-height: 1.4em; margin-top: 14px; color: var(--accent); font-weight: 600; }
   #message.error { color: #ff6b6b; }
   #progress { font-size: 14px; color: var(--dim); margin-top: 8px; }
+  #back { background: #2c2c2c; color: var(--text); border: 1px solid #3a3a3a; }
+  #backsaid { min-height: 1.4em; margin-top: 10px; text-align: center; color: var(--accent); font-weight: 600; }
+  #backsaid.error { color: #ff6b6b; }
   .other { display: block; text-align: center; margin-top: 28px; color: var(--dim); font-size: 15px; }
   #thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   #thumbs:empty { display: none; }
@@ -2162,6 +2171,8 @@ const EASY_PAGE = `<!DOCTYPE html>
     <div id="message"></div>
     <div id="progress"></div>
   </div>
+  <button id="back">Back to the schedule</button>
+  <div id="backsaid" role="status" aria-live="polite"></div>
   <a class="other" href="/advanced">Advanced</a>
 </main>
 <script>
@@ -2260,6 +2271,7 @@ const EASY_PAGE = `<!DOCTYPE html>
     },
     // Keeps just these under the tag (earlier visits' pictures go), then plays it until cleared.
     play: (tag, keep) => postJson('/api/visitor/play', { tag, keep }),
+    schedule: () => postJson('/api/schedule', {}),
   };
 
   const rows = {};
@@ -2277,8 +2289,22 @@ const EASY_PAGE = `<!DOCTYPE html>
     },
   };
 
+  // Off while pictures are sent: the visit's last step would undo it.
+  $('back').onclick = async () => {
+    $('back').disabled = true;
+    say('');
+    $('backsaid').textContent = '';
+    await goBack(api, (text, error) => {
+      $('backsaid').textContent = text;
+      $('backsaid').className = error ? 'error' : '';
+    });
+    $('back').disabled = $('send').disabled;
+  };
+
   $('send').onclick = async () => {
     $('send').disabled = true;
+    $('back').disabled = true;
+    $('backsaid').textContent = '';
     $('progress').textContent = '';
     for (const k of Object.keys(rows)) delete rows[k];
     const form = { name: $('name').value, files: Array.from($('files').files), note: fitNote(shapes, tvWay) };
@@ -2291,6 +2317,7 @@ const EASY_PAGE = `<!DOCTYPE html>
       shapes = [];
     }
     $('send').disabled = false;
+    $('back').disabled = false;
   };
 </script>
 <script>
@@ -2313,6 +2340,12 @@ const EASY_PAGE = `<!DOCTYPE html>
     const other = orientation === 'portrait' ? 'landscape' : 'portrait';
     if (!known.length || !known.every((s) => s === other)) return '';
     return 'The TV is ' + orientation + ', so ' + other + " pictures won't show until it's turned.";
+  }
+
+  // Back to the schedule: ends what was picked, by anyone. Deletes nothing.
+  async function goBack(api, say) {
+    const r = await api.schedule();
+    say(r.ok ? 'The TV is back to its schedule.' : r.error, !r.ok);
   }
 
   async function sendVisit(form, api, ui) {

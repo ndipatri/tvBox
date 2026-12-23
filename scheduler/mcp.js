@@ -1,0 +1,637 @@
+// The box's MCP server: what an AI agent on the same Wi-Fi uses to run the
+// box, at http://<box>/mcp (Model Context Protocol, one JSON message for each
+// POST, answered as JSON). Each tool asks the website's own handle() for what
+// it needs, so the rules and refusals are the website's. It keeps nothing
+// between messages, and needs no key, as for the rest of the box.
+//
+// To add a tool, add a row to TOOLS.
+'use strict';
+const os = require('os');
+
+const VERSIONS = ['2025-11-25', '2025-06-18']; // the newest first: offered to an agent that asks for another
+const MAX_LENGTH = 200000; // characters in one message
+const LOGGED = 200; // characters of a call's arguments in the log
+
+const INSTRUCTIONS = [
+  'This is a tvBox: a small computer plugged into a TV. It plays photos, videos and web pages on a schedule.',
+  'A filter says what plays (by tag, or web pages) and when. Outside every schedule the TV is black, on purpose.',
+  'Something can also be picked by hand for a while, which hides the schedule until it ends. The box\'s words call that an override.',
+  'Look first with see_tv, change only what was asked, then check with see_tv: a change takes a few seconds to show.',
+  'Before you delete anything, tell the person exactly what would go and wait for a yes. Other people may be using the same box.',
+  'If the box refuses something, tell the person why in its words, and do not work around it.',
+].join(' ');
+
+// ---- What a tool takes ----
+// Each is JSON Schema, which the agent is given; check() reads the same.
+
+const text = (description, more) => Object.assign({ type: 'string', description }, more);
+const flag = (description) => ({ type: 'boolean', description });
+const whole = (description) => ({ type: 'integer', description });
+const list = (description, items) => ({ type: 'array', description, items });
+const parts = (description, properties, required = []) => ({ type: 'object', description, properties, required, additionalProperties: false });
+const WAYS = ['portrait', 'landscape'];
+
+const VERSION = text('The version get_filters gave, so that nobody else\'s change is lost.');
+const FILTER = parts('The whole filter, as get_filters gives it. Anything left out is taken off.', {
+  name: text('1 to 30 letters, digits, spaces, - or \'.'),
+  anyOf: list('Plays everything with any of these tags. get_filters gives those in use; one nothing has yet shows nothing.', text('A tag.')),
+  except: list('But nothing with any of these tags.', text('A tag.')),
+  websites: list('Web pages to show, with or without tags. For a page this box hosts, use its address_for_a_filter from list_pages.', parts('A web page.', {
+    url: text('Its address, with http:// or https://.'),
+    refreshMinutes: whole('How often to load it again, 1 to 1440. Every minute when left out.'),
+    hideAddressCode: flag('true takes the box\'s QR code down while this page shows. Leave it out otherwise.'),
+  }, ['url'])),
+  website: parts('An older form of websites, for one page.', {
+    url: text('Its address.'), refreshMinutes: whole('As in websites.'), hideAddressCode: flag('As in websites.'),
+  }, ['url']),
+  schedule: list('When it plays: on when any entry is. An empty list plays only when picked by hand.', parts('Days, and times on those days.', {
+    from: text('The first day: MM-DD, or such as 11-4thu (the fourth Thursday of November). Give from and to together. All year is 01-01 to 12-31.'),
+    to: text('The last day, in the same form.'),
+    weekdays: list('Only on these days between from and to. Every day when left out.', text('sun, mon, tue, wed, thu, fri or sat.')),
+    also: list('Extra days: MM-DD, YYYY-MM-DD, or such as 11-4thu-1 (the day before).', text('A day.')),
+    times: list('All day when left out.', parts('From start to stop, past midnight if stop is earlier.', {
+      start: text('HH:MM, 24-hour.'), stop: text('HH:MM, 24-hour.'),
+    }, ['start', 'stop'])),
+  })),
+  github: text('Set by the box on a filter from GitHub. It is ignored here.'),
+  edited: flag('Set by the box. It is ignored here.'),
+}, ['name']);
+
+const KINDS = { string: 'text', boolean: 'true or false', integer: 'a whole number', array: 'a list', object: 'an object' };
+const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+function isKind(value, type) {
+  if (type === 'array') return Array.isArray(value);
+  if (type === 'object') return isPlain(value);
+  if (type === 'integer') return Number.isInteger(value);
+  return typeof value === type;
+}
+
+// What is wrong with a tool's arguments, in words, or null. Goes down into
+// lists and objects, naming the part: `save_filter: filter.schedule[0] has no days.`
+function check(tool, args) {
+  const walk = (schema, value, at) => {
+    const kinds = schema.anyOf || [schema];
+    const fits = kinds.find((k) => isKind(value, k.type) && (!k.enum || k.enum.includes(value)));
+    if (!fits) {
+      const words = kinds.map((k) => (k.enum ? k.enum.map((v) => '"' + v + '"').join(' or ') : KINDS[k.type]));
+      return tool + ': ' + at + ' must be ' + words.join(', or ') + '.';
+    }
+    if (fits.type === 'array') {
+      for (const [i, item] of value.entries()) {
+        const wrong = walk(fits.items, item, at + '[' + i + ']');
+        if (wrong) return wrong;
+      }
+    }
+    return fits.type === 'object' ? inside(fits, value, at) : null;
+  };
+  const inside = (schema, value, at) => {
+    const who = at ? tool + ': ' + at : tool;
+    const unknown = Object.keys(value).find((k) => !has(schema.properties, k));
+    if (unknown !== undefined) return who + ' has no ' + unknown + '.';
+    const missing = schema.required.find((k) => !has(value, k));
+    if (missing) return who + ' needs ' + missing + '.';
+    for (const k of Object.keys(value)) {
+      const wrong = walk(schema.properties[k], value[k], at ? at + '.' + k : k);
+      if (wrong) return wrong;
+    }
+    return null;
+  };
+  return inside(schemaOf(tool), args, '');
+}
+
+// ---- Words for an agent ----
+
+// A refusal: the tool's answer is this, marked an error.
+class Refusal extends Error {}
+const refuse = (why) => { throw new Refusal(why); };
+
+// Where the box's own words name a button on the website.
+const OWN_WORDS = [
+  ['until you choose Back to schedule.', 'until someone goes back to the schedule (back_to_schedule).'],
+  ['; watch Recent activity below.', '.'],
+  ['when picked under Play.', 'when picked with play.'],
+  ['Tap Portrait or Landscape when you turn the TV.', 'Set orientation when the TV is turned.'],
+];
+const reworded = (words) => OWN_WORDS.reduce((t, [theirs, ours]) => t.replace(theirs, ours), words);
+
+const words = (t) => ({ type: 'text', text: t });
+const facts = (value) => [words(JSON.stringify(value, null, 1))];
+
+// ---- Filters ----
+
+const STALE = 'The filters have changed since then. Call get_filters again, and make the change to what it gives now.';
+const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+const indexOf = (filters, name) => filters.findIndex((f) => sameName(f.name, name));
+function placeOf(filters, name) {
+  const at = indexOf(filters, name);
+  return at < 0 ? refuse('No filter called ' + name + ' on the box.') : at;
+}
+
+// Reads the filters, lets `change` alter the list, and saves the whole of it.
+async function changeFilters(box, version, change) {
+  const now = await box.get('/api/filters');
+  if (now.version !== version) refuse(STALE);
+  const said = change(now.filters, now.github);
+  const { status, value } = await box.ask('POST', '/api/filters', { filters: now.filters, version });
+  if (status === 409) refuse(STALE);
+  if (status !== 200) refuse(value.error);
+  return facts({ message: said, order: value.filters.map((f) => f.name), version: value.version });
+}
+
+function putFilter({ filter, above, replaces, use_github: useGithub }, filters, github) {
+  const { github: ignored, edited, ...given } = filter;
+  if (above !== undefined && replaces !== undefined) refuse('Give above or replaces, not both.');
+  if (useGithub) {
+    if (Object.keys(given).length > 1) refuse('With use_github, give only the filter\'s name.');
+    if (above !== undefined || replaces !== undefined) refuse('use_github leaves the filter where it is. Move it with move_filter.');
+    const theirs = github.find((f) => f && sameName(f.name, filter.name));
+    if (!theirs) refuse('GitHub has no filter called ' + filter.name + '.');
+    filters[placeOf(filters, theirs.name)] = Object.assign({}, theirs, { github: theirs.name });
+    return theirs.name + ' is as GitHub has it again.';
+  }
+  const at = replaces !== undefined ? placeOf(filters, replaces) : indexOf(filters, filter.name);
+  if (at < 0) {
+    filters.splice(above === undefined ? 0 : placeOf(filters, above), 0, given);
+    return 'Added ' + filter.name + '.';
+  }
+  if (above !== undefined) refuse(filters[at].name + ' is in the list already. Move it with move_filter.');
+  const { github: from, name } = filters[at];
+  // A shared filter keeps GitHub's capitals too.
+  const same = from !== undefined && sameName(name, filter.name) ? { name } : {};
+  filters[at] = from === undefined ? given : Object.assign(given, same, { github: from });
+  return 'Saved ' + filter.name + '.';
+}
+
+function moveFilter({ name, above, last }, filters) {
+  if ((above !== undefined) === (last === true)) refuse('Say where to: above another filter, or last.');
+  if (above !== undefined && sameName(above, name)) refuse('A filter can\'t go above itself.');
+  const [filter] = filters.splice(placeOf(filters, name), 1);
+  filters.splice(last ? filters.length : placeOf(filters, above), 0, filter);
+  return 'Moved ' + filter.name + '.';
+}
+
+function removeFilter({ name }, filters) {
+  const own = filters.findIndex((f) => sameName(f.name, name) && f.github === undefined);
+  const at = own < 0 ? placeOf(filters, name) : own;
+  if (filters[at].github !== undefined) {
+    refuse(filters[at].name + ' comes from GitHub. Turn it off on this box with switch_shared_filter.');
+  }
+  return 'Removed ' + filters.splice(at, 1)[0].name + '.';
+}
+
+// ---- The TV's settings ----
+
+// Each: what it takes, and how it's sent.
+const pick = (given, names) => Object.fromEntries(Object.entries(names).filter(([k]) => has(given, k)).map(([k, theirs]) => [theirs, given[k]]));
+const SETTINGS = {
+  orientation: {
+    takes: text('Which way the TV has been turned on its mount.', { enum: WAYS }),
+    send: (box, orientation) => box.post('/api/screen', { orientation }),
+  },
+  upside_down: {
+    takes: parts('Turns the picture over, for when it comes out upside down.', {
+      on: flag('true turns it over; false is the usual way up.'),
+      orientation: text('For which way the TV faces. The way it faces now when left out.', { enum: WAYS }),
+    }, ['on']),
+    send: async (box, { on, orientation }) => box.post('/api/flip',
+      { flipped: on, orientation: orientation || (await box.get('/api/screen')).orientation }),
+  },
+  tilt_switch: {
+    takes: parts('A switch on the back of the TV that tells the box which way it faces.', {
+      on: flag('Whether this box has one and follows it.'),
+      wrong_way_round: flag('true when it says portrait for landscape.'),
+    }),
+    async send(box, given) {
+      if (!Object.keys(given).length) refuse('tilt_switch needs on or wrong_way_round.');
+      const now = await box.get('/api/tilt');
+      const wrong = has(given, 'wrong_way_round') ? given.wrong_way_round : now.closed === 'landscape';
+      return box.post('/api/tilt', { on: has(given, 'on') ? given.on : now.on, closed: wrong ? 'landscape' : 'portrait' });
+    },
+  },
+  follow_device: {
+    takes: parts('Turns the TV on and off with another device, such as a lamp, by the power it draws (roboPower).', {
+      on: flag('Whether the TV follows it.'),
+      threshold: whole('The TV is on while the reading is above this. See the reading in get_tv_settings with the device on, then off.'),
+    }),
+    send: (box, given) => box.post('/api/power', given),
+  },
+  show_address: {
+    takes: parts('The QR code in the TV\'s corner that opens the box\'s page on a phone.', {
+      on: flag('Whether the TV shows it.'),
+      when_dark: flag('Whether it stays up when the screen is dark.'),
+    }),
+    send: (box, given) => box.post('/api/address-code', pick(given, { on: 'show', when_dark: 'onDark' })),
+  },
+  time_and_weather: {
+    takes: parts('The time and weather, in the TV\'s corner. It needs a place.', {
+      on: flag('Whether the TV shows them.'),
+      place: text('A town, with its state or country if need be, such as Portland, OR. It is kept only on the box. Empty text clears it.'),
+    }),
+    send: (box, given) => box.post('/api/overlay', pick(given, { on: 'show', place: 'place' })),
+  },
+};
+
+async function tvSettings(box) {
+  const [screen, flip, tilt, power, code, overlay] = await Promise.all(
+    ['/api/screen', '/api/flip', '/api/tilt', '/api/power', '/api/address-code', '/api/overlay'].map((at) => box.get(at)));
+  return facts({
+    orientation: screen.orientation,
+    upside_down: flip,
+    tilt_switch: { on: tilt.on, wrong_way_round: tilt.closed === 'landscape' },
+    follow_device: { on: power.on, threshold: power.threshold, reading: power.reading, above_threshold: power.above },
+    show_address: { on: code.show, when_dark: code.onDark, url: code.url },
+    time_and_weather: { on: overlay.show, place: overlay.place },
+  });
+}
+
+// ---- Uploads and pages ----
+
+const uploadPath = (name) => (name.startsWith('photos/') ? name : 'photos/' + name);
+
+async function removeUploads(box, { names }) {
+  if (!names.length) refuse('Name at least one upload to remove.');
+  const paths = [...new Set(names.map(uploadPath))];
+  const { items } = await box.get('/api/items');
+  const wrong = paths.filter((p) => !items.some((i) => i.path === p));
+  if (wrong.length) refuse('Not an upload on the box: ' + wrong.join(', ') + '. Nothing was removed.');
+  const gone = [];
+  for (const p of paths) {
+    let why = null;
+    try {
+      const { status, value } = await box.ask('POST', '/api/uploads/remove', { name: p.slice('photos/'.length) });
+      if (status !== 200) why = value.error;
+    } catch (e) {
+      box.log('ERROR: Agent: removing ' + p + ': ' + e.message);
+      why = 'Something went wrong on the box.';
+    }
+    // What went can't be brought back, so say so even when the rest failed.
+    if (why) refuse(why + ' ' + p + ' may still be there. Removed before it: ' + (gone.join(', ') || 'none') + '.');
+    gone.push(p);
+  }
+  return [words('Removed ' + gone.join(', ') + '.')];
+}
+
+const pageAddresses = (box, page) => ({ address: box.pagesAt + page.name + '/', address_for_a_filter: page.address });
+
+async function listPages(box) {
+  const pages = [];
+  for (const p of await box.get('/api/pages')) {
+    const versions = await box.get('/api/pages/versions?name=' + encodeURIComponent(p.name));
+    pages.push(Object.assign({ name: p.name }, pageAddresses(box, p), { bytes: p.bytes, earlier_versions: versions.map((v) => v.version) }));
+  }
+  return facts({
+    pages,
+    removed: await box.get('/api/pages/removed'),
+    how: {
+      'read a page': 'GET <address>.files lists its files, and GET <address><file> gives one. Read a file before you change it.',
+      'save a file': 'PUT <address><file> with the file\'s bytes as the body, such as: curl -X PUT --data-binary @index.html <address>index.html',
+      'remove a file': 'DELETE <address><file>. Ask the person first.',
+      'show a page': 'Put its address_for_a_filter in a filter\'s websites: that one still works when the box\'s number changes.',
+      'earlier versions': 'Each is the page as it was before the change at that time, so the newest undoes the last change. ' +
+        'Changes less than five minutes apart count as one. restore_page puts one back, a removed page too.',
+    },
+  });
+}
+
+// ---- The tools ----
+
+// Each: name, says (its description), takes (its arguments) and needs (those
+// it can't go without), kind (LOOK only looks, CHANGE changes something,
+// DELETE loses something), uses (the website's addresses it may change with),
+// gives (those it tells the agent to send to), and run(box, args), which
+// answers the content of the result.
+const LOOK = { readOnlyHint: true };
+const CHANGE = { readOnlyHint: false, destructiveHint: false };
+const DELETE = { readOnlyHint: false, destructiveHint: true };
+
+const TOOLS = [
+  {
+    name: 'see_tv',
+    kind: LOOK,
+    says: 'What the TV is showing now: a picture of it, and in words what is on and why. The picture may be sideways: it says by how much it is turned. read_log says which photo or video is playing.',
+    async run(box) {
+      const { status } = await box.get('/api/status');
+      const now = 'On now: ' + (status || 'the box has not said yet') + '.';
+      const shot = await box.raw('/api/tv');
+      if (shot.status !== 200) {
+        return [words(now + ' ' + JSON.parse(shot.body).error + ' Go by the words here and read_log, and tell the person you haven\'t seen the picture.')];
+      }
+      const turned = Number(shot.headers['X-Turned']) || 0;
+      return [
+        words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise.' : ' The picture is upright.')),
+        { type: 'image', data: Buffer.from(shot.body).toString('base64'), mimeType: 'image/jpeg' },
+      ];
+    },
+  },
+  {
+    name: 'what_can_play',
+    kind: LOOK,
+    says: 'The filters and tags that play can put on the TV, named as play takes them. The tags of videos shared from GitHub aren\'t here: those play with their filters.',
+    run: async (box) => facts(await box.get('/api/choices')),
+  },
+  {
+    name: 'play',
+    kind: CHANGE,
+    says: 'Puts something on the TV now, in place of the schedule and of anything picked before. Give filters, tags or both, or black for a dark screen. See what is on first, with see_tv: when this ends the TV follows its schedule, and what was picked before doesn\'t come back by itself.',
+    takes: {
+      filters: list('Names of filters, as what_can_play gives them.', text('A filter\'s name.')),
+      tags: list('Tags, as what_can_play gives them.', text('A tag.')),
+      black: flag('true shows nothing. On its own.'),
+      until: {
+        description: 'How long: a number of minutes, at most a year of them, "schedule" (until the schedule next changes), or "cleared" (until someone goes back to the schedule). Give an end unless the person wants it to stay.',
+        anyOf: [{ type: 'integer' }, { type: 'string', enum: ['schedule', 'cleared'] }],
+      },
+    },
+    needs: ['until'],
+    uses: ['/api/show'],
+    run(box, { filters, tags, black, until }) {
+      if (black && (filters || tags)) refuse('Play black on its own.');
+      return box.say('/api/show', black ? { target: 'black', until } : { filters, tags, until });
+    },
+  },
+  {
+    name: 'back_to_schedule',
+    kind: CHANGE,
+    says: 'Ends whatever was picked by hand, by anyone, so the TV follows its schedule again.',
+    uses: ['/api/schedule'],
+    async run(box) {
+      await box.post('/api/schedule', {});
+      return [words('The TV is back to its schedule.')];
+    },
+  },
+  {
+    name: 'get_filters',
+    kind: LOOK,
+    says: 'Every filter in order, which is what plays when. Where two are on at once, the higher one wins. Also GitHub\'s own versions of the shared ones, those off on this box, every tag in use, and the version a change needs.',
+    async run(box) {
+      const [given, { tags }] = [await box.get('/api/filters'), await box.get('/api/items')];
+      return facts(Object.assign({}, given, { tags }));
+    },
+  },
+  {
+    name: 'save_filter',
+    kind: CHANGE,
+    says: 'Adds one filter, or replaces the one of that name, and leaves the others alone. A new one goes to the top of the list, where it wins over the rest. Ask the person first before you replace one that isn\'t theirs, such as one shared from GitHub. Keep what get_filters gave before the change: it is the undo.',
+    takes: {
+      filter: FILTER,
+      version: VERSION,
+      above: text('For a new filter: put it just above this one, not at the top.'),
+      replaces: text('To rename a filter: its name now. The filter given takes its place.'),
+      use_github: flag('true puts back GitHub\'s own version of a shared filter. Give only its name in filter.'),
+    },
+    needs: ['filter', 'version'],
+    uses: ['/api/filters'],
+    run: (box, args) => changeFilters(box, args.version, (filters, github) => putFilter(args, filters, github)),
+  },
+  {
+    name: 'move_filter',
+    kind: CHANGE,
+    says: 'Moves one filter in the list, just above another or to the end. Where two are on at once, the higher one wins.',
+    takes: {
+      name: text('The filter to move.'),
+      above: text('Put it just above this one.'),
+      last: flag('true puts it at the end.'),
+      version: VERSION,
+    },
+    needs: ['name', 'version'],
+    uses: ['/api/filters'],
+    run: (box, args) => changeFilters(box, args.version, (filters) => moveFilter(args, filters)),
+  },
+  {
+    name: 'remove_filter',
+    kind: DELETE,
+    says: 'Deletes one of this box\'s own filters. What it played stays on the box. Ask the person first.',
+    takes: { name: text('The filter to delete.'), version: VERSION },
+    needs: ['name', 'version'],
+    uses: ['/api/filters'],
+    run: (box, args) => changeFilters(box, args.version, (filters) => removeFilter(args, filters)),
+  },
+  {
+    name: 'switch_shared_filter',
+    kind: CHANGE,
+    says: 'Turns the schedule of a filter shared from GitHub off on this box, or on again. Ask the person first before you turn one off.',
+    takes: { name: text('The filter, as get_filters gives it.'), on: flag('false turns it off on this box.') },
+    needs: ['name', 'on'],
+    uses: ['/api/github-filters'],
+    run: (box, { name, on }) => box.say('/api/github-filters', { name, on }),
+  },
+  {
+    name: 'list_uploads',
+    kind: LOOK,
+    says: 'The photos and videos people have added, with their tags, their shape and an address to view each, and how to send a new one.',
+    gives: ['/api/uploads'],
+    async run(box) {
+      const { items } = await box.get('/api/items');
+      return facts({
+        uploads: items.map((i) => ({
+          name: i.path, kind: i.kind, shape: i.shape, tags: i.folderTags.concat(i.boxTags),
+          address: box.at + '/' + i.path.split('/').map(encodeURIComponent).join('/'),
+        })),
+        send_a_new_one: 'POST ' + box.at + '/api/uploads?name=<its file name>, with the file\'s bytes as the body, such as: ' +
+          'curl -X POST -H "Content-Type: application/octet-stream" --data-binary @beach.jpg "' + box.at + '/api/uploads?name=beach.jpg". ' +
+          'JPEG, PNG, MP4, MOV or M4V. The answer\'s "saved" is its name on the box, for tag_upload. To play it alone, give it a tag nothing else has, and play that tag.',
+        note: 'Only pictures of the shape the TV faces (or square ones) show. An upload that is removed can\'t be brought back.',
+      });
+    },
+  },
+  {
+    name: 'tag_upload',
+    kind: CHANGE,
+    says: 'Adds a tag to an upload, or takes one off. Filters choose what plays by tag.',
+    takes: {
+      name: text('The upload, as list_uploads gives it.'),
+      add: text('The tag to add: lowercase letters, digits and dashes.'),
+      remove: text('The tag to take off.'),
+    },
+    needs: ['name'],
+    uses: ['/api/tags'],
+    async run(box, { name, add, remove }) {
+      if ((add === undefined) === (remove === undefined)) refuse('Give one tag, to add or to remove.');
+      const { items } = await box.get('/api/items');
+      if (!items.some((i) => i.path === uploadPath(name))) refuse('No upload called ' + name + '. list_uploads gives their names.');
+      return box.say('/api/tags', { path: uploadPath(name), add, remove });
+    },
+  },
+  {
+    name: 'remove_uploads',
+    kind: DELETE,
+    says: 'Deletes the uploads named, for good: they can\'t be brought back. Ask the person first, naming each. If one name is wrong, none are deleted.',
+    takes: { names: list('The uploads, as list_uploads gives them.', text('An upload\'s name.')) },
+    needs: ['names'],
+    uses: ['/api/uploads/remove'],
+    run: removeUploads,
+  },
+  {
+    name: 'get_tv_settings',
+    kind: LOOK,
+    says: 'The TV\'s settings: which way it faces, the picture upside down, the tilt switch, the device it follows and that device\'s reading, the QR code, and the time and weather.',
+    run: tvSettings,
+  },
+  {
+    name: 'set_tv_setting',
+    kind: CHANGE,
+    says: 'Changes one of the TV\'s settings. Give just one; any part of it left out stays as it is.',
+    takes: Object.fromEntries(Object.entries(SETTINGS).map(([name, s]) => [name, s.takes])),
+    uses: ['/api/screen', '/api/flip', '/api/tilt', '/api/power', '/api/address-code', '/api/overlay'],
+    async run(box, args) {
+      const [name, another] = Object.keys(args);
+      if (!name) refuse('Say which setting to change.');
+      if (another) refuse('Change one setting at a time.');
+      return [words(await SETTINGS[name].send(box, args[name]))];
+    },
+  },
+  {
+    name: 'list_pages',
+    kind: LOOK,
+    says: 'The web pages this box hosts, such as a sign: where each is, its earlier versions, the pages removed lately, and how to read and change a page\'s files.',
+    run: listPages,
+  },
+  {
+    name: 'make_page',
+    kind: CHANGE,
+    says: 'Makes a new, empty page on the box. list_pages says how to put files on it. Anyone on the Wi-Fi can see and change it: put nothing private on one.',
+    takes: { name: text('1 to 40 lowercase letters, digits and dashes.') },
+    needs: ['name'],
+    uses: ['/api/pages'],
+    async run(box, { name }) {
+      const made = await box.change('/api/pages', { name });
+      return facts(Object.assign({ message: 'Made the page ' + name + '. It is empty until a file index.html is saved to it.' }, pageAddresses(box, made)));
+    },
+  },
+  {
+    name: 'remove_page',
+    kind: DELETE,
+    says: 'Takes a page off the box. restore_page can bring it back for 30 days, if it had any files. A filter that shows it stays, with nothing to show. Ask the person first.',
+    takes: { name: text('The page, as list_pages gives it.') },
+    needs: ['name'],
+    uses: ['/api/pages/remove'],
+    run: (box, { name }) => box.say('/api/pages/remove', { name }),
+  },
+  {
+    name: 'restore_page',
+    kind: CHANGE,
+    says: 'Makes a page exactly as one of its earlier versions, which undoes everyone\'s changes since. The page as it is now is kept as a version too. Also brings back a removed page.',
+    takes: { name: text('The page, as list_pages gives it.'), version: text('The version, as list_pages gives it.') },
+    needs: ['name', 'version'],
+    uses: ['/api/pages/restore'],
+    run: (box, { name, version }) => box.say('/api/pages/restore', { name, version }),
+  },
+  {
+    name: 'read_log',
+    kind: LOOK,
+    says: 'The last lines of the box\'s log, for finding out why something did or didn\'t happen.',
+    run: async (box) => [words((await box.get('/api/log')).lines.join('\n') || 'The log is empty.')],
+  },
+  {
+    name: 'get_new_videos',
+    kind: CHANGE,
+    says: 'Checks GitHub now for new videos and schedules, which the box also does by itself every hour.',
+    uses: ['/api/sync'],
+    run: (box) => box.say('/api/sync', {}),
+  },
+];
+const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+const ADDRESSES = [...new Set(TOOLS.flatMap((t) => [].concat(t.uses || [], t.gives || [])))];
+
+function schemaOf(name) {
+  const { takes = {}, needs = [] } = BY_NAME.get(name);
+  return { type: 'object', properties: takes, required: needs, additionalProperties: false };
+}
+const LISTED = TOOLS.map((t) => ({ name: t.name, description: t.says, inputSchema: schemaOf(t.name), annotations: t.kind }));
+
+// ---- The protocol ----
+
+const reply = (status, value, headers = {}) => ({ status, type: 'application/json', body: value === null ? '' : JSON.stringify(value), headers });
+const failure = (status, id, code, message) => reply(status, { jsonrpc: '2.0', id, error: { code, message } });
+
+// `options`: { handle (the website's), log, hostname (this computer's when
+// not given), pagesPort }. answer({ method, headers, body, tooLong }) ->
+// promise of { status, type, body, headers }, once startWebsite has checked
+// where the request came from.
+function createMcp({ handle, log, hostname, pagesPort }) {
+  // What a tool's run() is given: the website, as this agent reached it.
+  function boxFor(tool, host) {
+    const raw = (path) => handle({ method: 'GET', path, headers: {}, body: '' });
+    async function ask(method, path, body) {
+      if (!(tool.uses || []).includes(path)) throw new Error(tool.name + ' may not use ' + path);
+      const r = await handle({ method, path, headers: {}, body: JSON.stringify(body) });
+      return { status: r.status, value: JSON.parse(r.body) };
+    }
+    // Makes the change and gives the answer, or refuses with the box's reason.
+    async function change(path, body) {
+      const { status, value } = await ask('POST', path, body);
+      return status >= 400 ? refuse(reworded(value.error)) : value;
+    }
+    const post = async (path, body) => reworded((await change(path, body)).message);
+    return {
+      log,
+      raw,
+      ask,
+      change,
+      post,
+      get: async (path) => JSON.parse((await raw(path)).body),
+      say: async (path, body) => [words(await post(path, body))],
+      at: 'http://' + host,
+      pagesAt: 'http://' + host.replace(/:\d+$/, '') + (pagesPort === 80 ? '' : ':' + pagesPort) + '/',
+    };
+  }
+
+  async function call(tool, args, host) {
+    const refused = (why) => ({ content: [words(why)], isError: true });
+    const wrong = check(tool.name, args);
+    if (wrong) return refused(wrong);
+    if (tool.kind !== LOOK) log('Agent: ' + tool.name + ' ' + JSON.stringify(args).slice(0, LOGGED));
+    try {
+      return { content: await tool.run(boxFor(tool, host), args) };
+    } catch (e) {
+      if (e instanceof Refusal) return refused(e.message);
+      log('ERROR: Agent: ' + tool.name + ': ' + e.message);
+      return refused('Something went wrong on the box.');
+    }
+  }
+
+  async function answer({ method, headers, body, tooLong }) {
+    if (method !== 'POST') return Object.assign(failure(405, null, -32600, 'Send each message with POST.'), { headers: { Allow: 'POST' } });
+    if (tooLong) return failure(413, null, -32600, 'That message is too long.');
+    let message;
+    try { message = JSON.parse(body); } catch (e) { return failure(400, null, -32700, 'That isn\'t JSON.'); }
+    if (!isPlain(message) || message.jsonrpc !== '2.0') return failure(400, null, -32600, 'Send one JSON-RPC 2.0 message.');
+    const { id, method: asked, params } = message;
+    // An answer, which the box never asked for, or a message that wants none.
+    if (asked === undefined && (has(message, 'result') || has(message, 'error'))) return reply(202, null);
+    if (typeof asked !== 'string') return failure(400, null, -32600, 'That message has no method.');
+    if (id === undefined) return reply(202, null);
+    if (typeof id !== 'string' && typeof id !== 'number') return failure(400, null, -32600, 'An id is text or a number.');
+
+    const result = (value) => reply(200, { jsonrpc: '2.0', id, result: value });
+    // A newer agent asks this first, and goes on to initialize when it gets a 404.
+    if (asked === 'server/discover') return failure(404, id, -32601, 'The box has no server/discover. Use initialize.');
+    if (asked === 'initialize') {
+      const wanted = isPlain(params) ? params.protocolVersion : undefined;
+      return result({
+        protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0],
+        capabilities: { tools: {} },
+        serverInfo: { name: hostname || os.hostname(), version: '1' },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    const version = headers['mcp-protocol-version'];
+    if (version !== undefined && !VERSIONS.includes(version)) {
+      return failure(400, id, -32600, 'The box doesn\'t know that protocol version. It knows ' + VERSIONS.join(' and ') + '.');
+    }
+    if (asked === 'ping') return result({});
+    if (asked === 'tools/list') return result({ tools: LISTED });
+    if (asked !== 'tools/call') return failure(200, id, -32601, 'The box has no ' + asked + '.');
+    if (!isPlain(params) || typeof params.name !== 'string') return failure(200, id, -32602, 'Say which tool to call.');
+    const tool = BY_NAME.get(params.name);
+    if (!tool) return failure(200, id, -32602, 'The box has no tool called ' + params.name + '.');
+    const args = params.arguments === undefined ? {} : params.arguments;
+    if (!isPlain(args)) return failure(200, id, -32602, 'A tool\'s arguments are an object.');
+    return result(await call(tool, args, headers.host));
+  }
+
+  return { answer };
+}
+
+module.exports = { createMcp, ADDRESSES, MAX_LENGTH };

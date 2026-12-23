@@ -2033,6 +2033,92 @@ test('done says the pictures won\'t show until the TV is turned', async () => {
   assert.deepEqual(g.said.pop(), ['Done! Your pictures are on the TV now.', false]);
 });
 
+// ---- The easy page: back to the schedule ----
+
+// Runs the page's goBack with a box that answers `answer`, and gives what it asked and said.
+async function goBackWith(answer) {
+  const page = (await site().call('GET', '/')).body;
+  const code = page.split('<script>').map((p) => p.split('</script>')[0]).find((p) => p.includes('function sendVisit'));
+  const context = {};
+  require('vm').runInNewContext(code + "\nthis.goBack = typeof goBack === 'function' ? goBack : null;", context);
+  assert.ok(context.goBack, 'the easy page can go back to the schedule');
+  const asked = [];
+  const said = [];
+  await context.goBack({ schedule: async () => { asked.push('schedule'); return answer; } }, (text, error) => said.push([text, Boolean(error)]));
+  return { asked, said };
+}
+
+test('the easy page has a way back to the schedule', async () => {
+  const page = (await site().call('GET', '/')).body;
+  const card = page.indexOf('id="progress"');
+  const button = page.indexOf('>Back to the schedule</button>');
+  assert.ok(button > card && card > 0, 'below the card');
+  assert.match(page, /id="backsaid"[^>]*role="status"/);
+  assertScriptCompiles(page);
+});
+
+test("a visitor's pictures are stopped from the easy page", async () => {
+  const page = (await site().call('GET', '/')).body;
+  assert.match(page, /schedule: \(\) => postJson\('\/api\/schedule'/);
+  const { asked, said } = await goBackWith({ ok: true, message: 'Override cancelled. Following the schedule.' });
+  assert.deepEqual([asked, said], [['schedule'], [['The TV is back to its schedule.', false]]]);
+  // What it posts ends the pick and deletes no pictures.
+  const u = visitorBox();
+  const up = await u.sendFor('a.jpg', 'aunt-sue');
+  assert.equal((await u.call('POST', '/api/visitor/play', { tag: 'aunt-sue', keep: [up.json.saved] })).status, 200);
+  assert.ok(fs.existsSync(u.root + '/override.json'));
+  assert.equal((await u.call('POST', '/api/schedule', {})).status, 200);
+  assert.ok(!fs.existsSync(u.root + '/override.json'), 'nothing is picked');
+  assert.ok(fs.existsSync(u.root + '/photos/' + up.json.saved), 'the picture is still there');
+});
+
+test('the way back waits while pictures are being sent', async () => {
+  // Both of the page's scripts, with a fake page and a box that answers when told to.
+  const page = (await site().call('GET', '/')).body;
+  const scripts = page.split('<script>').slice(1).map((p) => p.split('</script>')[0]);
+  const things = {};
+  const thing = () => ({ textContent: '', className: '', value: '', files: [], disabled: false, children: [], appendChild() {} });
+  const $ = (id) => (things[id] = things[id] || thing());
+  const waiting = {};
+  const context = {
+    document: { getElementById: $, createElement: thing },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch: (at) => new Promise((r) => { waiting[at] = (answer) => r({ ok: true, json: async () => answer }); }),
+    XMLHttpRequest: function Xhr() {
+      Object.assign(this, { upload: {}, open() {}, send() { waiting.upload = () => { this.status = 200; this.responseText = '{"saved":"00001-a.jpg"}'; this.onload(); }; } });
+    },
+  };
+  require('vm').createContext(context);
+  for (const code of scripts) require('vm').runInContext(code, context);
+  const settle = () => new Promise((r) => setImmediate(r));
+  $('name').value = 'Aunt Sue';
+  $('files').files = [{ name: 'a.jpg', size: 5 }];
+
+  const back = $('back').onclick(); // slow, and still out when the sending starts
+  const sending = $('send').onclick();
+  await settle();
+  assert.equal($('back').disabled, true);
+  waiting['/api/schedule']({ message: 'ok' });
+  await back;
+  assert.equal($('back').disabled, true, 'the slow one coming back leaves it off');
+  waiting['/api/uploads/check']({ tag: 'aunt-sue' });
+  await settle();
+  assert.equal($('back').disabled, true, 'while a file is sent');
+  waiting.upload();
+  await settle();
+  waiting['/api/visitor/play']({ message: 'ok' });
+  await sending;
+  assert.equal($('back').disabled, false, 'on again once done');
+  $('name').value = '';
+  await $('send').onclick(); // refused at once
+  assert.equal($('back').disabled, false, 'and once refused');
+});
+
+test("the easy page says when it couldn't go back", async () => {
+  const { said } = await goBackWith({ ok: false, error: "Couldn't reach the box." });
+  assert.deepEqual(said, [["Couldn't reach the box.", true]]);
+});
+
 // ---- Website filters ----
 
 const WEATHER_URL = 'https://example.com/weather';

@@ -1,0 +1,685 @@
+// Tests for the box's MCP server (scheduler/mcp.js), which lets an AI agent
+// use the box through tools, run with Node:
+//   node scheduler/tests/mcp.test.js
+// Each posts real messages to a real website on a temporary folder.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { withBox } = require('./hosted_page.js');
+
+let passed = 0;
+const tests = [];
+function test(name, fn) { tests.push([name, fn]); }
+
+// ---- Talking to the box ----
+
+// One request to /mcp: { status, headers, text, json (or null) }. A string is
+// sent as it is. http.request, since fetch won't send another Host.
+function send(box, message, headers = {}, method = 'POST') {
+  const body = typeof message === 'string' ? message : JSON.stringify(message);
+  return new Promise((resolve, reject) => {
+    const req = http.request(box.site + '/mcp', {
+      method, headers: Object.assign({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, headers),
+    }, (res) => {
+      const parts = [];
+      res.on('data', (d) => parts.push(d));
+      res.on('end', () => {
+        const text = Buffer.concat(parts).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(text); } catch (e) { /* not JSON */ }
+        resolve({ status: res.statusCode, headers: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (method === 'POST') req.write(body);
+    req.end();
+  });
+}
+const request = (method, params, id = 1) => ({ jsonrpc: '2.0', id, method, params });
+const callOf = (name, args, id) => request('tools/call', { name, arguments: args }, id);
+
+// Calls a tool: { isError, content, text (its text parts), data (that as JSON, or null) }.
+async function use(box, name, args = {}, headers = {}) {
+  const r = await send(box, callOf(name, args), headers);
+  assert.equal(r.status, 200, name + ': ' + r.text);
+  assert.ok(r.json && r.json.result, name + ' gives a result: ' + r.text);
+  const { content, isError } = r.json.result;
+  const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+  let data = null;
+  try { data = JSON.parse(text); } catch (e) { /* words */ }
+  return { isError: Boolean(isError), content, text, data };
+}
+// The same, for a call that has to work, or has to be refused.
+async function done(box, name, args, headers) {
+  const r = await use(box, name, args, headers);
+  assert.ok(!r.isError, name + ': ' + r.text);
+  return r;
+}
+async function refused(box, name, args) {
+  const r = await use(box, name, args);
+  assert.ok(r.isError, name + ' is refused: ' + r.text);
+  return r.text;
+}
+async function toolList(box) {
+  const r = await send(box, request('tools/list'));
+  assert.equal(r.status, 200, r.text);
+  return r.json.result.tools;
+}
+
+// What the website itself says, to check what a tool did.
+const site = async (box, at) => (await fetch(box.site + at)).json();
+async function website(box, at, body) {
+  const r = await fetch(box.site + at, { method: 'POST', body: JSON.stringify(body) });
+  assert.ok(r.ok, at + ': ' + r.status);
+  return r.json();
+}
+const picked = (box) => {
+  try { return JSON.parse(fs.readFileSync(path.join(box.root, 'override.json'), 'utf8')); } catch (e) { return null; }
+};
+
+// ---- Boxes to start from ----
+
+const evening = [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
+const filter = (name, more = {}) => Object.assign({ name, anyOf: [name.toLowerCase()], except: [], schedule: evening }, more);
+const filterFiles = (own, github = []) => ({
+  'filters.json': JSON.stringify({ filters: own }),
+  'github-filters.json': JSON.stringify({ filters: github }),
+});
+// Christmas comes from GitHub; Mochi Cafe is the box's own.
+const CAFE = filterFiles([filter('Mochi Cafe', { anyOf: ['christmas'], schedule: [] })], [filter('Christmas')]);
+const VIDEOS = { 'christmas/tree.mp4': 'x' };
+const cafe = (more = {}) => Object.assign({ files: Object.assign({}, VIDEOS, CAFE) }, more);
+const own = (...names) => ({ files: filterFiles(names.map((n) => filter(n))) });
+const names = async (box) => (await site(box, '/api/filters')).filters.map((f) => f.name);
+const versionOf = async (box) => (await done(box, 'get_filters')).data.version;
+const photos = (...files) => ({ files: Object.fromEntries(files.map((f) => ['photos/' + f, 'x'])) });
+const uploads = async (box) => (await site(box, '/api/items')).items.map((i) => i.path);
+
+async function pickCafe(box) {
+  await website(box, '/api/show', { filters: ['Mochi Cafe'], until: 'cleared' });
+  assert.ok(picked(box), 'Mochi Cafe is picked');
+}
+const stillCafe = (box) => assert.deepEqual((picked(box) || {}).filters, ['Mochi Cafe'], 'Mochi Cafe is still picked');
+
+// ---- Connecting ----
+
+test('an agent connects to the box', () => withBox(async (box) => {
+  const r = await send(box, request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }));
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.headers['content-type'], /^application\/json/);
+  assert.equal(r.json.id, 1);
+  const { protocolVersion, serverInfo, capabilities, instructions } = r.json.result;
+  assert.equal(protocolVersion, '2025-06-18');
+  assert.equal(serverInfo.name, 'tvbox');
+  assert.ok(serverInfo.version);
+  assert.deepEqual(capabilities, { tools: {} });
+  assert.ok(instructions.length > 100 && instructions.length < 2000, instructions.length + ' characters');
+  assert.equal(r.headers['mcp-session-id'], undefined);
+  const next = await send(box, { jsonrpc: '2.0', method: 'notifications/initialized' });
+  assert.deepEqual([next.status, next.text], [202, '']);
+  const ping = await send(box, request('ping', undefined, 'p'));
+  assert.deepEqual(ping.json, { jsonrpc: '2.0', id: 'p', result: {} });
+}));
+
+test('an agent asking for an unknown version is offered one the box knows', () => withBox(async (box) => {
+  const r = await send(box, request('initialize', { protocolVersion: '2099-01-01', capabilities: {} }));
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.result.protocolVersion, '2025-11-25');
+}));
+
+test('a newer agent is told to use the older way in', () => withBox(async (box) => {
+  const r = await send(box, request('server/discover', {}), { 'MCP-Protocol-Version': '2026-07-28' });
+  assert.equal(r.status, 404);
+  assert.ok(r.json && r.json.error, 'a JSON-RPC error: ' + r.text);
+  assert.equal(r.json.error.code, -32601);
+}));
+
+test('the box opens no stream for an agent', () => withBox(async (box) => {
+  for (const method of ['GET', 'DELETE']) {
+    const r = await send(box, '', {}, method);
+    assert.equal(r.status, 405, method);
+    assert.equal(r.headers.allow, 'POST');
+  }
+}));
+
+test('a call that wants no answer runs nothing', () => withBox(async (box) => {
+  await pickCafe(box);
+  const { id, ...unanswered } = callOf('back_to_schedule', {});
+  for (const message of [unanswered, { jsonrpc: '2.0', id: 4, result: {} }]) {
+    const r = await send(box, message);
+    assert.deepEqual([r.status, r.text], [202, '']);
+  }
+  stillCafe(box);
+}, cafe()));
+
+test('a version the box doesn\'t know is refused after connecting', () => withBox(async (box) => {
+  const r = await send(box, request('tools/list'), { 'MCP-Protocol-Version': '2099-01-01' });
+  assert.equal(r.status, 400);
+  for (const version of ['2025-06-18', '2025-11-25']) assert.ok(r.json.error.message.includes(version), r.text);
+  const known = await send(box, request('tools/list'), { 'MCP-Protocol-Version': '2025-11-25' });
+  assert.equal(known.status, 200);
+}));
+
+// ---- Messages the box can't use ----
+
+test('a message that isn\'t JSON is refused', () => withBox(async (box) => {
+  const r = await send(box, 'not json');
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error.code, -32700);
+  assert.equal(r.json.id, null);
+}));
+
+test('a list of messages is refused', () => withBox(async (box) => {
+  await pickCafe(box);
+  const r = await send(box, [callOf('back_to_schedule', {}, 1), callOf('back_to_schedule', {}, 2)]);
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error.code, -32600);
+  // Nor anything else that isn't a request.
+  for (const odd of ['null', '7', '{}', '{"jsonrpc":"2.0","id":1}', '{"jsonrpc":"2.0","id":{},"method":"ping"}', '{"id":1,"method":"ping"}']) {
+    const o = await send(box, odd);
+    assert.deepEqual([o.status, o.json.error.code], [400, -32600], odd);
+  }
+  stillCafe(box);
+}, cafe()));
+
+test('a message that is too long is refused', () => withBox(async (box) => {
+  const long = JSON.stringify(request('ping', { x: '' }));
+  const padded = (length) => long.replace('""', '"' + 'a'.repeat(length - long.length) + '"');
+  assert.equal(padded(200001).length, 200001);
+  const r = await send(box, padded(200001));
+  assert.equal(r.status, 413);
+  assert.equal(r.json.error && r.json.error.code, -32600, r.text);
+  assert.equal((await send(box, padded(200000))).status, 200, 'the longest that fits');
+}));
+
+test('a tool the box doesn\'t have is refused', () => withBox(async (box) => {
+  for (const name of ['reboot', 'constructor']) {
+    const r = await send(box, callOf(name, {}));
+    assert.ok(r.json && r.json.error, r.text);
+    assert.deepEqual([r.json.error.code, r.json.error.message], [-32602, 'The box has no tool called ' + name + '.']);
+  }
+  const odd = await send(box, callOf({ toString: 1 }, {}));
+  assert.deepEqual([odd.status, odd.json.error && odd.json.error.code], [200, -32602]);
+  const other = await send(box, request('resources/list'));
+  assert.deepEqual([other.status, other.json.error.code], [200, -32601]);
+}));
+
+test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
+  await pickCafe(box);
+  const page = 'http://127.0.0.1:' + new URL(box.pagesAt).port;
+  for (const headers of [{ Origin: 'http://example.com' }, { Origin: page }, { Host: 'tv.example.com' }]) {
+    const r = await send(box, callOf('back_to_schedule', {}), headers);
+    assert.equal(r.status, 403, JSON.stringify(headers));
+  }
+  stillCafe(box);
+  // The same call from the box's own address does reach it.
+  await done(box, 'back_to_schedule', {});
+  assert.equal(picked(box), null);
+}, cafe()));
+
+// ---- The tools ----
+
+const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'get_tv_settings', 'list_pages', 'read_log'];
+const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
+const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_shared_filter', 'tag_upload', 'set_tv_setting',
+  'make_page', 'restore_page', 'get_new_videos'];
+
+test('the box lists its tools', () => withBox(async (box) => {
+  const tools = await toolList(box);
+  assert.deepEqual(tools.map((t) => t.name).sort(), [...LOOK, ...DELETE, ...CHANGE].sort());
+  for (const t of tools) {
+    assert.ok(t.description.length > 20, t.name + ' has a description');
+    assert.equal(t.inputSchema.type, 'object', t.name);
+    for (const [name, a] of Object.entries(t.inputSchema.properties || {})) assert.ok(a.description, t.name + ' describes ' + name);
+  }
+}));
+
+test('every change the advanced page makes has a tool', async () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'website.js'), 'utf8');
+  const page = /\nconst PAGE = `([\s\S]*?)\n`;\n/.exec(code);
+  assert.ok(page, 'the advanced page is found');
+  const posts = new Set();
+  for (const [, at] of page[1].matchAll(/\bpost\('(\/api\/[a-z/-]+)/g)) posts.add(at);
+  for (const [, at] of page[1].matchAll(/\bfetch\('(\/api\/[a-z/-]+)'[^;]{0,80}?method: 'POST'/g)) posts.add(at);
+  for (const [, at] of page[1].matchAll(/\.open\('POST', '(\/api\/[a-z/-]+)/g)) posts.add(at);
+  assert.ok(posts.size >= 14, posts.size + ' found: ' + [...posts].join(', '));
+  assert.ok(posts.has('/api/uploads') && posts.has('/api/filters'), 'uploads and filters among them');
+  let addresses;
+  try { addresses = require('../mcp.js').ADDRESSES; } catch (e) { addresses = null; }
+  assert.ok(Array.isArray(addresses), 'mcp.js says which addresses its tools use');
+  const missing = [...posts].filter((at) => !addresses.includes(at)).sort();
+  assert.deepEqual(missing, ['/api/uploads/check', '/api/uploads/remove-all']);
+});
+
+test('tools that delete are marked', () => withBox(async (box) => {
+  const tools = await toolList(box);
+  const marked = (key, value) => tools.filter((t) => t.annotations && t.annotations[key] === value).map((t) => t.name).sort();
+  assert.deepEqual(marked('destructiveHint', true), [...DELETE].sort());
+  assert.deepEqual(marked('destructiveHint', false), [...CHANGE].sort());
+  assert.deepEqual(marked('readOnlyHint', true), [...LOOK].sort());
+  for (const name of [...DELETE, 'switch_shared_filter', 'save_filter']) {
+    assert.ok(tools.find((t) => t.name === name).description.includes('Ask the person first'), name);
+  }
+}));
+
+// ---- Refusals ----
+
+test('a tool\'s refusal says why', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'play', { filters: ['Easter'], until: 60 }), 'No filter called Easter on the box.');
+  assert.equal(picked(box), null);
+}, cafe()));
+
+test('a tool called without what it needs says what is missing', () => withBox(async (box) => {
+  await box.page('menu', { 'index.html': 'hello' });
+  assert.equal(await refused(box, 'remove_page', {}), 'remove_page needs name.');
+  assert.equal((await site(box, '/api/pages')).length, 1);
+}));
+
+test('an argument a tool doesn\'t have is refused', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'play', { filter: 'Christmas', until: 60 }), 'play has no filter.');
+  assert.equal(await refused(box, 'play', { filters: 'Christmas', until: 60 }), 'play: filters must be a list.');
+  assert.equal(await refused(box, 'play', { filters: [7], until: 60 }), 'play: filters[0] must be text.');
+  assert.equal(picked(box), null);
+}, cafe()));
+
+test('a failure on the box reaches the agent', async () => {
+  const log = [];
+  let broken = false; // the card fails once the box is up
+  await withBox(async (box) => {
+    broken = true;
+    assert.equal(await refused(box, 'play', { filters: ['Christmas'], until: 60 }), 'Something went wrong on the box.');
+    assert.ok(log.some((l) => l.startsWith('ERROR: ') && l.includes('the card is read-only')), log.join('\n'));
+  }, cafe({ log: (l) => log.push(l), writeText: (p, t) => { if (broken) throw new Error('the card is read-only'); fs.writeFileSync(p, t); } }));
+});
+
+test('an agent\'s change is logged', async () => {
+  const log = [];
+  await withBox(async (box) => {
+    await done(box, 'play', { filters: ['Christmas'], until: 60 });
+    await done(box, 'what_can_play');
+    assert.deepEqual(log.filter((l) => l.startsWith('Agent: ')), ['Agent: play {"filters":["Christmas"],"until":60}']);
+    // A long one is cut, and stays on one line.
+    await use(box, 'make_page', { name: 'a\n'.repeat(400) });
+    const long = log.filter((l) => l.startsWith('Agent: make_page ')).pop();
+    assert.ok(long.length <= 'Agent: make_page '.length + 200 && !long.includes('\n'), long);
+  }, cafe({ log: (l) => log.push(l) }));
+});
+
+// ---- The TV ----
+
+test('an agent sees what is on the TV', () => withBox(async (box) => {
+  const r = await done(box, 'see_tv');
+  assert.ok(r.text.includes('Christmas'), r.text);
+  assert.ok(r.text.includes('turned 90 degrees clockwise'), r.text);
+  const image = r.content.find((c) => c.type === 'image');
+  assert.equal(image.mimeType, 'image/jpeg');
+  assert.equal(Buffer.from(image.data, 'base64').toString(), 'a picture');
+}, { files: { status: 'Christmas\n' }, snapshot: async () => ({ jpeg: Buffer.from('a picture'), turned: 90 }) }));
+
+test('an agent is told when the TV can\'t be seen', () => withBox(async (box) => {
+  const r = await done(box, 'see_tv');
+  assert.ok(r.text.includes('Christmas') && r.text.includes("Can't see the TV right now."), r.text);
+  assert.ok(!r.content.some((c) => c.type === 'image'));
+}, { files: { status: 'Christmas\n' }, snapshot: async () => null }));
+
+test('an agent plays a filter for an hour', () => withBox(async (box) => {
+  const r = await done(box, 'play', { filters: ['Christmas'], until: 60 });
+  assert.match(r.text, /Christmas until 7:00 PM/);
+  const p = picked(box);
+  assert.deepEqual(p.filters, ['Christmas']);
+  assert.equal(p.expires, new Date(2026, 11, 21, 19, 0).getTime());
+}, cafe()));
+
+test('an agent must say how long to play', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'play', { filters: ['Christmas'] }), 'play needs until.');
+  await refused(box, 'play', { filters: ['Christmas'], until: 'later' });
+  assert.match(await refused(box, 'play', { filters: ['Christmas'], until: 1000000000000 }), /At most a year/);
+  assert.equal(picked(box), null);
+}, cafe()));
+
+test('an agent can\'t pick black and a filter together', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'play', { black: true, filters: ['Christmas'], until: 60 }), 'Play black on its own.');
+  assert.equal(picked(box), null);
+}, cafe()));
+
+test('an agent isn\'t told of buttons it doesn\'t have', () => withBox(async (box) => {
+  for (const [name, args] of [['play', { filters: ['Christmas'], until: 'cleared' }], ['get_new_videos', {}],
+    ['switch_shared_filter', { name: 'Christmas', on: false }], ['set_tv_setting', { tilt_switch: { on: false } }]]) {
+    const { text } = await done(box, name, args);
+    assert.ok(text.length > 10, name);
+    for (const word of ['Back to schedule', 'Recent activity', 'under Play', 'Tap']) assert.ok(!text.includes(word), name + ': ' + text);
+  }
+}, cafe({ startSync: () => true })));
+
+test('an agent goes back to the schedule', () => withBox(async (box) => {
+  await done(box, 'play', { black: true, until: 'cleared' });
+  assert.equal(picked(box).tags, null, 'black is picked');
+  await done(box, 'back_to_schedule');
+  assert.equal(picked(box), null);
+}, cafe()));
+
+// ---- Filters ----
+
+test('an agent reads the filters with every tag in use', () => withBox(async (box) => {
+  const { data } = await done(box, 'get_filters');
+  assert.deepEqual(data.filters.map((f) => f.name), ['Halloween']);
+  assert.equal(data.version, (await site(box, '/api/filters')).version);
+  assert.deepEqual(data.off, []);
+  for (const tag of ['halloween-kid', 'family']) assert.ok(data.tags.includes(tag), data.tags.join(', '));
+}, {
+  files: Object.assign({ 'halloween/kid/ghost.mp4': 'x', 'photos/00001-us.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us.jpg":["family"]}}' },
+    filterFiles([], [filter('Halloween', { anyOf: ['halloween-kid'] })])),
+}));
+
+test('an agent\'s new filter goes to the top', () => withBox(async (box) => {
+  const { data } = await done(box, 'save_filter', { filter: filter('Family'), version: await versionOf(box) });
+  assert.deepEqual(await names(box), ['Family', 'Halloween', 'Christmas']);
+  assert.equal(data.version, await versionOf(box));
+}, own('Halloween', 'Christmas')));
+
+test('an agent puts a filter above another', () => withBox(async (box) => {
+  await done(box, 'save_filter', { filter: filter('Family'), above: 'Christmas', version: await versionOf(box) });
+  assert.deepEqual(await names(box), ['Halloween', 'Family', 'Christmas']);
+  // One that is in the list already is moved with the other tool.
+  assert.match(await refused(box, 'save_filter', { filter: filter('Family'), above: 'Halloween', version: await versionOf(box) }), /move_filter/);
+}, own('Halloween', 'Christmas')));
+
+test('an agent changes a filter in place', () => withBox(async (box) => {
+  const before = (await site(box, '/api/filters')).filters;
+  const times = [{ weekdays: ['fri'], from: '12-01', to: '12-31', times: [{ start: '18:00', stop: '20:00' }] }];
+  await done(box, 'save_filter', { filter: filter('family', { schedule: times }), version: await versionOf(box) });
+  const after = (await site(box, '/api/filters')).filters;
+  assert.deepEqual(after.map((f) => f.name), ['Halloween', 'family', 'Christmas'], 'any capitals');
+  assert.deepEqual(after[1].schedule[0].times, [{ start: '18:00', stop: '20:00' }]);
+  assert.deepEqual(after[1].schedule[0].weekdays, ['fri']);
+  assert.deepEqual([after[0], after[2]], [before[0], before[2]]);
+}, own('Halloween', 'Family', 'Christmas')));
+
+test('an agent renames a filter', () => withBox(async (box) => {
+  await done(box, 'save_filter', { filter: filter('Our family', { anyOf: ['family'] }), replaces: 'Family', version: await versionOf(box) });
+  assert.deepEqual(await names(box), ['Halloween', 'Our family', 'Christmas']);
+}, own('Halloween', 'Family', 'Christmas')));
+
+test('a filter that isn\'t there can\'t be a place to put one', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  for (const place of [{ above: 'Easter' }, { replaces: 'Easter' }]) {
+    assert.equal(await refused(box, 'save_filter', Object.assign({ filter: filter('Family'), version }, place)), 'No filter called Easter on the box.');
+  }
+  for (const args of [{ name: 'Easter', last: true }, { name: 'Halloween', above: 'Easter' }]) {
+    assert.equal(await refused(box, 'move_filter', Object.assign({ version }, args)), 'No filter called Easter on the box.');
+  }
+  assert.equal(await refused(box, 'remove_filter', { name: 'Easter', version }), 'No filter called Easter on the box.');
+  assert.deepEqual(await names(box), ['Halloween', 'Christmas']);
+}, own('Halloween', 'Christmas')));
+
+test('an agent\'s change to old filters is refused', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  const { filters } = await site(box, '/api/filters');
+  await website(box, '/api/filters', { filters: filters.slice().reverse(), version });
+  for (const [name, args] of [['save_filter', { filter: filter('Family') }], ['move_filter', { name: 'Halloween', last: true }], ['remove_filter', { name: 'Halloween' }]]) {
+    assert.match(await refused(box, name, Object.assign({ version }, args)), /Call get_filters again/);
+  }
+  assert.deepEqual(await names(box), ['Christmas', 'Halloween']);
+}, own('Halloween', 'Christmas')));
+
+test('an agent removes one of the box\'s filters', () => withBox(async (box) => {
+  const { data } = await done(box, 'remove_filter', { name: 'Family', version: await versionOf(box) });
+  assert.deepEqual(await names(box), ['Christmas']);
+  assert.equal(data.version, await versionOf(box));
+}, { files: filterFiles([filter('Family')], [filter('Christmas')]) }));
+
+test('an agent can\'t remove a shared filter', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'remove_filter', { name: 'Christmas', version: await versionOf(box) }),
+    'Christmas comes from GitHub. Turn it off on this box with switch_shared_filter.');
+  assert.deepEqual(await names(box), ['Christmas']);
+}, { files: filterFiles([], [filter('Christmas')]) }));
+
+// Moves a filter, and checks that each is as it was.
+async function moved(box, args, order) {
+  const before = (await site(box, '/api/filters')).filters;
+  const { data } = await done(box, 'move_filter', Object.assign({ version: await versionOf(box) }, args));
+  const after = (await site(box, '/api/filters')).filters;
+  assert.deepEqual(after.map((f) => f.name), order);
+  for (const f of after) assert.deepEqual(f, before.find((b) => b.name === f.name));
+  assert.equal(data.version, await versionOf(box));
+}
+const THREE = { files: filterFiles([filter('Halloween'), filter('Family'), { github: 'Christmas' }], [filter('Christmas')]) };
+
+test('an agent moves a filter above another', () => withBox(async (box) => {
+  await moved(box, { name: 'Christmas', above: 'Halloween' }, ['Christmas', 'Halloween', 'Family']);
+}, THREE));
+
+test('an agent moves a filter to the end', () => withBox(async (box) => {
+  await moved(box, { name: 'Halloween', last: true }, ['Family', 'Christmas', 'Halloween']);
+  const version = await versionOf(box);
+  for (const where of [{}, { last: true, above: 'Family' }, { last: false }]) await refused(box, 'move_filter', Object.assign({ name: 'Halloween', version }, where));
+}, THREE));
+
+test('a filter can\'t be moved above itself', () => withBox(async (box) => {
+  const saved = fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8');
+  assert.match(await refused(box, 'move_filter', { name: 'Family', above: 'Family', version: await versionOf(box) }), /itself/);
+  assert.equal(fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8'), saved);
+}, THREE));
+
+test('a misspelled part of a filter is refused', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  const bad = { days: filter('Family', { schedule: [{ from: '12-01', to: '12-31', days: ['fri'] }] }),
+    end: filter('Family', { schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', end: '20:00' }] }] }),
+    refresh: { name: 'Family', websites: [{ url: 'http://example.com/', refresh: 5 }] },
+    tags: { name: 'Family', tags: ['family'] } };
+  for (const [part, f] of Object.entries(bad)) assert.ok((await refused(box, 'save_filter', { filter: f, version })).includes('has no ' + part), part);
+  assert.deepEqual(await names(box), ['Halloween']);
+}, own('Halloween')));
+
+test('a part of a filter of the wrong kind is refused', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  const bad = { weekdays: filter('Family', { schedule: [{ from: '12-01', to: '12-31', weekdays: null }] }),
+    schedule: filter('Family', { schedule: null }), anyOf: filter('Family', { anyOf: 'family' }) };
+  for (const [part, f] of Object.entries(bad)) assert.match(await refused(box, 'save_filter', { filter: f, version }), new RegExp(part + ' must be a list'));
+  assert.deepEqual(await names(box), ['Halloween']);
+}, own('Halloween')));
+
+const LATER = [{ from: '12-01', to: '12-31', times: [{ start: '20:00', stop: '22:00' }] }];
+
+test('a shared filter an agent changes stays tied to GitHub', () => withBox(async (box) => {
+  await done(box, 'save_filter', { filter: filter('christmas', { schedule: LATER }), version: await versionOf(box) });
+  const [f] = (await site(box, '/api/filters')).filters;
+  assert.deepEqual([f.github, f.edited, f.schedule[0].times[0].start], ['Christmas', true, '20:00']);
+  // The filter just as get_filters gives it can be sent back too.
+  const { data } = await done(box, 'get_filters');
+  await done(box, 'save_filter', { filter: data.filters[0], version: data.version });
+  // One of the box's own can't be passed off as GitHub's.
+  await done(box, 'save_filter', { filter: filter('Family', { github: 'Family' }), version: await versionOf(box) });
+  assert.equal((await site(box, '/api/filters')).filters[0].github, undefined);
+}, { files: filterFiles([], [filter('Christmas')]) }));
+
+test('an agent puts a shared filter back to GitHub\'s', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  assert.equal(await refused(box, 'save_filter', { filter: { name: 'Family' }, use_github: true, version }), 'GitHub has no filter called Family.');
+  await refused(box, 'save_filter', { filter: filter('Christmas'), use_github: true, version });
+  await done(box, 'save_filter', { filter: { name: 'Christmas' }, use_github: true, version });
+  const { filters } = await site(box, '/api/filters');
+  assert.deepEqual(filters.map((f) => f.name), ['Family', 'Christmas', 'Halloween']);
+  assert.deepEqual([filters[1].edited, filters[1].schedule], [false, evening]);
+}, { files: filterFiles([filter('Family'), filter('Christmas', { schedule: LATER, github: 'Christmas' }), filter('Halloween')], [filter('Christmas')]) }));
+
+test('an agent turns a shared filter off', () => withBox(async (box) => {
+  await done(box, 'switch_shared_filter', { name: 'Christmas', on: false });
+  assert.deepEqual((await site(box, '/api/filters')).off, ['Christmas']);
+  await done(box, 'switch_shared_filter', { name: 'Christmas', on: true });
+  assert.deepEqual((await site(box, '/api/filters')).off, []);
+}, { files: filterFiles([], [filter('Christmas')]) }));
+
+// ---- Uploads ----
+
+test('an agent learns how to send a photo', () => withBox(async (box) => {
+  const r = await done(box, 'list_uploads', {}, { Host: '10.0.0.25' });
+  const [u] = r.data.uploads;
+  assert.equal(u.name, 'photos/00001-beach.jpg');
+  assert.deepEqual(u.tags, ['upload', 'family']);
+  assert.equal(u.address, 'http://10.0.0.25/photos/00001-beach.jpg');
+  assert.ok('shape' in u);
+  assert.ok(r.text.includes('POST http://10.0.0.25/api/uploads?name='), r.text);
+}, { files: { 'photos/00001-beach.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-beach.jpg":["family"]}}' } }));
+
+test('an agent tags an upload', () => withBox(async (box) => {
+  const tags = async () => (await site(box, '/api/items')).items[0].boxTags;
+  await done(box, 'tag_upload', { name: 'photos/00001-beach.jpg', add: 'family' });
+  assert.deepEqual(await tags(), ['family']);
+  await done(box, 'tag_upload', { name: '00001-beach.jpg', remove: 'family' });
+  assert.deepEqual(await tags(), []);
+  for (const change of [{}, { add: 'a', remove: 'b' }]) await refused(box, 'tag_upload', Object.assign({ name: '00001-beach.jpg' }, change));
+}, photos('00001-beach.jpg')));
+
+test('an agent removes the uploads it names', () => withBox(async (box) => {
+  await done(box, 'remove_uploads', { names: ['00001-a.jpg', 'photos/00002-b.jpg', '00001-a.jpg'] });
+  assert.deepEqual(await uploads(box), ['photos/00003-c.jpg']);
+}, photos('00001-a.jpg', '00002-b.jpg', '00003-c.jpg')).then(() => withBox(async (box) => {
+  // The card fails at the second: what has gone for good is said.
+  const said = await refused(box, 'remove_uploads', { names: ['00001-a.jpg', '00002-b.jpg'] });
+  assert.match(said, /went wrong.*Removed before it: photos\/00001-a\.jpg\./);
+  assert.deepEqual(await uploads(box), ['photos/00002-b.jpg']);
+}, Object.assign(photos('00001-a.jpg', '00002-b.jpg'), {
+  removeFile: (p) => { if (p.includes('00002')) throw new Error('the card is read-only'); fs.rmSync(p, { force: true }); },
+}))));
+
+test('a wrong name removes no uploads', () => withBox(async (box) => {
+  assert.match(await refused(box, 'remove_uploads', { names: ['00001-a.jpg', '00009-z.jpg'] }), /00009-z\.jpg/);
+  assert.deepEqual(await uploads(box), ['photos/00001-a.jpg']);
+}, photos('00001-a.jpg')));
+
+test('removing no uploads is refused', () => withBox(async (box) => {
+  assert.match(await refused(box, 'remove_uploads', { names: [] }), /upload/);
+  assert.deepEqual(await uploads(box), ['photos/00001-a.jpg']);
+}, photos('00001-a.jpg')));
+
+// ---- TV settings ----
+
+const PORTLAND = { name: 'Portland', admin1: 'Oregon', country: 'United States', country_code: 'US', latitude: 45.52, longitude: -122.68 };
+const TV = { geocode: async () => [PORTLAND], powerReading: () => ({ power: 1712, secondsAgo: 0 }) };
+const settings = async (box) => (await done(box, 'get_tv_settings')).data;
+
+test('an agent reads the TV settings', () => withBox(async (box) => {
+  assert.deepEqual(await settings(box), {
+    orientation: 'portrait',
+    upside_down: { portrait: false, landscape: false },
+    tilt_switch: { on: false, wrong_way_round: false },
+    follow_device: { on: false, threshold: 1000, reading: { power: 1712, secondsAgo: 0 }, above_threshold: true },
+    show_address: { on: true, when_dark: false, url: 'http://10.0.0.25/' },
+    time_and_weather: { on: false, place: null },
+  });
+}, TV));
+
+const EACH = [{ orientation: 'landscape' }, { upside_down: { on: true } }, { tilt_switch: { on: true } }, { follow_device: { on: true } },
+  { show_address: { on: true } }, { time_and_weather: { on: true } }];
+
+test('an agent changes each TV setting', () => withBox(async (box) => {
+  await done(box, 'set_tv_setting', { show_address: { on: false } });
+  assert.equal((await settings(box)).show_address.on, false);
+  for (const change of EACH) await done(box, 'set_tv_setting', change);
+  const s = await settings(box);
+  assert.deepEqual([s.orientation, s.upside_down.landscape, s.tilt_switch.on, s.follow_device.on, s.show_address.on, s.time_and_weather.on],
+    ['landscape', true, true, true, true, true]);
+}, TV));
+
+test('an agent changes one part of a TV setting', () => withBox(async (box) => {
+  for (const change of EACH.slice(2)) await done(box, 'set_tv_setting', change);
+  for (const change of [{ tilt_switch: { wrong_way_round: true } }, { follow_device: { threshold: 900 } }, { show_address: { when_dark: true } },
+    { time_and_weather: { place: 'Portland, OR' } }]) await done(box, 'set_tv_setting', change);
+  const s = await settings(box);
+  assert.deepEqual(s.tilt_switch, { on: true, wrong_way_round: true });
+  assert.deepEqual([s.follow_device.on, s.follow_device.threshold], [true, 900]);
+  assert.deepEqual([s.show_address.on, s.show_address.when_dark], [true, true]);
+  assert.deepEqual(s.time_and_weather, { on: true, place: 'Portland, Oregon' });
+  // Switching one keeps its other part; an empty place clears it; nothing at all is refused.
+  await done(box, 'set_tv_setting', { tilt_switch: { on: false } });
+  assert.deepEqual((await settings(box)).tilt_switch, { on: false, wrong_way_round: true });
+  await done(box, 'set_tv_setting', { time_and_weather: { place: '' } });
+  assert.deepEqual((await settings(box)).time_and_weather, { on: true, place: null });
+  for (const name of ['tilt_switch', 'follow_device', 'show_address', 'time_and_weather']) await refused(box, 'set_tv_setting', { [name]: {} });
+}, TV));
+
+test('the picture is turned over for the way the TV faces', () => withBox(async (box) => {
+  await done(box, 'set_tv_setting', { upside_down: { on: true } });
+  assert.deepEqual((await settings(box)).upside_down, { portrait: false, landscape: true });
+  await done(box, 'set_tv_setting', { upside_down: { on: true, orientation: 'portrait' } });
+  assert.deepEqual((await settings(box)).upside_down, { portrait: true, landscape: true });
+}, { files: { 'screen.json': '{"orientation":"landscape"}' } }));
+
+test('two TV settings at once are refused', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'set_tv_setting', { orientation: 'landscape', upside_down: { on: true } }), 'Change one setting at a time.');
+  const s = await settings(box);
+  assert.deepEqual([s.orientation, s.upside_down], ['portrait', { portrait: false, landscape: false }]);
+}));
+
+test('a TV setting must be named', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'set_tv_setting', {}), 'Say which setting to change.');
+}));
+
+// ---- Pages ----
+
+const AS_IT_WAS = /as it was before the change/;
+
+test('an agent lists the pages and how to change them', async () => {
+  let time = new Date(2026, 11, 20, 12, 0);
+  await withBox(async (box) => {
+    await box.page('old', { 'index.html': 'old' });
+    await website(box, '/api/pages/remove', { name: 'old' });
+    await box.page('menu', { 'index.html': 'one' });
+    time = new Date(2026, 11, 21, 18, 0);
+    await box.put('menu', 'index.html', 'two');
+    const r = await done(box, 'list_pages');
+    const [menu] = r.data.pages;
+    assert.equal(menu.name, 'menu');
+    assert.deepEqual(menu.earlier_versions, ['2026-12-21-18-00-00']);
+    assert.deepEqual(r.data.removed, [{ name: 'old', version: '2026-12-20-12-00-00' }]);
+    assert.match(r.text, /PUT/);
+    assert.match(r.text, /\.files/);
+    assert.match(r.text, AS_IT_WAS);
+  }, { now: () => time });
+});
+
+test('a page\'s address for a filter lasts when the box\'s address changes', () => withBox(async (box) => {
+  await box.page('menu', { 'index.html': 'hello' });
+  // The test's pages server takes any free port, which the box is told as 0.
+  for (const host of ['10.0.0.25', '10.0.0.25:8080']) {
+    const [menu] = (await done(box, 'list_pages', {}, { Host: host })).data.pages;
+    assert.deepEqual([menu.address, menu.address_for_a_filter], ['http://10.0.0.25:0/menu/', 'http://tvbox.local:0/menu/']);
+  }
+  const made = (await done(box, 'make_page', { name: 'sign' }, { Host: '10.0.0.25' })).data;
+  assert.deepEqual([made.address, made.address_for_a_filter], ['http://10.0.0.25:0/sign/', 'http://tvbox.local:0/sign/']);
+}));
+
+test('an agent makes, removes and brings back a page', () => withBox(async (box) => {
+  await done(box, 'make_page', { name: 'menu' });
+  await box.put('menu', 'index.html', 'soup');
+  await done(box, 'remove_page', { name: 'menu' });
+  assert.equal(box.file('menu/index.html'), null);
+  const { data } = await done(box, 'list_pages');
+  assert.deepEqual(data.pages, []);
+  await done(box, 'restore_page', data.removed[0]);
+  assert.equal(String(box.file('menu/index.html')), 'soup');
+}));
+
+// ---- The log and new videos ----
+
+test('an agent reads the log', () => withBox(async (box) => {
+  assert.ok((await done(box, 'read_log')).text.includes('Now showing: Christmas'));
+}, { readTail: () => 'Website: http://tvbox.local/\nNow showing: Christmas\n' }));
+
+test('an agent checks for new videos', async () => {
+  let syncs = 0;
+  await withBox(async (box) => {
+    assert.equal((await done(box, 'get_new_videos')).text, 'Checking GitHub for new videos. New ones play within a minute or two.');
+    assert.equal(syncs, 1);
+  }, { startSync: () => { syncs++; return true; } });
+});
+
+(async () => {
+  for (const [name, fn] of tests) {
+    try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + (e.stack || e.message).split('\n').slice(0, 4).join('\n  ')); process.exitCode = 1; }
+  }
+  console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''));
+})();

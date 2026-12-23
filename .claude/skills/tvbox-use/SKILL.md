@@ -18,6 +18,16 @@ curl -sS --max-time 5 http://$BOX/api/status
 
 No answer? This computer may not look up `.local` names, or the box has another name. Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone, or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
 
+## Connect
+
+If you can use MCP tools, connect to the box once. In Claude Code, the person runs this and starts a new session:
+
+```bash
+claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp   # the box's own address
+```
+
+Then use its tools, which describe themselves: `see_tv` first and after every change. Ask first, all the same, as below. The curl commands in the rest of this guide are for an agent without the tools, or for a box whose software is too old to have them (404).
+
 ## See what's on
 
 - `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
