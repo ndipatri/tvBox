@@ -243,7 +243,7 @@ curl -sS -X POST -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"na
 | Route | Request | Success | Refusals |
 |---|---|---|---|
 | `POST /api/pages` (website) | `{ name, hideAddressCode }` (`a-z0-9-`, at most 40; true to hide the box's QR code) | 201 `{ name, address, ipAddress, filter }` | 400 name; 409 taken |
-| `GET /api/pages` (website) | – | `[{ name, address, ipAddress, bytes }]` | – |
+| `GET /api/pages` (website) | – | `[{ name, address, ipAddress, bytes, about }]`: no `about` when the page doesn't say | – |
 | `POST /api/pages/remove` (website) | `{ name }` | `Removed the page X.` | 400; 404; 500 not kept |
 | `GET /api/pages/versions?name=…` (website) | – | `[{ version, bytes }]`, newest first | 400 no name |
 | `GET /api/pages/removed` (website) | – | `[{ name, version }]`, the last 30 days' | – |
@@ -263,6 +263,7 @@ curl -sS -X POST -d '{"name":"sign"}' http://$BOX/api/pages/remove
 ```
 
 - **Paths:** each part letters, digits, `-`, `_`, `.`, never starting with a dot; at most 5 folders and 200 characters. Give each file its extension: the type sent comes from it.
+- **What a page is about:** `about` is the `<meta name="description">` in the first 16 KB of its `index.html`, on one line of at most 160 characters (`aboutIn`). `mcp.js` puts the pages and their lines in the instructions an agent gets on connecting, 2,000 bytes at most in all since Claude Code cuts off the rest (`introduction`). Name in it what people will ask for, such as "decaf" and "grind": without that, an agent asked to change it doesn't know it's here. An agent connected already hears of it when it connects again.
 - **Earlier versions:** `keep()` runs just before a page changes, unless it changed in the last 5 minutes: hard links of its files in a new folder, so they take no room until a file is replaced. Never write into a page's file in place, on the box either: the versions share it (`cp` over one does; `mv` doesn't). Ten are kept (`dropOldest`). A version is the page as it was *before* the change at that time. `remove()` makes the page's folder a version; the folder's modified time is when it was removed, and `forget()` (at start and daily) deletes those over 30 days. `makeRoom()` drops the oldest versions, any page's, before a save or an upload is refused for room.
 - All pages on a box share one origin, so one page's script can change another: only put pages you trust on a box. Pages send `X-Frame-Options: SAMEORIGIN`.
 - **Addresses:** a filter uses the name address (it survives the box's IP changing). The player opens it by the box's current IP (`ownAddress`), so a QR code a page makes from `location.href` works on Android phones, which often can't open `.local`.

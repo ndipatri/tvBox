@@ -26,7 +26,7 @@ If you can use MCP tools, connect to the box once. In Claude Code, the person ru
 claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp   # the box's own address
 ```
 
-Then use its tools, which describe themselves: `see_tv` first and after every change. Ask first, all the same, as below. The curl commands in the rest of this guide are for an agent without the tools, or for a box whose software is too old to have them (404).
+Then use its tools, which describe themselves: `see_tv` first and after every change. Ask first, all the same, as below. The curl commands below are for an agent without the tools, or a box too old to have them (404).
 
 ## See what's on
 
@@ -76,7 +76,7 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 curl -sS -X POST -H 'Content-Type: application/octet-stream' --data-binary @beach.jpg "http://$BOX/api/uploads?name=beach.jpg"
 ```
 
-JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads with their `path` and tags. Tag one so that a filter picks it up:
+JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads with their `path` and tags. Tag one for a filter:
 
 ```bash
 curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$BOX/api/tags
@@ -86,7 +86,7 @@ curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$B
 
 ## Pages
 
-The box can host small web pages, such as a sign, at `http://$BOX:8090/<page>/`. `GET /api/pages` lists them with their addresses.
+The box can host web pages, such as a sign, at `http://$BOX:8090/<page>/`. `GET /api/pages` lists them with their addresses and what each is `about`.
 
 ```bash
 curl -sS http://$BOX:8090/menu/.files                                                   # what's on the page
@@ -99,6 +99,7 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 
 - File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
 - Make a page fit the TV, often upright, 1080 × 1920. It shows as a still picture.
+- Say in one line what it is about, near the top of its `index.html`: `<meta name="description" content="…">`. Agents are told on connecting.
 - A new page gets a filter, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its filter: ask whether that goes too.
 - **A page with `beans.json` and `grind.html` is an espresso sign.** See the `espresso-station` guide, and any named after the page.
 - **A word or number in JSON** has an easier way. If any `was` is wrong, nothing changes; without `now` it only checks:
@@ -131,7 +132,7 @@ curl -sS "http://$BOX/api/pages/versions?name=menu"      # newest first
 curl -sS -X POST -d '{"name":"menu","version":"2026-12-22-11-01-17"}' http://$BOX/api/pages/restore
 ```
 
-Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change, or the last few made close together. Putting one back keeps the page as it is now too, so that can be undone as well. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
+Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change or few close together. Putting one back can be undone the same way. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
 
 A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way. When the card runs short, the box deletes the oldest versions early.
 

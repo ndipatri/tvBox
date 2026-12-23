@@ -67,7 +67,7 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 
 #### Scenario: the box lists its tools
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `make_page`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
 
 #### Scenario: every change the advanced page makes has a tool
 - **GIVEN** every address the advanced page's code posts to, at least 14 of them, its uploads included
@@ -297,7 +297,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error and says `Say which setting to change.`
 
 ### Requirement: An agent looks after the pages the box hosts
-`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to read and save a page's files. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which filter shows the page, when that filter is off that `switch_filter` turns it on, and that the version of the filters has changed when one was added.
+`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to read and save a page's files, and that `change_page_data` changes a value in one. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which filter shows the page, when that filter is off that `switch_filter` turns it on, and that the version of the filters has changed when one was added.
 
 #### Scenario: an agent lists the pages and how to change them
 - **GIVEN** the page `menu` with one earlier version, and `old`, removed yesterday
@@ -355,3 +355,11 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **GIVEN** the box's own filter Cafe, off
 - **WHEN** `switch_filter` is called with `Cafe`, on
 - **THEN** Cafe is on, and the version `get_filters` gave before still works
+
+### Requirement: An agent changes a value on a page in one step
+`change_page_data` SHALL change values in a page's JSON file as the website does, and give the agent its refusal when one isn't what the agent said it was.
+
+#### Scenario: an agent changes one number on a sign
+- **GIVEN** the page `sign` with `beans.json`, whose decaf "Colombian" has grind 6.5
+- **WHEN** `change_page_data` is called with `decaf.grind` from 6.5 to 7 and `decaf.name` checked, then again
+- **THEN** the first changes only that, and the second is refused, saying `decaf.grind` is 7 now, not 6.5

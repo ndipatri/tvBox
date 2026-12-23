@@ -517,13 +517,14 @@ PAGES=http://127.0.0.1:8090
 check "the keys an older box kept are gone" test ! -e "$VIDEOS/pages/.keys.json"
 made=$(post /api/pages '{"name":"cafe"}')
 check "making a page gives its address" grep -qF "\"address\":\"http://$(hostname).local:8090/cafe/\"" <<<"$made"
-echo '<!doctype html><html><body style="margin:0;background:#00ffff"></body></html>' > "$E/cafe.html"
+echo '<!doctype html><html><head><meta name="description" content="Coffees and their grind."></head><body style="margin:0;background:#00ffff"></body></html>' > "$E/cafe.html"
 check "a new page has a filter, first in the list and off" bash -c "curl -fsS $SITE/api/filters | node -e '
   const [f] = JSON.parse(require(\"fs\").readFileSync(0)).filters;
   process.exit(f.name === \"Cafe\" && f.off === true && f.websites[0].url === \"http://$(hostname).local:8090/cafe/\" ? 0 : 1);'"
 check "a file is saved to it" bash -c "
   curl -fsS -X PUT --data-binary @'$E/cafe.html' $PAGES/cafe/index.html >/dev/null &&
   curl -fsS $PAGES/cafe/ | cmp -s - '$E/cafe.html' && test \"\$(stat -c %U '$VIDEOS/pages/cafe/index.html')\" = pi"
+check "an agent that connects is told what the page is about" grep -qF 'cafe: \"Coffees and their grind.\".' <<<"$(agent initialize '{}')"
 check "another site can't change the page, or the box" bash -c "
   code() { curl -s -o /dev/null -w '%{http_code}' \"\$@\"; }
   [ \"\$(code -X PUT -H 'Origin: http://example.com' --data-binary x $PAGES/cafe/index.html)\" = 403 ] &&
