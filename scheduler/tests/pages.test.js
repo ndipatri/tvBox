@@ -138,15 +138,33 @@ test('a description is found however it is written', () => {
     '<!-- never closed <meta name="description" content="old">',
     '<meta name="keywords" content="name=description">',
     '<meta data-name="description" content="old">'), Array(4).fill('none'));
+  // Only a tag the browser would see counts, and only a comment it would.
+  const real = '<meta name="description" content="Real">';
+  const before = ['<script>const a = "<!--";</script>', '<title>a <!-- b</title>', '<meta name="viewport" content="<!--">', '<!-->', '<!-- a --!>',
+    '<script>const s = \'<meta name="description" content="fake">\';</script>', '<template><meta name="description" content="fake"></template>'];
+  assert.deepEqual(aboutOf(...before.map((b) => b + real)), before.map(() => 'Real'));
+  assert.deepEqual(aboutOf('<meta name="description" content="Joe&#8217;s &#x27;caf&#xE9;&#39;&nbsp;&#99999999;">'), ["Joe’s 'café' &#99999999;"]);
 });
 
 test('a long description is cut', () => {
   const [about] = aboutOf('<meta name="description" content="Soups\r\n\tof\u0000\u202e the\u2028day ' + '🍲'.repeat(300) + '">');
   assert.equal(about, 'Soups of the day ' + '🍲'.repeat(142) + '…');
   assert.equal(Array.from(about).length, 160);
+  assert.deepEqual(aboutOf('<meta name="description" content="A 👨‍👩‍👧 sign, co\u00adoperative&#10;&#8238;too">'), ['A 👨‍👩‍👧 sign, cooperative too']);
   // Beyond the first 16 KB, it isn't looked for.
   const far = (n) => ' '.repeat(n) + '<meta name="description" content="Soups">';
   assert.deepEqual(aboutOf(far(16000), far(17000)), ['Soups', 'none']);
+});
+
+test("the log says when the pages can't be listed", () => {
+  const b = pagesBox();
+  fs.rmSync(b.root, { recursive: true, force: true });
+  assert.deepEqual(b.pages.list(), []);
+  assert.ok(!b.logs.some((l) => /couldn't list/.test(l)), 'none made yet is no failure');
+  fs.mkdirSync(path.dirname(b.root), { recursive: true });
+  fs.writeFileSync(b.root, 'a file, not a folder');
+  assert.deepEqual(b.pages.list(), []);
+  assert.match(b.logs.join('\n'), /WARNING: Pages: couldn't list the pages/);
 });
 
 test('a page that says nothing has no description', () => {

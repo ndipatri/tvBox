@@ -312,7 +312,11 @@ function createPages(options) {
   const allFilesOf = (folder) => filesOf(folder, true);
   const bytesIn = (folder) => filesOf(folder).reduce((n, f) => n + f.bytes, 0);
   function list() {
-    return namesIn(root).filter(exists).sort().map((name) => {
+    let names = [];
+    try { names = fs.readdirSync(root); } catch (e) {
+      if (e.code !== 'ENOENT') log("WARNING: Pages: couldn't list the pages: " + e.message); // no folder: none made yet
+    }
+    return names.filter(exists).sort().map((name) => {
       const about = aboutIn(startOf(path.join(pageDir(name), 'index.html'), ABOUT_WITHIN));
       return Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }, about ? { about } : {});
     });
@@ -656,20 +660,29 @@ function startOf(file, most) {
 // What a page says it is about: its <meta name="description">, on one line
 // and cut short; '' when it has none. Anyone on the Wi-Fi can have written it.
 function aboutIn(html) {
-  const shown = html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
-  for (const [tag] of shown.matchAll(/<meta\s(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+  for (const [tag] of html.matchAll(MARKUP)) {
+    if (!/^<meta/i.test(tag)) continue;
     const says = {};
     for (const [, name, ...values] of tag.slice(5).matchAll(/([^\s=<>"'/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g)) {
       says[name.toLowerCase()] = values.find((v) => v !== undefined) || '';
     }
     if ((says.name || '').toLowerCase() !== 'description') continue;
-    const letters = Array.from(plain(says.content || '').replace(/[\s\p{C}]+/gu, ' ').trim());
+    const letters = Array.from(oneLine(decoded(says.content || '')));
     return letters.length > MOST_ABOUT ? letters.slice(0, MOST_ABOUT - 1).join('') + '…' : letters.join('');
   }
   return '';
 }
-const LETTERS = { lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", amp: '&' };
-const plain = (html) => html.replace(/&(lt|gt|quot|apos|#39|amp);/g, (all, name) => LETTERS[name]);
+// A comment, an element whose insides aren't the page's own tags, or a <meta>.
+const MARKUP = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style|title|template)\b[\s\S]*?(?:<\/\1\s*>|$)|<meta\s(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+const LETTERS = { lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', amp: '&' };
+const decoded = (html) => html.replace(/&(?:#(\d+)|#x([\da-f]+)|(lt|gt|quot|apos|nbsp|amp));/gi, (all, ten, sixteen, name) => {
+  if (name) return LETTERS[name.toLowerCase()];
+  const code = ten ? parseInt(ten, 10) : parseInt(sixteen, 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+});
+// Without what can't be seen, such as marks that turn the text round, but with
+// the two that join emoji and the letters of some languages.
+const oneLine = (words) => words.replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/(?:\s|(?![\u200c\u200d])\p{C})+/gu, ' ').trim();
 
 // Whether a request that changes something was sent by the box's own address,
 // for the pages server and the website. A browser says in Origin which page

@@ -11,11 +11,16 @@
 #### Scenario: a description is found however it is written
 - **WHEN** the attributes are in the other order, in capitals, in single quotes, or on several lines
 - **THEN** the description is the same
-- **AND** one inside an HTML comment, or for another `name`, isn't used
+- **AND** one inside an HTML comment, a script or a template, or for another `name`, isn't used
 
 #### Scenario: a long description is cut
 - **WHEN** a description has several lines, control characters and over 160 characters
 - **THEN** `about` is one line of 160 characters ending in `…`
+
+#### Scenario: the log says when the pages can't be listed
+- **GIVEN** the pages' folder can't be read
+- **WHEN** the pages are listed
+- **THEN** there are none, and the log says why
 
 #### Scenario: a page that says nothing has no description
 - **WHEN** a page has no `index.html`, or one with no description or an empty one

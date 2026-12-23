@@ -86,7 +86,7 @@ curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$B
 
 ## Pages
 
-The box can host small web pages, such as a sign, at `http://$BOX:8090/<page>/`. `GET /api/pages` lists them with their addresses and what each is `about`.
+The box can host web pages, such as a sign, at `http://$BOX:8090/<page>/`. `GET /api/pages` lists them with their addresses and what each is `about`.
 
 ```bash
 curl -sS http://$BOX:8090/menu/.files                                                   # what's on the page
@@ -132,7 +132,7 @@ curl -sS "http://$BOX/api/pages/versions?name=menu"      # newest first
 curl -sS -X POST -d '{"name":"menu","version":"2026-12-22-11-01-17"}' http://$BOX/api/pages/restore
 ```
 
-Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change. Putting one back can be undone the same way. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
+Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change or few close together. Putting one back can be undone the same way. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
 
 A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way. When the card runs short, the box deletes the oldest versions early.
 
