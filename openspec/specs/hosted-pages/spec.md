@@ -5,26 +5,6 @@ Lets the box host small web pages of its own, each a named folder of files that 
 
 ## Requirements
 
-### Requirement: A page is made with a name and a key
-`POST /api/pages` with `{ name }` SHALL make an empty page of that name and answer with its address by name, its address by the box's current IP, and a new random key, given only this once. The box SHALL keep only a hash of the key. A name SHALL be 1 to 40 lowercase letters, digits and dashes, starting with a letter or digit. The log SHALL say `Pages: made <name>`.
-
-#### Scenario: making a page gives its key once
-- **GIVEN** a box named `tvbox` at `10.0.0.25`, with no pages
-- **WHEN** the website is sent `POST /api/pages` with `{ "name": "cafe" }`
-- **THEN** it answers 201 with name `cafe`, address `http://tvbox.local:8090/cafe/`, IP address `http://10.0.0.25:8090/cafe/`, and a key of at least 32 characters
-- **AND** `~/video-scheduler/pages/cafe/` exists and is empty, no file under `~/video-scheduler/pages/` contains the key, and the log says `Pages: made cafe`
-
-#### Scenario: a page name already in use is refused
-- **GIVEN** the page `cafe`
-- **WHEN** the website is sent `POST /api/pages` with `{ "name": "cafe" }`
-- **THEN** it answers 409 with `There's already a page called cafe.`
-- **AND** cafe's key and files are unchanged
-
-#### Scenario: a bad page name is refused
-- **WHEN** the website is sent `POST /api/pages` with `{ "name": "Cafe Sign!" }`
-- **THEN** it answers 400 with `A page name is 1 to 40 lowercase letters, digits and dashes.`
-- **AND** nothing is added to `~/video-scheduler/pages/`
-
 ### Requirement: The box serves a page's files
 The box SHALL serve each page's files on port 8090 at `/<page>/<path>`, with `index.html` for `/<page>/` (and `/<page>` sent there), a type from the file's extension, and no caching. Anyone on the Wi‑Fi SHALL be able to read them. The pages server SHALL serve nothing else, and SHALL let no other site write to it: no `Access-Control-` headers, and 405 for `OPTIONS`.
 
@@ -52,47 +32,14 @@ The box SHALL serve each page's files on port 8090 at `/<page>/<path>`, with `in
 - **WHEN** the pages server is asked for `/api/status`
 - **THEN** it answers 404 with `Not found.`
 
-### Requirement: A key holder writes a page's files
-`PUT /<page>/<path>` on the pages server, with the page's key in `X-Page-Key`, SHALL save the body as that file, making folders as needed and replacing any file there whole, never leaving half a file. A missing or wrong key SHALL be refused with 403 and nothing changed.
-
-#### Scenario: a key holder saves a file to a page
-- **GIVEN** the page `cafe` and its key
-- **WHEN** the pages server is sent `PUT /cafe/photos/beans.jpg` with that key and 1,000 bytes
-- **THEN** it answers 200, and `~/video-scheduler/pages/cafe/photos/beans.jpg` holds exactly those bytes
-
-#### Scenario: a save without the page's key is refused
-- **GIVEN** the page `cafe` with `cafe.json` holding `{"title":"Mochi"}`
-- **WHEN** the pages server is sent `PUT /cafe/cafe.json` with a wrong key, and then with none
-- **THEN** it answers 403 with `That key can't change the page cafe.` both times
-- **AND** `cafe.json` still holds `{"title":"Mochi"}`
-
-#### Scenario: a save that stops partway leaves the old file
-- **GIVEN** the page `cafe` with `cafe.json` holding `{"title":"Mochi"}`
-- **WHEN** a key holder's `PUT /cafe/cafe.json` of 500 bytes stops after 200
-- **THEN** `cafe.json` still holds `{"title":"Mochi"}` and no other file is left in the page
-
 ### Requirement: A page's files stay inside the page
 A save or removal's path SHALL be refused with 400 `Bad file name.`, before any body is read, when any part of it is empty, starts with a dot, or holds a backslash or a character outside letters, digits, `-`, `_` and `.`, or when it is deeper than 5 folders or longer than 200 characters.
 
 #### Scenario: a path out of the page is refused
-- **GIVEN** the page `cafe` and its key
-- **WHEN** a key holder sends `PUT` with the raw request paths `/cafe/../filters.json`, `/cafe/%2E%2E/filters.json`, `/cafe/.hidden`, `/cafe/a//b.txt` and `/cafe/a%5Cb.txt`
+- **GIVEN** the page `cafe`
+- **WHEN** the pages server is sent `PUT` with the raw request paths `/cafe/../filters.json`, `/cafe/%2E%2E/filters.json`, `/cafe/.hidden`, `/cafe/a//b.txt` and `/cafe/a%5Cb.txt`
 - **THEN** each answers 400 with `Bad file name.`
 - **AND** no file is added or changed anywhere under `~/video-scheduler/`
-
-### Requirement: A key holder removes a page's files
-`DELETE /<page>/<path>` on the pages server, with the page's key, SHALL remove that file, and any folder inside the page it leaves empty, never the page's own folder. A missing or wrong key SHALL be refused as for a save.
-
-#### Scenario: a key holder removes a file from a page
-- **GIVEN** the page `cafe` with `photos/beans.jpg` as its only file, and its key
-- **WHEN** the pages server is sent `DELETE /cafe/photos/beans.jpg` with that key
-- **THEN** it answers 200, and neither the file nor the `photos` folder is left
-- **AND** `~/video-scheduler/pages/cafe/` is still there, and the key still works
-
-#### Scenario: a removal without the page's key is refused
-- **GIVEN** the page `cafe` with `photos/beans.jpg`
-- **WHEN** the pages server is sent `DELETE /cafe/photos/beans.jpg` with a wrong key
-- **THEN** it answers 403 with `That key can't change the page cafe.`, and the file is still there
 
 ### Requirement: A page lists its files
 `GET /<page>/.files` on the pages server SHALL answer, with no key, the page's files as a list of `{ path, bytes }` in path order, so a page can see what it holds.
@@ -106,70 +53,39 @@ A save or removal's path SHALL be refused with 400 `Bad file name.`, before any 
 A save SHALL be refused, before its body is read, when the file is over 20 MB, or when it would leave less than 2 GB free on the SD card.
 
 #### Scenario: a file over 20 MB is refused
-- **GIVEN** the page `cafe`, its key, and 20 GB free
-- **WHEN** a key holder sends `PUT /cafe/big.jpg` of 20 MB and one byte
+- **GIVEN** the page `cafe` and 20 GB free
+- **WHEN** the pages server is sent `PUT /cafe/big.jpg` of 20 MB and one byte
 - **THEN** it answers 413 with `Too big: one file on a page can be at most 20 MB.`
 - **AND** nothing is added to the page
 
 #### Scenario: a save that would leave under 2 GB free is refused
-- **GIVEN** the page `cafe`, its key, and 2 GB and 1 MB free
-- **WHEN** a key holder sends `PUT /cafe/beans.jpg` of 5 MB
+- **GIVEN** the page `cafe` and 2 GB and 1 MB free
+- **WHEN** the pages server is sent `PUT /cafe/beans.jpg` of 5 MB
 - **THEN** it answers 507 with `Not enough room on the box for beans.jpg: 2 GB must stay free.`
 - **AND** nothing is added to the page
 
-### Requirement: A page's key can be replaced
-`POST /api/pages/new-key` with `{ name, key }` SHALL give the page a new key, answered once, in exchange for its key now, which SHALL stop working, for a save already under way too. A wrong or missing key SHALL be refused with 403. The page's files SHALL be unchanged, and the log SHALL say `Pages: new key for <name>`.
-
-#### Scenario: a new key replaces the old one
-- **GIVEN** the page `cafe` with `cafe.json`, and its key
-- **WHEN** the website is sent `POST /api/pages/new-key` with `{ "name": "cafe" }` and that key
-- **THEN** it answers with a new key, `cafe.json` is unchanged, and the log says `Pages: new key for cafe`
-- **AND** a save with the old key is refused with 403, and a save with the new key is taken
-
-#### Scenario: a new key is refused without the page's key
-- **GIVEN** the page `cafe` and its key
-- **WHEN** the website is sent `POST /api/pages/new-key` with `{ "name": "cafe" }` and no key, and then a wrong one
-- **THEN** it answers 403 with `That key can't change the page cafe.` both times, and the page's key still works
-
-#### Scenario: a save under way when the key is replaced is refused
-- **GIVEN** the page `cafe` with `cafe.json` holding `{"title":"Mochi"}`, and a save of `cafe.json` partly arrived
-- **WHEN** the page is given a new key, and then the rest of the save arrives
-- **THEN** the save answers 403, and `cafe.json` still holds `{"title":"Mochi"}`
-
-### Requirement: A lost key is replaced on the box
-Running `node /opt/tvbox/pages.js new-key <page>` on the box, as its user, SHALL give the page a new key without the old one, printing it once.
-
-#### Scenario: a lost key is replaced on the box
-- **GIVEN** the page `cafe`, whose key is lost
-- **WHEN** `node pages.js new-key cafe` is run on the box
-- **THEN** it prints `New key for cafe: ` and a key that saves to the page, and the old key no longer does
-
-### Requirement: The website lists and removes pages
-`GET /api/pages` SHALL list each page's name, address by name, address by the box's current IP (none when it has no IP), and total bytes, in name order. `POST /api/pages/remove` with `{ name, key }` SHALL remove the page's files and key, refusing a wrong or missing key with 403, and the log SHALL say `Pages: removed <name>`.
-
-#### Scenario: the website lists the box's pages
-- **GIVEN** a box named `tvbox` at `10.0.0.25`, with the pages `cafe` (1,300 bytes) and `bakery` (empty)
-- **WHEN** the website is asked for `GET /api/pages`
-- **THEN** it answers `bakery` (`http://tvbox.local:8090/bakery/`, `http://10.0.0.25:8090/bakery/`, 0 bytes), then `cafe` (`http://tvbox.local:8090/cafe/`, `http://10.0.0.25:8090/cafe/`, 1,300 bytes)
-
-#### Scenario: the website removes a page
-- **GIVEN** the page `cafe` with files, and its key
-- **WHEN** the website is sent `POST /api/pages/remove` with `{ "name": "cafe" }` and that key
-- **THEN** `~/video-scheduler/pages/cafe/` and its key are gone, and the log says `Pages: removed cafe`
-- **AND** a save with the old key is refused with 404 `Not found.`
-
-#### Scenario: a page isn't removed without its key
-- **GIVEN** the page `cafe` with `index.html`
-- **WHEN** the website is sent `POST /api/pages/remove` with `{ "name": "cafe" }` and no key, and then a wrong one
-- **THEN** it answers 403 with `That key can't change the page cafe.` both times, and `index.html` is still there
-
 ### Requirement: The box's page shows its pages
-The box's website page SHALL have a **Pages** section listing each page's IP address as a link (its name address when there's no IP) and its size (whole KB under 1 MB, rounded, at least 1 KB; else MB to one decimal), with **New key** (showing the new key once) and **Remove** for each, both asking for the page's key first, and `No pages on this box.` when there are none.
+The box's website page SHALL have a **Pages** section listing each page's IP address as a link (its name address when there's no IP) and its size (whole KB under 1 MB, rounded, at least 1 KB; else MB to one decimal), with **Undo changes** when it has versions, and **Remove**, which asks first. It SHALL list each removed page with **Bring back**, and say `No pages on this box.` when there is no page.
 
 #### Scenario: the box's page lists its pages
-- **GIVEN** the page `cafe` of 1,300 bytes on a box named `tvbox` at `10.0.0.25`
+- **GIVEN** the page `cafe` of 1,300 bytes on a box named `tvbox` at `10.0.0.25`, with a version
 - **WHEN** the box's page loads its Pages section
-- **THEN** it shows a link to `http://10.0.0.25:8090/cafe/`, `1 KB`, and the buttons New key and Remove
+- **THEN** it shows a link to `http://10.0.0.25:8090/cafe/`, `1 KB`, and the buttons Undo changes and Remove
+
+#### Scenario: a page never changed has nothing to undo
+- **GIVEN** the page `cafe` with no versions
+- **WHEN** the box's page loads its Pages section
+- **THEN** cafe has the button Remove and no Undo changes
+
+#### Scenario: Undo changes offers a page's versions by when they were
+- **GIVEN** the page `cafe` with the versions `2026-12-22-11-01-17` and `2026-12-20-09-30-00`
+- **WHEN** Undo changes is tapped for cafe
+- **THEN** it offers `As it was before Tue, Dec 22, 11:01 AM` and then `As it was before Sun, Dec 20, 9:30 AM`
+
+#### Scenario: the box's page offers a removed page back
+- **GIVEN** no pages, and `cafe` removed today
+- **WHEN** the box's page loads its Pages section
+- **THEN** it shows `No pages on this box.`, and `cafe` with the button Bring back
 
 #### Scenario: the box's page says when there are no pages
 - **GIVEN** no pages
@@ -184,7 +100,7 @@ The box's website SHALL send its pages with `X-Frame-Options: DENY`, so a hosted
 - **THEN** both answers carry `X-Frame-Options: DENY`
 
 ### Requirement: A hosted page can't change the box
-The box's website SHALL refuse, with 403 `Pages on the box can't change the box.`, any request other than `GET` or `HEAD` that carries an `Origin` header whose port is not the website's own, `null` included, uploads included. A request with no `Origin` (curl, a skill) SHALL be taken as today.
+The box's website SHALL refuse, with 403 `Pages on the box can't change the box.`, any request other than `GET` or `HEAD` that carries an `Origin` header whose port is not the website's own, `null` included, uploads included. A request with no `Origin` (curl, an agent) SHALL NOT be refused for this.
 
 #### Scenario: a hosted page's request to the box is refused
 - **GIVEN** a box named `tvbox`
@@ -198,5 +114,224 @@ The box's website SHALL refuse, with 403 `Pages on the box can't change the box.
 
 #### Scenario: the box's own page and curl still change the box
 - **GIVEN** a box named `tvbox`
-- **WHEN** the website is sent `POST /api/schedule` with `Origin: http://tvbox.local`, and then with no `Origin`
+- **WHEN** the website is sent `POST /api/schedule` with `Host: tvbox.local`, once with `Origin: http://tvbox.local` and once with no `Origin`
 - **THEN** it answers 200 both times
+
+### Requirement: The website lists pages and removes them
+`GET /api/pages` SHALL list each page's name, address by name, address by the box's current IP (none when it has no IP), and total bytes, in name order. `POST /api/pages/remove` with `{ name }` SHALL remove the page, and the log SHALL say `Pages: removed <name>`. A request with no name SHALL be answered 400 `Bad request.`
+
+#### Scenario: the website lists the box's pages
+- **GIVEN** a box named `tvbox` at `10.0.0.25`, with the pages `cafe` (1,300 bytes) and `bakery` (empty)
+- **WHEN** the website is asked for `GET /api/pages`
+- **THEN** it answers `bakery` (`http://tvbox.local:8090/bakery/`, `http://10.0.0.25:8090/bakery/`, 0 bytes), then `cafe` (`http://tvbox.local:8090/cafe/`, `http://10.0.0.25:8090/cafe/`, 1,300 bytes)
+
+#### Scenario: the website removes a page
+- **GIVEN** the page `cafe` with files
+- **WHEN** the website is sent `POST /api/pages/remove` with `{ "name": "cafe" }`
+- **THEN** `~/video-scheduler/pages/cafe/` is gone, cafe isn't listed, and the log says `Pages: removed cafe`
+- **AND** a save to it is refused with 404 `Not found.`
+
+#### Scenario: a removal that names no page is refused
+- **WHEN** the website is sent `POST /api/pages/remove` and `POST /api/pages/restore` with `{}`
+- **THEN** it answers 400 with `Bad request.` both times
+
+### Requirement: A page is made with a name
+`POST /api/pages` with `{ name }` SHALL make an empty page of that name and answer with its name, its address by name and its address by the box's current IP. A name SHALL be 1 to 40 lowercase letters, digits and dashes, starting with a letter or digit. The log SHALL say `Pages: made <name>`.
+
+#### Scenario: making a page gives its addresses
+- **GIVEN** a box named `tvbox` at `10.0.0.25`, with no pages
+- **WHEN** the website is sent `POST /api/pages` with `{ "name": "cafe" }`
+- **THEN** it answers 201 with exactly the name `cafe`, the address `http://tvbox.local:8090/cafe/` and the IP address `http://10.0.0.25:8090/cafe/`
+- **AND** `~/video-scheduler/pages/cafe/` exists and is empty, and the log says `Pages: made cafe`
+
+#### Scenario: a page name already in use is refused
+- **GIVEN** the page `cafe` with `index.html`
+- **WHEN** the website is sent `POST /api/pages` with `{ "name": "cafe" }`
+- **THEN** it answers 409 with `There's already a page called cafe.`
+- **AND** cafe's files are unchanged
+
+#### Scenario: a bad page name is refused
+- **WHEN** the website is sent `POST /api/pages` with `{ "name": "Cafe Sign!" }`
+- **THEN** it answers 400 with `A page name is 1 to 40 lowercase letters, digits and dashes.`
+- **AND** nothing is added to `~/video-scheduler/pages/`
+
+### Requirement: Anyone on the Wi‑Fi writes a page's files
+`PUT /<page>/<path>` on the pages server SHALL save the body as that file, making folders as needed and replacing any file there whole, never leaving half a file.
+
+#### Scenario: a file is saved to a page
+- **GIVEN** the page `cafe`
+- **WHEN** the pages server is sent `PUT /cafe/photos/beans.jpg` with 1,000 bytes and nothing else to say who sent it
+- **THEN** it answers 200, and `~/video-scheduler/pages/cafe/photos/beans.jpg` holds exactly those bytes
+
+#### Scenario: a save that stops partway leaves the old file
+- **GIVEN** the page `cafe` with `cafe.json` holding `{"title":"Mochi"}`
+- **WHEN** a `PUT /cafe/cafe.json` of 500 bytes stops after 200
+- **THEN** `cafe.json` still holds `{"title":"Mochi"}` and no other file is left in the page
+
+### Requirement: Anyone on the Wi‑Fi removes a page's files
+`DELETE /<page>/<path>` on the pages server SHALL remove that file, and any folder inside the page it leaves empty, never the page's own folder.
+
+#### Scenario: a file is removed from a page
+- **GIVEN** the page `cafe` with `photos/beans.jpg` as its only file
+- **WHEN** the pages server is sent `DELETE /cafe/photos/beans.jpg`
+- **THEN** it answers 200, and neither the file nor the `photos` folder is left
+- **AND** `~/video-scheduler/pages/cafe/` is still there
+
+### Requirement: Only the box's own address changes a page
+The pages server SHALL refuse a `PUT` or `DELETE`, with 403 `Open the box by its own address to change it.` and nothing changed, unless its `Host` is one of the box's own kinds of address, and its `Origin`, when it has one, is that same host and port. The box's own kinds of address are an IP address, `localhost`, a name with no dot, and a name ending in `.local`, `.lan`, `.localdomain`, `.home`, `.home.arpa` or `.internal`.
+
+#### Scenario: a site made to look like the box can't change a page
+- **GIVEN** the page `cafe` with `cafe.json`
+- **WHEN** the pages server is sent `PUT /cafe/cafe.json` with `Host: evil.example.com:8090` and `Origin: http://evil.example.com:8090`
+- **THEN** it answers 403 with `Open the box by its own address to change it.`, and `cafe.json` is unchanged
+
+#### Scenario: another site can't change a page
+- **GIVEN** the page `cafe` with `cafe.json`
+- **WHEN** the pages server is sent `DELETE /cafe/cafe.json` with `Host: 10.0.0.25:8090`, once with `Origin: http://example.com` and once with `Origin: null`
+- **THEN** it answers 403 with `Open the box by its own address to change it.` both times, and `cafe.json` is still there
+
+#### Scenario: a page and an agent change a page by the box's address
+- **GIVEN** the page `cafe`
+- **WHEN** the pages server is sent `PUT /cafe/cafe.json` with `Host: 10.0.0.25:8090` and `Origin: http://10.0.0.25:8090`, then with `Host: tvbox.local:8090` and no `Origin`
+- **THEN** it answers 200 both times
+
+### Requirement: The box keeps a page's earlier versions
+Before the first change to a page after five minutes without one, the box SHALL keep the page as it is, named by the box's time then (`2026-12-22-11-01-17`, with `-2` and so on so that each comes after the last). A page with no files SHALL NOT be kept. It SHALL keep each page's ten newest, and one just made or put back, and SHALL NOT serve them as pages. When one can't be kept, the log SHALL say so and the save or file removal SHALL go ahead.
+
+#### Scenario: a page is kept before it changes
+- **GIVEN** the page `cafe`, unchanged for an hour, with `cafe.json` holding `{"title":"Mochi"}`
+- **WHEN** `cafe.json` is saved as `{"title":"Harbor"}` at 11:01:17 AM on December 22, 2026
+- **THEN** cafe has one version, `2026-12-22-11-01-17`, whose `cafe.json` holds `{"title":"Mochi"}`
+
+#### Scenario: changes close together make one version
+- **GIVEN** the page `cafe`, unchanged for an hour
+- **WHEN** a photo is saved at 11:01 AM, `beans.json` at 11:04 AM and an old photo removed at 11:08 AM
+- **THEN** cafe has one version, the page as it was before 11:01 AM
+
+#### Scenario: a change after five quiet minutes makes another version
+- **GIVEN** the page `cafe`, last changed at 11:01 AM
+- **WHEN** `cafe.json` is saved at 11:07 AM
+- **THEN** cafe has a version named for 11:07 AM, holding the page as it was after 11:01 AM
+
+#### Scenario: only the ten newest versions are kept
+- **GIVEN** the page `cafe` with ten versions, unchanged for an hour
+- **WHEN** `cafe.json` is saved
+- **THEN** cafe has ten versions, and its oldest is gone
+
+#### Scenario: a version made after the clock goes back is still the newest
+- **GIVEN** the page `cafe` with the version `2026-11-01-01-50-00` and unchanged since
+- **WHEN** `cafe.json` is saved at 1:10 AM that night, after the clocks went back
+- **THEN** cafe's newest version is `2026-11-01-01-50-00-2`, the page as it was before that save
+
+#### Scenario: a page's versions can't be opened as a page
+- **GIVEN** the page `cafe` with a version
+- **WHEN** the pages server is asked for `/.versions/cafe/` and for `/cafe/.versions/`
+- **THEN** it answers 404 with `Not found.` both times, and `/cafe/.files` lists no file of the version
+
+#### Scenario: a page that can't be kept is still changed
+- **GIVEN** the page `cafe`, unchanged for an hour, and a card that won't take a version
+- **WHEN** `cafe.json` is saved
+- **THEN** it answers 200, the file is saved, and the log has a line starting `WARNING: Pages: couldn't keep the earlier cafe: `
+
+### Requirement: A page's earlier versions are listed
+`GET /api/pages/versions?name=<page>` SHALL list a page's versions, newest first, as `{ version, bytes }`, and an empty list for a page without any. With no name it SHALL answer 400 `Bad request.`
+
+#### Scenario: a page's versions are listed newest first
+- **GIVEN** the page `cafe` with the versions `2026-12-20-09-30-00` (300 bytes) and `2026-12-22-11-01-17` (1,300 bytes), and the page `bakery` with none
+- **WHEN** the website is asked for the versions of `cafe`, then of `bakery`
+- **THEN** it answers `2026-12-22-11-01-17` with 1,300 bytes, then `2026-12-20-09-30-00` with 300, and then an empty list for `bakery`
+
+### Requirement: An earlier version of a page is put back
+`POST /api/pages/restore` with `{ name, version }` SHALL make the page exactly that version, first keeping the page as it is as a version, and answer `Put <name> back to <version>.` The log SHALL say `Pages: put <name> back to <version>`. A version it doesn't have SHALL be answered 404 `Not found.`, and a request with no name or version 400 `Bad request.`, changing nothing.
+
+#### Scenario: an earlier version is put back
+- **GIVEN** the page `cafe` whose version `2026-12-22-11-01-17` has `cafe.json` holding `{"title":"Mochi"}`, and which now has `cafe.json` holding `{"title":"Harbor"}` and a new `photos/bag.jpg`
+- **WHEN** the website is sent `POST /api/pages/restore` with `{ "name": "cafe", "version": "2026-12-22-11-01-17" }`
+- **THEN** cafe has only `cafe.json`, holding `{"title":"Mochi"}`, and any website showing the page is due a new picture as after a save
+- **AND** the version just put back is still listed
+
+#### Scenario: putting a version back can be undone
+- **GIVEN** the page `cafe`, changed a minute ago and then put back to an earlier version
+- **WHEN** its versions are listed and the newest is put back
+- **THEN** cafe is exactly as it was before the first was put back
+
+#### Scenario: changing a page put back leaves its version as it was
+- **GIVEN** the page `cafe` put back to a version whose `cafe.json` holds `{"title":"Mochi"}`
+- **WHEN** `cafe.json` is saved as `{"title":"Harbor"}`
+- **THEN** that version's `cafe.json` still holds `{"title":"Mochi"}`
+
+#### Scenario: a version that isn't there is refused
+- **GIVEN** the page `cafe` with one version
+- **WHEN** the website is sent `POST /api/pages/restore` for `cafe` with the version `2020-01-01-00-00-00`, and then `../bakery`
+- **THEN** it answers 404 with `Not found.` both times, and cafe is unchanged
+
+### Requirement: A page is never lost by removing it or putting one back
+When the page as it is can't be kept first, or the version can't be put in its place, the box SHALL answer a removal or a putting back with 500 `The box couldn't keep <name> as it is, so nothing was changed.`, log why, and leave the page as it was.
+
+#### Scenario: a page that can't be kept isn't removed
+- **GIVEN** the page `cafe` with `index.html`, and a card that won't take a version
+- **WHEN** the website is sent `POST /api/pages/remove` with `{ "name": "cafe" }`
+- **THEN** it answers 500 with `The box couldn't keep cafe as it is, so nothing was changed.`, and `index.html` is still there
+
+#### Scenario: a page is left as it was when a version can't take its place
+- **GIVEN** the page `cafe` with a version, and a card that fails when that version is moved into place
+- **WHEN** the website is sent `POST /api/pages/restore` for that version
+- **THEN** it answers 500, and cafe has exactly the files it had
+
+### Requirement: Earlier versions make way when the card is short of room
+When a page's file or an upload arrives and would be refused only for want of room, and deleting earlier versions would make enough, the box SHALL delete the oldest, whichever page's they are, until there is, and log which pages they were from. It SHALL leave versions that would free nothing, and take a removed page's newest only after the rest. When it wouldn't be enough, it SHALL delete none and refuse as before.
+
+#### Scenario: an old version makes way for a new file
+- **GIVEN** two versions of 5 MB each that nothing else uses, and 2 GB and 1 MB free
+- **WHEN** `PUT /cafe/beans.jpg` of 4 MB is sent
+- **THEN** it answers 200, the older version is gone and the newer is still there
+
+#### Scenario: a removed page is the last to make way
+- **GIVEN** the page `bakery` removed on December 20 with 5 MB, and a version of `cafe` from December 21 holding 5 MB nothing else uses, and 2 GB and 1 MB free
+- **WHEN** `PUT /cafe/beans.jpg` of 4 MB is sent
+- **THEN** it answers 200, cafe's version is gone, and bakery can still be brought back
+
+#### Scenario: asking whether uploads fit removes nothing
+- **GIVEN** a version of 5 MB that nothing else uses, and 2 GB and 1 MB free
+- **WHEN** the website is asked whether an upload of 4 MB fits, with `POST /api/uploads/check`
+- **THEN** it answers `Ready to add 1 file.`, and the version is still there
+
+#### Scenario: no version is lost to a file that won't fit anyway
+- **GIVEN** a version of 5 MB that nothing else uses, and 2 GB and 1 MB free
+- **WHEN** `PUT /cafe/beans.jpg` of 15 MB is sent
+- **THEN** it answers 507 with `Not enough room on the box for beans.jpg: 2 GB must stay free.`, and the version is still there
+
+### Requirement: Another site can't show a page in itself
+The pages server SHALL send every page's files with `X-Frame-Options: SAMEORIGIN`, so another site can't put a page in a frame and have someone tap Save in it without knowing.
+
+#### Scenario: a page can't be framed by another site
+- **GIVEN** the page `cafe` with `index.html`
+- **WHEN** the pages server is asked for `/cafe/`
+- **THEN** the answer carries `X-Frame-Options: SAMEORIGIN`
+
+### Requirement: A removed page can be brought back
+Removing a page SHALL keep it as a version, and `GET /api/pages/removed` SHALL list the pages removed in the last 30 days that aren't on the box now, as `{ name, version }` with the newest version of each. Putting that version back SHALL bring the page back. A page removed more than 30 days ago SHALL lose its versions, checked when the player starts and once a day.
+
+#### Scenario: a removed page is brought back
+- **GIVEN** the page `cafe` with `index.html` and `photos/beans.jpg`
+- **WHEN** it is removed, then the version `GET /api/pages/removed` gives for `cafe` is put back
+- **THEN** cafe is listed again with both files, byte for byte, and is no longer among the removed
+
+#### Scenario: a removed page is gone after 30 days
+- **GIVEN** the page `cafe` removed on December 22, 2026 at noon, and the page `bakery` with a version just as old
+- **WHEN** the box checks on January 20, 2027 at noon, and again on January 22, 2027 at noon
+- **THEN** cafe can still be brought back after the first check, and not after the second
+- **AND** bakery's version is still there
+
+#### Scenario: a page made again under a removed name starts empty
+- **GIVEN** the page `cafe`, removed today
+- **WHEN** a page `cafe` is made
+- **THEN** it has no files, it isn't among the removed, and its versions list still has the removed one
+
+### Requirement: Keys kept before are deleted
+When the player starts, the box SHALL delete the keys that earlier software kept for its pages, and leave every page's files as they are.
+
+#### Scenario: an updated box forgets its pages' keys
+- **GIVEN** `~/video-scheduler/pages/` with the page `cafe` and a `.keys.json` holding its key's hash
+- **WHEN** the website starts, as it does with the player
+- **THEN** `.keys.json` is gone, cafe's files are unchanged, and a save to it is taken

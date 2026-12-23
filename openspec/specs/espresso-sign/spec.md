@@ -15,7 +15,7 @@ An espresso station's "Now Serving" sign and its phone app, as a page the box ho
 - **AND** `qr.js` starts with Project Nayuki's MIT notice
 
 #### Scenario: the phone app saves the first coffee on a new sign
-- **GIVEN** the page `harbor` with only the template's files, and the phone app holding the page's key
+- **GIVEN** the page `harbor` with only the template's files
 - **WHEN** the owner saves the regular as "Fast Forward" with grind 11.5
 - **THEN** the page has a `beans.json` naming the regular "Fast Forward" with grind 11.5, and no decaf
 
@@ -38,28 +38,6 @@ The phone app SHALL read and save files only at its own page's address on the bo
 #### Scenario: the phone app names no other host
 - **WHEN** `pages/espresso-station/grind.html` and `store.js` are read
 - **THEN** neither contains `github.com` or `github.io`, and the page's content security policy has `connect-src 'self'` and `script-src 'self' 'unsafe-inline'`
-
-### Requirement: The phone app keeps one key per page
-The phone app SHALL keep the key the owner types in the phone's storage under a name that includes its page's name, so two signs on one box keep two keys.
-
-#### Scenario: two signs on one box keep their own keys
-- **GIVEN** one phone with the key for the page `mochi-cafe` saved in its phone app
-- **WHEN** the phone app of the page `bakery` on the same box is opened
-- **THEN** it has no key, and the `mochi-cafe` key is still kept
-
-### Requirement: The phone app saves the coffees with the page's key
-A save SHALL read `beans.json` from the box afresh, change only the slots and fields the owner changed, and write it back with the page's key. A new photo SHALL be saved as `photos/<slot>-<yyyy-mm-dd-hh-mm-ss>.jpg`, at the phone's time, before `beans.json` names it.
-
-#### Scenario: the phone app saves a new regular coffee
-- **GIVEN** the page `mochi-cafe` with `beans.json` naming the regular "Fast Forward" with `photos/regular-2026-12-07.jpg`, and the decaf "CO2 Decaf Colombian", and the phone app holding the page's key
-- **WHEN** the owner saves the regular as "Hologram" by Counter Culture, notes "berry · chocolate", grind 12, with a new photo, at 2:03:22 PM on December 21, 2026
-- **THEN** the page has `photos/regular-2026-12-21-14-03-22.jpg`, saved before `beans.json`, and `beans.json` names that photo and the regular "Hologram", with grind 12
-- **AND** the decaf in `beans.json` is unchanged
-
-#### Scenario: the phone app saves the cafe's name and picture
-- **GIVEN** the page `mochi-cafe` with `cafe.json` holding top "MOCHI", bottom "CAFE" and the picture `mochi-ride.gif`, and the phone app holding the page's key
-- **WHEN** the owner saves the top as "HARBOR" with a new picture
-- **THEN** the page has the new picture under `photos/`, and `cafe.json` holds top "HARBOR", bottom "CAFE", and that picture's name
 
 ### Requirement: A save never undoes another phone's change
 Before saving, the phone app SHALL compare what the box has now with what it read when it opened. If a coffee it is changing was switched, or a field it is changing was changed, meanwhile, it SHALL save nothing and say so. The same goes for the cafe's name and picture.
@@ -102,24 +80,6 @@ After a save that changes a coffee's photo or the cafe's picture, the phone app 
 - **WHEN** the owner saves the regular with a new photo
 - **THEN** `photos/decaf-2026-12-21-09-00-00.jpg` is still on the page
 
-### Requirement: The phone app says why a save didn't happen
-A save the box refuses for its key SHALL say `This key can't change the sign. Ask for a new one, then put it in again.` A save that can't reach the box SHALL say `Couldn't reach the box. Is this phone on the same Wi‑Fi?` Neither SHALL change any file. Any other refusal SHALL be shown with the reason the box gives, and never as saved.
-
-#### Scenario: the phone app says when its key is wrong
-- **GIVEN** the phone app holding a key that isn't the page's
-- **WHEN** the owner saves a new grind for the regular
-- **THEN** it says `This key can't change the sign. Ask for a new one, then put it in again.`, and `beans.json` is unchanged
-
-#### Scenario: the phone app says when it can't reach the box
-- **GIVEN** the phone app holding the page's key, and the box not answering
-- **WHEN** the owner saves a new grind for the regular
-- **THEN** it says `Couldn't reach the box. Is this phone on the same Wi‑Fi?`
-
-#### Scenario: the phone app says why the box refused a save
-- **GIVEN** the phone app holding the page's key, and a box with no room left
-- **WHEN** the owner saves a new grind for the regular
-- **THEN** the app says `Not enough room on the box for beans.json: 2 GB must stay free.`
-
 ### Requirement: The sign's code opens its phone app where the sign was opened
 The QR code on the sign SHALL open `grind.html` beside the sign, at the address the sign was opened by, so on the TV (opened by the box's IP) it works on any phone on the Wi‑Fi.
 
@@ -127,3 +87,56 @@ The QR code on the sign SHALL open `grind.html` beside the sign, at the address 
 - **GIVEN** the sign opened at `http://10.0.0.25:8090/mochi-cafe/`
 - **WHEN** it works out the address for its code
 - **THEN** the address is `http://10.0.0.25:8090/mochi-cafe/grind.html`
+
+### Requirement: An agent changes the sign by command
+`node scheduler/sign.js <page address> <regular|decaf|cafe> <changes> [photo]`, run from a copy of the repo, SHALL save the changed fields (as JSON) and the photo by the phone app's own rules, print what the sign now has, and exit 0. When nothing was saved it SHALL print the reason the phone app would give and exit 1.
+
+#### Scenario: a command changes a coffee
+- **GIVEN** the page `mochi-cafe` with the regular "Fast Forward", grind 11.5, and the decaf "CO2 Decaf Colombian"
+- **WHEN** `sign.js http://<box>:8090/mochi-cafe/ regular '{"grind":12}'` runs
+- **THEN** `beans.json` has the regular "Fast Forward" with grind 12 and the decaf unchanged, and it prints them and exits 0
+
+#### Scenario: a command that saves nothing says why
+- **GIVEN** no box answering at the page's address
+- **WHEN** `sign.js` runs with a new grind for the regular
+- **THEN** it prints `Couldn't reach the box. Is this computer on the same Wi‑Fi?` and exits 1
+
+### Requirement: The phone app says why nothing was saved
+A save that can't reach the box SHALL say `Couldn't reach the box. Is this phone on the same Wi‑Fi?`, and change no file. Any other refusal SHALL be shown with the reason the box gives, and never as saved.
+
+#### Scenario: the phone app says when it can't reach the box
+- **GIVEN** the phone app open, and the box no longer answering
+- **WHEN** the owner saves a new grind for the regular
+- **THEN** it says `Couldn't reach the box. Is this phone on the same Wi‑Fi?`
+
+#### Scenario: the phone app says why the box refused a save
+- **GIVEN** the phone app open, and a box with no room left
+- **WHEN** the owner saves a new grind for the regular
+- **THEN** the app says `Not enough room on the box for beans.json: 2 GB must stay free.`
+
+### Requirement: The phone app opens ready to use
+The phone app SHALL let anyone on the box's Wi‑Fi save as soon as it has read the sign, asking for nothing first. It SHALL delete a key an earlier version of it kept on the phone for its page.
+
+#### Scenario: the phone app saves with nothing set up
+- **GIVEN** the page `mochi-cafe`, and a phone that has never opened its phone app
+- **WHEN** the phone app is opened and the regular's grind is set to 12 and saved
+- **THEN** `beans.json` has the regular's grind 12, and the app asked for no key
+
+#### Scenario: the phone app forgets the key it kept
+- **GIVEN** a phone holding the keys an earlier version kept for the pages `mochi-cafe` and `bakery`
+- **WHEN** the phone app of `mochi-cafe` is opened
+- **THEN** the `mochi-cafe` key is gone from the phone, and the `bakery` key is still there
+
+### Requirement: The phone app saves the coffees to the box
+A save SHALL read `beans.json` from the box afresh, change only the slots and fields the owner changed, and write it back to the same page. A new photo SHALL be saved as `photos/<slot>-<yyyy-mm-dd-hh-mm-ss>.jpg`, at the phone's time, before `beans.json` names it.
+
+#### Scenario: the phone app saves a new regular coffee
+- **GIVEN** the page `mochi-cafe` with `beans.json` naming the regular "Fast Forward" with `photos/regular-2026-12-07.jpg`, and the decaf "CO2 Decaf Colombian"
+- **WHEN** the owner saves the regular as "Hologram" by Counter Culture, notes "berry · chocolate", grind 12, with a new photo, at 2:03:22 PM on December 21, 2026
+- **THEN** the page has `photos/regular-2026-12-21-14-03-22.jpg`, saved before `beans.json`, and `beans.json` names that photo and the regular "Hologram", with grind 12
+- **AND** the decaf in `beans.json` is unchanged
+
+#### Scenario: the phone app saves the cafe's name and picture
+- **GIVEN** the page `mochi-cafe` with `cafe.json` holding top "MOCHI", bottom "CAFE" and the picture `mochi-ride.gif`
+- **WHEN** the owner saves the top as "HARBOR" with a new picture
+- **THEN** the page has the new picture under `photos/`, and `cafe.json` holds top "HARBOR", bottom "CAFE", and that picture's name

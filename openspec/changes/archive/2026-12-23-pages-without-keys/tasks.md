@@ -195,8 +195,8 @@
 
 ## Workflow follow-up
 
-- Open a PR. Merge only on the owner's OK.
-- On each box, setup is run once more (the owner types the password). Check the status line, the log, and that `~/video-scheduler/pages/.keys.json` is gone.
-- On tvbox: a backup, `pages/espresso-station/` put on `mochi-cafe`, the grind changed from a real iPhone in Safari and from the home screen, and put back from the website.
-- After that works, and after asking: delete `~/tvbox-keys/` on the owner's Mac.
-- Archive the change once it has run on the box for a while.
+- PR 131, merged on the owner's OK on 2026-12-22.
+- Setup run on both boxes that day: the players started, the status and the log were right, and `~/video-scheduler/pages/.keys.json` was gone.
+- On tvbox: a backup, then `pages/espresso-station/` put on `mochi-cafe`; the coffees, name and pictures were unchanged. A request from another site's address was refused (403). The owner changed the grind in the phone app, with no key.
+- `~/tvbox-keys/` on the owner's Mac was deleted, after asking. The owner deleted the `espresso-station` repo; a full copy is kept outside every repo.
+- Not yet done on a real box: Undo changes (checked in the emulator and by the tests only). The first version kept there holds the old phone app, so undo a change made more than five minutes after the last one.
