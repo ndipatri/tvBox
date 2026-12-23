@@ -53,6 +53,7 @@ const FILTER = parts('The whole filter, as get_filters gives it. Anything left o
       start: text('HH:MM, 24-hour.'), stop: text('HH:MM, 24-hour.'),
     }, ['start', 'stop'])),
   })),
+  off: flag('For a new filter: true adds it turned off, so it doesn\'t play on its schedule yet. Ignored on one the box has: use switch_filter.'),
   github: text('Set by the box on a filter from GitHub. It is ignored here.'),
   edited: flag('Set by the box. It is ignored here.'),
 }, ['name']);
@@ -153,13 +154,13 @@ function putFilter({ filter, above, replaces, use_github: useGithub }, filters, 
   const at = replaces !== undefined ? placeOf(filters, replaces) : indexOf(filters, filter.name);
   if (at < 0) {
     filters.splice(above === undefined ? 0 : placeOf(filters, above), 0, given);
-    return 'Added ' + filter.name + '.';
+    return 'Added ' + filter.name + (given.off ? ', off.' : '.');
   }
   if (above !== undefined) refuse(filters[at].name + ' is in the list already. Move it with move_filter.');
-  const { github: from, name } = filters[at];
+  const { github: from, name, was: savedAs } = filters[at];
   // A shared filter keeps GitHub's capitals too.
   const same = from !== undefined && sameName(name, filter.name) ? { name } : {};
-  filters[at] = from === undefined ? given : Object.assign(given, same, { github: from });
+  filters[at] = from === undefined ? Object.assign(given, { was: savedAs }) : Object.assign(given, same, { github: from });
   return 'Saved ' + filter.name + '.';
 }
 
@@ -175,7 +176,7 @@ function removeFilter({ name }, filters) {
   const own = filters.findIndex((f) => sameName(f.name, name) && f.github === undefined);
   const at = own < 0 ? placeOf(filters, name) : own;
   if (filters[at].github !== undefined) {
-    refuse(filters[at].name + ' comes from GitHub. Turn it off on this box with switch_shared_filter.');
+    refuse(filters[at].name + ' comes from GitHub. Turn it off on this box with switch_filter.');
   }
   return 'Removed ' + filters.splice(at, 1)[0].name + '.';
 }
@@ -294,6 +295,16 @@ async function listPages(box) {
   });
 }
 
+// What to do with a new page's filter.
+function aboutPageFilter(filter, added, isOff) {
+  if (!filter) return 'It has no filter: read_log says why.';
+  if (added) {
+    return 'Its filter ' + filter.name + ' was made too: all day, every day, and off. Once the page has its files, switch_filter turns it on. ' +
+      'The filters have changed, so use this version of them.';
+  }
+  return 'The filter ' + filter.name + ' shows it already' + (isOff ? ', and is off: switch_filter turns it on.' : '.');
+}
+
 // ---- The tools ----
 
 // Each: name, says (its description), takes (its arguments) and needs (those
@@ -363,10 +374,11 @@ const TOOLS = [
   {
     name: 'get_filters',
     kind: LOOK,
-    says: 'Every filter in order, which is what plays when. Where two are on at once, the higher one wins. Also GitHub\'s own versions of the shared ones, those off on this box, every tag in use, and the version a change needs.',
+    says: 'Every filter in order, which is what plays when. Where two are on at once, the higher one wins. One with off true, or named in off when it is shared from GitHub, doesn\'t play on its schedule. Also GitHub\'s own versions of the shared ones, every tag in use, and the version a change needs.',
     async run(box) {
       const [given, { tags }] = [await box.get('/api/filters'), await box.get('/api/items')];
-      return facts(Object.assign({}, given, { tags }));
+      const filters = given.filters.map(({ was, ...f }) => f);
+      return facts(Object.assign({}, given, { filters, tags }));
     },
   },
   {
@@ -408,9 +420,9 @@ const TOOLS = [
     run: (box, args) => changeFilters(box, args.version, (filters) => removeFilter(args, filters)),
   },
   {
-    name: 'switch_shared_filter',
+    name: 'switch_filter',
     kind: CHANGE,
-    says: 'Turns the schedule of a filter shared from GitHub off on this box, or on again. Ask the person first before you turn one off.',
+    says: 'Turns any filter\'s schedule off on this box, or on. Ask the person first before you turn one off. Something picked by hand still goes first: back_to_schedule ends that.',
     takes: { name: text('The filter, as get_filters gives it.'), on: flag('false turns it off on this box.') },
     needs: ['name', 'on'],
     uses: ['/api/github-filters'],
@@ -490,13 +502,22 @@ const TOOLS = [
   {
     name: 'make_page',
     kind: CHANGE,
-    says: 'Makes a new, empty page on the box. list_pages says how to put files on it. Anyone on the Wi-Fi can see and change it: put nothing private on one.',
-    takes: { name: text('1 to 40 lowercase letters, digits and dashes.') },
+    says: 'Makes a new, empty page on the box, and a filter for it: all day, every day, first in the list, and off until switch_filter turns it on. list_pages says how to put files on it. Anyone on the Wi-Fi can see and change it: put nothing private on one.',
+    takes: {
+      name: text('1 to 40 lowercase letters, digits and dashes.'),
+      hideAddressCode: flag('true takes the box\'s QR code down while this page shows, such as for a page with its own.'),
+    },
     needs: ['name'],
     uses: ['/api/pages'],
-    async run(box, { name }) {
-      const made = await box.change('/api/pages', { name });
-      return facts(Object.assign({ message: 'Made the page ' + name + '. It is empty until a file index.html is saved to it.' }, pageAddresses(box, made)));
+    async run(box, args) {
+      const before = (await box.get('/api/filters')).filters;
+      const made = await box.change('/api/pages', args);
+      const { filters, off, version } = await box.get('/api/filters');
+      const filter = filters.find((f) => f.name === made.filter);
+      const message = 'Made the page ' + args.name + '. It is empty until a file index.html is saved to it. ' +
+        aboutPageFilter(filter, filter && !before.some((f) => f.name === filter.name),
+          filter && (filter.github !== undefined ? off.includes(filter.github) : filter.off === true));
+      return facts(Object.assign({ message, version }, filter ? { filter: filter.name } : {}, pageAddresses(box, made)));
     },
   },
   {

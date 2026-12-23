@@ -518,6 +518,9 @@ check "the keys an older box kept are gone" test ! -e "$VIDEOS/pages/.keys.json"
 made=$(post /api/pages '{"name":"cafe"}')
 check "making a page gives its address" grep -qF "\"address\":\"http://$(hostname).local:8090/cafe/\"" <<<"$made"
 echo '<!doctype html><html><body style="margin:0;background:#00ffff"></body></html>' > "$E/cafe.html"
+check "a new page has a filter, first in the list and off" bash -c "curl -fsS $SITE/api/filters | node -e '
+  const [f] = JSON.parse(require(\"fs\").readFileSync(0)).filters;
+  process.exit(f.name === \"Cafe\" && f.off === true && f.websites[0].url === \"http://$(hostname).local:8090/cafe/\" ? 0 : 1);'"
 check "a file is saved to it" bash -c "
   curl -fsS -X PUT --data-binary @'$E/cafe.html' $PAGES/cafe/index.html >/dev/null &&
   curl -fsS $PAGES/cafe/ | cmp -s - '$E/cafe.html' && test \"\$(stat -c %U '$VIDEOS/pages/cafe/index.html')\" = pi"
@@ -532,6 +535,7 @@ check "a page can't change the box" bash -c "
 page_url="http://$(hostname).local:8090/cafe/"
 with_page=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
+  d.filters = d.filters.filter((f) => f.name !== "Cafe");
   d.filters.push({ name: "Cafe page", websites: [{ url: process.argv[1], refreshMinutes: 60 }], schedule: [] });
   process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));' "$page_url")
 echo "   $(post /api/filters "$with_page")"
@@ -568,21 +572,24 @@ echo "   $(post /api/schedule '{}')"
 
 echo "== The espresso sign as a page"
 SIGN=$PAGES/harbor
-post /api/pages '{"name":"harbor"}' >/dev/null
+post /api/pages '{"name":"harbor","hideAddressCode":true}' >/dev/null
 node "$REPO/scheduler/page-copy.js" put "$REPO/pages/espresso-station" $SIGN/ | sed 's/^/   /'
 check "the sign's files are on the page, byte for byte" bash -c "
   for f in grind.html qr.js store.js icons/grind-512.png; do curl -fsS $SIGN/\$f | cmp -s - '$REPO/pages/espresso-station/'\$f || exit 1; done"
 check "a new sign has no coffees of anyone's" bash -c "
   list=\$(curl -fsS $SIGN/.files) && grep -q index.html <<<\"\$list\" && ! grep -qE 'beans.json|cafe.json|photos/' <<<\"\$list\""
 sign_url="http://$(hostname).local:8090/harbor/"
-with_sign=$(curl -fsS $SITE/api/filters | node -e '
-  const d = JSON.parse(require("fs").readFileSync(0));
-  d.filters.push({ name: "Harbor", websites: [{ url: process.argv[1], refreshMinutes: 60, hideAddressCode: true }], schedule: [] });
-  process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));' "$sign_url")
-echo "   $(post /api/filters "$with_sign")"
-echo "   $(post /api/show '{"filters":["Harbor"],"until":"cleared"}')"
+echo "   $(post /api/schedule '{}')"
+sleep 3
+before_sign=$(cat "$VIDEOS/status")
+check "a new page's filter leaves the TV as it was" bash -c "test -n '$before_sign' && [[ '$before_sign' != Harbor* ]] && grep -qF 'Pages: made the filter Harbor for harbor, off.' '$LOG'"
+echo "   $(post /api/github-filters '{"name":"Harbor","on":true}')"
 check "a filter shows the sign" within 120 logged "Harbor: showing $sign_url"
 check "the sign is on the TV" within 10 hosted_shown
+check "it is on by its schedule, not picked" bash -c "test ! -e '$VIDEOS/override.json' && grep -q '^Harbor (scheduled' '$VIDEOS/status'"
+echo "   $(post /api/github-filters '{"name":"Harbor","on":false}')"
+export before_sign VIDEOS
+check "turned off, the TV goes back to what it was" within 15 bash -c '[ "$(cat "$VIDEOS/status")" = "$before_sign" ]'
 check "copying the page takes all of it" bash -c "
   node '$REPO/scheduler/page-copy.js' save $SIGN/ '$E/sign-backup' && diff -r '$E/sign-backup' '$REPO/pages/espresso-station'"
 without_sign=$(curl -fsS $SITE/api/filters | node -e '

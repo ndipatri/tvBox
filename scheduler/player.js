@@ -652,14 +652,7 @@ function createPlayer(options) {
     u.hostname = ownIp();
     return u.href;
   }
-  // The hosted page a website shows, or null.
-  function hostedPage(url) {
-    let u;
-    try { u = new URL(url); } catch (e) { return null; }
-    if (Number(u.port || 80) !== options.config.box.pagesPort) return null;
-    if (![ownName(), ownIp(), '127.0.0.1'].includes(u.hostname.toLowerCase())) return null;
-    return u.pathname.split('/')[1] || null;
-  }
+  const hostedPage = (url) => logic.hostedPage(url, [ownName(), ownIp()]);
   function pageChanged(name) { pageChangedAt[name] = now().getTime(); }
   // When a website is due for a change to its page that no picture shows
   // yet; a minute after a try for it that failed.

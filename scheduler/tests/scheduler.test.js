@@ -560,6 +560,30 @@ test('an unreadable list of turned-off GitHub filters turns none off', () => {
   assert.equal(box.logs.filter((l) => l === msg).length, 1, box.logs.join('\n'));
 });
 
+test("a box's own filter turned off doesn't play on its schedule", () => {
+  const late = { name: 'Late', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] };
+  const box = load({ files: { 'filters.json': JSON.stringify({ filters: [Object.assign({}, late, { off: true })] }) } });
+  const r = show(box.T, at(12, 7, 20));
+  assert.deepEqual([r.filter, r.status], [null, 'black (nothing scheduled)']);
+  box.files[box.T.OVERRIDE_PATH] = JSON.stringify({ tags: [], filters: ['Late'], setAt: +at(12, 7, 19), expires: null, untilCleared: true });
+  assert.equal(show(box.T, at(12, 7, 20)).filter, 'Late');
+  // Without off, the same filter is on.
+  const on = load({ files: { 'filters.json': JSON.stringify({ filters: [late] }) } });
+  assert.equal(show(on.T, at(12, 7, 20)).filter, 'Late');
+  // An off that is neither true nor false: the filter is left out, and the log says why.
+  const bad = load({ files: { 'filters.json': JSON.stringify({ filters: [Object.assign({}, late, { off: 'yes' })] }) } });
+  assert.equal(show(bad.T, at(12, 7, 20)).filter, null);
+  assert.ok(bad.logs.some((l) => l.includes('(Late): "off" is true or false.')), bad.logs.join('\n'));
+});
+
+test('off written in a GitHub filter counts for nothing', () => {
+  const box = startingBox({ files: { 'github-filters.json': JSON.stringify({ filters: JSON.parse(STARTING).filters.map((f) => Object.assign({}, f, { off: 'yes' })) }) } });
+  assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas');
+  const own = Object.assign({}, JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas'), { github: 'Christmas', off: true });
+  box.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [own] });
+  assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas', "nor in the box's version of one");
+});
+
 // ---- GitHub filters edited and placed on a box ----
 
 const fridaysChristmas = { name: 'Christmas', github: 'Christmas', anyOf: ['christmas'], except: ['christmas-village'],
