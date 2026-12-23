@@ -649,6 +649,24 @@ test('a switch changed during a save stays as it was left', async () => {
   assert.equal(page.row('Cafe').checked, true);
 });
 
+test('a filter renamed in a save the page has moved on from keeps its switch', async () => {
+  let page;
+  const during = [() => page.set(page.get().slice().reverse())];
+  const s = site({}, { filters: [ownFilter('Cafe'), ownFilter('Cafe page', { off: true })] });
+  page = await filterList(s, { answered: () => { const f = during.shift(); if (f) f(); } });
+  const [cafe, other] = page.get();
+  page.set([Object.assign({}, cafe, { name: 'Old' }), Object.assign({}, other, { name: 'Cafe' }), ownFilter('New')]);
+  await page.save(); // its list is turned round before the answer
+  const isOff = () => Object.fromEntries(savedOn(s).map((f) => [f.name, f.off === true]));
+  assert.deepEqual(isOff(), { Old: false, Cafe: true, New: false });
+  await page.tick('New', false);
+  await page.tick('Old', false);
+  await page.tick('Old', true);
+  await page.save();
+  assert.deepEqual(savedOn(s).map((f) => f.name), ['New', 'Cafe', 'Old']);
+  assert.deepEqual(isOff(), { Old: false, Cafe: true, New: true });
+});
+
 // ---- A save keeps the switches ----
 
 test('a save from before a filter was switched keeps the switch', async () => {
@@ -678,6 +696,13 @@ test('a filter renamed to one just deleted keeps its own switch', async () => {
   const page = (await s.call('GET', '/api/filters')).json;
   await s.call('POST', '/api/filters', { filters: [Object.assign({}, page.filters[1], { name: 'Cafe' })], version: page.version });
   assert.deepEqual(savedOn(s), [ownFilter('Cafe', { off: true })]);
+});
+
+test('a new filter with the name another just left is not off with it', async () => {
+  const s = site({}, { filters: [ownFilter('Late', { off: true })] });
+  const page = (await s.call('GET', '/api/filters')).json;
+  await s.call('POST', '/api/filters', { filters: [Object.assign({}, page.filters[0], { name: 'Later' }), ownFilter('Late')], version: page.version });
+  assert.deepEqual(savedOn(s), [ownFilter('Later', { off: true }), ownFilter('Late')]);
 });
 
 test("an off that isn't true or false is refused", async () => {

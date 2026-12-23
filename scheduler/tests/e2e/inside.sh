@@ -581,11 +581,15 @@ check "a new sign has no coffees of anyone's" bash -c "
 sign_url="http://$(hostname).local:8090/harbor/"
 echo "   $(post /api/schedule '{}')"
 sleep 3
-check "a new page's filter leaves the TV as it was" bash -c "! grep -q Harbor '$VIDEOS/status'"
+before_sign=$(cat "$VIDEOS/status")
+check "a new page's filter leaves the TV as it was" bash -c "test -n '$before_sign' && [[ '$before_sign' != Harbor* ]] && grep -qF 'Pages: made the filter Harbor for harbor, off.' '$LOG'"
 echo "   $(post /api/github-filters '{"name":"Harbor","on":true}')"
 check "a filter shows the sign" within 120 logged "Harbor: showing $sign_url"
 check "the sign is on the TV" within 10 hosted_shown
 check "it is on by its schedule, not picked" bash -c "test ! -e '$VIDEOS/override.json' && grep -q '^Harbor (scheduled' '$VIDEOS/status'"
+echo "   $(post /api/github-filters '{"name":"Harbor","on":false}')"
+export before_sign VIDEOS
+check "turned off, the TV goes back to what it was" within 15 bash -c '[ "$(cat "$VIDEOS/status")" = "$before_sign" ]'
 check "copying the page takes all of it" bash -c "
   node '$REPO/scheduler/page-copy.js' save $SIGN/ '$E/sign-backup' && diff -r '$E/sign-backup' '$REPO/pages/espresso-station'"
 without_sign=$(curl -fsS $SITE/api/filters | node -e '

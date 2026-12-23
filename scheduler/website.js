@@ -302,7 +302,12 @@ function createWebsite(options) {
       }
     }
     const own = logic.readRawFilters().custom.filter((f) => f && typeof f.name === 'string' && f.github === undefined);
-    const isOff = (f) => (own.find((x) => x.name === f.was) || own.find((x) => x.name.toLowerCase() === f.name.toLowerCase()) || f).off === true;
+    // The box's filter that `f` is: the one it was, or, when nothing in the
+    // list was that one, the one of its name.
+    const claimed = full.map((f) => f.was);
+    const boxHas = (f) => own.find((x) => x.name === f.was) ||
+      own.find((x) => x.name.toLowerCase() === f.name.toLowerCase() && !claimed.includes(x.name));
+    const isOff = (f) => (boxHas(f) || f).off === true;
     const saved = full.map((f) => {
       const tidy = tidyFilter(f);
       if (typeof f.github !== 'string') return Object.assign(tidy, isOff(f) ? { off: true } : {});
@@ -1992,6 +1997,15 @@ const PAGE = `<!DOCTYPE html>
             if (name in switched) f.off = switched[name];
           }
           drawFilters();
+        } else {
+          // The page's own list stays: each filter saved is now one the box
+          // has, under the name it was sent with.
+          const now = sent.filter((x) => x.github === undefined).map((x) => [x, x.was, x.name]);
+          const kept = filters.filter((x) => x.github === undefined).map((x) => [x, x.was]);
+          for (const [x, was] of kept) {
+            const s = now.find((n) => n[0] === x || (was !== undefined && n[1] === was));
+            if (s) x.was = s[2];
+          }
         }
         noteFilters('✓ ' + d.message + (same ? '' : ' Changes made since then are not saved yet: tap Save filters.'));
         load();

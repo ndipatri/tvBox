@@ -52,6 +52,11 @@ The page SHALL show a switch under each GitHub filter, and each of the box's own
 - **WHEN** Late is turned off before the save's answer arrives
 - **THEN** the page still shows Late off once it has
 
+#### Scenario: a filter renamed in a save the page has moved on from keeps its switch
+- **GIVEN** a page saving Cafe, on, renamed `Old`, and `Cafe page`, off, renamed `Cafe`
+- **WHEN** the list is reordered before the save's answer arrives, and saved again
+- **THEN** `Old` is still on and `Cafe` still off
+
 ## REMOVED Requirements
 
 ### Requirement: Turns GitHub filters off and on

@@ -81,7 +81,7 @@ A filter of the box's own SHALL be off when it is saved with `off` true. It SHAL
 - **THEN** Christmas plays
 
 ### Requirement: Saving the filters keeps their switches
-`GET /api/filters` SHALL give each of the box's own filters its saved name as `was`, for a save to send back. A save SHALL leave a filter off or on as the box has it now, found by `was`, or by its name when there is no such filter, whatever `off` it is sent with. Only a filter found by neither is new, and SHALL be off when sent with `off` true. `was` SHALL NOT be saved. An `off` on an own filter that isn't true or false SHALL be refused.
+`GET /api/filters` SHALL give each of the box's own filters its saved name as `was`, for a save to send back. A save SHALL leave a filter off or on as the box has it now, found by `was`, or by its name when there is no such filter and no other in the list was it, whatever `off` it is sent with. Only a filter found by neither is new, and SHALL be off when sent with `off` true. `was` SHALL NOT be saved. An `off` on an own filter that isn't true or false SHALL be refused.
 
 #### Scenario: a save from before a filter was switched keeps the switch
 - **GIVEN** a page opened while the box's own filter Late was off
@@ -97,6 +97,11 @@ A filter of the box's own SHALL be off when it is saved with `off` true. It SHAL
 - **GIVEN** the box's own filters Cafe, on, and `Cafe page`, off
 - **WHEN** a page deletes Cafe, renames `Cafe page` to `Cafe`, and saves
 - **THEN** Cafe is off
+
+#### Scenario: a new filter with the name another just left is not off with it
+- **GIVEN** the box's own filter Late, off
+- **WHEN** a page renames it `Later`, adds a new filter `Late`, and saves both at once
+- **THEN** `Later` is off and `Late` is on
 
 #### Scenario: an off that isn't true or false is refused
 - **WHEN** a list is saved with a filter whose `off` is `"yes"`

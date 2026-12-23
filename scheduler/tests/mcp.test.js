@@ -708,6 +708,13 @@ test('an agent makes a page and turns its filter on', () => withBox(async (box) 
   assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /shows it already, and is off: switch_filter turns it on\.$/);
 }, own('Christmas')));
 
+test('an agent is told when a shared filter that shows the page is off', () => withBox(async (box) => {
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /The filter Sign shows it already\.$/);
+  await done(box, 'remove_page', { name: 'menu' });
+  await done(box, 'switch_filter', { name: 'Sign', on: false });
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /Sign shows it already, and is off: switch_filter turns it on\.$/);
+}, { files: filterFiles([], [{ name: 'Sign', websites: [{ url: 'http://tvbox.local:0/menu/' }], schedule: evening, off: true }]) }));
+
 // ---- The log and new videos ----
 
 test('an agent reads the log', () => withBox(async (box) => {

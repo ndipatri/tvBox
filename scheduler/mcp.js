@@ -141,7 +141,7 @@ async function changeFilters(box, version, change) {
 }
 
 function putFilter({ filter, above, replaces, use_github: useGithub }, filters, github) {
-  const { github: ignored, edited, was, ...given } = filter;
+  const { github: ignored, edited, ...given } = filter;
   if (above !== undefined && replaces !== undefined) refuse('Give above or replaces, not both.');
   if (useGithub) {
     if (Object.keys(given).length > 1) refuse('With use_github, give only the filter\'s name.');
@@ -296,13 +296,13 @@ async function listPages(box) {
 }
 
 // What to do with a new page's filter.
-function aboutPageFilter(filter, added) {
+function aboutPageFilter(filter, added, isOff) {
   if (!filter) return 'It has no filter: read_log says why.';
   if (added) {
     return 'Its filter ' + filter.name + ' was made too: all day, every day, and off. Once the page has its files, switch_filter turns it on. ' +
       'The filters have changed, so use this version of them.';
   }
-  return 'The filter ' + filter.name + ' shows it already' + (filter.off ? ', and is off: switch_filter turns it on.' : '.');
+  return 'The filter ' + filter.name + ' shows it already' + (isOff ? ', and is off: switch_filter turns it on.' : '.');
 }
 
 // ---- The tools ----
@@ -512,10 +512,11 @@ const TOOLS = [
     async run(box, args) {
       const before = (await box.get('/api/filters')).filters;
       const made = await box.change('/api/pages', args);
-      const { filters, version } = await box.get('/api/filters');
+      const { filters, off, version } = await box.get('/api/filters');
       const filter = filters.find((f) => f.name === made.filter);
       const message = 'Made the page ' + args.name + '. It is empty until a file index.html is saved to it. ' +
-        aboutPageFilter(filter, filter && !before.some((f) => f.name === filter.name));
+        aboutPageFilter(filter, filter && !before.some((f) => f.name === filter.name),
+          filter && (filter.github !== undefined ? off.includes(filter.github) : filter.off === true));
       return facts(Object.assign({ message, version }, filter ? { filter: filter.name } : {}, pageAddresses(box, made)));
     },
   },

@@ -122,6 +122,11 @@
 - **WHEN** `make_page` is called with `menu`, a file is saved to it, `remove_page` is called, and `restore_page` is called with the version `list_pages` gives
 - **THEN** the page is there again with its file
 
+#### Scenario: an agent is told when a shared filter that shows the page is off
+- **GIVEN** the filter Sign from GitHub, which shows the page `menu`, turned off on this box
+- **WHEN** `make_page` is called with `menu`
+- **THEN** the answer says Sign shows it already, is off, and is turned on with `switch_filter`
+
 #### Scenario: an agent makes a page and turns its filter on
 - **WHEN** `make_page` is called with `menu`, then `switch_filter` with the filter it names, on
 - **THEN** the answer to the first says the filter Menu was made and is off, and Menu is then what is scheduled
