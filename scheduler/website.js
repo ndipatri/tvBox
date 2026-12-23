@@ -252,12 +252,16 @@ function createWebsite(options) {
   }
 
   // GET /api/filters: the box's filters, GitHub's as GitHub has them, the
-  // names of those off here, and a version that changes with the first two.
+  // names of those off here, and a version that changes with the first two,
+  // but not when a filter is turned off or on. Each of the box's own has
+  // `was`, its saved name: a save sends it back, so a renamed filter is known.
   function filtersGiven() {
     const filters = logic.listFilters();
     const { github } = logic.readRawFilters();
-    const version = crypto.createHash('sha256').update(JSON.stringify([filters, github])).digest('hex').slice(0, 16);
-    return { filters, github, off: logic.readGithubOff(), version };
+    const unswitched = filters.map(({ off, ...f }) => f);
+    const version = crypto.createHash('sha256').update(JSON.stringify([unswitched, github])).digest('hex').slice(0, 16);
+    const named = filters.map((f) => (f.github === undefined ? Object.assign({}, f, { was: f.name }) : f));
+    return { filters: named, github, off: logic.readGithubOff(), version };
   }
 
   // POST /api/filters { filters, version }: replaces the box's filters, in
@@ -268,6 +272,8 @@ function createWebsite(options) {
   // changed since, from another page or in GitHub, saving would undo that, so
   // it is refused; without one too (a page from before there were versions).
   // Not when it is what is saved already: the answer to a first try was lost.
+  // The box's own filters stay off or on as the box has them, whatever is
+  // sent: a page's list can be older than a switch, which takes effect at once.
   // Answers as GET does, with what it saved.
   async function saveFilters(body) {
     if (!body || !Array.isArray(body.filters)) return fail('Bad request.');
@@ -292,11 +298,14 @@ function createWebsite(options) {
         // The box's own filters can't take a GitHub filter's name.
         const clash = github.get(f.name.toLowerCase());
         if (clash) return fail(f.name + ': GitHub has a filter called ' + clash + '; pick another name.');
+        if (f.off !== undefined && typeof f.off !== 'boolean') return fail(f.name + ': "off" is true or false.');
       }
     }
+    const own = logic.readRawFilters().custom.filter((f) => f && typeof f.name === 'string' && f.github === undefined);
+    const isOff = (f) => (own.find((x) => x.name === f.was) || own.find((x) => x.name.toLowerCase() === f.name.toLowerCase()) || f).off === true;
     const saved = full.map((f) => {
       const tidy = tidyFilter(f);
-      if (typeof f.github !== 'string') return tidy;
+      if (typeof f.github !== 'string') return Object.assign(tidy, isOff(f) ? { off: true } : {});
       const theirs = githubRaw.get(f.github.toLowerCase());
       if (theirs && JSON.stringify(tidyFilter(theirs)) === JSON.stringify(tidy)) return { github: f.github };
       return Object.assign(tidy, { github: f.github });
@@ -312,6 +321,48 @@ function createWebsite(options) {
     log('Filters changed (from the website): ' + (names || 'none') + '.');
     await filtersChanged();
     return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' filter.' : ' filters.') }, answer));
+  }
+
+  // Adds a filter that shows the page `made` (its name and addresses): all
+  // day, every day, first in the list, and off. Answers its name, or the name
+  // of the filter that shows the page already, or null when it can't.
+  function filterForPage(made, hideAddressCode) {
+    const { name, address, ipAddress } = made;
+    const hosts = [address, ipAddress].filter(Boolean).map((a) => new URL(a).hostname);
+    const showing = logic.readFilters().find((f) => (f.websites || []).some((site) => logic.hostedPage(site.url, hosts) === name));
+    if (showing) return showing.name;
+    try {
+      const text = readText(logic.FILTERS_PATH);
+      const saved = text === null ? { filters: [] } : JSON.parse(text);
+      if (!saved || !Array.isArray(saved.filters)) throw new Error(logic.FILTERS_PATH + " isn't a list of filters");
+      const taken = logic.listFilters().map((f) => String(f.name).toLowerCase());
+      const title = name.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+      let called;
+      for (let n = 0; !called; n++) {
+        const end = n === 0 ? '' : n === 1 ? ' page' : ' page ' + n;
+        const tried = title.slice(0, 30 - end.length).trim() + end;
+        if (logic.isFilterName(tried) && !taken.includes(tried.toLowerCase())) called = tried;
+      }
+      const site = Object.assign({ url: address, refreshMinutes: 60 }, hideAddressCode ? { hideAddressCode: true } : {});
+      const filter = { name: called, websites: [site], schedule: [{ from: '01-01', to: '12-31' }], off: true };
+      writeText(logic.FILTERS_PATH, JSON.stringify({ filters: [filter].concat(saved.filters) }, null, 2) + '\n');
+      log('Pages: made the filter ' + called + ' for ' + name + ', off.');
+      return called;
+    } catch (e) {
+      log("WARNING: Pages: couldn't make a filter for " + name + ': ' + e.message);
+      return null;
+    }
+  }
+
+  // POST /api/pages { name, hideAddressCode }: a new, empty page, and a filter
+  // that shows it once it's turned on.
+  function makePage({ name, hideAddressCode }) {
+    if (hideAddressCode !== undefined && typeof hideAddressCode !== 'boolean') return fail('"hideAddressCode" is true or false.');
+    const made = pages.make(name);
+    if (made.status !== 201) return made;
+    const page = JSON.parse(made.body);
+    const filter = filterForPage(page, hideAddressCode);
+    return json(201, Object.assign(page, filter ? { filter } : {}));
   }
 
   // ---------- Uploads ----------
@@ -683,20 +734,33 @@ function createWebsite(options) {
     return ok(given('on') ? 'The TV turns on and off with the shows again.' : "Saved. It's used once you switch this on.");
   }
 
-  // POST /api/github-filters { name, on }: turns a GitHub filter off on this
-  // box (it doesn't play on its schedule here) or back on. No PIN.
-  function switchGithubFilter(body) {
+  // POST /api/github-filters { name, on }: turns any filter off on this box
+  // (it doesn't play on its schedule here) or back on. No PIN. A GitHub
+  // filter's name is kept in a file of its own; one of the box's own has
+  // "off" in filters.json.
+  function switchFilter(body) {
     const name = body && body.name;
     const on = body && body.on;
     if (on !== true && on !== false) return fail('Say true or false.');
     const github = logic.readFilters().filter((f) => f.source === 'github').map((f) => f.name);
-    if (typeof name !== 'string' || !github.includes(name)) return fail('There is no GitHub filter called ' + String(name) + '.');
+    const answer = () => ok(on ? name + ' plays on its schedule again.'
+      : name + " won't play on its schedule on this box. It still plays when picked under Play.");
+    if (typeof name !== 'string' || !github.includes(name)) {
+      const { custom } = logic.readRawFilters();
+      const at = custom.findIndex((f) => f && f.github === undefined && typeof name === 'string' && f.name === name);
+      if (at < 0) return fail('There is no filter called ' + String(name) + ' on this box.');
+      const { off: was, ...filter } = custom[at];
+      custom[at] = Object.assign(filter, on ? {} : { off: true });
+      writeText(logic.FILTERS_PATH, JSON.stringify({ filters: custom }, null, 2) + '\n');
+      log('Filter ' + name + ': ' + (on ? 'on' : 'off on this box') + ' (from the website).');
+      return on && !(filter.schedule || []).length
+        ? ok(name + ' is on, but it has no days and times, so it only plays when picked under Play.') : answer();
+    }
     const off = logic.readGithubOff().filter((n) => n !== name && github.includes(n));
     if (!on) off.push(name);
     writeText(logic.GITHUB_OFF_PATH, JSON.stringify({ off }) + '\n');
     log('GitHub filter ' + name + ': ' + (on ? 'on' : 'off on this box') + ' (from the website).');
-    return ok(on ? name + ' plays on its schedule again.'
-      : name + " won't play on its schedule on this box. It still plays when picked under Play.");
+    return answer();
   }
 
   // GET /api/address-code: whether the TV shows the address code, and the
@@ -768,7 +832,7 @@ function createWebsite(options) {
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       if (!pages) return json(404, { error: 'Not found.' });
       const { name, version } = parsed || {};
-      if (route === 'POST /api/pages') return pages.make(name);
+      if (route === 'POST /api/pages') return makePage(parsed || {});
       return route === 'POST /api/pages/remove' ? pages.remove(name) : pages.restore(name, version);
     }
     if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE, headers: NO_FRAMES };
@@ -817,7 +881,7 @@ function createWebsite(options) {
     if (route === 'POST /api/github-filters') {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
-      return switchGithubFilter(parsed);
+      return switchFilter(parsed);
     }
     if (route === 'POST /api/tilt') {
       let parsed;
@@ -1662,6 +1726,7 @@ const PAGE = `<!DOCTYPE html>
 
   let githubFilters = []; // GitHub's filters as GitHub has them, for Use GitHub's version
   let githubOff = []; // the GitHub filters turned off on this box
+  let switched = {}; // the box's own filters switched since the last save was sent: name -> off
 
   function drawFilters() {
     const list = $('filterlist');
@@ -1687,21 +1752,35 @@ const PAGE = `<!DOCTYPE html>
         if (f.edited && githubFilters.some((g) => g.name === f.github)) {
           act("Use GitHub's version", "Use GitHub's version of", () => { filters = githubVersion(filters, githubFilters, i); changed(); });
         }
-        const sw = document.createElement('label');
-        sw.className = 'switch';
-        sw.innerHTML = '<input type="checkbox" class="plays"> Plays on its schedule on this box';
-        const plays = sw.querySelector('.plays');
-        plays.checked = !githubOff.includes(f.github);
-        plays.onchange = async () => {
-          const r = await post('/api/github-filters', { name: f.github, on: plays.checked }, true);
-          noteFilters(r.ok ? '✓ ' + r.message : r.error, !r.ok);
-          if (r.ok) githubOff = plays.checked ? githubOff.filter((n) => n !== f.github) : githubOff.concat([f.github]);
-          load();
-        };
-        row.appendChild(sw);
       }
+      if (f.github !== undefined || f.off || (f.schedule || []).length) row.appendChild(playsSwitch(f));
       list.appendChild(row);
     });
+  }
+
+  // Whether a filter plays on its schedule here. It takes effect at once: the
+  // list's other changes wait for Save filters.
+  function playsSwitch(f) {
+    const sw = document.createElement('label');
+    sw.className = 'switch';
+    sw.innerHTML = '<input type="checkbox" class="plays"> Plays on its schedule on this box';
+    const plays = sw.querySelector('.plays');
+    plays.checked = f.github !== undefined ? !githubOff.includes(f.github) : !f.off;
+    plays.onchange = async () => {
+      const on = plays.checked;
+      const name = f.github !== undefined ? f.github : f.was || f.name; // as the box has it
+      const r = await post('/api/github-filters', { name, on }, true);
+      noteFilters(r.ok ? '✓ ' + r.message : r.error, !r.ok);
+      if (!r.ok) plays.checked = !on;
+      else if (f.github !== undefined) githubOff = on ? githubOff.filter((n) => n !== name) : githubOff.concat([name]);
+      else {
+        switched[name] = !on;
+        f.off = !on;
+        for (const x of filters) if (x.github === undefined && (x.was || x.name) === name) x.off = !on;
+      }
+      load();
+    };
+    return sw;
   }
 
   function changed() {
@@ -1890,6 +1969,7 @@ const PAGE = `<!DOCTYPE html>
     noteFilters('Saving…');
     $('filter-save').disabled = true;
     const sent = filters;
+    switched = {};
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), SAVE_WAIT_MS);
     try {
@@ -1906,6 +1986,11 @@ const PAGE = `<!DOCTYPE html>
         const same = filters === sent;
         if (same && $('filter-editor').hidden) {
           filters = d.filters; // not d.off: a tick changed meanwhile is newer
+          for (const f of filters.filter((x) => x.github === undefined)) {
+            const s = sent.find((x) => x.name === f.name);
+            const name = s && s.was || f.name;
+            if (name in switched) f.off = switched[name];
+          }
           drawFilters();
         }
         noteFilters('✓ ' + d.message + (same ? '' : ' Changes made since then are not saved yet: tap Save filters.'));
@@ -2076,7 +2161,9 @@ const PAGE = `<!DOCTYPE html>
   // keeping its GitHub name and marked as changed on this box.
   function applyEdit(list, i, next, original) {
     if (i === -1) return list.concat([next]);
-    const kept = original && original.github !== undefined ? Object.assign({}, next, { github: original.github, edited: true }) : next;
+    const kept = Object.assign({}, next);
+    if (original && original.github !== undefined) Object.assign(kept, { github: original.github, edited: true });
+    else if (original) for (const k of ['was', 'off']) if (original[k] !== undefined) kept[k] = original[k];
     return list.map((x, j) => (j === i ? kept : x));
   }
 

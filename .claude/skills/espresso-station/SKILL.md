@@ -62,11 +62,11 @@ On a computer on the same Wi-Fi as the box, in a copy of this repo (`git clone h
 
 ```bash
 BOX=tvbox.local; PAGE=harbor-coffee
-curl -sS -X POST -d "{\"name\":\"$PAGE\"}" http://$BOX/api/pages
+curl -sS -X POST -d "{\"name\":\"$PAGE\",\"hideAddressCode\":true}" http://$BOX/api/pages
 node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
 ```
 
-It should end `Put 8 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
+`hideAddressCode` is because the sign has its own QR code, for the phone app, in the same corner as the box's. It should end `Put 8 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
 
 **Check it.** Open `http://tvbox.local:8090/harbor-coffee/`: a sign with two plain paper bags, both "Coming soon", and a QR code. That's a new sign. Show them.
 
@@ -76,9 +76,11 @@ Agree the hours the sign should be on. Hours are better than always on: the same
 
 At `http://tvbox.local/advanced`:
 
-1. Under **Filters**, **New filter**. Name it after the cafe. **Add a website**, and under **Page on this box** pick the sign, which fills in its address. **Refresh every** 60 minutes is plenty: the TV shows a change to the sign within about a minute anyway. Tick **Hide the box's QR code while this page shows**: the sign has its own, for the phone app, in the same corner. Tap **Add days and times**: days `01-01` to `12-31`, times like `06:00-21:00` (without these it never comes on by itself). **Done editing**.
-2. Move it to the top of the list with **↑**, then **Save filters**.
-3. In the list itself, not under Edit, untick **Plays on its schedule on this box** on each filter marked **From GitHub**. It takes effect at once. Those are tvBox's holiday window videos, some made to be scary, and otherwise they'd play in their seasons whenever the sign is off.
+The page came with a filter named after it, like **Harbor Coffee**: all day, every day, at the top of the list, and turned off. (If the first line of step 3 answered with no `filter`, the box's software is older: update it, step 6, and make the filter by hand under **New filter**.)
+
+1. Under **Filters**, **Edit** it, and put the hours under **Times**, like `06:00-21:00`. Change its name here too if they want another. **Done editing**, then **Save filters**. For all day, skip this.
+2. Under the filter in the list, tick **Plays on its schedule on this box**. It takes effect at once.
+3. Untick the same on each filter marked **From GitHub**. It takes effect at once. Those are tvBox's holiday window videos, some made to be scary, and otherwise they'd play in their seasons whenever the sign is off.
 4. **Back to schedule**.
 
 **Check it:** during the hours, the status on the advanced page names the cafe, and **See the TV** shows the sign (the first picture can take half a minute). Outside the hours black is right: pick the cafe under **Play** for 15 minutes to see it. To use the TV for something else during the hours, choose **Black** under **Play** (or unplug the box), and **Back to schedule** afterwards.
@@ -110,6 +112,7 @@ The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name
 | "I opened a new bag", "I changed the grind", "Change the name or picture" | Their phone app is quickest. To do it for them: **Changing it by command**, below |
 | "That was a mistake", "Put it back" | **Undo changes** beside the page, under **Pages** on the box's page; or see **Undo** in the [tvbox-use](../tvbox-use/SKILL.md) guide. The box keeps the last ten changes |
 | "Different hours" | The filter's times, on the box's page |
+| "Turn the sign off for a while" | Untick **Plays on its schedule on this box** under its filter, and tick it to bring it back. Something picked under **Play** still goes first, and one picked until the schedule changes stays on while an all-day filter is on: **Back to schedule** ends it |
 | "Keep it on late tonight" | Pick the cafe under **Play**, **Until switched back**, then **Back to schedule** at bedtime. Otherwise it stays on every night |
 | "Show our photos too" | Add them on the box's page under **Photos and videos**, give them a tag, and add that tag to the cafe's filter: the sign takes turns with them |
 | "Back it up" | `node scheduler/page-copy.js save http://$BOX:8090/$PAGE/ ~/tvbox-backups/$PAGE-$(date +%Y-%m-%d-%H%M)`. A new folder each time, outside any repo. Offer one after setting up, after a big change, and before an update |

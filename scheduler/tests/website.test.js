@@ -525,22 +525,168 @@ test('the website turns a GitHub filter off and on', async () => {
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, []);
 });
 
-test("the website refuses to turn off a filter that isn't from GitHub", async () => {
-  const s = site({}, { filters: [{ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] }], github: JSON.parse(STARTING).filters });
-  for (const body of [{ name: 'Party', on: false }, { name: 'Easter', on: false }, { on: false }, { name: 'Christmas', on: 'no' }]) {
+const allYear = [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
+const ownFilter = (name, more = {}) => Object.assign({ name, anyOf: ['halloween'], except: [], schedule: allYear }, more);
+const savedOn = (s) => JSON.parse(s.files[FILTERS]).filters;
+
+test("the website turns one of the box's own filters off and on", async () => {
+  const logs = [];
+  const broken = { name: 'Broken', anyOf: [], extra: 1 };
+  const s = site({}, { filters: [broken, ownFilter('Party')], github: JSON.parse(STARTING).filters, log: (m) => logs.push(m) });
+  const off = await s.call('POST', '/api/github-filters', { name: 'Party', on: false });
+  assert.equal(off.status, 200, off.body);
+  assert.equal(off.json.message, "Party won't play on its schedule on this box. It still plays when picked under Play.");
+  assert.deepEqual(savedOn(s), [broken, ownFilter('Party', { off: true })], 'the rest is as it was');
+  assert.ok(logs.includes('Filter Party: off on this box (from the website).'), logs.join('\n'));
+  const on = await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
+  assert.equal(on.json.message, 'Party plays on its schedule again.');
+  assert.deepEqual(savedOn(s), [broken, ownFilter('Party')]);
+  assert.ok(logs.includes('Filter Party: on (from the website).'), logs.join('\n'));
+});
+
+test('turning on a filter with no days and times says so', async () => {
+  const s = site({}, { filters: [ownFilter('Party', { schedule: [], off: true })] });
+  const r = await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
+  assert.equal(r.json.message, 'Party is on, but it has no days and times, so it only plays when picked under Play.');
+});
+
+test("the website refuses to turn off a filter it doesn't have", async () => {
+  const s = site({}, { filters: [ownFilter('Party')], github: JSON.parse(STARTING).filters });
+  const before = s.files[FILTERS];
+  for (const body of [{ name: 'Easter', on: false }, { on: false }, { name: 'Christmas', on: 'no' }, { name: 'Party', on: 'no' }]) {
     const r = await s.call('POST', '/api/github-filters', body);
     assert.equal(r.status, 400, JSON.stringify(body));
   }
+  assert.equal((await s.call('POST', '/api/github-filters', { name: 'Easter', on: false })).json.error, 'There is no filter called Easter on this box.');
   assert.ok(!((ROOT + '/github-filters-off.json') in s.files));
+  assert.equal(s.files[FILTERS], before);
 });
 
-test('the page offers turning GitHub filters off', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  assert.ok(page.includes('<input type="checkbox" class="plays"> Plays on its schedule on this box'), 'a switch on each GitHub filter');
-  assert.ok(page.includes('plays.checked = !githubOff.includes(f.github);'), 'ticked unless turned off');
-  assert.ok(page.includes("post('/api/github-filters', { name: f.github, on: plays.checked }, true)"), 'changing it saves it');
-  assert.ok(page.includes('githubOff = d.off;'), 'filled from /api/filters');
+// The advanced page's list of filters, drawn by the page's own script with
+// the real website `s` behind it. row(name) has the filter's switch, or null.
+async function filterList(s, extra = {}) {
+  const page = (await s.call('GET', '/advanced')).body;
   assertScriptCompiles(page);
+  const cut = (from, to) => { const i = page.indexOf(from); assert.ok(i !== -1, from); return page.slice(i, page.indexOf(to, i)); };
+  const code = cut('  let filters = [];', '  function ticks(') + cut('async function loadFilters() {', "$('black').onclick");
+  // An element whose parts are found by class.
+  const element = () => {
+    const found = {};
+    return { children: [], textContent: '', setAttribute() {}, appendChild(c) { this.children.push(c); }, querySelector: (sel) => found[sel] || (found[sel] = element()) };
+  };
+  const els = { filterlist: null, 'filter-editor': { hidden: true }, 'filter-save': {}, 'filter-new': {}, 'filter-note': {} };
+  els.filterlist = { rows: [], appendChild(r) { this.rows.push(r); }, set textContent(t) { this.rows = []; } };
+  const notes = [];
+  const post = async (at, body) => { const r = await s.call('POST', at, body); return Object.assign({ ok: r.status === 200 }, r.json); };
+  const fetch = async (at, req) => {
+    const r = await s.call(req ? req.method : 'GET', at, req ? JSON.parse(req.body) : undefined);
+    if (extra.answered && req) await extra.answered();
+    return { ok: r.status === 200, json: async () => r.json };
+  };
+  const app = new Function('$', 'fetch', 'post', 'document', 'setText', 'button', 'describeFilter', 'moveFilter', 'githubVersion', 'keepEdit', 'load', 'openEditor',
+    code + 'return { loadFilters, drawFilters, get: () => filters, set: (f) => { filters = f; changed(); } };')(
+    (id) => els[id], fetch, post, { createElement: element }, (el, t) => notes.push(t), element, () => '', () => {}, () => {}, () => {}, () => {}, () => {});
+  await app.loadFilters();
+  return Object.assign(app, {
+    notes,
+    save: () => els['filter-save'].onclick(),
+    row(name) {
+      const row = els.filterlist.rows.find((r) => r.querySelector('.name').textContent === name);
+      const sw = row.children.find((c) => c.className === 'switch');
+      return sw ? sw.querySelector('.plays') : null;
+    },
+    async tick(name, on) { const sw = this.row(name); sw.checked = on; await sw.onchange(); return sw; },
+  });
+}
+
+test('the page offers turning GitHub filters off', async () => {
+  const s = site();
+  assert.ok((await s.call('GET', '/advanced')).body.includes('<input type="checkbox" class="plays"> Plays on its schedule on this box'), 'a switch on each GitHub filter');
+  await s.call('POST', '/api/github-filters', { name: 'Thanksgiving', on: false });
+  const page = await filterList(s);
+  assert.equal(page.row('Christmas').checked, true);
+  assert.equal(page.row('Thanksgiving').checked, false, 'ticked unless turned off');
+  await page.tick('Christmas', false);
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.off, ['Thanksgiving', 'Christmas'], 'changing it saves it');
+  page.drawFilters();
+  assert.equal(page.row('Christmas').checked, false);
+});
+
+test("the page offers turning the box's own filters off", async () => {
+  const s = site({}, { filters: [ownFilter('Cafe', { off: true }), ownFilter('Late'), ownFilter('Party', { schedule: [] })] });
+  const page = await filterList(s);
+  assert.deepEqual([page.row('Cafe').checked, page.row('Late').checked, page.row('Party')], [false, true, null]);
+  // A change not saved yet, then the switch, then Save.
+  page.set(page.get().slice().reverse());
+  await page.tick('Cafe', true);
+  assert.ok(!savedOn(s)[0].off, 'at once');
+  assert.deepEqual(page.get().map((f) => f.name), ['Party', 'Late', 'Cafe'], 'the change is still on the page');
+  await page.save();
+  assert.deepEqual(savedOn(s).map((f) => [f.name, f.off]), [['Party', undefined], ['Late', undefined], ['Cafe', undefined]]);
+  // One the box doesn't have yet: the tick goes back.
+  page.set(page.get().concat([ownFilter('New')]));
+  assert.equal((await page.tick('New', false)).checked, true);
+  assert.equal(page.notes.pop(), 'There is no filter called New on this box.');
+});
+
+test('the page keeps a filter off when it is edited', async () => {
+  const applyEdit = await pageFunction('applyEdit');
+  const cafe = ownFilter('Cafe', { off: true, was: 'Cafe' });
+  const next = ownFilter('Coffee', { schedule: [{ from: '01-01', to: '12-31', times: [{ start: '08:00', stop: '18:00' }] }] });
+  assert.deepEqual(applyEdit([cafe], 0, next, cafe), [Object.assign({}, next, { was: 'Cafe', off: true })]);
+  assert.deepEqual(applyEdit([cafe], -1, next, null)[1], next, 'a new one has neither');
+});
+
+test('a switch changed during a save stays as it was left', async () => {
+  let page;
+  const s = site({}, { filters: [ownFilter('Late'), ownFilter('Cafe')] });
+  page = await filterList(s, { answered: () => page.tick('Late', false) });
+  page.set(page.get().slice().reverse());
+  await page.save();
+  assert.equal(savedOn(s).find((f) => f.name === 'Late').off, true, 'the box has it off');
+  assert.deepEqual(page.get().map((f) => [f.name, !!f.off]), [['Cafe', false], ['Late', true]]);
+  assert.equal(page.row('Late').checked, false);
+  assert.equal(page.row('Cafe').checked, true);
+});
+
+// ---- A save keeps the switches ----
+
+test('a save from before a filter was switched keeps the switch', async () => {
+  const s = site({}, { filters: [ownFilter('Late', { off: true })] });
+  const page = (await s.call('GET', '/api/filters')).json;
+  assert.deepEqual(page.filters, [ownFilter('Late', { off: true, was: 'Late' })]);
+  await s.call('POST', '/api/github-filters', { name: 'Late', on: true });
+  const r = await s.call('POST', '/api/filters', { filters: page.filters.concat([ownFilter('Party')]), version: page.version });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(savedOn(s), [ownFilter('Late'), ownFilter('Party')], 'on, and was is not saved');
+});
+
+test('a filter renamed while off stays off', async () => {
+  const s = site({}, { filters: [ownFilter('Late')] });
+  const page = (await s.call('GET', '/api/filters')).json;
+  await s.call('POST', '/api/github-filters', { name: 'Late', on: false });
+  const renamed = { filters: [Object.assign({}, page.filters[0], { name: 'Later' })], version: page.version };
+  assert.equal((await s.call('POST', '/api/filters', renamed)).status, 200);
+  assert.deepEqual(savedOn(s), [ownFilter('Later', { off: true })]);
+  // The same again, its answer lost: taken, and still off.
+  assert.equal((await s.call('POST', '/api/filters', renamed)).status, 200);
+  assert.deepEqual(savedOn(s), [ownFilter('Later', { off: true })]);
+});
+
+test('a filter renamed to one just deleted keeps its own switch', async () => {
+  const s = site({}, { filters: [ownFilter('Cafe'), ownFilter('Cafe page', { off: true })] });
+  const page = (await s.call('GET', '/api/filters')).json;
+  await s.call('POST', '/api/filters', { filters: [Object.assign({}, page.filters[1], { name: 'Cafe' })], version: page.version });
+  assert.deepEqual(savedOn(s), [ownFilter('Cafe', { off: true })]);
+});
+
+test("an off that isn't true or false is refused", async () => {
+  const s = site({}, { filters: [] });
+  const r = await save(s, [ownFilter('Late', { off: 'yes' })]);
+  assert.deepEqual([r.status, r.json.error], [400, 'Late: "off" is true or false.']);
+  assert.deepEqual(savedOn(s), []);
+  await save(s, [ownFilter('Late', { off: true }), ownFilter('Party', { off: false })]);
+  assert.deepEqual(savedOn(s), [ownFilter('Late', { off: true }), ownFilter('Party')], 'a new one is as it was sent');
 });
 
 test('the page offers the tilt switch', async () => {
@@ -865,7 +1011,7 @@ test('the website lists the filters', async () => {
   const s = site({}, { filters: [late, { github: 'Thanksgiving' }, party], github: [kid, thanks] });
   const r = await s.call('GET', '/api/filters');
   const gh = (f) => Object.assign({}, f, { github: f.name, edited: false });
-  assert.deepEqual(r.json.filters, [late, gh(thanks), party, gh(kid)]);
+  assert.deepEqual(r.json.filters, [{ ...late, was: 'Late' }, gh(thanks), { ...party, was: 'Party' }, gh(kid)]);
   assert.deepEqual(r.json.github, [kid, thanks]);
 });
 
@@ -1043,7 +1189,7 @@ async function filtersPage(s, net = {}) {
     return { ok: r.status === 200, status: r.status, json: async () => r.json };
   };
   const app = new Function('$', 'fetch', 'noteFilters', 'drawFilters', 'keepEdit', 'load', 'openEditor', 'setTimeout',
-    'let filters = [], filtersVersion = null, githubFilters = [], githubOff = [];' + page.slice(start, end) +
+    'let filters = [], filtersVersion = null, githubFilters = [], githubOff = [], switched = {};' + page.slice(start, end) +
     'return { loadFilters, github: () => githubFilters, get: () => filters, set: (f) => { filters = f; } };')(
     (id) => els[id], fetch, (text, error) => notes.push([text, Boolean(error)]), () => {}, () => {}, () => {}, () => {},
     (fn, ms) => setTimeout(fn, net.hurry ? 1 : ms));
@@ -1067,7 +1213,7 @@ test('the page saves with the version it was given', async () => {
   page.set(page.get().concat([party]));
   await page.tapSave();
   assert.deepEqual(page.note(), ['✓ Saved 2 filters.', false]);
-  assert.deepEqual(page.get(), saved(s), 'the page goes on from the list as saved');
+  assert.deepEqual(page.get(), saved(s).map((f) => ({ ...f, was: f.name })), 'the page goes on from the list as saved');
   assert.ok(page.get()[1] !== party);
   // A second change straight away.
   page.set([party]);
@@ -2251,10 +2397,96 @@ test('making a page gives its addresses', async () => {
   const s = pageSite('10.0.0.25');
   const r = await s.call('POST', '/api/pages', { name: 'cafe' });
   assert.equal(r.status, 201, JSON.stringify(r.json));
-  assert.deepEqual(r.json, { name: 'cafe', address: 'http://tvbox.local:8090/cafe/', ipAddress: 'http://10.0.0.25:8090/cafe/' });
+  assert.deepEqual(r.json, { name: 'cafe', address: 'http://tvbox.local:8090/cafe/', ipAddress: 'http://10.0.0.25:8090/cafe/', filter: 'Cafe' });
   assert.deepEqual(pagesFs.readdirSync(s.root), ['cafe']);
   assert.deepEqual(pagesFs.readdirSync(pagesPath.join(s.root, 'cafe')), []);
   assert.ok(s.logs.includes('Pages: made cafe'), s.logs.join('\n'));
+});
+
+const pageFilter = (name, page, more = {}) => ({ name, websites: [{ url: 'http://tvbox.local:8090/' + page + '/', refreshMinutes: 60 }], schedule: [{ from: '01-01', to: '12-31' }], off: true, ...more });
+const madePage = async (s, name, more = {}) => (await s.call('POST', '/api/pages', { name, ...more })).json;
+
+test('making a page makes its filter, turned off', async () => {
+  const s = pageSite('10.0.0.25');
+  const xmas = JSON.parse(STARTING).filters.filter((f) => f.name === 'Christmas');
+  s.files[FILTERS] = JSON.stringify({ filters: [ownFilter('Late')] });
+  s.files[GITHUB] = JSON.stringify({ filters: xmas });
+  await madePage(s, 'mochi-cafe');
+  assert.deepEqual(savedOn(s), [pageFilter('Mochi Cafe', 'mochi-cafe'), ownFilter('Late')]);
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.map((f) => [f.name, f.off]), [['Mochi Cafe', true], ['Late', undefined], ['Christmas', undefined]]);
+  assert.ok(s.logs.includes('Pages: made the filter Mochi Cafe for mochi-cafe, off.'), s.logs.join('\n'));
+});
+
+test("a new page's filter turned on plays all day", async () => {
+  const s = pageSite('10.0.0.25');
+  s.files[GITHUB] = STARTING;
+  await madePage(s, 'mochi-cafe');
+  const on = (year, month, day, hour) => {
+    const logic = require('../logic.js').createScheduler({ config, videoRoot: ROOT, now: () => SIX_PM, readText: (p) => (p in s.files ? s.files[p] : null), listFolder: () => null, log: () => {} });
+    const f = logic.scheduledFilter(logic.readFilters(), new Date(year, month - 1, day, hour));
+    return f && f.name;
+  };
+  assert.deepEqual([on(2028, 2, 29, 3), on(2026, 12, 25, 20)], [null, 'Christmas']);
+  await s.call('POST', '/api/github-filters', { name: 'Mochi Cafe', on: true });
+  assert.deepEqual([on(2028, 2, 29, 3), on(2026, 12, 25, 20)], ['Mochi Cafe', 'Mochi Cafe']);
+});
+
+test("a page made to hide the box's QR code", async () => {
+  const s = pageSite('10.0.0.25');
+  const before = s.files[FILTERS];
+  assert.equal((await s.call('POST', '/api/pages', { name: 'cafe', hideAddressCode: 'yes' })).status, 400);
+  assert.deepEqual([pagesFs.existsSync(pagesPath.join(s.root, 'cafe')), s.files[FILTERS]], [false, before]);
+  await madePage(s, 'cafe', { hideAddressCode: true });
+  assert.equal(savedOn(s)[0].websites[0].hideAddressCode, true);
+});
+
+test("a page's filter takes a name that is free", async () => {
+  const s = pageSite('10.0.0.25');
+  s.files[FILTERS] = JSON.stringify({ filters: [ownFilter('Cafe')] });
+  s.files[GITHUB] = STARTING;
+  const long = 'abcdefghi-abcdefghi-abcdefghi-abcdefghij';
+  assert.equal(long.length, 40);
+  const made = [];
+  for (const name of ['cafe', 'christmas', 'black', long, 'cafe-', '4-kids']) made.push((await madePage(s, name)).filter);
+  assert.deepEqual(made, ['Cafe page', 'Christmas page', 'Black page', 'Abcdefghi Abcdefghi Abcdefghi', 'Cafe page 2', '4 Kids']);
+  const { filters, version } = (await s.call('GET', '/api/filters')).json;
+  assert.equal((await s.call('POST', '/api/filters', { filters, version })).status, 200, 'all are usable');
+});
+
+test('a page made again keeps the filter it had', async () => {
+  const s = pageSite('10.0.0.25');
+  await madePage(s, 'cafe');
+  const { filters, version } = (await s.call('GET', '/api/filters')).json;
+  Object.assign(filters[0], { name: 'Coffee', schedule: allYear });
+  assert.equal((await s.call('POST', '/api/filters', { filters, version })).status, 200);
+  await s.call('POST', '/api/pages/remove', { name: 'cafe' });
+  const before = s.files[FILTERS];
+  assert.equal((await madePage(s, 'cafe')).filter, 'Coffee');
+  assert.equal(s.files[FILTERS], before);
+  // By the box's number too, but not another page or another computer's.
+  for (const [url, name] of [['http://10.0.0.25:8090/bar/', 'Site'], ['http://10.0.0.9:8090/bar/', 'Bar'], ['http://10.0.0.25:8090/bar2/', 'Bar']]) {
+    s.files[FILTERS] = JSON.stringify({ filters: [{ name: 'Site', websites: [{ url }], schedule: [] }] });
+    assert.equal((await madePage(s, 'bar')).filter, name, url);
+    await s.call('POST', '/api/pages/remove', { name: 'bar' });
+  }
+});
+
+test("a page is made while the filters can't be read", async () => {
+  for (const text of ['not json', '{"filters": 3}']) {
+    const s = pageSite('10.0.0.25');
+    s.files[FILTERS] = text;
+    const r = await s.call('POST', '/api/pages', { name: 'cafe' });
+    assert.deepEqual([r.status, r.json.filter, s.files[FILTERS]], [201, undefined, text]);
+    assert.ok(s.logs.some((l) => l.startsWith("WARNING: Pages: couldn't make a filter for cafe: ")), s.logs.join('\n'));
+  }
+});
+
+test("a filter the box can't use doesn't stop a page's filter", async () => {
+  const s = pageSite('10.0.0.25');
+  const bad = ownFilter('Bad', { schedule: [{ from: '01-01', to: '12-31', times: [{ start: '5pm', stop: '23:00' }] }] });
+  s.files[FILTERS] = JSON.stringify({ filters: [bad, ownFilter('Late')] });
+  await madePage(s, 'cafe');
+  assert.deepEqual(savedOn(s), [pageFilter('Cafe', 'cafe'), bad, ownFilter('Late')]);
 });
 
 test('a page name already in use is refused', async () => {

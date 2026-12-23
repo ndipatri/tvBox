@@ -11,6 +11,7 @@ The sign by the espresso machine is a vintage racing poster, named for Mochi, th
 
 - **It is a page on tvbox** (`10.0.0.25`, http://tvbox.local/): `http://tvbox.local:8090/mochi-cafe/`. Its files there are the template, `pages/espresso-station/` in this repo, plus the cafe's own `beans.json`, `cafe.json` and `photos/`, which are **only on the box and in backups**: never commit them here.
 - **On the TV:** the website filter `Mochi Cafe`, which takes turns with the Christmas village videos in season. The TV follows the espresso machine's power (roboPower), so it is off, on purpose, while the machine is.
+- **Turn it on and off** with its filter's switch: `curl -sS -X POST -d '{"name":"Mochi Cafe","on":true}' http://$BOX/api/github-filters`, or **Plays on its schedule on this box** on the advanced page. It is all day, at the top of the list, so while it is on Christmas doesn't play. Something picked by hand still goes first. If it was picked until the schedule changes, it stays for as long as the sign's filter is on, since nothing changes: **Back to the schedule** ends it.
 - **Nothing the player runs is cafe-specific: keep it that way.** New behaviour for the sign goes in `pages/espresso-station/`, then onto the page (step 5).
 - **The user's phone app** is `grind.html` on the page; the QR code in the sign's corner opens it. With it they change everything here themselves. Suggest it for quick changes.
 - It all works only from the home Wi-Fi.

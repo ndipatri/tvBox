@@ -367,11 +367,12 @@ function createScheduler(io) {
       if (!error && seen.has(e.name.toLowerCase())) error = 'two filters are called ' + e.name;
       if (!error && isGithubEdit(e) && e.github.toLowerCase() !== e.name.toLowerCase()) error = 'a GitHub filter keeps its name, ' + e.github;
       if (!error && !isGithubEdit(e) && githubByName.has(e.name.toLowerCase())) error = 'GitHub has a filter called ' + githubByName.get(e.name.toLowerCase()).name;
+      if (!error && !isGithubEdit(e) && e.off !== undefined && typeof e.off !== 'boolean') error = '"off" is true or false';
       if (error) return skip(name, error);
       seen.add(e.name.toLowerCase());
       const f = compileFilter(e);
       if (isGithubEdit(e)) Object.assign(f, { source: 'github', edited: true, off: off.includes(f.name) });
-      else f.source = 'custom';
+      else Object.assign(f, { source: 'custom', off: e.off === true });
       filters.push(f);
     });
     for (const f of github) if (!seen.has(f.name.toLowerCase())) filters.push(f);
@@ -429,6 +430,16 @@ function createScheduler(io) {
     } catch (e) {
       return 0;
     }
+  }
+
+  // The page this box hosts that a website's address shows, or null. `hosts`
+  // are the box's names and addresses.
+  function hostedPage(url, hosts) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (Number(u.port || 80) !== CONFIG.box.pagesPort) return null;
+    if (!hosts.concat('127.0.0.1').includes(u.hostname.toLowerCase())) return null;
+    return u.pathname.split('/')[1] || null;
   }
 
   // The raw filters as saved (for the website): { custom, github }.
@@ -1255,7 +1266,7 @@ function createScheduler(io) {
     CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, POWER_PATH, MOST_POWER, OVERLAY_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
     readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
-    isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, findFilter, filterItems,
+    isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, hostedPage, findFilter, filterItems,
     scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };

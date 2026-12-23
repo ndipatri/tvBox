@@ -68,7 +68,7 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 - A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without tags.
 - Leave `github` and `edited` as they came on filters that have them: those come from the shared repo.
 - 409 means someone else changed the filters: read them again and redo the change.
-- `POST /api/github-filters` with `{"name":"Christmas","on":false}` stops a shared filter's schedule on this box; `true` puts it back.
+- `POST /api/github-filters` with `{"name":"Christmas","on":false}` turns any filter's schedule off on this box; `true` turns it on. Leave `off` and `was` as they came.
 
 ## Photos and videos
 
@@ -98,8 +98,8 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 ```
 
 - File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
-- Make a page fit the TV: often upright, 1080 × 1920. It's shown as a still picture.
-- To show a page, add a filter with its address in `websites`. The TV follows a change within about a minute. Removing a page leaves its filter, with nothing to show: ask whether that goes too.
+- Make a page fit the TV, often upright, 1080 × 1920. It shows as a still picture.
+- A new page gets a filter, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its filter: ask whether that goes too.
 - **A page with `beans.json` and `grind.html` is an espresso sign.** Change its coffees with `scheduler/sign.js` from a copy of the repo (see the `espresso-station` guide, and one named after the page if there is one), or tell the person to use its phone app. Writing `beans.json` by hand can lose someone else's change.
 - Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, and never a page from someone the person doesn't trust: its script could change the other pages.
 

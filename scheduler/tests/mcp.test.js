@@ -223,7 +223,7 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'get_tv_settings', 'list_pages', 'read_log'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
-const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_shared_filter', 'tag_upload', 'set_tv_setting',
+const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
   'make_page', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
@@ -259,7 +259,7 @@ test('tools that delete are marked', () => withBox(async (box) => {
   assert.deepEqual(marked('destructiveHint', true), [...DELETE].sort());
   assert.deepEqual(marked('destructiveHint', false), [...CHANGE].sort());
   assert.deepEqual(marked('readOnlyHint', true), [...LOOK].sort());
-  for (const name of [...DELETE, 'switch_shared_filter', 'save_filter']) {
+  for (const name of [...DELETE, 'switch_filter', 'save_filter']) {
     assert.ok(tools.find((t) => t.name === name).description.includes('Ask the person first'), name);
   }
 }));
@@ -346,7 +346,7 @@ test('an agent can\'t pick black and a filter together', () => withBox(async (bo
 
 test('an agent isn\'t told of buttons it doesn\'t have', () => withBox(async (box) => {
   for (const [name, args] of [['play', { filters: ['Christmas'], until: 'cleared' }], ['get_new_videos', {}],
-    ['switch_shared_filter', { name: 'Christmas', on: false }], ['set_tv_setting', { tilt_switch: { on: false } }]]) {
+    ['switch_filter', { name: 'Christmas', on: false }], ['set_tv_setting', { tilt_switch: { on: false } }]]) {
     const { text } = await done(box, name, args);
     assert.ok(text.length > 10, name);
     for (const word of ['Back to schedule', 'Recent activity', 'under Play', 'Tap']) assert.ok(!text.includes(word), name + ': ' + text);
@@ -432,7 +432,7 @@ test('an agent removes one of the box\'s filters', () => withBox(async (box) => 
 
 test('an agent can\'t remove a shared filter', () => withBox(async (box) => {
   assert.equal(await refused(box, 'remove_filter', { name: 'Christmas', version: await versionOf(box) }),
-    'Christmas comes from GitHub. Turn it off on this box with switch_shared_filter.');
+    'Christmas comes from GitHub. Turn it off on this box with switch_filter.');
   assert.deepEqual(await names(box), ['Christmas']);
 }, { files: filterFiles([], [filter('Christmas')]) }));
 
@@ -506,11 +506,39 @@ test('an agent puts a shared filter back to GitHub\'s', () => withBox(async (box
 }, { files: filterFiles([filter('Family'), filter('Christmas', { schedule: LATER, github: 'Christmas' }), filter('Halloween')], [filter('Christmas')]) }));
 
 test('an agent turns a shared filter off', () => withBox(async (box) => {
-  await done(box, 'switch_shared_filter', { name: 'Christmas', on: false });
+  await done(box, 'switch_filter', { name: 'Christmas', on: false });
   assert.deepEqual((await site(box, '/api/filters')).off, ['Christmas']);
-  await done(box, 'switch_shared_filter', { name: 'Christmas', on: true });
+  await done(box, 'switch_filter', { name: 'Christmas', on: true });
   assert.deepEqual((await site(box, '/api/filters')).off, []);
 }, { files: filterFiles([], [filter('Christmas')]) }));
+
+test('an agent adds a filter that is off', () => withBox(async (box) => {
+  const { data } = await done(box, 'save_filter', { filter: filter('Party', { off: true }), version: await versionOf(box) });
+  assert.equal(data.message, 'Added Party, off.');
+  const { filters } = (await done(box, 'get_filters')).data;
+  assert.deepEqual([filters[0].name, filters[0].off, filters[0].was], ['Party', true, undefined]);
+}, own('Christmas')));
+
+const offFilter = async (box, name) => (await site(box, '/api/filters')).filters.find((f) => f.name === name).off === true;
+
+test('an agent renames a filter that is off', () => withBox(async (box) => {
+  await done(box, 'save_filter', { filter: filter('Coffee'), replaces: 'Cafe', version: await versionOf(box) });
+  assert.deepEqual(await names(box), ['Coffee']);
+  assert.equal(await offFilter(box, 'Coffee'), true);
+}, { files: filterFiles([filter('Cafe', { off: true })]) }));
+
+test('an agent renaming a filter that is on can\'t turn it off', () => withBox(async (box) => {
+  await done(box, 'save_filter', { filter: filter('Coffee', { off: true }), replaces: 'Cafe', version: await versionOf(box) });
+  assert.deepEqual(await names(box), ['Coffee']);
+  assert.equal(await offFilter(box, 'Coffee'), false);
+}, own('Cafe')));
+
+test('an agent turns one of the box\'s own filters on', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  await done(box, 'switch_filter', { name: 'Cafe', on: true });
+  assert.equal(await offFilter(box, 'Cafe'), false);
+  await done(box, 'save_filter', { filter: filter('Party'), version });
+}, { files: filterFiles([filter('Cafe', { off: true })]) }));
 
 // ---- Uploads ----
 
@@ -662,6 +690,23 @@ test('an agent makes, removes and brings back a page', () => withBox(async (box)
   await done(box, 'restore_page', data.removed[0]);
   assert.equal(String(box.file('menu/index.html')), 'soup');
 }));
+
+test('an agent makes a page and turns its filter on', () => withBox(async (box) => {
+  const { data } = await done(box, 'make_page', { name: 'menu', hideAddressCode: true });
+  assert.equal(data.filter, 'Menu');
+  assert.match(data.message, /Its filter Menu was made too: all day, every day, and off\..*switch_filter turns it on/);
+  assert.equal(data.version, await versionOf(box));
+  assert.equal(await offFilter(box, 'Menu'), true);
+  await done(box, 'switch_filter', { name: data.filter, on: true });
+  const [menu] = (await site(box, '/api/filters')).filters;
+  assert.deepEqual([menu.name, menu.off, menu.websites[0].hideAddressCode], ['Menu', undefined, true]);
+  // Made again, it has that filter still.
+  await done(box, 'remove_page', { name: 'menu' });
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /The filter Menu shows it already\.$/);
+  await done(box, 'remove_page', { name: 'menu' });
+  await done(box, 'switch_filter', { name: 'Menu', on: false });
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /shows it already, and is off: switch_filter turns it on\.$/);
+}, own('Christmas')));
 
 // ---- The log and new videos ----
 
