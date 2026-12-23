@@ -226,8 +226,6 @@ test("a page's files are listed", async () => {
   assert.deepEqual(json(r), [{ path: 'index.html', bytes: 300 }, { path: 'photos/beans.jpg', bytes: 1000 }]);
 });
 
-// ---- Room ----
-
 // ---- Changing a value ----
 
 const BEANS = { regular: { name: 'Hologram', grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 }, tags: ['a'], open: true };
@@ -263,6 +261,9 @@ test('a value someone else changed is left alone', async () => {
   assert.equal(json(r).error, 'decaf.grind in beans.json is 8 now, not 6.5. Nothing was changed: read the file again.');
   assert.equal(b.now(), before);
   assert.deepEqual([b.versions('sign'), b.changed], [[], []]);
+  // Nothing there yet can also be written null.
+  const empty = beansBox({ decaf: { grind: null } });
+  assert.equal(empty.change({ at: ['decaf', 'grind'], was: null, now: 7 }).status, 200);
   // Text isn't the number it looks like.
   assert.equal(b.change({ at: ['decaf', 'grind'], was: '8', now: 7 }).status, 409);
 });
@@ -302,7 +303,7 @@ test('a change that makes no sense is refused', async () => {
     [400, 'sign', 'beans.json', [{ at: ['__proto__'], now: 1 }]], [400, 'sign', 'beans.json', [{ at: ['decaf', '__proto__'], now: 1 }]],
     [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: 6.5, now: [7] }]], [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: { a: 1 }, now: 7 }]],
     [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: 6.5 }]], [400, 'sign', 'beans.json', []], [400, 'sign', 'beans.json', 'x'],
-    [400, 'sign', 'beans.json', [null]], [400, 'sign', 'beans.json', [{ at: [], now: 1 }]], [400, 'sign', 'beans.json', [{ at: 'decaf', now: 1 }]],
+    [400, 'sign', 'beans.json', [null]], [400, 'sign', 'beans.json', [GRIND, GRIND]], [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: 6.5, now: null }]], [400, 'sign', 'beans.json', [{ at: [], now: 1 }]], [400, 'sign', 'beans.json', [{ at: 'decaf', now: 1 }]],
   ];
   for (const [status, name, file, changes] of cases) {
     const r = b.ask('change', name, file, changes);
@@ -312,6 +313,23 @@ test('a change that makes no sense is refused', async () => {
   assert.equal(b.now(), before);
   assert.equal(b.file('sign/list.json'), '[1]');
   assert.equal({}.name, undefined);
+});
+
+test('nothing else in the file is changed', () => {
+  // Numbers JSON.parse can't keep, and a file that would grow past the limit.
+  const deep = '{"g":1,"a":' + '['.repeat(9000) + ']'.repeat(9000) + '}';
+  const files = { 'id.json': '{"g":1,"id":12345678901234567890}', 'inf.json': '{"g":1,"n":1e999}', 'tiny.json': '{"g":1,"n":1e-999}',
+    'grows.json': '{"g":1,"a":[' + '1,'.repeat(400000) + '1]}', 'deep.json': deep,
+    'fine.json': '{"g":1,"a":0.30000000000000004,"b":-1.50,"c":1e3,"d":"12345678901234567890 \\" 1e999","e":null,"z":0.0}' };
+  const b = beansBox(BEANS, files);
+  const change = (file) => b.ask('change', 'sign', file, [{ at: ['g'], was: 1, now: 2 }]);
+  for (const [file, status] of [['id.json', 400], ['inf.json', 400], ['tiny.json', 400], ['grows.json', 413], ['deep.json', 413]]) {
+    const r = change(file);
+    assert.equal(r.status, status, file + ' ' + r.body);
+    assert.equal(b.file('sign/' + file), files[file]);
+  }
+  assert.equal(change('fine.json').status, 200);
+  assert.deepEqual(JSON.parse(b.file('sign/fine.json')), Object.assign(JSON.parse(files['fine.json']), { g: 2 }));
 });
 
 test("a change the card can't take leaves the file", async () => {
@@ -326,6 +344,8 @@ test("a change the card can't take leaves the file", async () => {
   assert.equal(b.change(GRIND).status, 507);
   assert.equal(b.now(), before);
 });
+
+// ---- Room ----
 
 test('a file over 20 MB is refused', async () => {
   const b = pagesBox(20 * GB);

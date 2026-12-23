@@ -10,9 +10,12 @@
 
 **The file is written as the phone app writes it**, with two spaces and a last newline.
 
-**1 MB at most.** The box reads the file at once, while the TV plays.
+**1 MB at most, read and written.** The box does it at once, while the TV plays, and a file grows when it is laid out.
+
+**A number that wouldn't survive is refused.** Reading and writing JSON rounds very long numbers. The page's other values are not the agent's to change.
 
 ## Risks
 
 - **The phone app and `sign.js` still read, check, then save the whole file.** A change that lands in the moment between is lost, as it is between two phones today. Closing that needs the pages server to refuse a stale `PUT`; not done here.
 - **An agent can still save the whole file.** `list_pages` and the tool's description steer it away.
+- **The tool doesn't know a page's own rules**, such as a grind from 0 to 50. The espresso guide says them.

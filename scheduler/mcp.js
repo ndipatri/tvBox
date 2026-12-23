@@ -29,7 +29,7 @@ const flag = (description) => ({ type: 'boolean', description });
 const whole = (description) => ({ type: 'integer', description });
 const list = (description, items) => ({ type: 'array', description, items });
 const parts = (description, properties, required = []) => ({ type: 'object', description, properties, required, additionalProperties: false });
-const value = (description) => ({ anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }], description });
+const value = (description, ...more) => ({ anyOf: ['string', 'number', 'boolean', ...more].map((type) => ({ type })), description });
 const WAYS = ['portrait', 'landscape'];
 
 const VERSION = text('The version get_filters gave, so that nobody else\'s change is lost.');
@@ -59,12 +59,13 @@ const FILTER = parts('The whole filter, as get_filters gives it. Anything left o
   edited: flag('Set by the box. It is ignored here.'),
 }, ['name']);
 
-const KINDS = { string: 'text', boolean: 'true or false', integer: 'a whole number', number: 'a number', array: 'a list', object: 'an object' };
+const KINDS = { string: 'text', boolean: 'true or false', integer: 'a whole number', number: 'a number', null: 'null', array: 'a list', object: 'an object' };
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function isKind(value, type) {
   if (type === 'array') return Array.isArray(value);
   if (type === 'object') return isPlain(value);
+  if (type === 'null') return value === null;
   if (type === 'integer') return Number.isInteger(value);
   return typeof value === type;
 }
@@ -532,8 +533,8 @@ const TOOLS = [
       file: text('The JSON file on it, such as menu.json.'),
       changes: list('What to change: all of it, or none.', parts('A value.', {
         at: list('The names on the way to it, such as ["soup", "price"]. In a list, a place is its number as text, from "0".', text('A name.')),
-        was: value('What it is now, exactly as in the file. Leave it out only if there is nothing there yet.'),
-        now: value('What it should be. Leave it out to only check was.'),
+        was: value('What it is now, exactly as in the file. Leave it out only if there is nothing there yet.', 'null'),
+        now: value('What it should be. Leave it out to only check was, but at least one value needs it.'),
       }, ['at'])),
     },
     needs: ['name', 'file', 'changes'],

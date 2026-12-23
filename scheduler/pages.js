@@ -474,16 +474,20 @@ function createPages(options) {
     let stat;
     try { stat = fs.statSync(full); } catch (e) { stat = null; }
     if (!stat || !stat.isFile()) return answer(404, { error: "There's no " + rel + ' on ' + name + '.' });
-    if (stat.size > MOST_DATA) return answer(413, { error: rel + ' is too big to change this way: at most ' + sizeText(MOST_DATA) + '.' });
+    if (stat.size > MOST_DATA) return tooBig(rel);
     let data;
-    try { data = JSON.parse(fs.readFileSync(full, 'utf8')); } catch (e) { data = null; }
+    let was = '';
+    try { was = fs.readFileSync(full, 'utf8'); data = JSON.parse(was); } catch (e) { data = null; }
     if (data === null || typeof data !== 'object') return answer(400, { error: rel + " isn't JSON with values to change." });
+    if (!keepsNumbers(was)) return answer(400, { error: rel + ' has a number too long to keep as it is. Save the whole file instead.' });
     let what;
     try { what = applyChanges(data, changes, rel); } catch (e) {
       if (!(e instanceof NoChange)) throw e;
       return answer(e.status, { error: e.message });
     }
-    const text = JSON.stringify(data, null, 2) + '\n';
+    let text = null;
+    try { text = JSON.stringify(data, null, 2) + '\n'; } catch (e) { /* too deep */ }
+    if (text === null || Buffer.byteLength(text) > MOST_DATA) return tooBig(rel);
     if (!makeRoom(Buffer.byteLength(text), limits.keepFreeBytes)) return noRoom(rel);
     const part = path.join(path.dirname(full), PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(full));
     try {
@@ -498,6 +502,9 @@ function createPages(options) {
     return answer(200, { message: 'Changed ' + what + ' in ' + rel + '.' });
   }
 
+  function tooBig(rel) {
+    return answer(413, { error: rel + ' is too big to change this way: at most ' + sizeText(MOST_DATA) + ', with each value on its own line. Save the whole file instead.' });
+  }
   function noRoom(rel) {
     return answer(507, { error: 'Not enough room on the box for ' + path.basename(rel) + ': ' + sizeText(limits.keepFreeBytes) + ' must stay free.' });
   }
@@ -551,6 +558,16 @@ class NoChange extends Error {
 }
 const isValue = (v) => typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+// Whether every number in this JSON is still the same once read and written:
+// a very long one is rounded, and a very large one lost.
+function keepsNumbers(json) {
+  const numbers = json.replace(/"(?:\\.|[^"\\])*"/g, '""').match(/-?\d[\d.eE+-]*/g) || [];
+  return numbers.every((text) => {
+    const n = Number(text);
+    const digits = text.replace(/[eE].*/, '').replace(/[-.]/g, '').replace(/^0+/, '');
+    return Number.isFinite(n) && (n !== 0 || !digits) && (digits.length <= 15 || String(n) === text);
+  });
+}
 // A value as said to whoever asked: a long one is cut.
 function said(value) {
   const text = JSON.stringify(value);
@@ -566,11 +583,12 @@ function applyChanges(data, changes, file) {
     if (!Array.isArray(at) || !at.length || !at.every((k) => typeof k === 'string' && k !== '__proto__')) {
       throw new NoChange(400, 'Say where each value is, as a list of names.');
     }
-    if ((has(c, 'was') && !isValue(c.was)) || (has(c, 'now') && !isValue(c.now))) {
+    if ((has(c, 'was') && c.was !== null && !isValue(c.was)) || (has(c, 'now') && !isValue(c.now))) {
       throw new NoChange(400, 'Only text, a number, true or false can be changed this way. Save the whole file for anything else.');
     }
     return { at, holder: holderOf(data, at, file), key: at[at.length - 1], change: c };
   });
+  if (new Set(places.map(({ at }) => JSON.stringify(at))).size < places.length) throw new NoChange(400, 'Change each value once.');
   for (const { at, holder, key, change } of places) {
     const there = has(holder, key);
     if (there === has(change, 'was') && (!there || holder[key] === change.was)) continue;
@@ -578,7 +596,7 @@ function applyChanges(data, changes, file) {
       (has(change, 'was') ? said(change.was) : 'left out') : " isn't there now") + '. Nothing was changed: read the file again.');
   }
   const made = places.filter(({ change }) => has(change, 'now'));
-  if (!made.length) throw new NoChange(400, 'Say what to change.');
+  if (!made.length) throw new NoChange(400, 'Say what at least one value should be now.');
   for (const { holder, key, change } of made) holder[key] = change.now;
   return made.map(({ at, change }) => at.join('.') + ' to ' + said(change.now)).join(' and ');
 }

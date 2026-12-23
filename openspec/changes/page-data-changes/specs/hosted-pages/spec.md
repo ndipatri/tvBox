@@ -23,8 +23,13 @@
 - **WHEN** `decaf.notes` is changed to "berry" with no `was`
 - **THEN** it is added; and the same again answers 409
 
+#### Scenario: nothing else in the file is changed
+- **GIVEN** JSON files with a number too long or too large to be read and written the same, and one that would be over 1 MB once saved
+- **WHEN** another value in each is changed
+- **THEN** each is refused, and the file is as it was
+
 ### Requirement: A page's data takes only plain values in a file it can read
-`POST /api/pages/change` SHALL take only text, numbers, true and false as values, and SHALL refuse a file that isn't JSON or is over 1 MB.
+`POST /api/pages/change` SHALL take only text, numbers, true and false as values (and null for `was`), each value once, and SHALL refuse a file that isn't JSON or is over 1 MB.
 
 #### Scenario: a change that makes no sense is refused
 - **WHEN** a change names a missing page or file, a file that isn't JSON or is over 1 MB, a path out of the page, a way with `__proto__` or through a value that isn't there, a value that is a list, or nothing to change
