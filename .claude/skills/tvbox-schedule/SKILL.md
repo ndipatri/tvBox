@@ -249,10 +249,10 @@ curl -sS -X POST -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"na
 | `GET /api/pages/removed` (website) | – | `[{ name, version }]`, the last 30 days' | – |
 | `POST /api/pages/restore` (website) | `{ name, version }` | `Put X back to <version>.` | 400; 404; 500 not kept |
 | `POST /api/pages/change` (website) | `{ name, file, changes: [{ at, was, now }] }`: `at` a list such as `["decaf","grind"]`; no `was` where nothing is yet, no `now` to only check | `Changed decaf.grind to 7 in beans.json.` | 400; 404; 409 a value isn't `was`; 413 over 1 MB; 507. All or nothing |
-| `GET /<page>/<path>` (8090) | – | the file (`index.html` for a folder) | 404 |
+| `GET /<page>/<path>` (8090) | – | the file (`index.html` for a folder), with its `ETag` | 404 |
 | `GET /<page>/.files` (8090) | – | `[{ path, bytes }]` | 404 |
-| `PUT /<page>/<path>` (8090) | `Content-Length`, the file as the body | `Saved <path>.` | 400 `Bad file name.`; 403 address; 411; 413 over 20 MB; 507 under 2 GB free |
-| `DELETE /<page>/<path>` (8090) | – | `Removed <path>.` | 400, 403, 404 |
+| `PUT /<page>/<path>` (8090) | `Content-Length`, the file as the body | `Saved <path>.` | 400 `Bad file name.`; 403 address; 411; 413 over 20 MB; 507 under 2 GB free; 412 not the `If-Match` `ETag`, or there already with `If-None-Match: *` |
+| `DELETE /<page>/<path>` (8090) | `If-Match` as for `PUT` | `Removed <path>.` | 400, 403, 404, 412 |
 
 ```bash
 BOX=tvbox.local

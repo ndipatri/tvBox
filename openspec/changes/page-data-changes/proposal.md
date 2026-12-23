@@ -7,10 +7,11 @@ Asked to change one grind setting, an agent read the sign's `beans.json`, wrote 
 ## What Changes
 
 - The website takes `POST /api/pages/change`: values to change in a page's JSON file, each with what it was. The box checks them all and saves in one step, or changes nothing.
-- Agents get it as the tool `change_page_data`, and `list_pages` points to it.
+- Any other file, on any page, can be saved only if it is still as it was read: the pages server gives each an `ETag` and takes `If-Match`.
+- Agents get the first as the tool `change_page_data`, and `list_pages` tells them of both.
 - The guides say when to use it: words and numbers. A new photo still goes through the phone app or `sign.js`.
 
-Nothing in it knows about coffee: it works for any page's JSON.
+Nothing in it knows about coffee: it works for any file of any page.
 
 ## Capabilities
 
@@ -20,7 +21,7 @@ None.
 
 ### Modified Capabilities
 
-- `hosted-pages`: a value in a page's data file is changed in one step.
+- `hosted-pages`: a value in a page's data file is changed in one step, and a save can be only to the file as it was read.
 - `agent-tools`: the tool, and what `list_pages` says.
 
 ## Impact

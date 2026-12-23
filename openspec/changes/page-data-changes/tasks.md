@@ -7,6 +7,7 @@
 ## 2. Build it
 
 - [x] 2.1 `pages.change` and `POST /api/pages/change`. Verify `pages.test.js` passes.
+- [x] 2.1b `ETag`, `If-Match` and `If-None-Match` on the pages server. Verify `pages.test.js` passes.
 - [x] 2.2 `change_page_data`, and `list_pages`. Verify `mcp.test.js` passes.
 - [x] 2.3 The guides. Verify `agents.test.js` passes.
 

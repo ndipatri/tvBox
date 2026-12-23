@@ -1,5 +1,22 @@
 ## ADDED Requirements
 
+### Requirement: A save can be only to the file as it was read
+A page's file SHALL be served with an `ETag` that is different after every save. A `PUT` or `DELETE` with `If-Match` SHALL be done only when the file still has that `ETag`, and a `PUT` with `If-None-Match: *` only when there is no such file. Otherwise the pages server SHALL answer 412 and change nothing. Without either, a save SHALL go on as before.
+
+#### Scenario: a save is refused when the file changed since it was read
+- **GIVEN** the page `menu`, whose `index.html` was read and has been saved by someone else since
+- **WHEN** it is saved, or removed, with `If-Match` and the `ETag` that was read
+- **THEN** it answers 412 with `index.html changed since you read it. Nothing was done: read it again.`, and the file is as the other person saved it
+
+#### Scenario: a new file is not saved over one somebody just made
+- **WHEN** `a.html` is saved twice with `If-None-Match: *`
+- **THEN** the first is saved, and the second answers 412
+
+#### Scenario: a change while a save is arriving is not lost
+- **GIVEN** a save with `If-Match` that has only partly arrived
+- **WHEN** someone else saves the file, then the rest arrives
+- **THEN** the first answers 412, the file is as the other person saved it, and nothing else is left in the page
+
 ### Requirement: A value in a page's data file is changed in one step
 `POST /api/pages/change` on the website SHALL take a page's `name`, a JSON `file` on it and `changes`, each with `at` (the names on the way to a value), `was` (what is there, or left out when nothing is) and `now` (its new value, or left out to only check `was`). When every value is what `was` says, the box SHALL save them all with nothing else in the file changed, keeping the page's earlier version as for any save. Otherwise it SHALL answer 409, say what is there now, and change nothing.
 

@@ -362,7 +362,7 @@ function createPages(options) {
       let stat;
       try { stat = fs.statSync(full); } catch (e) { return { response: notFound() }; }
       if (!stat.isFile()) return { response: notFound() };
-      return { response: { status: 200, type: typeOf(rel), file: full, headers: baseHeaders() } };
+      return { response: { status: 200, type: typeOf(rel), file: full, headers: Object.assign(baseHeaders(), { ETag: tagOf(stat) }) } };
     }
     // A save or removal.
     if (!fromOwnAddress(headers)) return { response: answer(403, { error: OWN_ADDRESS }) };
@@ -371,6 +371,8 @@ function createPages(options) {
     if (!full) return { response: answer(400, { error: 'Bad file name.' }) };
     let stat = null;
     try { stat = fs.statSync(full); } catch (e) { stat = null; }
+    const only = { match: headers['if-match'], noneMatch: headers['if-none-match'] };
+    if (outOfDate(full, only)) return { response: changedSince(rel) };
     if (method === 'DELETE') {
       if (!stat || !stat.isFile()) return { response: notFound() };
       keep(name);
@@ -390,14 +392,14 @@ function createPages(options) {
     if (!makeRoom(length, limits.keepFreeBytes)) {
       return { response: noRoom(rel) };
     }
-    return { receive: { page: name, path: rel, length } };
+    return { receive: { page: name, path: rel, length, only } };
   }
 
   // Saves the body of a save route() allowed: to a part file, renamed over
   // the file once all of it has arrived; nothing is left if it doesn't. The
   // page may have been removed or put back meanwhile: then the part file went
   // with its old folder, and the save is refused.
-  async function receive({ page, path: rel, length, stream }) {
+  async function receive({ page, path: rel, length, only = {}, stream }) {
     const full = inside(page, rel);
     const dir = path.dirname(full);
     const part = path.join(dir, PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(full));
@@ -451,6 +453,7 @@ function createPages(options) {
     }
     try {
       if (!exists(page)) { drop(); return notFound(); }
+      if (outOfDate(full, only)) { drop(); return changedSince(rel); } // somebody saved it while this arrived
       keep(page);
       rename(part, full);
     } catch (e) {
@@ -508,6 +511,9 @@ function createPages(options) {
   function noRoom(rel) {
     return answer(507, { error: 'Not enough room on the box for ' + path.basename(rel) + ': ' + sizeText(limits.keepFreeBytes) + ' must stay free.' });
   }
+  function changedSince(rel) {
+    return answer(412, { error: rel + ' changed since you read it. Nothing was done: read it again.' });
+  }
   function cantSave(rel, e) {
     log("ERROR: Pages: couldn't save " + rel + ': ' + e.message);
     return answer(500, { error: "The box couldn't save " + path.basename(rel) + '.' });
@@ -549,6 +555,21 @@ function createPages(options) {
   }
 
   return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, change, clearLeftovers };
+}
+
+// ---- Whether a file is still as it was read ----
+// A file's ETag: a save always makes a new file, so it is different after
+// every one, whatever was saved.
+const tagOf = (stat) => '"' + [stat.ino, stat.size, Math.round(stat.mtimeMs * 1000)].map((n) => n.toString(36)).join('-') + '"';
+// Whether a save or removal asked to be done only to the file as it was read
+// (`match`, from If-Match) or only if there is none (`noneMatch`, from
+// If-None-Match: *), and that isn't so.
+function outOfDate(full, { match, noneMatch }) {
+  if (match === undefined && noneMatch === undefined) return false;
+  let tag = null;
+  try { tag = tagOf(fs.statSync(full)); } catch (e) { /* no such file */ }
+  const names = (header) => tag !== null && header.split(',').some((t) => t.trim() === '*' || t.trim() === tag);
+  return (match !== undefined && !names(match)) || (noneMatch !== undefined && names(noneMatch));
 }
 
 // ---- Changing a value ----

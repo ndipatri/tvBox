@@ -288,7 +288,8 @@ async function listPages(box) {
     removed: await box.get('/api/pages/removed'),
     how: {
       'read a page': 'GET <address>.files lists its files, and GET <address><file> gives one. Read a file before you change it.',
-      'save a file': 'PUT <address><file> with the file\'s bytes as the body, such as: curl -X PUT --data-binary @index.html <address>index.html',
+      'save a file': 'PUT <address><file> with the file\'s bytes as the body, such as: curl -X PUT --data-binary @index.html <address>index.html. ' +
+        'So that nobody else\'s change is lost, send If-Match with the ETag that came with the file when you read it (curl -i shows it), or If-None-Match: * for a new file. A 412 means it changed since: read it again.',
       'change a value': 'For a word or number in a JSON file, use change_page_data instead of saving the whole file: it never undoes someone else\'s change.',
       'remove a file': 'DELETE <address><file>. Ask the person first.',
       'show a page': 'Put its address_for_a_filter in a filter\'s websites: that one still works when the box\'s number changes.',

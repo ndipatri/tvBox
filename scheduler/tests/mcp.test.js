@@ -693,7 +693,9 @@ test('an agent makes, removes and brings back a page', () => withBox(async (box)
 
 test('an agent changes one number on a sign', () => withBox(async (box) => {
   await box.page('sign', { 'beans.json': JSON.stringify({ regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 } }) });
-  assert.match((await done(box, 'list_pages')).data.how['change a value'], /change_page_data/);
+  const { how } = (await done(box, 'list_pages')).data;
+  assert.match(how['change a value'], /change_page_data/);
+  assert.match(how['save a file'], /If-Match.*ETag/);
   const args = { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was: 6.5, now: 7 }, { at: ['decaf', 'name'], was: 'Colombian' }] };
   assert.equal((await done(box, 'change_page_data', args)).text, 'Changed decaf.grind to 7 in beans.json.');
   assert.deepEqual(JSON.parse(box.file('sign/beans.json')), { regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 7 } });

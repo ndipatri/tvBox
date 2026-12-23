@@ -49,8 +49,8 @@ function pagesBox(free = 20 * GB) {
   };
   // A request to the pages server; `body` a Buffer or a stream. Tells
   // whether the body was read.
-  b.send = async (method, url, { body, length, host = 'tvbox.local:8090', origin } = {}) => {
-    const headers = { host };
+  b.send = async (method, url, { body, length, host = 'tvbox.local:8090', origin, more } = {}) => {
+    const headers = Object.assign({ host }, more);
     if (origin) headers.origin = origin;
     let stream = null;
     const answer = { bodyRead: false };
@@ -224,6 +224,52 @@ test("a page's files are listed", async () => {
   const r = await b.send('GET', '/cafe/.files');
   assert.equal(r.status, 200);
   assert.deepEqual(json(r), [{ path: 'index.html', bytes: 300 }, { path: 'photos/beans.jpg', bytes: 1000 }]);
+});
+
+// ---- Saving a whole file ----
+
+const tagOf = async (b, url) => (await b.send('GET', url)).headers.ETag;
+const put = (b, url, text, more) => b.send('PUT', url, { body: Buffer.from(text), more });
+
+test('a save is refused when the file changed since it was read', async () => {
+  const b = pagesBox();
+  b.page('menu', { 'index.html': 'soup' });
+  const tag = await tagOf(b, '/menu/');
+  assert.match(tag, /^"[^"]+"$/);
+  assert.equal(tag, (await b.send('HEAD', '/menu/index.html')).headers.ETag);
+  assert.equal((await put(b, '/menu/index.html', 'stew', { 'if-match': tag })).status, 200);
+  for (const method of ['PUT', 'DELETE']) {
+    const r = await b.send(method, '/menu/index.html', { body: Buffer.from('fish'), more: { 'if-match': tag } });
+    assert.deepEqual([r.status, json(r).error], [412, 'index.html changed since you read it. Nothing was done: read it again.']);
+  }
+  assert.equal(b.file('menu/index.html'), 'stew');
+  assert.equal((await put(b, '/menu/gone.html', 'x', { 'if-match': tag })).status, 412);
+  // The same words saved again are still somebody's save.
+  const now = await tagOf(b, '/menu/');
+  assert.notEqual(now, tag);
+  assert.equal((await put(b, '/menu/index.html', 'pie', { 'if-match': '"other", ' + now })).status, 200);
+});
+
+test('a new file is not saved over one somebody just made', async () => {
+  const b = pagesBox();
+  b.page('menu');
+  assert.equal((await put(b, '/menu/a.html', 'mine', { 'if-none-match': '*' })).status, 200);
+  assert.equal((await put(b, '/menu/a.html', 'yours', { 'if-none-match': '*' })).status, 412);
+  assert.equal(b.file('menu/a.html'), 'mine');
+});
+
+test('a change while a save is arriving is not lost', async () => {
+  const b = pagesBox();
+  b.page('menu', { 'index.html': 'soup' });
+  const tag = await tagOf(b, '/menu/');
+  const slow = new Readable({ read() {} });
+  const saving = b.send('PUT', '/menu/index.html', { body: slow, length: 4, more: { 'if-match': tag } });
+  slow.push('fi');
+  assert.equal((await put(b, '/menu/index.html', 'stew')).status, 200);
+  slow.push('sh'); slow.push(null);
+  assert.equal((await saving).status, 412);
+  assert.equal(b.file('menu/index.html'), 'stew');
+  assert.deepEqual(fs.readdirSync(path.join(b.root, 'menu')), ['index.html']);
 });
 
 // ---- Changing a value ----

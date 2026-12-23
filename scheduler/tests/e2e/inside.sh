@@ -538,6 +538,10 @@ echo "   $(agent tools/call "$regrind")"
 check "an agent changes one number on it" bash -c "
   curl -fsS $PAGES/cafe/beans.json | tr -d ' \n' | grep -qxF '{\"decaf\":{\"name\":\"Colombian\",\"grind\":7}}' && test \"\$(stat -c %U '$VIDEOS/pages/cafe/beans.json')\" = pi"
 check "but not one that has changed since" grep -qF 'is 7 now, not 6.5' <<<"$(agent tools/call "$regrind")"
+tag="$(curl -fsS -D- -o /dev/null $PAGES/cafe/beans.json | tr -d '\r' | sed -n 's/^etag: //Ip')"
+curl -fsS -X PUT --data-binary '{"by":"someone else"}' $PAGES/cafe/beans.json >/dev/null
+stale="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H "If-Match: $tag" --data-binary '{"by":"an agent"}' $PAGES/cafe/beans.json)"
+check "nor is a whole file saved over someone else's" test -n "$tag" -a "$stale" = 412 -a "$(curl -fsS $PAGES/cafe/beans.json)" = '{"by":"someone else"}'
 curl -fsS -X DELETE $PAGES/cafe/beans.json >/dev/null
 page_url="http://$(hostname).local:8090/cafe/"
 with_page=$(curl -fsS $SITE/api/filters | node -e '
