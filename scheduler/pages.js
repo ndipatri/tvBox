@@ -28,6 +28,7 @@ const MOST_VERSIONS = 10;
 const QUIET = 5 * 60 * 1000; // changes closer together than this make one version
 const REMOVED_FOR = 30 * 24 * 3600 * 1000; // how long a removed page is kept
 const PART_PREFIX = '.part-';
+const MOST_DATA = 1024 * 1024; // bytes in a file change() reads, all at once
 
 const TYPES = {
   html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
@@ -361,7 +362,7 @@ function createPages(options) {
       let stat;
       try { stat = fs.statSync(full); } catch (e) { return { response: notFound() }; }
       if (!stat.isFile()) return { response: notFound() };
-      return { response: { status: 200, type: typeOf(rel), file: full, headers: baseHeaders() } };
+      return { response: { status: 200, type: typeOf(rel), file: full, headers: Object.assign(baseHeaders(), { ETag: tagOf(stat) }) } };
     }
     // A save or removal.
     if (!fromOwnAddress(headers)) return { response: answer(403, { error: OWN_ADDRESS }) };
@@ -370,6 +371,8 @@ function createPages(options) {
     if (!full) return { response: answer(400, { error: 'Bad file name.' }) };
     let stat = null;
     try { stat = fs.statSync(full); } catch (e) { stat = null; }
+    const only = { match: headers['if-match'], noneMatch: headers['if-none-match'] };
+    if (outOfDate(full, only)) return { response: changedSince(rel) };
     if (method === 'DELETE') {
       if (!stat || !stat.isFile()) return { response: notFound() };
       keep(name);
@@ -387,16 +390,16 @@ function createPages(options) {
       return { response: answer(413, { error: 'Too big: one file on a page can be at most ' + sizeText(limits.maxFileBytes) + '.' }) };
     }
     if (!makeRoom(length, limits.keepFreeBytes)) {
-      return { response: answer(507, { error: 'Not enough room on the box for ' + path.basename(rel) + ': ' + sizeText(limits.keepFreeBytes) + ' must stay free.' }) };
+      return { response: noRoom(rel) };
     }
-    return { receive: { page: name, path: rel, length } };
+    return { receive: { page: name, path: rel, length, only } };
   }
 
   // Saves the body of a save route() allowed: to a part file, renamed over
   // the file once all of it has arrived; nothing is left if it doesn't. The
   // page may have been removed or put back meanwhile: then the part file went
   // with its old folder, and the save is refused.
-  async function receive({ page, path: rel, length, stream }) {
+  async function receive({ page, path: rel, length, only = {}, stream }) {
     const full = inside(page, rel);
     const dir = path.dirname(full);
     const part = path.join(dir, PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(full));
@@ -450,6 +453,7 @@ function createPages(options) {
     }
     try {
       if (!exists(page)) { drop(); return notFound(); }
+      if (outOfDate(full, only)) { drop(); return changedSince(rel); } // somebody saved it while this arrived
       keep(page);
       rename(part, full);
     } catch (e) {
@@ -459,6 +463,56 @@ function createPages(options) {
     changed(page);
     return answer(200, { message: 'Saved ' + rel + '.' });
     }
+  }
+  // Changes values in a page's JSON file: `changes` is [{ at: ['decaf',
+  // 'grind'], was: 6.5, now: 7 }], with `was` left out where nothing is yet,
+  // and `now` left out to only check. It all happens before any other
+  // request is seen to, so nobody else's change is lost.
+  function change(name, file, changes) {
+    if (typeof name !== 'string' || !name || typeof file !== 'string') return badRequest();
+    if (!exists(name)) return notFound();
+    const rel = filePath(file.split('/'));
+    const full = rel && inside(name, rel);
+    if (!full) return answer(400, { error: 'Bad file name.' });
+    let stat;
+    try { stat = fs.statSync(full); } catch (e) { stat = null; }
+    if (!stat || !stat.isFile()) return answer(404, { error: "There's no " + rel + ' on ' + name + '.' });
+    if (stat.size > MOST_DATA) return tooBig(rel);
+    let data;
+    let was = '';
+    try { was = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(full)); data = JSON.parse(was); } catch (e) { data = null; }
+    if (data === null || typeof data !== 'object') return answer(400, { error: rel + " isn't JSON with values to change." });
+    if (!keepsNumbers(was)) return answer(400, { error: rel + ' has a number too long to keep as it is. Save the whole file instead.' });
+    let what;
+    try { what = applyChanges(data, changes, rel); } catch (e) {
+      if (!(e instanceof NoChange)) throw e;
+      return answer(e.status, { error: e.message });
+    }
+    let text = null;
+    try { text = JSON.stringify(data, null, 2) + '\n'; } catch (e) { /* too deep */ }
+    if (text === null || Buffer.byteLength(text) > MOST_DATA) return tooBig(rel);
+    if (!makeRoom(Buffer.byteLength(text), limits.keepFreeBytes)) return noRoom(rel);
+    const part = path.join(path.dirname(full), PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(full));
+    try {
+      fs.writeFileSync(part, text, { flag: 'wx' });
+      keep(name);
+      rename(part, full);
+    } catch (e) {
+      try { fs.rmSync(part, { force: true }); } catch (e2) { /* cleared at the next start */ }
+      return cantSave(rel, e);
+    }
+    changed(name);
+    return answer(200, { message: 'Changed ' + what + ' in ' + rel + '.' });
+  }
+
+  function tooBig(rel) {
+    return answer(413, { error: rel + ' is too big to change this way: at most ' + sizeText(MOST_DATA) + ', with each value on its own line. Save the whole file instead.' });
+  }
+  function noRoom(rel) {
+    return answer(507, { error: 'Not enough room on the box for ' + path.basename(rel) + ': ' + sizeText(limits.keepFreeBytes) + ' must stay free.' });
+  }
+  function changedSince(rel) {
+    return answer(412, { error: rel + ' changed since you read it. Nothing was done: read it again.' });
   }
   function cantSave(rel, e) {
     log("ERROR: Pages: couldn't save " + rel + ': ' + e.message);
@@ -500,7 +554,84 @@ function createPages(options) {
     walk(root);
   }
 
-  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, change, clearLeftovers };
+}
+
+// ---- Whether a file is still as it was read ----
+// A file's ETag: a save always makes a new file, so it is different after
+// every one, whatever was saved.
+const tagOf = (stat) => '"' + [stat.ino, stat.size, Math.round(stat.mtimeMs * 1000)].map((n) => n.toString(36)).join('-') + '"';
+// Whether a save or removal asked to be done only to the file as it was read
+// (`match`, from If-Match) or only if there is none (`noneMatch`, from
+// If-None-Match: *), and that isn't so.
+function outOfDate(full, { match, noneMatch }) {
+  if (match === undefined && noneMatch === undefined) return false;
+  let tag = null;
+  try { tag = tagOf(fs.statSync(full)); } catch (e) { /* no such file */ }
+  const names = (header) => tag !== null && header.split(',').some((t) => t.trim() === '*' || t.trim() === tag);
+  return (match !== undefined && !names(match)) || (noneMatch !== undefined && names(noneMatch));
+}
+
+// ---- Changing a value ----
+// What change() refuses, with its status.
+class NoChange extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const isValue = (v) => typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v);
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+// Whether every number in this JSON is still the same once read and written:
+// a very long one is rounded, and a very large one lost.
+function keepsNumbers(json) {
+  const numbers = json.replace(/"(?:\\.|[^"\\])*"/g, '""').match(/-?\d[\d.eE+-]*/g) || [];
+  return numbers.every((text) => {
+    const n = Number(text);
+    const digits = text.replace(/[eE].*/, '').replace(/[-.]/g, '').replace(/^0+/, '');
+    return Number.isFinite(n) && (n !== 0 || !digits) && (digits.length <= 15 || String(n) === text);
+  });
+}
+// A value as said to whoever asked: a long one is cut.
+function said(value) {
+  const text = JSON.stringify(value);
+  return text.length > 80 ? text.slice(0, 80) + '…' : text;
+}
+
+// Checks every one of `changes` against `data`, then makes them in it, and
+// says what changed: `decaf.grind to 7`.
+function applyChanges(data, changes, file) {
+  if (!Array.isArray(changes) || !changes.length) throw new NoChange(400, 'Say what to change.');
+  const places = changes.map((c) => {
+    const at = c && c.at;
+    if (!Array.isArray(at) || !at.length || !at.every((k) => typeof k === 'string' && k !== '__proto__')) {
+      throw new NoChange(400, 'Say where each value is, as a list of names.');
+    }
+    if ((has(c, 'was') && c.was !== null && !isValue(c.was)) || (has(c, 'now') && !isValue(c.now))) {
+      throw new NoChange(400, 'Only text, a number, true or false can be changed this way. Save the whole file for anything else.');
+    }
+    return { at, holder: holderOf(data, at, file), key: at[at.length - 1], change: c };
+  });
+  if (new Set(places.map(({ at }) => JSON.stringify(at))).size < places.length) throw new NoChange(400, 'Change each value once.');
+  for (const { at, holder, key, change } of places) {
+    const there = has(holder, key);
+    if (there === has(change, 'was') && (!there || holder[key] === change.was)) continue;
+    throw new NoChange(409, at.join('.') + ' in ' + file + (there ? ' is ' + said(holder[key]) + ' now, not ' +
+      (has(change, 'was') ? said(change.was) : 'left out') : " isn't there now") + '. Nothing was changed: read the file again.');
+  }
+  const made = places.filter(({ change }) => has(change, 'now'));
+  if (!made.length) throw new NoChange(400, 'Say what at least one value should be now.');
+  for (const { holder, key, change } of made) holder[key] = change.now;
+  return made.map(({ at, change }) => at.join('.') + ' to ' + said(change.now)).join(' and ');
+}
+// What holds the value at `at`. A list takes only the places it has.
+function holderOf(data, at, file) {
+  let holder = data;
+  for (const [i, key] of at.entries()) {
+    const holds = holder !== null && typeof holder === 'object';
+    if (!holds || (Array.isArray(holder) && !(/^\d+$/.test(key) && has(holder, key))) || (i < at.length - 1 && !has(holder, key))) {
+      throw new NoChange(409, "There's no " + at.join('.') + ' in ' + file + '. Nothing was changed: read the file again.');
+    }
+    if (i < at.length - 1) holder = holder[key];
+  }
+  return holder;
 }
 
 // Whether a request that changes something was sent by the box's own address,

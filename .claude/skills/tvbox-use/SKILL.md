@@ -90,8 +90,8 @@ The box can host small web pages, such as a sign, at `http://$BOX:8090/<page>/`.
 
 ```bash
 curl -sS http://$BOX:8090/menu/.files                                                   # what's on the page
-curl -sS http://$BOX:8090/menu/index.html -o index.html                                 # read before you change
-curl -sS -X PUT --data-binary @index.html http://$BOX:8090/menu/index.html              # save a file
+curl -sS -D- http://$BOX:8090/menu/index.html -o index.html                             # read first: note its ETag
+curl -sS -X PUT -H 'If-Match: "…"' --data-binary @index.html http://$BOX:8090/menu/index.html  # save: 412 if it changed
 curl -sS -X DELETE http://$BOX:8090/menu/photos/old.jpg                                 # remove a file
 curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages                             # make a new, empty page
 curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove                      # remove a page: ask first
@@ -100,7 +100,13 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 - File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
 - Make a page fit the TV, often upright, 1080 × 1920. It shows as a still picture.
 - A new page gets a filter, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its filter: ask whether that goes too.
-- **A page with `beans.json` and `grind.html` is an espresso sign.** Change its coffees with `scheduler/sign.js` from a copy of the repo (see the `espresso-station` guide, and one named after the page if there is one), or tell the person to use its phone app. Writing `beans.json` by hand can lose someone else's change.
+- **A page with `beans.json` and `grind.html` is an espresso sign.** See the `espresso-station` guide, and any named after the page.
+- **A word or number in JSON** has an easier way. If any `was` is wrong, nothing changes; without `now` it only checks:
+
+```bash
+curl -sS -X POST -d '{"name":"sign","file":"beans.json","changes":[{"at":["decaf","grind"],"was":6.5,"now":7},{"at":["decaf","name"],"was":"Colombian"}]}' http://$BOX/api/pages/change
+```
+
 - Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, and never a page from someone the person doesn't trust: its script could change the other pages.
 
 ## Ask first

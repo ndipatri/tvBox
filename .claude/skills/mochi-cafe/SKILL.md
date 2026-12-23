@@ -65,6 +65,8 @@ node scheduler/sign.js $AT/ regular '{"name":"Ethiopia Yirgacheffe","roaster":"C
 
 It prints the coffees as they are now. For the cafe's name or picture: `node scheduler/sign.js $AT/ cafe '{"top":"MOCHI"}'`, with a picture's file last if it changes too.
 
+Connected to the box's agent tools and changing only words or the grind? `change_page_data` does that without this repo, and won't undo anyone else's change: check the coffee's `name` in the same call. It takes any name and number, so get them right. It answers with what changed.
+
 ## 4. Check it
 
 The TV shows it within about a minute, if Mochi Cafe is what tvbox is showing (`curl -s http://$BOX/api/status`) and the espresso machine is on. Look at the sign, whatever the TV is doing: open `$AT/` in a browser, tall (1080 × 1920), and confirm the slot shows the new photo, name, roaster and notes. "Couldn't read beans.json" (or `cafe.json`) means broken JSON: undo the change, or put that file back from a backup. Show the user the picture with what changed.

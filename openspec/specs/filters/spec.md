@@ -173,9 +173,9 @@ The repo's GitHub filters (`playlists/filters.json`; "the starting filters" in o
 - **AND** both items are `christmas/mochi.mp4`
 
 ### Requirement: The website saves the filters
-Asked by anyone on the home network, with no PIN, the website SHALL replace the box's filters with the list it is given, in order: its own filters and GitHub filters (each given with `github`, its GitHub name). A GitHub filter the same as GitHub's SHALL be saved as a marker, following GitHub; one that differs SHALL be saved in full, as the box's; one GitHub no longer has and that isn't changed is left out. It SHALL say so, log the names, and never change `github-filters.json`. It SHALL refuse a list with any filter it can't use (a name that isn't 1 to 30 letters, digits, spaces, `-` or `'`, or is repeated, or `black`; a box's own filter with a GitHub filter's name; a GitHub filter with a name other than its GitHub one; no "any of" tags; a bad tag; a bad day or time), naming the filter and the problem and saving nothing.
+Asked by anyone on the home network, with no PIN, the website SHALL replace the box's filters with the list it is given, in order, but not their switches (see "Saving the filters keeps their switches"): its own filters and GitHub filters (each given with `github`, its GitHub name). A GitHub filter the same as GitHub's SHALL be saved as a marker, following GitHub; one that differs SHALL be saved in full, as the box's; one GitHub no longer has and that isn't changed is left out. It SHALL say so, log the names, and never change `github-filters.json`. It SHALL refuse a list with any filter it can't use (a name that isn't 1 to 30 letters, digits, spaces, `-` or `'`, or is repeated, or `black`; a box's own filter with a GitHub filter's name; a GitHub filter with a name other than its GitHub one; no "any of" tags; a bad tag; a bad day or time), naming the filter and the problem and saving nothing.
 
-With the list of filters, the website SHALL give a version, which changes whenever the box's filters or GitHub's do. A save SHALL come with the version of the list it was made from. When that isn't the current one, or there is none, the website SHALL save nothing, say that the filters have changed and the page needs reloading, and log it, unless the list is what is already saved. A filter it can't use is reported first. The answer to a save SHALL have the filters and version it left. Turning a GitHub filter off or on SHALL NOT change the version.
+With the list of filters, the website SHALL give a version, which changes whenever the box's filters or GitHub's do, other than being turned off or on. A save SHALL come with the version of the list it was made from. When that isn't the current one, or there is none, the website SHALL save nothing, say that the filters have changed and the page needs reloading, and log it, unless the list is what is already saved. A filter it can't use is reported first. The answer to a save SHALL have the filters and version it left. Turning a filter off or on SHALL NOT change the version.
 
 #### Scenario: the website saves the filters with no PIN
 - **GIVEN** the website running
@@ -275,3 +275,44 @@ A filter MAY have no schedule entries. Such a filter SHALL be kept by the box an
 #### Scenario: the page describes a filter without days and times
 - **WHEN** someone opens the page
 - **THEN** a filter with no days and times reads `Any of favorites. Only when picked under Play.`
+
+### Requirement: A box can turn its own filter off
+A filter of the box's own SHALL be off when it is saved with `off` true. It SHALL then be treated as a GitHub filter turned off is: not on its schedule, not counted when working out when the schedule next changes, and still played when picked. On a GitHub filter, `off` in `filters.json` or in GitHub's file SHALL count for nothing.
+
+#### Scenario: a box's own filter turned off doesn't play on its schedule
+- **GIVEN** the box's own filter Late, off, every day from 17:00 to 23:00, and nothing else scheduled
+- **WHEN** it is 8 PM
+- **THEN** the screen is black and the status is `black (nothing scheduled)`
+- **AND** when Late is picked until cleared, it plays
+
+#### Scenario: off written in a GitHub filter counts for nothing
+- **GIVEN** Christmas in GitHub's file with `"off": "yes"`, and not turned off on this box
+- **WHEN** it is 8 PM on December 7, 2026
+- **THEN** Christmas plays
+
+### Requirement: Saving the filters keeps their switches
+`GET /api/filters` SHALL give each of the box's own filters its saved name as `was`, for a save to send back. A save SHALL leave a filter off or on as the box has it now, found by `was`, or by its name when there is no such filter and no other in the list was it, whatever `off` it is sent with. Only a filter found by neither is new, and SHALL be off when sent with `off` true. `was` SHALL NOT be saved. An `off` on an own filter that isn't true or false SHALL be refused.
+
+#### Scenario: a save from before a filter was switched keeps the switch
+- **GIVEN** a page opened while the box's own filter Late was off
+- **WHEN** Late is turned on, and the page then adds Party and saves
+- **THEN** the save is taken, and Late is still on
+
+#### Scenario: a filter renamed while off stays off
+- **GIVEN** a page opened while the box's own filter Late was on, and Late turned off since
+- **WHEN** that page renames Late to `Later` and saves
+- **THEN** `Later` is off
+
+#### Scenario: a filter renamed to one just deleted keeps its own switch
+- **GIVEN** the box's own filters Cafe, on, and `Cafe page`, off
+- **WHEN** a page deletes Cafe, renames `Cafe page` to `Cafe`, and saves
+- **THEN** Cafe is off
+
+#### Scenario: a new filter with the name another just left is not off with it
+- **GIVEN** the box's own filter Late, off
+- **WHEN** a page renames it `Later`, adds a new filter `Late`, and saves both at once
+- **THEN** `Later` is off and `Late` is on
+
+#### Scenario: an off that isn't true or false is refused
+- **WHEN** a list is saved with a filter whose `off` is `"yes"`
+- **THEN** it is refused, naming the filter, and nothing is saved

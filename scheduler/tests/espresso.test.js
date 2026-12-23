@@ -296,6 +296,40 @@ test("another phone's new photo or picture isn't written over", async () => {
   });
 });
 
+test('a change made at the very moment of a save is not lost', async () => {
+  await withSign(FILES, async ({ address, opened, other, beans, cafe }) => {
+    // The box, where somebody else's save lands just before each of the first `times` of ours.
+    const beaten = (file, theirs, times = 1) => async (url, options = {}) => {
+      if (options.method === 'PUT' && String(url).endsWith(file) && times-- > 0) await other(file, theirs());
+      return fetch(url, options);
+    };
+    const saveBeans = (changes, fetch) => use('saveBeans')({ base: address, fetch, opened: opened.beans, changes });
+    const regular = (grind) => Object.assign({}, beans(), { regular: Object.assign({}, BEANS.regular, { grind }) });
+    await saveBeans({ decaf: { grind: 7 } }, beaten('beans.json', () => regular(12)));
+    assert.deepEqual([beans().regular.grind, beans().decaf.grind], [12, 7]);
+    await other('beans.json', BEANS);
+    await assert.rejects(saveBeans({ regular: { grind: 11 } }, beaten('beans.json', () => regular(12))), { message: CHANGED });
+    assert.equal(beans().regular.grind, 12);
+    await assert.rejects(use('saveCafe')({ base: address, fetch: beaten('cafe.json', () => Object.assign({}, CAFE, { top: 'HARBOR' })), opened: opened.cafe, changes: { bottom: 'BAR' } }), /changed since this page opened/);
+    assert.deepEqual([cafe().top, cafe().bottom], ['HARBOR', 'CAFE']);
+    // Never on and on: a box that is always being saved to says so in the end.
+    let n = 0;
+    await other('beans.json', BEANS);
+    await assert.rejects(saveBeans({ decaf: { grind: 7 } }, beaten('beans.json', () => regular(20 + (n += 1)), Infinity)), /Somebody else is changing the sign/);
+    assert.ok(n < 10, n + ' tries');
+  });
+  // The first coffees of a new sign, on two phones at once.
+  await withSign({}, async ({ address, opened, other, beans }) => {
+    let first = true;
+    const late = async (url, options = {}) => {
+      if (options.method === 'PUT' && first) { first = false; await other('beans.json', { regular: BEANS.regular }); }
+      return fetch(url, options);
+    };
+    await use('saveBeans')({ base: address, fetch: late, opened: opened.beans, changes: { decaf: { name: 'Mine' } } });
+    assert.deepEqual([beans().regular.name, beans().decaf.name], ['Fast Forward', 'Mine']);
+  });
+});
+
 test('a picture gets longer to go up than the words do', async () => {
   await withSign(FILES, async (s) => {
     const real = AbortSignal.timeout;
