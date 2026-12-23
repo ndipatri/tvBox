@@ -114,6 +114,12 @@ test("the sign's template has no cafe's own names or pictures", () => {
   for (const f of ['index.html', 'grind.html', 'grind.webmanifest', 'store.js']) assert.ok(!/mochi/i.test(template(f)), f + ' names no cafe');
 });
 
+test('a sign on the box says what it is', () => withBox(async (box) => {
+  await box.page('harbor', { 'index.html': template('index.html') });
+  const [{ about }] = await (await fetch(box.site + '/api/pages')).json();
+  assert.match(about, /cafe sign.*decaf.*grind setting/i);
+}));
+
 test('the phone app saves the first coffee on a new sign', async () => {
   // A grind not set yet is '' in the file, never 0.
   assert.equal(use('beanOf')({ grind: '' }).grind, null);

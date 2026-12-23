@@ -28,6 +28,8 @@ const MOST_VERSIONS = 10;
 const QUIET = 5 * 60 * 1000; // changes closer together than this make one version
 const REMOVED_FOR = 30 * 24 * 3600 * 1000; // how long a removed page is kept
 const PART_PREFIX = '.part-';
+const ABOUT_WITHIN = 16 * 1024; // bytes of index.html read for what the page is about
+const MOST_ABOUT = 160; // characters
 const MOST_DATA = 1024 * 1024; // bytes in a file change() reads, all at once
 
 const TYPES = {
@@ -310,7 +312,10 @@ function createPages(options) {
   const allFilesOf = (folder) => filesOf(folder, true);
   const bytesIn = (folder) => filesOf(folder).reduce((n, f) => n + f.bytes, 0);
   function list() {
-    return namesIn(root).filter(exists).sort().map((name) => Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }));
+    return namesIn(root).filter(exists).sort().map((name) => {
+      const about = aboutIn(startOf(path.join(pageDir(name), 'index.html'), ABOUT_WITHIN));
+      return Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }, about ? { about } : {});
+    });
   }
 
   // ---- The pages server ----
@@ -633,6 +638,38 @@ function holderOf(data, at, file) {
   }
   return holder;
 }
+
+// The first `most` bytes of a file as text; '' when it can't be read.
+function startOf(file, most) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const bytes = Buffer.alloc(most);
+    return bytes.toString('utf8', 0, fs.readSync(fd, bytes, 0, most, 0));
+  } catch (e) {
+    return '';
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+// What a page says it is about: its <meta name="description">, on one line
+// and cut short; '' when it has none. Anyone on the Wi-Fi can have written it.
+function aboutIn(html) {
+  const shown = html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  for (const [tag] of shown.matchAll(/<meta\s(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+    const says = {};
+    for (const [, name, ...values] of tag.slice(5).matchAll(/([^\s=<>"'/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g)) {
+      says[name.toLowerCase()] = values.find((v) => v !== undefined) || '';
+    }
+    if ((says.name || '').toLowerCase() !== 'description') continue;
+    const letters = Array.from(plain(says.content || '').replace(/[\s\p{C}]+/gu, ' ').trim());
+    return letters.length > MOST_ABOUT ? letters.slice(0, MOST_ABOUT - 1).join('') + '…' : letters.join('');
+  }
+  return '';
+}
+const LETTERS = { lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", amp: '&' };
+const plain = (html) => html.replace(/&(lt|gt|quot|apos|#39|amp);/g, (all, name) => LETTERS[name]);
 
 // Whether a request that changes something was sent by the box's own address,
 // for the pages server and the website. A browser says in Origin which page

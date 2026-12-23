@@ -113,6 +113,46 @@ function versionsOf(b, page, all) {
 }
 const json = (r) => JSON.parse(r.body.toString());
 
+// ---- What a page is about ----
+
+// The `about` a page is listed with, for each of these files called index.html.
+function aboutOf(...files) {
+  const b = pagesBox();
+  files.forEach((text, i) => b.page('page-' + i, text === null ? {} : { 'index.html': text }));
+  return Array.from(b.pages.list(), (p) => ('about' in p ? p.about : 'none'));
+}
+
+test("a page's description is listed with it", () => {
+  assert.deepEqual(aboutOf('<!DOCTYPE html>\n<head>\n<meta name="description" content="Today\'s soups &amp; prices.">'), ["Today's soups & prices."]);
+});
+
+test('a description is found however it is written', () => {
+  const found = aboutOf(
+    '<meta content="Soups > salads" name="description">',
+    '<META NAME=description CONTENT=\'Soups > salads\' />',
+    '<meta\n  name = "Description"\n  content = "Soups\n  > salads">',
+    '<!-- <meta name="description" content="old"> --><meta name="viewport" content="wide"><meta name="description" content="Soups &gt; salads">');
+  assert.deepEqual(found, Array(4).fill('Soups > salads'));
+  assert.deepEqual(aboutOf(
+    '<!-- <meta name="description" content="old"> -->',
+    '<!-- never closed <meta name="description" content="old">',
+    '<meta name="keywords" content="name=description">',
+    '<meta data-name="description" content="old">'), Array(4).fill('none'));
+});
+
+test('a long description is cut', () => {
+  const [about] = aboutOf('<meta name="description" content="Soups\r\n\tof\u0000\u202e the\u2028day ' + '🍲'.repeat(300) + '">');
+  assert.equal(about, 'Soups of the day ' + '🍲'.repeat(142) + '…');
+  assert.equal(Array.from(about).length, 160);
+  // Beyond the first 16 KB, it isn't looked for.
+  const far = (n) => ' '.repeat(n) + '<meta name="description" content="Soups">';
+  assert.deepEqual(aboutOf(far(16000), far(17000)), ['Soups', 'none']);
+});
+
+test('a page that says nothing has no description', () => {
+  assert.deepEqual(aboutOf(null, '', '<h1>Soups</h1>', '<meta name="description">', '<meta name="description" content=" \n ">'), Array(5).fill('none'));
+});
+
 // ---- Serving ----
 
 test("a page's files are served", async () => {
