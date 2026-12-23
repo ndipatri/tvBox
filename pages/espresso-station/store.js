@@ -10,6 +10,7 @@
   const TITLES = ['top', 'bottom', 'line'];
   // How long to wait for the box, in ms: a picture can take a while on weak Wi-Fi.
   const WAIT = 15000, PICTURE_WAIT = 120000;
+  const TRIES = 5; // at a save somebody else keeps getting in before
   const within = (ms) => (AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}); // not on an older phone
   const UNREACHABLE = "Couldn't reach the box. Is this phone on the same Wi‑Fi?";
 
@@ -32,26 +33,31 @@
       two(now.getHours()), two(now.getMinutes()), two(now.getSeconds())].join('-') + '.' + ext;
   }
 
-  // One of the page's JSON files as it is now; {} when it isn't there yet.
-  async function readFile(base, name, fetch) {
+  // One of the page's JSON files as it is now, {} when it isn't there yet, and
+  // `only`, what to send with a save so the box takes it only if the file is
+  // still like this. An older box doesn't say, and takes any.
+  async function readWhole(base, name, fetch) {
     const cant = (why) => new Error("Couldn't read " + name + ' (' + why + ').');
     let r, text;
     try {
       r = await fetch(base + name, { cache: 'no-store', ...within(WAIT) });
       text = await r.text();
     } catch (e) { throw Object.assign(cant(e.message), { unreachable: true }); }
-    if (r.status === 404) return {};
+    if (r.status === 404) return { data: {}, only: { 'If-None-Match': '*' } };
     if (!r.ok) throw cant('the box answered ' + r.status);
     let data;
     try { data = JSON.parse(text); } catch (e) { throw cant(e.message); }
-    if (data === null) return {};
+    if (data === null) data = {};
     if (typeof data !== 'object' || Array.isArray(data)) throw cant('it has the wrong shape');
-    return data;
+    const tag = r.headers && r.headers.get('ETag');
+    return { data, only: tag ? { 'If-Match': tag } : {} };
   }
+  const readFile = async (base, name, fetch) => (await readWhole(base, name, fetch)).data;
   // The same for the phone app, which says it its own way when the box isn't there.
-  async function readNow(base, name, fetch) {
-    try { return await readFile(base, name, fetch); } catch (e) { throw e.unreachable ? new Error(UNREACHABLE) : e; }
+  async function readToSave(base, name, fetch) {
+    try { return await readWhole(base, name, fetch); } catch (e) { throw e.unreachable ? new Error(UNREACHABLE) : e; }
   }
+  const readNow = async (base, name, fetch) => (await readToSave(base, name, fetch)).data;
 
   // A coffee, and the top of the sign, with every field there.
   function beanOf(bean) {
@@ -67,19 +73,32 @@
   }
 
   // One change to the box.
-  async function send({ base, fetch }, method, path, body) {
+  async function send({ base, fetch }, method, path, body, headers = {}) {
     let r, said;
     try {
-      r = await fetch(base + path, { method, body, ...within(method === 'PUT' && path.startsWith('photos/') ? PICTURE_WAIT : WAIT) });
+      r = await fetch(base + path, { method, body, headers, ...within(method === 'PUT' && path.startsWith('photos/') ? PICTURE_WAIT : WAIT) });
       said = await r.text();
     } catch (e) { throw new Error(UNREACHABLE); }
     if (r.ok) return;
+    if (r.status === 412) throw Object.assign(new Error('Somebody else is changing the sign. Try again in a moment.'), { beaten: true });
     let why;
     try { why = JSON.parse(said).error; } catch (e) { /* no reason given */ }
     throw new Error(why || 'The box answered ' + r.status + '. Try again.');
   }
   const photoPath = (file) => 'photos/' + encodeURIComponent(file);
-  const putJson = (where, name, data) => send(where, 'PUT', name, JSON.stringify(data, null, 2) + '\n');
+  // Saves one of the JSON files: `read` gives it as it is now, or throws if
+  // this save mustn't go on, and `change` what to save. If somebody else's
+  // save gets there in between, it starts again from theirs.
+  async function saveJson(where, name, read, change) {
+    for (let tries = 1; ; tries++) {
+      const { data, only } = await read();
+      const saved = change(data);
+      try {
+        await send(where, 'PUT', name, JSON.stringify(saved, null, 2) + '\n', only);
+        return saved;
+      } catch (e) { if (!e.beaten || tries === TRIES) throw e; }
+    }
+  }
 
   // Changed on the box since the app read it; `now` is what's there, to show
   // instead, and `slots` the coffees it happened to.
@@ -94,26 +113,30 @@
     const slots = [...new Set([...Object.keys(changes), ...Object.keys(photos)])];
     // beans.json as it is now, if nothing being changed here was changed meanwhile.
     const unchanged = async () => {
-      const beans = await readNow(base, 'beans.json', fetch);
+      const now = await readToSave(base, 'beans.json', fetch);
+      const beans = now.data;
       const switched = slots.filter((slot) => {
-        const was = beanOf(opened[slot]), now = beanOf(beans[slot]);
+        const was = beanOf(opened[slot]), is = beanOf(beans[slot]);
         // The name always counts: what was set for one coffee must not land on another.
-        return ['name', ...Object.keys(changes[slot] || {}), ...(photos[slot] ? ['photo'] : [])].some((k) => now[k] !== was[k]);
+        return ['name', ...Object.keys(changes[slot] || {}), ...(photos[slot] ? ['photo'] : [])].some((k) => is[k] !== was[k]);
       });
       if (switched.length) {
         throw changedMeanwhile('The coffees changed since this page opened. Check them and make your change again.', beans, switched);
       }
-      return beans;
+      return now;
     };
-    let beans = await unchanged();
     // The pictures go first, so beans.json never names one that isn't there.
     // They can take a while, so it is read again after them.
     const pictures = Object.values(photos);
+    if (pictures.length) await unchanged();
     for (const picture of pictures) await send(where, 'PUT', photoPath(picture.file), picture.body);
-    if (pictures.length) beans = await unchanged();
-    const replaced = Object.keys(photos).map((slot) => beanOf(beans[slot]).photo);
-    for (const slot of slots) beans[slot] = Object.assign({}, beans[slot], changes[slot], photos[slot] && { photo: photos[slot].file });
-    await putJson(where, 'beans.json', beans);
+    let replaced;
+    const beans = await saveJson(where, 'beans.json', unchanged, (now) => {
+      replaced = Object.keys(photos).map((slot) => beanOf(now[slot]).photo);
+      const saved = Object.assign({}, now);
+      for (const slot of slots) saved[slot] = Object.assign({}, now[slot], changes[slot], photos[slot] && { photo: photos[slot].file });
+      return saved;
+    });
     await dropReplaced(where, replaced);
     return beans;
   }
@@ -124,20 +147,23 @@
   async function saveCafe({ base, fetch, opened, changes, picture }) {
     const where = { base, fetch };
     const unchanged = async () => {
-      const cafe = await readNow(base, 'cafe.json', fetch);
+      const now = await readToSave(base, 'cafe.json', fetch);
+      const cafe = now.data;
       if (JSON.stringify(cafeOf(cafe)) !== JSON.stringify(cafeOf(opened))) {
         throw changedMeanwhile("The cafe's name or picture changed since this page opened. Check it and make your change again.", cafe);
       }
-      return cafe;
+      return now;
     };
-    let cafe = await unchanged();
     if (picture) {
+      await unchanged();
       await send(where, 'PUT', photoPath(picture.file), picture.body);
-      cafe = await unchanged();
     }
-    const saved = Object.assign({}, cafe, changes, picture && { picture: picture.file });
-    await putJson(where, 'cafe.json', saved);
-    await dropReplaced(where, picture ? [cafeOf(cafe).picture] : []);
+    let replaced = [];
+    const saved = await saveJson(where, 'cafe.json', unchanged, (now) => {
+      if (picture) replaced = [cafeOf(now).picture];
+      return Object.assign({}, now, changes, picture && { picture: picture.file });
+    });
+    await dropReplaced(where, replaced);
     return saved;
   }
 
