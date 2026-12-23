@@ -141,8 +141,11 @@ test('a description is found however it is written', () => {
   // Only a tag the browser would see counts, and only a comment it would.
   const real = '<meta name="description" content="Real">';
   const before = ['<script>const a = "<!--";</script>', '<title>a <!-- b</title>', '<meta name="viewport" content="<!--">', '<!-->', '<!-- a --!>',
-    '<script>const s = \'<meta name="description" content="fake">\';</script>', '<template><meta name="description" content="fake"></template>'];
+    '<script>const s = \'<meta name="description" content="fake">\';</script>', '<template><meta name="description" content="fake"></template>',
+    '<style>/* <meta name="description" content="fake"> */</style>', '<script>"</title>"; \'<meta name="description" content="fake">\';</script>'];
   assert.deepEqual(aboutOf(...before.map((b) => b + real)), before.map(() => 'Real'));
+  assert.deepEqual(aboutOf('<script>never closed ' + real), ['none']);
+  assert.deepEqual(aboutOf('<meta name="description" content="Caf&eacute; &mdash; it&rsquo;s &Eacute;t&eacute; &frobnicate;">'), ['Café — it’s Été &frobnicate;']);
   assert.deepEqual(aboutOf('<meta name="description" content="Joe&#8217;s &#x27;caf&#xE9;&#39;&nbsp;&#99999999;">'), ["Joe’s 'café' &#99999999;"]);
 });
 

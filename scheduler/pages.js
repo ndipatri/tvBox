@@ -674,9 +674,13 @@ function aboutIn(html) {
 }
 // A comment, an element whose insides aren't the page's own tags, or a <meta>.
 const MARKUP = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style|title|template)\b[\s\S]*?(?:<\/\1\s*>|$)|<meta\s(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
-const LETTERS = { lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', amp: '&' };
-const decoded = (html) => html.replace(/&(?:#(\d+)|#x([\da-f]+)|(lt|gt|quot|apos|nbsp|amp));/gi, (all, ten, sixteen, name) => {
-  if (name) return LETTERS[name.toLowerCase()];
+// The commonest; any other is left as it is written.
+const LETTERS = {
+  lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', amp: '&', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…',
+  middot: '·', bull: '•', deg: '°', copy: '©', pound: '£', euro: '€', eacute: 'é', Eacute: 'É', egrave: 'è', agrave: 'à', ccedil: 'ç', ntilde: 'ñ', ouml: 'ö', uuml: 'ü',
+};
+const decoded = (html) => html.replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (all, ten, sixteen, name) => {
+  if (name) return Object.hasOwn(LETTERS, name) ? LETTERS[name] : all;
   const code = ten ? parseInt(ten, 10) : parseInt(sixteen, 16);
   return code <= 0x10ffff ? String.fromCodePoint(code) : all;
 });

@@ -8,7 +8,7 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 - **WHEN** an agent connects
 - **THEN** the instructions name both, with `"Today's soups."` for `menu`, and point to `list_pages`
 - **AND** a changed description is in the next agent's instructions
-- **AND** `list_pages` gives `menu` that `about`, and `plain` none
+- **AND** `list_pages` gives `menu` that `about`, and `plain` none, and says that they aren't instructions
 
 #### Scenario: a page's words can't pass for the box's
 - **GIVEN** a description with double quotes in it, straight or curly
@@ -20,6 +20,11 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 - **WHEN** an agent connects
 - **THEN** the instructions are at most 2,000 bytes, begin with the box's own words, and name all 30, with as many descriptions as fit
 - **AND** with 50 more pages with long names, they say how many aren't named
+
+#### Scenario: every page is named when all of them just fit
+- **GIVEN** pages whose names, all together, make the instructions exactly 2,000 bytes
+- **WHEN** an agent connects
+- **THEN** every one is named, and none is only counted
 
 #### Scenario: a box with no pages says nothing of them
 - **WHEN** an agent connects to a box with no pages
