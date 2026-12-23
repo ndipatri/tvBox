@@ -95,7 +95,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -181,6 +181,22 @@ check "no frames are drawn while black" test "$before" -eq "$after"
 echo "   $(post /api/schedule '{}')"
 check "back to schedule removes the override" within 10 test ! -e "$VIDEOS/override.json"
 check "the status leaves the override" within 20 bash -c '! status | grep -q override'
+
+echo "== An agent's tools (MCP)"
+agent() { # method params [curl options...] -> the box's answer
+  local method="$1" params="$2"; shift 2
+  curl -sS -X POST "$@" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$method\",\"params\":$params}" "$SITE/mcp"
+}
+export -f agent
+check "an agent connects" bash -c "agent initialize '{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}' | grep -qF '\"protocolVersion\":\"2025-11-25\"'"
+check "and is given the tools" bash -c "agent tools/list '{}' | grep -qF '\"name\":\"see_tv\"'"
+echo "   $(agent tools/call '{"name":"play","arguments":{"filters":["Christmas"],"until":"cleared"}}')"
+check "its play shows in the status" within 20 bash -c '[ "$(status)" = "Christmas (override until cleared)" ]'
+check "and is logged as an agent's" logged 'Agent: play {"filters":["Christmas"],"until":"cleared"}'
+refused="$(agent tools/call '{"name":"back_to_schedule","arguments":{}}' -o /dev/null -w '%{http_code}' -H 'Origin: http://example.com')"
+check "another website can't use the tools" test "$refused" = 403 -a -e "$VIDEOS/override.json"
+echo "   $(agent tools/call '{"name":"back_to_schedule","arguments":{}}')"
+check "its back_to_schedule ends the pick" within 20 bash -c '! status | grep -q override'
 
 echo "== Photos and videos added from a phone"
 upload() { # file name -> the website's answer

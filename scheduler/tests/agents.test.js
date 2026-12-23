@@ -64,6 +64,25 @@ test('the guide says what to ask first and how to undo', () => {
   for (const at of ['/api/pages/versions', '/api/pages/restore']) assert.ok(undo.includes(at), at);
 });
 
+test('the guide says how to connect', () => {
+  const text = part('Connect');
+  assert.match(text, /claude mcp add --transport http \S+ http:\/\/\S+\/mcp(\s|$)/);
+  assert.match(text, /curl/, 'who the curl commands are for');
+  const at = (heading) => read(GUIDE).indexOf('\n## ' + heading + '\n');
+  assert.ok(at('Find the box') < at('Connect') && at('Connect') < at("See what's on"), 'after Find the box, before See what\'s on');
+});
+
+test('the guide names only tools the box has', async () => {
+  const named = [...part('Connect').matchAll(/`([a-z_]+)`/g)].map((m) => m[1]);
+  assert.ok(named.includes('see_tv'), 'names see_tv: ' + named.join(', '));
+  await withBox(async (box) => {
+    const r = await fetch(box.site + '/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    assert.equal(r.status, 200);
+    const has = (await r.json()).result.tools.map((t) => t.name);
+    for (const name of named) assert.ok(has.includes(name), name);
+  });
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + (e.stack || e.message).split('\n').slice(0, 4).join('\n  ')); process.exitCode = 1; }

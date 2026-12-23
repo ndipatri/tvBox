@@ -150,6 +150,7 @@ test('setup installs Chromium', () => {
   assert.ok(/apt-get install .*\bchromium\b/.test(calls), calls);
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'webshot.js')), 'webshot.js is copied to /opt/tvbox');
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'pages.js')), 'pages.js too: the website needs it');
+  assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'mcp.js')), 'and mcp.js');
 });
 
 test('setup adds no filters of its own', () => {

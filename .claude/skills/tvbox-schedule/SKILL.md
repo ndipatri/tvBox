@@ -219,6 +219,22 @@ The player serves it (`scheduler/website.js`) as two pages: the **easy page** `E
 - **Only its own page changes the box:** any request but `GET`/`HEAD` with an `Origin` on another port than `webPort` (`null` included) gets 403 `Pages on the box can't change the box.` (`refusedOrigin`, run first in `startWebsite`, before the streamed upload, and in `handle`). No `Origin` (curl) is fine.
 - **Only from the box's own address:** the same requests, and `PUT`/`DELETE` on the pages server, also need a `Host` that is an IP, `localhost`, a name with no dot or one ending in `.local`, `.lan`, `.localdomain`, `.home`, `.home.arpa` or `.internal`, and an `Origin`, if any, equal to it: else 403 `Open the box by its own address to change it.` (`fromOwnAddress` in pages.js, run in `startWebsite` and `route`, not in `handle`). It stops other websites, and names pointed at the box, from changing it.
 
+### Tools for agents (MCP)
+
+`scheduler/mcp.js` answers the Model Context Protocol at `http://<box>/mcp`, on the website's port: one JSON-RPC message for each `POST`, answered as JSON, with no session and no key. `startWebsite` sends `/mcp` there after its address checks. Tests: `mcp.test.js`.
+
+- **A tool is a row in `TOOLS`:** its name, what it says to the agent, its arguments (JSON Schema, which `check()` enforces before the box is asked), a kind (`LOOK`, `CHANGE` or `DELETE`: the marks an agent goes by), the website addresses it may post to (`uses`; any other throws), and `run(box, args)`. It works by asking the website's own `handle()`, so put a rule there, not in the tool. `refuse('…')` gives the agent an error in words; anything else thrown is logged `ERROR: Agent: …` and answered `Something went wrong on the box.`
+- **A new change on the website needs a tool:** the test "every change the advanced page makes has a tool" fails without one.
+- Each call that isn't `LOOK` is logged first: `Agent: play {"filters":["Christmas"],"until":60}`.
+- `save_filter`, `move_filter` and `remove_filter` change one filter and post the whole list with its `version`.
+- An agent keeps the list of tools from when it connected: start a new session after changing one.
+
+```bash
+BOX=tvbox.local
+curl -sS -X POST -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://$BOX/mcp
+curl -sS -X POST -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"what_can_play","arguments":{}}}' http://$BOX/mcp
+```
+
 ### Pages the box hosts
 
 `scheduler/pages.js` (`createPages`), started by `startWebsite` on `config.box.pagesPort` (8090), a separate origin from the website. A page is a folder of files, `~/video-scheduler/pages/<name>/`; its earlier versions are in `pages/.versions/<name>/<yyyy-mm-dd-hh-mm-ss>/`. Nothing in it knows what a page is for: a skill puts a page's files there, and the page's own script can save its data with the same `PUT`.

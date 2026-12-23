@@ -2033,6 +2033,57 @@ test('done says the pictures won\'t show until the TV is turned', async () => {
   assert.deepEqual(g.said.pop(), ['Done! Your pictures are on the TV now.', false]);
 });
 
+// ---- The easy page: back to the schedule ----
+
+// Runs the page's goBack with a box that answers `answer`, and gives what it asked and said.
+async function goBackWith(answer) {
+  const page = (await site().call('GET', '/')).body;
+  const code = page.split('<script>').map((p) => p.split('</script>')[0]).find((p) => p.includes('function sendVisit'));
+  const context = {};
+  require('vm').runInNewContext(code + "\nthis.goBack = typeof goBack === 'function' ? goBack : null;", context);
+  assert.ok(context.goBack, 'the easy page can go back to the schedule');
+  const asked = [];
+  const said = [];
+  await context.goBack({ schedule: async () => { asked.push('schedule'); return answer; } }, (text, error) => said.push([text, Boolean(error)]));
+  return { asked, said };
+}
+
+test('the easy page has a way back to the schedule', async () => {
+  const page = (await site().call('GET', '/')).body;
+  const card = page.indexOf('id="progress"');
+  const button = page.indexOf('>Back to the schedule</button>');
+  assert.ok(button > card && card > 0, 'below the card');
+  assert.match(page, /id="backsaid"[^>]*role="status"/);
+  assertScriptCompiles(page);
+});
+
+test("a visitor's pictures are stopped from the easy page", async () => {
+  const page = (await site().call('GET', '/')).body;
+  assert.match(page, /schedule: \(\) => postJson\('\/api\/schedule'/);
+  const { asked, said } = await goBackWith({ ok: true, message: 'Override cancelled. Following the schedule.' });
+  assert.deepEqual([asked, said], [['schedule'], [['The TV is back to its schedule.', false]]]);
+  // What it posts ends the pick and deletes no pictures.
+  const u = visitorBox();
+  const up = await u.sendFor('a.jpg', 'aunt-sue');
+  assert.equal((await u.call('POST', '/api/visitor/play', { tag: 'aunt-sue', keep: [up.json.saved] })).status, 200);
+  assert.ok(fs.existsSync(u.root + '/override.json'));
+  assert.equal((await u.call('POST', '/api/schedule', {})).status, 200);
+  assert.ok(!fs.existsSync(u.root + '/override.json'), 'nothing is picked');
+  assert.ok(fs.existsSync(u.root + '/photos/' + up.json.saved), 'the picture is still there');
+});
+
+test('the way back waits while pictures are being sent', async () => {
+  const page = (await site().call('GET', '/')).body;
+  const send = /\$\('send'\)\.onclick = async \(\) => \{([\s\S]*?)\n  \};/.exec(page)[1];
+  const [off, sent, on] = ["$('back').disabled = true", 'await sendVisit(', "$('back').disabled = false"].map((t) => send.indexOf(t));
+  assert.ok(off >= 0 && off < sent && sent < on, 'off before sending, on again after');
+});
+
+test("the easy page says when it couldn't go back", async () => {
+  const { said } = await goBackWith({ ok: false, error: "Couldn't reach the box." });
+  assert.deepEqual(said, [["Couldn't reach the box.", true]]);
+});
+
 // ---- Website filters ----
 
 const WEATHER_URL = 'https://example.com/weather';

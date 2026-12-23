@@ -1,6 +1,6 @@
 # tvBox, for an AI agent
 
-tvBox is a Raspberry Pi plugged into a TV. It plays photos, videos and web pages on a schedule, and anyone on the same Wi‑Fi can change it, by a web page or as an agent can, with plain HTTP. There are no passwords or keys.
+tvBox is a Raspberry Pi plugged into a TV. It plays photos, videos and web pages on a schedule, and anyone on the same Wi‑Fi can change it, by a web page or as an agent can, with plain HTTP. There are no passwords or keys. A box also has tools for agents, over MCP at `http://<the box>/mcp`: the tvbox-use guide says how to connect.
 
 Someone pointed you here to do one of these. Read that guide before you act:
 
