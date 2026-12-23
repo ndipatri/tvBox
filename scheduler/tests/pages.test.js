@@ -247,7 +247,9 @@ test('a save is refused when the file changed since it was read', async () => {
   // The same words saved again are still somebody's save.
   const now = await tagOf(b, '/menu/');
   assert.notEqual(now, tag);
-  assert.equal((await put(b, '/menu/index.html', 'pie', { 'if-match': '"other", ' + now })).status, 200);
+  assert.equal((await put(b, '/menu/index.html', 'stew', { 'if-match': now })).status, 200);
+  assert.equal((await put(b, '/menu/index.html', 'pie', { 'if-match': now })).status, 412);
+  assert.equal((await put(b, '/menu/index.html', 'pie', { 'if-match': '"other", ' + (await tagOf(b, '/menu/')) })).status, 200);
 });
 
 test('a new file is not saved over one somebody just made', async () => {
@@ -374,6 +376,11 @@ test('nothing else in the file is changed', () => {
     assert.equal(r.status, status, file + ' ' + r.body);
     assert.equal(b.file('sign/' + file), files[file]);
   }
+  // Saved in an older way of writing letters: é alone is one byte that UTF-8 hasn't.
+  const old = Buffer.from('{"g":1,"n":"caf\xe9"}', 'latin1');
+  fs.writeFileSync(path.join(b.root, 'sign/old.json'), old);
+  assert.equal(change('old.json').status, 400);
+  assert.deepEqual(fs.readFileSync(path.join(b.root, 'sign/old.json')), old);
   assert.equal(change('fine.json').status, 200);
   assert.deepEqual(JSON.parse(b.file('sign/fine.json')), Object.assign(JSON.parse(files['fine.json']), { g: 2 }));
 });

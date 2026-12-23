@@ -480,7 +480,7 @@ function createPages(options) {
     if (stat.size > MOST_DATA) return tooBig(rel);
     let data;
     let was = '';
-    try { was = fs.readFileSync(full, 'utf8'); data = JSON.parse(was); } catch (e) { data = null; }
+    try { was = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(full)); data = JSON.parse(was); } catch (e) { data = null; }
     if (data === null || typeof data !== 'object') return answer(400, { error: rel + " isn't JSON with values to change." });
     if (!keepsNumbers(was)) return answer(400, { error: rel + ' has a number too long to keep as it is. Save the whole file instead.' });
     let what;

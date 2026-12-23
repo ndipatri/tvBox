@@ -23,3 +23,5 @@
 - **1.1:** every new test failed before its code. The box's list of tools and "tools that delete are marked" failed too, as they name every tool.
 - **3.2:** asked "I want to update the decaf beans to a grind size of 7.5 instead of 7", Claude Code read `beans.json`, then called `change_page_data` with the grind and the coffee's name to check. Only that number changed. Before this change it had rewritten the whole file.
 - **3.3:** no BLOCKING; 4 WARNING and 4 SUGGESTION, all fixed: very long numbers elsewhere in the file were rounded, a file could grow past the limit, two guides read wrongly, `null` couldn't be given for `was`, and the same value could be given twice.
+- **Second review**, of the `ETag` guard and the phone app: no BLOCKING; 1 WARNING and 1 SUGGESTION, both fixed: a file not in UTF-8 had its other letters altered, and nothing tested that saving the same words again changes the `ETag`.
+- **On the emulator**, a page that isn't a sign: asked to change its heading and a soup's price, Claude Code used `If-Match` for the first and `change_page_data` for the second.
