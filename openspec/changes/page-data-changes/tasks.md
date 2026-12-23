@@ -14,13 +14,14 @@
 
 ## 3. Verification
 
-- [ ] 3.1 All tests, `openspec validate --strict`, and the rehearsal with the new check.
+- [x] 3.1 All tests, `openspec validate --strict`, and the rehearsal with the new check.
 - [x] 3.2 On the emulator, ask Claude Code in plain words to change a grind. Verify it uses the tool.
 - [x] 3.3 An independent review.
 
 ## Results
 
 - **1.1:** every new test failed before its code. The box's list of tools and "tools that delete are marked" failed too, as they name every tool.
+- **3.1:** the rehearsal on the final code: 190 passed, 0 failed.
 - **3.2:** asked "I want to update the decaf beans to a grind size of 7.5 instead of 7", Claude Code read `beans.json`, then called `change_page_data` with the grind and the coffee's name to check. Only that number changed. Before this change it had rewritten the whole file.
 - **3.3:** no BLOCKING; 4 WARNING and 4 SUGGESTION, all fixed: very long numbers elsewhere in the file were rounded, a file could grow past the limit, two guides read wrongly, `null` couldn't be given for `was`, and the same value could be given twice.
 - **Second review**, of the `ETag` guard and the phone app: no BLOCKING; 1 WARNING and 1 SUGGESTION, both fixed: a file not in UTF-8 had its other letters altered, and nothing tested that saving the same words again changes the `ETag`.
