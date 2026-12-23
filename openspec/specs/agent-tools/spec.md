@@ -1,0 +1,326 @@
+# agent-tools Specification
+
+## Purpose
+Lets an AI agent on the same Wi‑Fi run the box through tools it finds by itself (MCP), doing everything the advanced page does, with nothing to install and no key.
+
+## Requirements
+
+### Requirement: An agent connects at /mcp
+The website SHALL answer the Model Context Protocol over HTTP at `/mcp`: each `POST` is one JSON message, answered as JSON. It SHALL agree to a protocol version it knows (`2025-06-18` or `2025-11-25`) and offer `2025-11-25` for any other. It SHALL need no key and keep no session.
+
+#### Scenario: an agent connects to the box
+- **GIVEN** the box `tvbox`, listening
+- **WHEN** `initialize` is posted to `/mcp` with the version `2025-06-18`
+- **THEN** the answer is JSON with that version, the server name `tvbox` with a version, tools as its only capability, and instructions, and no session header
+- **AND** `notifications/initialized` is answered 202 with nothing
+
+#### Scenario: an agent asking for an unknown version is offered one the box knows
+- **WHEN** `initialize` is posted with the version `2099-01-01`
+- **THEN** the answer gives `2025-11-25`
+
+#### Scenario: a newer agent is told to use the older way in
+- **WHEN** `server/discover` is posted to `/mcp`
+- **THEN** it is answered 404 with the JSON-RPC error -32601
+
+#### Scenario: the box opens no stream for an agent
+- **WHEN** `/mcp` is asked with `GET` or `DELETE`
+- **THEN** it is answered 405, with `Allow: POST`
+
+#### Scenario: a call that wants no answer runs nothing
+- **GIVEN** Mochi Cafe picked until cleared
+- **WHEN** a call to `back_to_schedule` with no `id`, or a JSON-RPC answer, is posted to `/mcp`
+- **THEN** it is answered 202 with nothing, and Mochi Cafe is still picked
+
+#### Scenario: a version the box doesn't know is refused after connecting
+- **WHEN** `tools/list` is posted with the header `MCP-Protocol-Version: 2099-01-01`
+- **THEN** it is answered 400 with a JSON-RPC error that names the versions the box knows
+
+### Requirement: Messages the box can't use are refused
+`/mcp` SHALL answer a body that isn't one JSON-RPC message, a method it doesn't have, and a tool it doesn't have, with a JSON-RPC error that says which, and SHALL change nothing.
+
+#### Scenario: a message that isn't JSON is refused
+- **WHEN** `not json` is posted to `/mcp`
+- **THEN** it is answered 400 with the error -32700
+
+#### Scenario: a list of messages is refused
+- **WHEN** a JSON list of two calls to `back_to_schedule` is posted to `/mcp`
+- **THEN** it is answered 400 with the error -32600, and what is playing doesn't change
+
+#### Scenario: a message that is too long is refused
+- **WHEN** a message of 200,001 characters is posted to `/mcp`
+- **THEN** it is answered 413 with the error -32600
+
+#### Scenario: a tool the box doesn't have is refused
+- **WHEN** `tools/call` names `reboot`
+- **THEN** the answer is the error -32602 `The box has no tool called reboot.`
+
+### Requirement: Only the box's own address reaches the tools
+A request to `/mcp` SHALL be refused, as every other change to the box is, when its `Host` isn't one of the box's own addresses, or its `Origin` is another site or a page the box hosts.
+
+#### Scenario: another site can't use the box's tools
+- **GIVEN** Mochi Cafe picked until cleared
+- **WHEN** a call to `back_to_schedule` is posted to `/mcp` with the origin `http://example.com`, with the origin of a page the box hosts, or with the host `tv.example.com`
+- **THEN** each is answered 403, and Mochi Cafe is still picked
+
+### Requirement: The box offers tools for everything the advanced page does
+`tools/list` SHALL give each tool's name, what it does in plain words, and the arguments it takes. There SHALL be a tool for every change the advanced page can make, or, for sending a file, an answer that gives the address to send it to.
+
+#### Scenario: the box lists its tools
+- **WHEN** `tools/list` is posted to `/mcp`
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_shared_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `make_page`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+
+#### Scenario: every change the advanced page makes has a tool
+- **GIVEN** every address the advanced page's code posts to, at least 14 of them, its uploads included
+- **WHEN** each is looked for among those the tools use, and those given for sending files
+- **THEN** none is missing, but `/api/uploads/remove-all`, which has none on purpose, and `/api/uploads/check`, which only asks
+
+### Requirement: Tools that delete say so
+`remove_filter`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_shared_filter`, for turning one off, and `save_filter`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
+
+#### Scenario: tools that delete are marked
+- **WHEN** `tools/list` is posted to `/mcp`
+- **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_shared_filter` and `save_filter` have `Ask the person first`
+- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `get_tv_settings`, `list_pages` and `read_log` are marked read-only
+
+### Requirement: A refusal reaches the agent in words
+When the box refuses what a tool asks, or an argument is missing or of the wrong kind, the answer SHALL be a tool result marked as an error, with the reason in words, and nothing SHALL change.
+
+#### Scenario: a tool's refusal says why
+- **WHEN** `play` is called with the filter `Easter`, which the box doesn't have
+- **THEN** the result is marked an error and says `No filter called Easter on the box.`
+
+#### Scenario: a tool called without what it needs says what is missing
+- **WHEN** `remove_page` is called with no name
+- **THEN** the result is marked an error and says `remove_page needs name.`, and no page is removed
+
+#### Scenario: an argument a tool doesn't have is refused
+- **WHEN** `play` is called with `filter` in place of `filters`
+- **THEN** the result is marked an error and says `play has no filter.`, and nothing is picked
+
+#### Scenario: a failure on the box reaches the agent
+- **GIVEN** a box whose card can't be written
+- **WHEN** `play` is called with the filter `Christmas` for 60 minutes
+- **THEN** the result is marked an error and says `Something went wrong on the box.`, and the log says what
+
+### Requirement: What an agent changes is in the log
+Each call to a tool that isn't read-only, once its arguments are found good, SHALL be logged as `Agent: <tool>` and its arguments, cut at 200 characters, before it runs, so the owner can tell an agent's change from one on the website.
+
+#### Scenario: an agent's change is logged
+- **WHEN** `play` is called with the filter `Christmas` for 60 minutes, then `what_can_play`
+- **THEN** the log has `Agent: play {"filters":["Christmas"],"until":60}`, and nothing for `what_can_play`
+
+### Requirement: An agent sees the TV
+`see_tv` SHALL answer the status line and a picture of the TV as a JPEG, saying by how many degrees clockwise the picture is turned. When there's no picture it SHALL give the status line and say that it can't see the TV.
+
+#### Scenario: an agent sees what is on the TV
+- **GIVEN** Christmas playing on a TV whose picture is turned 90 degrees
+- **WHEN** `see_tv` is called
+- **THEN** the result has the status line, the JPEG, and `turned 90 degrees clockwise`
+
+#### Scenario: an agent is told when the TV can't be seen
+- **GIVEN** a box that can't take a picture of the TV
+- **WHEN** `see_tv` is called
+- **THEN** the result has the status line and `Can't see the TV right now.`, no picture, and isn't an error
+
+### Requirement: An agent plays something for a while
+`play` SHALL take tags, filters or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. How long SHALL be required. `back_to_schedule` SHALL end any pick.
+
+#### Scenario: an agent plays a filter for an hour
+- **GIVEN** it is Monday, December 21, 2026 at 6:00 PM
+- **WHEN** `play` is called with the filter `Christmas` for 60 minutes
+- **THEN** Christmas is picked until 7:00 PM, and the result says so
+
+#### Scenario: an agent must say how long to play
+- **WHEN** `play` is called with the filter `Christmas` and nothing else
+- **THEN** the result is marked an error and says `play needs until.`, and nothing is picked
+
+#### Scenario: an agent can't pick black and a filter together
+- **WHEN** `play` is called with black and the filter `Christmas` for 60 minutes
+- **THEN** the result is marked an error and says `Play black on its own.`, and nothing is picked
+
+#### Scenario: an agent isn't told of buttons it doesn't have
+- **WHEN** `play` is called with `Christmas` until `cleared`, `get_new_videos` is called, Christmas is switched off with `switch_shared_filter`, and the tilt switch is turned off
+- **THEN** none of the results has `Back to schedule`, `Recent activity`, `under Play` or `Tap`
+
+#### Scenario: an agent goes back to the schedule
+- **GIVEN** black picked until cleared
+- **WHEN** `back_to_schedule` is called
+- **THEN** nothing is picked
+
+### Requirement: An agent reads the filters and every tag
+`get_filters` SHALL give the box's filters in order, GitHub's own, those off on this box, every tag in use, and a version.
+
+#### Scenario: an agent reads the filters with every tag in use
+- **GIVEN** a video tagged `halloween-kid`, named by a GitHub filter, and an upload tagged `family`
+- **WHEN** `get_filters` is called
+- **THEN** the result has the filters, the version, and both tags
+
+### Requirement: An agent changes one filter at a time
+`save_filter` SHALL add or replace the one filter it is given and leave the others and their order alone. A new one SHALL go to the top, or just above the filter named in `above`. With `replaces`, it SHALL take the place of the filter named there, which is how one is renamed. It, `move_filter` and `remove_filter` SHALL need the `version` that `get_filters` gave, and answer with the new one.
+
+#### Scenario: an agent's new filter goes to the top
+- **GIVEN** the filters Halloween and Christmas
+- **WHEN** `save_filter` is called with a filter `Family` for the tag `family`
+- **THEN** the filters are Family, Halloween, Christmas, and the result gives the new version
+
+#### Scenario: an agent puts a filter above another
+- **GIVEN** the filters Halloween and Christmas
+- **WHEN** `save_filter` is called with `Family`, above `Christmas`
+- **THEN** the filters are Halloween, Family, Christmas
+
+#### Scenario: an agent changes a filter in place
+- **GIVEN** the filters Halloween, Family and Christmas
+- **WHEN** `save_filter` is called with `Family` and new times
+- **THEN** Family has the new times and is still second, and the others are as they were
+
+#### Scenario: an agent renames a filter
+- **GIVEN** the filters Halloween, Family and Christmas
+- **WHEN** `save_filter` is called with `Our family`, replacing `Family`
+- **THEN** the filters are Halloween, Our family, Christmas
+
+#### Scenario: a filter that isn't there can't be a place to put one
+- **WHEN** `save_filter` is called with `Family`, above `Easter`, which the box doesn't have
+- **THEN** the result is marked an error and says `No filter called Easter on the box.`, and nothing is saved
+
+#### Scenario: an agent's change to old filters is refused
+- **GIVEN** a version from `get_filters`, and a filter changed on the website since
+- **WHEN** `save_filter` is called with that version
+- **THEN** the result is marked an error and says to call `get_filters` again, and nothing is saved
+
+#### Scenario: an agent removes one of the box's filters
+- **GIVEN** the filters Family, from this box, and Christmas, from GitHub
+- **WHEN** `remove_filter` is called with `Family`
+- **THEN** only Christmas is left
+
+#### Scenario: an agent can't remove a shared filter
+- **WHEN** `remove_filter` is called with `Christmas`, which comes from GitHub
+- **THEN** the result is marked an error and says `Christmas comes from GitHub. Turn it off on this box with switch_shared_filter.`
+
+### Requirement: An agent moves a filter
+`move_filter` SHALL put a filter just above the one named in `above`, or last with `last`, and change nothing in it. It SHALL need exactly one of the two, and refuse a filter above itself.
+
+#### Scenario: an agent moves a filter above another
+- **GIVEN** the filters Halloween, Family and Christmas
+- **WHEN** `move_filter` is called with `Christmas`, above `Halloween`
+- **THEN** the filters are Christmas, Halloween, Family, each as it was
+
+#### Scenario: an agent moves a filter to the end
+- **GIVEN** the filters Halloween, Family and Christmas
+- **WHEN** `move_filter` is called with `Halloween`, last
+- **THEN** the filters are Family, Christmas, Halloween
+
+#### Scenario: a filter can't be moved above itself
+- **WHEN** `move_filter` is called with `Family`, above `Family`
+- **THEN** the result is marked an error, and nothing is saved
+
+### Requirement: A filter with a part the box doesn't know is refused
+`save_filter` SHALL refuse a filter, or an entry, time or website in it, that has a part the box doesn't use or one of the wrong kind, and name it. So a misspelled part can't save a filter that is on at the wrong times.
+
+#### Scenario: a misspelled part of a filter is refused
+- **WHEN** `save_filter` is called with a schedule entry that has `days` in place of `weekdays`
+- **THEN** the result is marked an error naming `days`, and nothing is saved
+
+#### Scenario: a part of a filter of the wrong kind is refused
+- **WHEN** `save_filter` is called with an entry whose `weekdays` is `null`
+- **THEN** the result is marked an error naming `weekdays`, and nothing is saved
+
+### Requirement: An agent changes a shared filter without losing where it's from
+`save_filter` on a filter that comes from GitHub SHALL keep it tied to GitHub's, as the advanced page does, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_shared_filter` SHALL turn one off on this box, or on again.
+
+#### Scenario: a shared filter an agent changes stays tied to GitHub
+- **GIVEN** Christmas from GitHub, unchanged on this box
+- **WHEN** `save_filter` is called with `Christmas` and new times, and no `github`
+- **THEN** the box has its own times for Christmas, still marked as GitHub's Christmas
+
+#### Scenario: an agent puts a shared filter back to GitHub's
+- **GIVEN** Christmas from GitHub, with this box's own times
+- **WHEN** `save_filter` is called with the name `Christmas` and `use_github`
+- **THEN** Christmas has GitHub's times again, in the same place in the list
+
+#### Scenario: an agent turns a shared filter off
+- **WHEN** `switch_shared_filter` is called with `Christmas`, off
+- **THEN** Christmas is off on this box
+
+### Requirement: An agent looks after the uploads
+`list_uploads` SHALL give each upload with its tags, its shape and an address to view it, and how to send a new one. `tag_upload` SHALL add or take off one tag. `remove_uploads` SHALL delete the ones named, and SHALL delete none if any name isn't an upload. Both SHALL take a name with or without `photos/` in front.
+
+#### Scenario: an agent learns how to send a photo
+- **GIVEN** the upload `photos/00001-beach.jpg`, and an agent that reached the box as `10.0.0.25`
+- **WHEN** `list_uploads` is called
+- **THEN** the result has that upload with its tags and `http://10.0.0.25/photos/00001-beach.jpg`, and `POST http://10.0.0.25/api/uploads?name=`
+
+#### Scenario: an agent tags an upload
+- **WHEN** `tag_upload` is called with `photos/00001-beach.jpg`, adding `family`
+- **THEN** it is tagged `family`
+
+#### Scenario: an agent removes the uploads it names
+- **GIVEN** the uploads `00001-a.jpg`, `00002-b.jpg` and `00003-c.jpg`
+- **WHEN** `remove_uploads` is called with `00001-a.jpg`, `photos/00002-b.jpg` and `00001-a.jpg` again
+- **THEN** only `00003-c.jpg` is left
+
+#### Scenario: a wrong name removes no uploads
+- **GIVEN** the upload `00001-a.jpg`
+- **WHEN** `remove_uploads` is called with `00001-a.jpg` and `00009-z.jpg`
+- **THEN** the result is marked an error naming `00009-z.jpg`, and `00001-a.jpg` is still there
+
+#### Scenario: removing no uploads is refused
+- **WHEN** `remove_uploads` is called with an empty list
+- **THEN** the result is marked an error, and nothing is removed
+
+### Requirement: An agent changes the TV settings
+`get_tv_settings` SHALL give every setting the advanced page shows under TV, with what helps to choose: roboPower's reading and the address on the code. `set_tv_setting` SHALL change one of `orientation`, `upside_down`, `tilt_switch`, `follow_device`, `show_address` or `time_and_weather` for each call, and keep any part of it that isn't given. It SHALL refuse a call with none or more than one.
+
+#### Scenario: an agent reads the TV settings
+- **WHEN** `get_tv_settings` is called
+- **THEN** the result has all six settings as they are now, roboPower's reading and whether it is above the threshold, and the address on the code
+
+#### Scenario: an agent changes each TV setting
+- **WHEN** `set_tv_setting` is called once for each of the six: turned to landscape, upside down, a tilt switch, a device to follow, the address shown, and the time and weather shown
+- **THEN** `get_tv_settings` gives each as it was set
+
+#### Scenario: an agent changes one part of a TV setting
+- **GIVEN** the tilt switch on, the device followed, the address shown, and the time and weather shown
+- **WHEN** `set_tv_setting` is called for the tilt switch the wrong way round, then a threshold of 900, then the address on a dark screen, then the place `Portland, OR`
+- **THEN** each part is changed, and each of the four is still on
+
+#### Scenario: the picture is turned over for the way the TV faces
+- **GIVEN** a TV turned to landscape
+- **WHEN** `set_tv_setting` is called with `upside_down` on and no orientation
+- **THEN** the picture is turned over for landscape, and not for portrait
+
+#### Scenario: two TV settings at once are refused
+- **WHEN** `set_tv_setting` is called with `orientation` and `upside_down`
+- **THEN** the result is marked an error and says `Change one setting at a time.`, and neither changes
+
+#### Scenario: a TV setting must be named
+- **WHEN** `set_tv_setting` is called with nothing
+- **THEN** the result is marked an error and says `Say which setting to change.`
+
+### Requirement: An agent looks after the pages the box hosts
+`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to read and save a page's files. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the advanced page does.
+
+#### Scenario: an agent lists the pages and how to change them
+- **GIVEN** the page `menu` with one earlier version, and `old`, removed yesterday
+- **WHEN** `list_pages` is called
+- **THEN** the result has `menu` with that version, `old` with the version to bring back, how to `PUT` a file, and that a version is the page as it was before the change at that time
+
+#### Scenario: a page's address for a filter lasts when the box's address changes
+- **GIVEN** the box `tvbox` with the page `menu`, and an agent that reached the box as `10.0.0.25`
+- **WHEN** `list_pages` is called
+- **THEN** the address to open is on `10.0.0.25`, and the one for a filter is on `tvbox.local`
+
+#### Scenario: an agent makes, removes and brings back a page
+- **WHEN** `make_page` is called with `menu`, a file is saved to it, `remove_page` is called, and `restore_page` is called with the version `list_pages` gives
+- **THEN** the page is there again with its file
+
+### Requirement: An agent reads the log and gets new videos
+`read_log` SHALL give the log lines the advanced page shows. `get_new_videos` SHALL start a check of GitHub.
+
+#### Scenario: an agent reads the log
+- **GIVEN** a log ending `Now showing: Christmas`
+- **WHEN** `read_log` is called
+- **THEN** the result has that line
+
+#### Scenario: an agent checks for new videos
+- **WHEN** `get_new_videos` is called
+- **THEN** a sync starts, and the result says `Checking GitHub for new videos. New ones play within a minute or two.`
