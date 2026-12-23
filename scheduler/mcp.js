@@ -29,6 +29,7 @@ const flag = (description) => ({ type: 'boolean', description });
 const whole = (description) => ({ type: 'integer', description });
 const list = (description, items) => ({ type: 'array', description, items });
 const parts = (description, properties, required = []) => ({ type: 'object', description, properties, required, additionalProperties: false });
+const value = (description) => ({ anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }], description });
 const WAYS = ['portrait', 'landscape'];
 
 const VERSION = text('The version get_filters gave, so that nobody else\'s change is lost.');
@@ -58,7 +59,7 @@ const FILTER = parts('The whole filter, as get_filters gives it. Anything left o
   edited: flag('Set by the box. It is ignored here.'),
 }, ['name']);
 
-const KINDS = { string: 'text', boolean: 'true or false', integer: 'a whole number', array: 'a list', object: 'an object' };
+const KINDS = { string: 'text', boolean: 'true or false', integer: 'a whole number', number: 'a number', array: 'a list', object: 'an object' };
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function isKind(value, type) {
@@ -287,6 +288,7 @@ async function listPages(box) {
     how: {
       'read a page': 'GET <address>.files lists its files, and GET <address><file> gives one. Read a file before you change it.',
       'save a file': 'PUT <address><file> with the file\'s bytes as the body, such as: curl -X PUT --data-binary @index.html <address>index.html',
+      'change a value': 'For a word or number in a JSON file, use change_page_data instead of saving the whole file: it never undoes someone else\'s change.',
       'remove a file': 'DELETE <address><file>. Ask the person first.',
       'show a page': 'Put its address_for_a_filter in a filter\'s websites: that one still works when the box\'s number changes.',
       'earlier versions': 'Each is the page as it was before the change at that time, so the newest undoes the last change. ' +
@@ -519,6 +521,24 @@ const TOOLS = [
           filter && (filter.github !== undefined ? off.includes(filter.github) : filter.off === true));
       return facts(Object.assign({ message, version }, filter ? { filter: filter.name } : {}, pageAddresses(box, made)));
     },
+  },
+  {
+    name: 'change_page_data',
+    kind: CHANGE,
+    says: 'Changes words or numbers in a JSON file on a page, such as a price or a setting on a sign, without undoing anyone else\'s change. Read the file first. If any value isn\'t what you say it was, nothing is changed. ' +
+      'Check what the value belongs to in the same call, such as its name, by giving that with was and no now.',
+    takes: {
+      name: text('The page, as list_pages gives it.'),
+      file: text('The JSON file on it, such as menu.json.'),
+      changes: list('What to change: all of it, or none.', parts('A value.', {
+        at: list('The names on the way to it, such as ["soup", "price"]. In a list, a place is its number as text, from "0".', text('A name.')),
+        was: value('What it is now, exactly as in the file. Leave it out only if there is nothing there yet.'),
+        now: value('What it should be. Leave it out to only check was.'),
+      }, ['at'])),
+    },
+    needs: ['name', 'file', 'changes'],
+    uses: ['/api/pages/change'],
+    run: (box, args) => box.say('/api/pages/change', args),
   },
   {
     name: 'remove_page',

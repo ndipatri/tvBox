@@ -127,6 +127,8 @@ node scheduler/sign.js http://$BOX:8090/$PAGE/ regular '{"name":"Hologram","roas
 node scheduler/sign.js http://$BOX:8090/$PAGE/ cafe '{"top":"HARBOR"}'
 ```
 
+With only the box's agent tools, `change_page_data` on `beans.json` or `cafe.json` changes words and the grind as safely: check the coffee's `name` in the same call. A photo needs `sign.js` or the phone app.
+
 Give only what changes; the photo at the end is optional. A **new coffee** changes all of it: the old tasting notes and bag photo stay on the sign unless you give new ones, so ask for them, or clear the notes with `"notes":""` and say the old bag's photo is still there. Save a copy of `beans.json` first (`curl -sS http://$BOX:8090/$PAGE/beans.json -o beans-before.json`), to put back if they change their mind. `grind` is a number, or `""` for not dialed in yet: a new coffee starts at `""` unless they give a number, since the old one was for the old coffee. Read the name, roaster and notes off the bag if they send a photo, and have them check it before you save. It prints the sign's coffees as they are now.
 
 Shrink a photo to 1600 px or less first, and take out where it was taken, since anyone on the Wi-Fi can see it. On a Mac, going through BMP does that (a straight `sips` to JPEG keeps the place):

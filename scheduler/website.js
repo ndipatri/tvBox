@@ -832,12 +832,13 @@ function createWebsite(options) {
     if (route === 'GET /api/pages/versions') {
       return pages ? pages.versions(new URL(path, 'http://box').searchParams.get('name')) : json(200, []);
     }
-    if (route === 'POST /api/pages' || route === 'POST /api/pages/remove' || route === 'POST /api/pages/restore') {
+    if (['POST /api/pages', 'POST /api/pages/remove', 'POST /api/pages/restore', 'POST /api/pages/change'].includes(route)) {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       if (!pages) return json(404, { error: 'Not found.' });
-      const { name, version } = parsed || {};
+      const { name, version, file, changes } = parsed || {};
       if (route === 'POST /api/pages') return makePage(parsed || {});
+      if (route === 'POST /api/pages/change') return pages.change(name, file, changes);
       return route === 'POST /api/pages/remove' ? pages.remove(name) : pages.restore(name, version);
     }
     if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE, headers: NO_FRAMES };

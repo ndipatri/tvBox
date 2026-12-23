@@ -224,7 +224,7 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'get_tv_settings', 'list_pages', 'read_log'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
 const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
-  'make_page', 'restore_page', 'get_new_videos'];
+  'make_page', 'change_page_data', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
   const tools = await toolList(box);
@@ -689,6 +689,17 @@ test('an agent makes, removes and brings back a page', () => withBox(async (box)
   assert.deepEqual(data.pages, []);
   await done(box, 'restore_page', data.removed[0]);
   assert.equal(String(box.file('menu/index.html')), 'soup');
+}));
+
+test('an agent changes one number on a sign', () => withBox(async (box) => {
+  await box.page('sign', { 'beans.json': JSON.stringify({ regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 } }) });
+  assert.match((await done(box, 'list_pages')).data.how['change a value'], /change_page_data/);
+  const args = { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was: 6.5, now: 7 }, { at: ['decaf', 'name'], was: 'Colombian' }] };
+  assert.equal((await done(box, 'change_page_data', args)).text, 'Changed decaf.grind to 7 in beans.json.');
+  assert.deepEqual(JSON.parse(box.file('sign/beans.json')), { regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 7 } });
+  assert.match(await refused(box, 'change_page_data', args), /^decaf\.grind in beans\.json is 7 now, not 6\.5\./);
+  args.changes[0].now = [7];
+  assert.match(await refused(box, 'change_page_data', args), /changes\[0\]\.now must be text, or a number, or true or false\.$/);
 }));
 
 test('an agent makes a page and turns its filter on', () => withBox(async (box) => {

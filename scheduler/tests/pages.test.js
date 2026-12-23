@@ -228,6 +228,105 @@ test("a page's files are listed", async () => {
 
 // ---- Room ----
 
+// ---- Changing a value ----
+
+const BEANS = { regular: { name: 'Hologram', grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 }, tags: ['a'], open: true };
+// The page sign with beans.json and any other files.
+function beansBox(beans = BEANS, more = {}) {
+  const b = pagesBox();
+  b.page('sign', Object.assign({ 'beans.json': JSON.stringify(beans) }, more));
+  b.now = () => b.file('sign/beans.json');
+  b.change = (...changes) => b.ask('change', 'sign', 'beans.json', changes);
+  return b;
+}
+const GRIND = { at: ['decaf', 'grind'], was: 6.5, now: 7 };
+
+test("a value in a page's data is changed", async () => {
+  const b = beansBox();
+  const r = b.change(GRIND);
+  assert.deepEqual([r.status, json(r)], [200, { message: 'Changed decaf.grind to 7 in beans.json.' }]);
+  assert.equal(b.now(), JSON.stringify(Object.assign({}, BEANS, { decaf: { name: 'Colombian', grind: 7 } }), null, 2) + '\n');
+  assert.equal(JSON.parse(b.kept('sign', b.versions('sign')[0], 'beans.json')).decaf.grind, 6.5);
+  assert.deepEqual(fs.readdirSync(path.join(b.root, 'sign')), ['beans.json']);
+  assert.deepEqual(b.changed, ['sign']);
+  // In a list, and true or false; more than one is said together.
+  const two = b.change({ at: ['tags', '0'], was: 'a', now: 'b' }, { at: ['open'], was: true, now: false });
+  assert.equal(json(two).message, 'Changed tags.0 to "b" and open to false in beans.json.');
+  assert.deepEqual([JSON.parse(b.now()).tags, JSON.parse(b.now()).open], [['b'], false]);
+});
+
+test('a value someone else changed is left alone', async () => {
+  const b = beansBox(Object.assign({}, BEANS, { decaf: { name: 'Colombian', grind: 8, notes: 'berry' } }));
+  const before = b.now();
+  const r = b.change({ at: ['decaf', 'notes'], was: 'berry', now: 'plum' }, GRIND);
+  assert.equal(r.status, 409);
+  assert.equal(json(r).error, 'decaf.grind in beans.json is 8 now, not 6.5. Nothing was changed: read the file again.');
+  assert.equal(b.now(), before);
+  assert.deepEqual([b.versions('sign'), b.changed], [[], []]);
+  // Text isn't the number it looks like.
+  assert.equal(b.change({ at: ['decaf', 'grind'], was: '8', now: 7 }).status, 409);
+});
+
+test("a change can't land on another thing that took its place", async () => {
+  const b = beansBox(Object.assign({}, BEANS, { decaf: { name: 'Sumatra', grind: 6.5 } }));
+  const before = b.now();
+  const r = b.change(GRIND, { at: ['decaf', 'name'], was: 'Colombian' });
+  assert.equal(r.status, 409);
+  assert.match(json(r).error, /^decaf\.name in beans\.json is "Sumatra" now, not "Colombian"\./);
+  assert.equal(b.now(), before);
+  // One that is only checked isn't said to have changed.
+  assert.equal(json(b.change(GRIND, { at: ['decaf', 'name'], was: 'Sumatra' })).message, 'Changed decaf.grind to 7 in beans.json.');
+});
+
+test("a value that wasn't there is added", async () => {
+  const b = beansBox();
+  const notes = { at: ['decaf', 'notes'], now: 'berry' };
+  assert.equal(b.change(notes).status, 200);
+  assert.equal(JSON.parse(b.now()).decaf.notes, 'berry');
+  const again = b.change(notes);
+  assert.equal(again.status, 409);
+  assert.match(json(again).error, /^decaf\.notes in beans\.json is "berry" now, not left out\./);
+  assert.match(json(b.change({ at: ['decaf', 'roaster'], was: 'X', now: 'Y' })).error, /^decaf\.roaster in beans\.json isn't there now\./);
+});
+
+test('a change that makes no sense is refused', async () => {
+  const b = beansBox(BEANS, { 'index.html': '<p>hello', 'list.json': '[1]', 'word.json': '"hello"', 'big.json': JSON.stringify({ a: 'x'.repeat(MB) }) });
+  const before = b.now();
+  const cases = [
+    [404, 'gone', 'beans.json', [GRIND]], [404, 'sign', 'gone.json', [GRIND]], [404, '../sign', 'beans.json', [GRIND]],
+    [400, 'sign', '../sign/beans.json', [GRIND]], [400, 'sign', 7, [GRIND]], [400, undefined, 'beans.json', [GRIND]],
+    [400, 'sign', 'index.html', [GRIND]], [400, 'sign', 'word.json', [GRIND]], [413, 'sign', 'big.json', [{ at: ['b'], now: 1 }]],
+    [409, 'sign', 'beans.json', [{ at: ['mocha', 'grind'], now: 1 }]], [409, 'sign', 'beans.json', [{ at: ['decaf', 'name', 'x'], now: 1 }]],
+    [409, 'sign', 'list.json', [{ at: ['length'], was: 1, now: 0 }]], [409, 'sign', 'list.json', [{ at: ['5'], now: 0 }]],
+    [409, 'sign', 'beans.json', [{ at: ['toString', 'name'], now: 'x' }]],
+    [400, 'sign', 'beans.json', [{ at: ['__proto__'], now: 1 }]], [400, 'sign', 'beans.json', [{ at: ['decaf', '__proto__'], now: 1 }]],
+    [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: 6.5, now: [7] }]], [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: { a: 1 }, now: 7 }]],
+    [400, 'sign', 'beans.json', [{ at: ['decaf', 'grind'], was: 6.5 }]], [400, 'sign', 'beans.json', []], [400, 'sign', 'beans.json', 'x'],
+    [400, 'sign', 'beans.json', [null]], [400, 'sign', 'beans.json', [{ at: [], now: 1 }]], [400, 'sign', 'beans.json', [{ at: 'decaf', now: 1 }]],
+  ];
+  for (const [status, name, file, changes] of cases) {
+    const r = b.ask('change', name, file, changes);
+    assert.equal(r.status, status, JSON.stringify([name, file, changes]) + ' ' + r.body);
+    assert.ok(json(r).error);
+  }
+  assert.equal(b.now(), before);
+  assert.equal(b.file('sign/list.json'), '[1]');
+  assert.equal({}.name, undefined);
+});
+
+test("a change the card can't take leaves the file", async () => {
+  const b = beansBox();
+  const before = b.now();
+  b.rename = (from, to) => { if (to.endsWith('beans.json')) throw new Error('no'); fs.renameSync(from, to); };
+  assert.equal(b.change(GRIND).status, 500);
+  assert.equal(b.now(), before);
+  assert.deepEqual(fs.readdirSync(path.join(b.root, 'sign')), ['beans.json']);
+  b.rename = fs.renameSync;
+  b.free = GB;
+  assert.equal(b.change(GRIND).status, 507);
+  assert.equal(b.now(), before);
+});
+
 test('a file over 20 MB is refused', async () => {
   const b = pagesBox(20 * GB);
   b.page('cafe');

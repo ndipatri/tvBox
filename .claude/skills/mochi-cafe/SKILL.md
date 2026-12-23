@@ -63,6 +63,8 @@ From this repo's folder, by the phone app's own rules: give the changed fields, 
 node scheduler/sign.js $AT/ regular '{"name":"Ethiopia Yirgacheffe","roaster":"Counter Culture","notes":"blueberry · jasmine · honey","grind":""}' "$SCRATCH/bag.jpg"
 ```
 
+Connected to the box's agent tools and changing only words or the grind? `change_page_data` does it without this repo: check the coffee's `name` in the same call.
+
 It prints the coffees as they are now. For the cafe's name or picture: `node scheduler/sign.js $AT/ cafe '{"top":"MOCHI"}'`, with a picture's file last if it changes too.
 
 ## 4. Check it
