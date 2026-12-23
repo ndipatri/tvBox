@@ -21,7 +21,7 @@ Tried on December 23, 2026, with a 16-line server using only `http`: Claude Code
 ## Decisions
 
 ### Tools call the website's own commands
-New `scheduler/mcp.js` exports `createMcp({ handle, log, hostname, pagesPort })` (`hostname` is `os.hostname()` when not given, as in `pages.js`) → `{ answer({ body, host }) }`, giving `{ status, body, headers }`. Each tool is a row in one table: name, description, arguments, marks, the addresses it uses, and a function that calls `ask(method, path, body)`, which runs `handle()` in the same process and turns `{ error }` into a tool result with `isError: true`. So a rule such as "no filter by that name" lives in one place, and the advanced page can go later without touching the tools. *Alternatives:* a separate program on another port (another service to install and keep running, and it could be up while the box is down); the official MCP package (the box uses no npm packages, and what's needed is about 60 lines); calling the inner functions directly (they aren't exported, and it would skip `handle()`'s own checks of a request).
+New `scheduler/mcp.js` exports `createMcp({ handle, log, hostname, pagesPort })` (`hostname` is `os.hostname()` when not given, as in `pages.js`) → `{ answer({ method, headers, body, tooLong }) }`, giving `{ status, body, headers }`. Each tool is a row in one table: name, description, arguments, marks, the addresses it uses, and a function that calls `ask(method, path, body)`, which runs `handle()` in the same process and turns `{ error }` into a tool result with `isError: true`. So a rule such as "no filter by that name" lives in one place, and the advanced page can go later without touching the tools. *Alternatives:* a separate program on another port (another service to install and keep running, and it could be up while the box is down); the official MCP package (the box uses no npm packages, and what's needed is about 60 lines); calling the inner functions directly (they aren't exported, and it would skip `handle()`'s own checks of a request).
 
 The addresses in each row are what the test "every change the advanced page makes has a tool" compares with the advanced page's code: its `post(...)` calls, its `fetch(...)` calls with `method: 'POST'`, and its `x.open('POST', ...)`, which sends uploads. It must find at least 14, so a pattern that stops matching can't pass. It can't see inside a request, so the scenarios for TV settings and filters cover each part. That test goes when the page does.
 
@@ -98,7 +98,7 @@ It posts to `/api/schedule`, which exists. Its message comes from the page, sinc
 1. On the cafe's box first: with the owner's OK, give the Mochi Cafe filter a schedule of all day, every day, at the top of its list, and end the pick that shows it now. **Back to the schedule** then leads to it. Check that the TV still shows it. This can be done before the new software.
 2. Setup is run again on each box, since files under `scheduler/` change: `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`. The owner types the password.
 3. Check the status line on the website, and that `~/video-scheduler/scheduler.log` starts as before with no error.
-4. On the owner's computer: `claude mcp add --transport http tvbox http://<the box's address>/mcp`, and again with another name for the second box. Ask "what's on the TV?" and compare the picture with the TV.
+4. On the owner's computer: `claude mcp add --scope user --transport http tvbox http://<the box's address>/mcp`, and again with another name for the second box. Ask "what's on the TV?" and compare the picture with the TV.
 
 To go back: `git checkout` the commit before, and run setup again. Nothing is stored in a new form.
 
@@ -127,3 +127,10 @@ An independent read-only reviewer checked the proposal, specs and design against
 | Test helper gaps | Listed under "How each scenario is tested" |
 
 Its seven suggestions were taken as well.
+
+## Changed while building
+
+- `play` takes at most a year of minutes. The rule is in the website's `show()`: a huge number was saved as a pick that never ended.
+- `remove_uploads` says what went even when the box fails partway.
+- The connect command has `--scope user`: without it Claude Code has the tools only in the folder it was run in.
+- A trial agent was misled by some words, so the tools now say why `what_can_play` leaves out GitHub's tags, that a pick doesn't come back by itself, and what to do when the TV can't be seen.

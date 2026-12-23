@@ -2073,10 +2073,45 @@ test("a visitor's pictures are stopped from the easy page", async () => {
 });
 
 test('the way back waits while pictures are being sent', async () => {
+  // Both of the page's scripts, with a fake page and a box that answers when told to.
   const page = (await site().call('GET', '/')).body;
-  const send = /\$\('send'\)\.onclick = async \(\) => \{([\s\S]*?)\n  \};/.exec(page)[1];
-  const [off, sent, on] = ["$('back').disabled = true", 'await sendVisit(', "$('back').disabled = false"].map((t) => send.indexOf(t));
-  assert.ok(off >= 0 && off < sent && sent < on, 'off before sending, on again after');
+  const scripts = page.split('<script>').slice(1).map((p) => p.split('</script>')[0]);
+  const things = {};
+  const thing = () => ({ textContent: '', className: '', value: '', files: [], disabled: false, children: [], appendChild() {} });
+  const $ = (id) => (things[id] = things[id] || thing());
+  const waiting = {};
+  const context = {
+    document: { getElementById: $, createElement: thing },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch: (at) => new Promise((r) => { waiting[at] = (answer) => r({ ok: true, json: async () => answer }); }),
+    XMLHttpRequest: function Xhr() {
+      Object.assign(this, { upload: {}, open() {}, send() { waiting.upload = () => { this.status = 200; this.responseText = '{"saved":"00001-a.jpg"}'; this.onload(); }; } });
+    },
+  };
+  require('vm').createContext(context);
+  for (const code of scripts) require('vm').runInContext(code, context);
+  const settle = () => new Promise((r) => setImmediate(r));
+  $('name').value = 'Aunt Sue';
+  $('files').files = [{ name: 'a.jpg', size: 5 }];
+
+  const back = $('back').onclick(); // slow, and still out when the sending starts
+  const sending = $('send').onclick();
+  await settle();
+  assert.equal($('back').disabled, true);
+  waiting['/api/schedule']({ message: 'ok' });
+  await back;
+  assert.equal($('back').disabled, true, 'the slow one coming back leaves it off');
+  waiting['/api/uploads/check']({ tag: 'aunt-sue' });
+  await settle();
+  assert.equal($('back').disabled, true, 'while a file is sent');
+  waiting.upload();
+  await settle();
+  waiting['/api/visitor/play']({ message: 'ok' });
+  await sending;
+  assert.equal($('back').disabled, false, 'on again once done');
+  $('name').value = '';
+  await $('send').onclick(); // refused at once
+  assert.equal($('back').disabled, false, 'and once refused');
 });
 
 test("the easy page says when it couldn't go back", async () => {

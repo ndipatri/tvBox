@@ -200,6 +200,8 @@ test('a tool the box doesn\'t have is refused', () => withBox(async (box) => {
     assert.ok(r.json && r.json.error, r.text);
     assert.deepEqual([r.json.error.code, r.json.error.message], [-32602, 'The box has no tool called ' + name + '.']);
   }
+  const odd = await send(box, callOf({ toString: 1 }, {}));
+  assert.deepEqual([odd.status, odd.json.error && odd.json.error.code], [200, -32602]);
   const other = await send(box, request('resources/list'));
   assert.deepEqual([other.status, other.json.error.code], [200, -32601]);
 }));
@@ -333,6 +335,7 @@ test('an agent plays a filter for an hour', () => withBox(async (box) => {
 test('an agent must say how long to play', () => withBox(async (box) => {
   assert.equal(await refused(box, 'play', { filters: ['Christmas'] }), 'play needs until.');
   await refused(box, 'play', { filters: ['Christmas'], until: 'later' });
+  assert.match(await refused(box, 'play', { filters: ['Christmas'], until: 1000000000000 }), /At most a year/);
   assert.equal(picked(box), null);
 }, cafe()));
 
@@ -481,7 +484,7 @@ test('a part of a filter of the wrong kind is refused', () => withBox(async (box
 const LATER = [{ from: '12-01', to: '12-31', times: [{ start: '20:00', stop: '22:00' }] }];
 
 test('a shared filter an agent changes stays tied to GitHub', () => withBox(async (box) => {
-  await done(box, 'save_filter', { filter: filter('Christmas', { schedule: LATER }), version: await versionOf(box) });
+  await done(box, 'save_filter', { filter: filter('christmas', { schedule: LATER }), version: await versionOf(box) });
   const [f] = (await site(box, '/api/filters')).filters;
   assert.deepEqual([f.github, f.edited, f.schedule[0].times[0].start], ['Christmas', true, '20:00']);
   // The filter just as get_filters gives it can be sent back too.
@@ -533,7 +536,14 @@ test('an agent tags an upload', () => withBox(async (box) => {
 test('an agent removes the uploads it names', () => withBox(async (box) => {
   await done(box, 'remove_uploads', { names: ['00001-a.jpg', 'photos/00002-b.jpg', '00001-a.jpg'] });
   assert.deepEqual(await uploads(box), ['photos/00003-c.jpg']);
-}, photos('00001-a.jpg', '00002-b.jpg', '00003-c.jpg')));
+}, photos('00001-a.jpg', '00002-b.jpg', '00003-c.jpg')).then(() => withBox(async (box) => {
+  // The card fails at the second: what has gone for good is said.
+  const said = await refused(box, 'remove_uploads', { names: ['00001-a.jpg', '00002-b.jpg'] });
+  assert.match(said, /went wrong.*Removed before it: photos\/00001-a\.jpg\./);
+  assert.deepEqual(await uploads(box), ['photos/00002-b.jpg']);
+}, Object.assign(photos('00001-a.jpg', '00002-b.jpg'), {
+  removeFile: (p) => { if (p.includes('00002')) throw new Error('the card is read-only'); fs.rmSync(p, { force: true }); },
+}))));
 
 test('a wrong name removes no uploads', () => withBox(async (box) => {
   assert.match(await refused(box, 'remove_uploads', { names: ['00001-a.jpg', '00009-z.jpg'] }), /00009-z\.jpg/);

@@ -15,7 +15,7 @@ const LOGGED = 200; // characters of a call's arguments in the log
 const INSTRUCTIONS = [
   'This is a tvBox: a small computer plugged into a TV. It plays photos, videos and web pages on a schedule.',
   'A filter says what plays (by tag, or web pages) and when. Outside every schedule the TV is black, on purpose.',
-  'Something can also be picked by hand for a while, which hides the schedule until it ends.',
+  'Something can also be picked by hand for a while, which hides the schedule until it ends. The box\'s words call that an override.',
   'Look first with see_tv, change only what was asked, then check with see_tv: a change takes a few seconds to show.',
   'Before you delete anything, tell the person exactly what would go and wait for a yes. Other people may be using the same box.',
   'If the box refuses something, tell the person why in its words, and do not work around it.',
@@ -34,7 +34,7 @@ const WAYS = ['portrait', 'landscape'];
 const VERSION = text('The version get_filters gave, so that nobody else\'s change is lost.');
 const FILTER = parts('The whole filter, as get_filters gives it. Anything left out is taken off.', {
   name: text('1 to 30 letters, digits, spaces, - or \'.'),
-  anyOf: list('Plays everything with any of these tags.', text('A tag.')),
+  anyOf: list('Plays everything with any of these tags. get_filters gives those in use; one nothing has yet shows nothing.', text('A tag.')),
   except: list('But nothing with any of these tags.', text('A tag.')),
   websites: list('Web pages to show, with or without tags. For a page this box hosts, use its address_for_a_filter from list_pages.', parts('A web page.', {
     url: text('Its address, with http:// or https://.'),
@@ -156,8 +156,10 @@ function putFilter({ filter, above, replaces, use_github: useGithub }, filters, 
     return 'Added ' + filter.name + '.';
   }
   if (above !== undefined) refuse(filters[at].name + ' is in the list already. Move it with move_filter.');
-  const from = filters[at].github;
-  filters[at] = from === undefined ? given : Object.assign(given, { github: from });
+  const { github: from, name } = filters[at];
+  // A shared filter keeps GitHub's capitals too.
+  const same = from !== undefined && sameName(name, filter.name) ? { name } : {};
+  filters[at] = from === undefined ? given : Object.assign(given, same, { github: from });
   return 'Saved ' + filter.name + '.';
 }
 
@@ -170,7 +172,8 @@ function moveFilter({ name, above, last }, filters) {
 }
 
 function removeFilter({ name }, filters) {
-  const at = placeOf(filters, name);
+  const own = filters.findIndex((f) => sameName(f.name, name) && f.github === undefined);
+  const at = own < 0 ? placeOf(filters, name) : own;
   if (filters[at].github !== undefined) {
     refuse(filters[at].name + ' comes from GitHub. Turn it off on this box with switch_shared_filter.');
   }
@@ -254,8 +257,16 @@ async function removeUploads(box, { names }) {
   if (wrong.length) refuse('Not an upload on the box: ' + wrong.join(', ') + '. Nothing was removed.');
   const gone = [];
   for (const p of paths) {
-    const { status, value } = await box.ask('POST', '/api/uploads/remove', { name: p.slice('photos/'.length) });
-    if (status !== 200) refuse(value.error + (gone.length ? ' Removed before that: ' + gone.join(', ') + '.' : ''));
+    let why = null;
+    try {
+      const { status, value } = await box.ask('POST', '/api/uploads/remove', { name: p.slice('photos/'.length) });
+      if (status !== 200) why = value.error;
+    } catch (e) {
+      box.log('ERROR: Agent: removing ' + p + ': ' + e.message);
+      why = 'Something went wrong on the box.';
+    }
+    // What went can't be brought back, so say so even when the rest failed.
+    if (why) refuse(why + ' ' + p + ' may still be there. Removed before it: ' + (gone.join(', ') || 'none') + '.');
     gone.push(p);
   }
   return [words('Removed ' + gone.join(', ') + '.')];
@@ -298,12 +309,14 @@ const TOOLS = [
   {
     name: 'see_tv',
     kind: LOOK,
-    says: 'What the TV is showing now: a picture of it, and in words what is on and why. The picture may be sideways: it says by how much it is turned.',
+    says: 'What the TV is showing now: a picture of it, and in words what is on and why. The picture may be sideways: it says by how much it is turned. read_log says which photo or video is playing.',
     async run(box) {
       const { status } = await box.get('/api/status');
       const now = 'On now: ' + (status || 'the box has not said yet') + '.';
       const shot = await box.raw('/api/tv');
-      if (shot.status !== 200) return [words(now + ' ' + JSON.parse(shot.body).error)];
+      if (shot.status !== 200) {
+        return [words(now + ' ' + JSON.parse(shot.body).error + ' Go by the words here and read_log, and tell the person you haven\'t seen the picture.')];
+      }
       const turned = Number(shot.headers['X-Turned']) || 0;
       return [
         words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise.' : ' The picture is upright.')),
@@ -314,19 +327,19 @@ const TOOLS = [
   {
     name: 'what_can_play',
     kind: LOOK,
-    says: 'The filters and tags that play can put on the TV, named as play takes them.',
+    says: 'The filters and tags that play can put on the TV, named as play takes them. The tags of videos shared from GitHub aren\'t here: those play with their filters.',
     run: async (box) => facts(await box.get('/api/choices')),
   },
   {
     name: 'play',
     kind: CHANGE,
-    says: 'Puts something on the TV now, in place of the schedule and of anything picked before. Give filters, tags or both, or black for a dark screen.',
+    says: 'Puts something on the TV now, in place of the schedule and of anything picked before. Give filters, tags or both, or black for a dark screen. See what is on first, with see_tv: when this ends the TV follows its schedule, and what was picked before doesn\'t come back by itself.',
     takes: {
       filters: list('Names of filters, as what_can_play gives them.', text('A filter\'s name.')),
       tags: list('Tags, as what_can_play gives them.', text('A tag.')),
       black: flag('true shows nothing. On its own.'),
       until: {
-        description: 'How long: a number of minutes, "schedule" (until the schedule next changes), or "cleared" (until someone goes back to the schedule). Give an end unless the person wants it to stay.',
+        description: 'How long: a number of minutes, at most a year of them, "schedule" (until the schedule next changes), or "cleared" (until someone goes back to the schedule). Give an end unless the person wants it to stay.',
         anyOf: [{ type: 'integer' }, { type: 'string', enum: ['schedule', 'cleared'] }],
       },
     },
@@ -417,7 +430,7 @@ const TOOLS = [
         })),
         send_a_new_one: 'POST ' + box.at + '/api/uploads?name=<its file name>, with the file\'s bytes as the body, such as: ' +
           'curl -X POST -H "Content-Type: application/octet-stream" --data-binary @beach.jpg "' + box.at + '/api/uploads?name=beach.jpg". ' +
-          'JPEG, PNG, MP4, MOV or M4V. The answer\'s "saved" is its name here. It plays with the tag upload, or tag it and play that.',
+          'JPEG, PNG, MP4, MOV or M4V. The answer\'s "saved" is its name on the box, for tag_upload. To play it alone, give it a tag nothing else has, and play that tag.',
         note: 'Only pictures of the shape the TV faces (or square ones) show. An upload that is removed can\'t be brought back.',
       });
     },
@@ -433,8 +446,10 @@ const TOOLS = [
     },
     needs: ['name'],
     uses: ['/api/tags'],
-    run(box, { name, add, remove }) {
+    async run(box, { name, add, remove }) {
       if ((add === undefined) === (remove === undefined)) refuse('Give one tag, to add or to remove.');
+      const { items } = await box.get('/api/items');
+      if (!items.some((i) => i.path === uploadPath(name))) refuse('No upload called ' + name + '. list_uploads gives their names.');
       return box.say('/api/tags', { path: uploadPath(name), add, remove });
     },
   },
@@ -550,6 +565,7 @@ function createMcp({ handle, log, hostname, pagesPort }) {
     }
     const post = async (path, body) => reworded((await change(path, body)).message);
     return {
+      log,
       raw,
       ask,
       change,
@@ -607,8 +623,9 @@ function createMcp({ handle, log, hostname, pagesPort }) {
     if (asked === 'ping') return result({});
     if (asked === 'tools/list') return result({ tools: LISTED });
     if (asked !== 'tools/call') return failure(200, id, -32601, 'The box has no ' + asked + '.');
-    const tool = isPlain(params) ? BY_NAME.get(params.name) : undefined;
-    if (!tool) return failure(200, id, -32602, 'The box has no tool called ' + String(isPlain(params) ? params.name : undefined) + '.');
+    if (!isPlain(params) || typeof params.name !== 'string') return failure(200, id, -32602, 'Say which tool to call.');
+    const tool = BY_NAME.get(params.name);
+    if (!tool) return failure(200, id, -32602, 'The box has no tool called ' + params.name + '.');
     const args = params.arguments === undefined ? {} : params.arguments;
     if (!isPlain(args)) return failure(200, id, -32602, 'A tool\'s arguments are an object.');
     return result(await call(tool, args, headers.host));

@@ -66,7 +66,7 @@ test('the guide says what to ask first and how to undo', () => {
 
 test('the guide says how to connect', () => {
   const text = part('Connect');
-  assert.match(text, /claude mcp add --transport http \S+ http:\/\/\S+\/mcp(\s|$)/);
+  assert.match(text, /claude mcp add --scope user --transport http \S+ http:\/\/\S+\/mcp(\s|$)/);
   assert.match(text, /curl/, 'who the curl commands are for');
   const at = (heading) => read(GUIDE).indexOf('\n## ' + heading + '\n');
   assert.ok(at('Find the box') < at('Connect') && at('Connect') < at("See what's on"), 'after Find the box, before See what\'s on');

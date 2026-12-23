@@ -23,7 +23,7 @@ No answer? This computer may not look up `.local` names, or the box has another 
 If you can use MCP tools, connect to the box once. In Claude Code, the person runs this and starts a new session:
 
 ```bash
-claude mcp add --transport http tvbox http://10.0.0.25/mcp   # the box's own address
+claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp   # the box's own address
 ```
 
 Then use its tools, which describe themselves: `see_tv` first and after every change. Ask first, all the same, as below. The curl commands in the rest of this guide are for an agent without the tools, or for a box whose software is too old to have them (404).

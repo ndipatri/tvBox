@@ -309,12 +309,12 @@ Claude Code can also be connected to the box, so it has the box's own tools and 
 2. In a terminal on the computer, run this with your box's address:
 
    ```bash
-   claude mcp add --transport http tvbox http://10.0.0.25/mcp
+   claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp
    ```
 
 3. Start Claude Code and ask "What's on the TV?". It can look at the TV, play something for a while, change what plays when, look after your photos, and change the TV's settings.
 
-If you have two boxes, do it again for the other with another name in place of `tvbox`. If the box's address changes, run `claude mcp remove tvbox` and add it again. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Anyone on your Wi‑Fi can connect one, as with everything else on the box.
+If you have two boxes, do it again for the other with another name in place of `tvbox`. If the box's address changes, run `claude mcp remove --scope user tvbox` and add it again. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Anyone on your Wi‑Fi can connect one, as with everything else on the box.
 
 ### Put your own photos and videos on the TV
 

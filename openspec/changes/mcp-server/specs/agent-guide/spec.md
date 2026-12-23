@@ -7,7 +7,7 @@ The `tvbox-use` guide SHALL give the box's MCP address and the command that adds
 
 #### Scenario: the guide says how to connect
 - **WHEN** the `tvbox-use` guide is read
-- **THEN** its part headed `Connect` has `claude mcp add --transport http` with an address ending `/mcp`, and comes after `Find the box` and before `See what's on`
+- **THEN** its part headed `Connect` has `claude mcp add --scope user --transport http` with an address ending `/mcp`, and comes after `Find the box` and before `See what's on`
 
 #### Scenario: the guide names only tools the box has
 - **GIVEN** the box's list of tools

@@ -23,6 +23,7 @@ const CONTENT_TYPES = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
   mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v',
 };
+const MOST_MINUTES = 366 * 24 * 60; // the longest something can be picked for
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
@@ -591,6 +592,7 @@ function createWebsite(options) {
     if (until !== 'schedule' && until !== 'cleared' && !(Number.isInteger(minutes) && minutes > 0)) {
       return fail('Not a number of minutes: ' + until);
     }
+    if (minutes > MOST_MINUTES) return fail('At most a year, which is ' + MOST_MINUTES + ' minutes.');
 
     const at = now();
     const override = {
@@ -2290,6 +2292,8 @@ const EASY_PAGE = `<!DOCTYPE html>
   // Off while pictures are sent: the visit's last step would undo it.
   $('back').onclick = async () => {
     $('back').disabled = true;
+    say('');
+    $('backsaid').textContent = '';
     await goBack(api, (text, error) => {
       $('backsaid').textContent = text;
       $('backsaid').className = error ? 'error' : '';
