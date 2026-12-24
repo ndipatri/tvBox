@@ -149,3 +149,10 @@ The phone app and `sign.js` SHALL save the coffees, or the cafe's name and pictu
 - **WHEN** an agent saves the regular's grind as 12 first, and then the app's save arrives
 - **THEN** `beans.json` has the regular's grind 12 and the decaf's grind 7
 - **AND** had both changed the same grind, the agent's would stay and the app would say the coffees changed
+
+### Requirement: The sign says what it is
+The sign's `index.html` SHALL have a description naming what can be asked of it: the regular and decaf coffees, their roaster, notes and grind setting. It SHALL name no cafe.
+
+#### Scenario: a sign on the box says what it is
+- **WHEN** the sign's files are on a page of the box
+- **THEN** the page's `about` mentions a cafe sign, decaf and the grind setting
