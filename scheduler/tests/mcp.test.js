@@ -401,6 +401,12 @@ test('an agent is told when the TV can\'t be seen', () => withBox(async (box) =>
   assert.ok(!r.content.some((c) => c.type === 'image'));
 }, { files: { status: 'Christmas\n' }, snapshot: async () => null }));
 
+test('an agent is told when the TV is black', () => withBox(async (box) => {
+  const r = await done(box, 'see_tv');
+  assert.equal(r.text, 'On now: black (nothing scheduled until 5:00 PM). The TV is black: nothing is on now. So there is no picture, and nothing is wrong with the box.');
+  assert.ok(!r.content.some((c) => c.type === 'image'));
+}, { files: { status: 'black (nothing scheduled until 5:00 PM)\n' }, snapshot: async () => ({ black: 'The TV is black: nothing is on now.' }) }));
+
 test('an agent plays a filter for an hour', () => withBox(async (box) => {
   const r = await done(box, 'play', { filters: ['Christmas'], until: 60 });
   assert.match(r.text, /Christmas until 7:00 PM/);

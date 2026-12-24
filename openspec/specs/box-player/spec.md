@@ -317,7 +317,7 @@ While something plays and the address code is switched on, the box SHALL keep a 
 
 #### Scenario: no address code on a black screen chosen on the website or by the schedule
 - **GIVEN** the box showing the address code
-- **WHEN** black is chosen under Play, or nothing is scheduled, with the dark-screen switch off
+- **WHEN** black is picked by hand, or nothing is scheduled, with the dark-screen switch off
 - **THEN** the screen is black and the code is taken away straight away, and stays away
 
 #### Scenario: the address code stays up on a black screen when nothing fits
@@ -334,7 +334,7 @@ While something plays and the address code is switched on, the box SHALL keep a 
 
 #### Scenario: the address code stays up on a dark screen when the box is set to
 - **GIVEN** the box at 10.0.0.25 with the address code on and "keep the address up when the screen is dark" on
-- **WHEN** nothing is scheduled, and then black is chosen under Play
+- **WHEN** nothing is scheduled, and then black is picked by hand
 - **THEN** the code of `http://10.0.0.25/` is drawn on the black screen and stays up without being redrawn
 - **AND** it moves to the new corner when the TV is turned, and goes when the address code is switched off
 

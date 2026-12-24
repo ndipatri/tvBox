@@ -236,6 +236,13 @@ test("the website says when it can't see the TV", async () => {
   }
 });
 
+test('the website says when the TV is black', async () => {
+  const s = site({}, { snapshot: async () => ({ black: 'The TV is black: nothing is on now.' }) });
+  const r = await s.call('GET', '/api/tv');
+  assert.equal(r.status, 503);
+  assert.deepEqual(r.json, { error: 'The TV is black: nothing is on now.', black: true });
+});
+
 // ---- Which way the TV faces ----
 
 test('the website saves which way the TV faces', async () => {

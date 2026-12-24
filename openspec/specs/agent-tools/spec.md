@@ -62,18 +62,6 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 - **WHEN** a call to `back_to_schedule` is posted to `/mcp` with the origin `http://example.com`, with the origin of a page the box hosts, or with the host `tv.example.com`
 - **THEN** each is answered 403, and Mochi Cafe is still picked
 
-### Requirement: The box offers tools for everything the advanced page does
-`tools/list` SHALL give each tool's name, what it does in plain words, and the arguments it takes. There SHALL be a tool for every change the advanced page can make, or, for sending a file, an answer that gives the address to send it to.
-
-#### Scenario: the box lists its tools
-- **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `see_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
-
-#### Scenario: every change the advanced page makes has a tool
-- **GIVEN** every address the advanced page's code posts to, at least 14 of them, its uploads included
-- **WHEN** each is looked for among those the tools use, and those given for sending files
-- **THEN** none is missing, but `/api/uploads/remove-all`, which has none on purpose, and `/api/uploads/check`, which only asks
-
 ### Requirement: Tools that delete say so
 `remove_filter`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_filter`, for turning one off, and `save_filter`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
 
@@ -225,7 +213,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error naming `weekdays`, and nothing is saved
 
 ### Requirement: An agent changes a shared filter without losing where it's from
-`save_filter` on a filter that comes from GitHub SHALL keep it tied to GitHub's, as the advanced page does, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_filter` SHALL turn one, or any other filter, off on this box, or on again.
+`save_filter` on a filter that comes from GitHub SHALL keep it tied to GitHub's, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_filter` SHALL turn one, or any other filter, off on this box, or on again.
 
 #### Scenario: a shared filter an agent changes stays tied to GitHub
 - **GIVEN** Christmas from GitHub, unchanged on this box
@@ -268,7 +256,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error, and nothing is removed
 
 ### Requirement: An agent changes the TV settings
-`get_tv_settings` SHALL give every setting the advanced page shows under TV, with what helps to choose: roboPower's reading and the address on the code. `set_tv_setting` SHALL change one of `orientation`, `upside_down`, `tilt_switch`, `follow_device`, `show_address` or `time_and_weather` for each call, and keep any part of it that isn't given. It SHALL refuse a call with none or more than one.
+`get_tv_settings` SHALL give every setting of the TV, with what helps to choose: roboPower's reading and the address on the code. `set_tv_setting` SHALL change one of `orientation`, `upside_down`, `tilt_switch`, `follow_device`, `show_address` or `time_and_weather` for each call, and keep any part of it that isn't given. It SHALL refuse a call with none or more than one.
 
 #### Scenario: an agent reads the TV settings
 - **WHEN** `get_tv_settings` is called
@@ -323,7 +311,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the answer to the first says the filter Menu was made and is off, and Menu is then what is scheduled
 
 ### Requirement: An agent reads the log and gets new videos
-`read_log` SHALL give the log lines the advanced page shows. `get_new_videos` SHALL start a check of GitHub.
+`read_log` SHALL give the last lines of the box's log. `get_new_videos` SHALL start a check of GitHub.
 
 #### Scenario: an agent reads the log
 - **GIVEN** a log ending `Now showing: Christmas`
@@ -425,3 +413,15 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 #### Scenario: an agent can't see what isn't an upload
 - **WHEN** `see_uploads` is called with an upload and `filters.json`, with nothing, and with nine
 - **THEN** each is refused, saying why, and no picture is made
+
+### Requirement: Every change the box takes has a tool
+`tools/list` SHALL give each tool's name, what it does in plain words, and the arguments it takes. There SHALL be a tool for every change the box's website takes, or, for sending a file, an answer that gives the address to send it to, but for the visitor page's own steps.
+
+#### Scenario: the box lists its tools
+- **WHEN** `tools/list` is posted to `/mcp`
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `see_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+
+#### Scenario: every change the box takes has a tool
+- **GIVEN** every address the website takes a `POST` at, at least 18 of them, uploads included
+- **WHEN** each is looked for among those the tools use, and those given for sending files
+- **THEN** none is missing, but `/api/visitor/play` and `/api/uploads/check`, the visitor page's own steps

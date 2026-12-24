@@ -6,7 +6,7 @@ Filters can show websites: which addresses a filter may hold, how they take thei
 ## Requirements
 
 ### Requirement: The box shows a website filter's page
-While a filter with websites plays, on its schedule or picked under Play, the box SHALL keep a picture of each of its sites, taken with headless Chromium at the TV's size, one picture at a time. It SHALL take each site again every `refreshMinutes`, and at once for a new address or when the TV is turned. A filter of one website and nothing else SHALL hold that site's picture on screen, logging `<filter>: showing <url>` once, and SHALL swap in each new picture with no black between. The address code and See the TV SHALL work as for any picture.
+While a filter with websites plays, on its schedule or picked by hand, the box SHALL keep a picture of each of its sites, taken with headless Chromium at the TV's size, one picture at a time. It SHALL take each site again every `refreshMinutes`, and at once for a new address or when the TV is turned. A filter of one website and nothing else SHALL hold that site's picture on screen, logging `<filter>: showing <url>` once, and SHALL swap in each new picture with no black between. The address code and `GET /api/tv` SHALL work as for any picture.
 
 #### Scenario: the box takes a picture of a page at the TV's size
 - **WHEN** the box asks for a picture of `https://example.com/weather` for a portrait TV, then for a landscape one
@@ -64,20 +64,6 @@ When a site's page can't be loaded (Chromium fails, takes over 60 seconds, or sa
 - **THEN** the portrait picture stays in the round
 - **AND** the page is not loaded again until its refresh
 
-### Requirement: The page edits website filters
-The filter editor SHALL show the tag ticks and, under them, a Websites list: each row has an address and "Refresh every N minutes" (1 when empty) and can be removed, with "Add a website" for another row. It SHALL save the ticked tags and the websites with an address, in their order, as `websites`. A filter's row SHALL describe its tags, then each website as `<url>, refreshed every N minutes`.
-
-#### Scenario: the website saves a website filter
-- **GIVEN** the website running
-- **WHEN** it is asked to save Weather (the websites `https://example.com/weather`, refreshed every 5 minutes, and `https://abcnews.go.com/`, every day 07:00–09:00), and Morning (any of `photos` and the same two websites)
-- **THEN** `filters.json` holds Weather with those two websites in order and no tags, and Morning with `photos` and those websites
-- **AND** asked to save it with the address `example.com`, it refuses, naming Weather and the address
-
-#### Scenario: the page offers website filters
-- **WHEN** someone opens the page
-- **THEN** the filter editor has the tag ticks, a Websites list with an address field and "Refresh every N minutes" in each row, and "Add a website"
-- **AND** Morning's row reads `Any of photos; shows https://example.com/weather, refreshed every 5 minutes; https://abcnews.go.com/, refreshed every minute`
-
 ### Requirement: Setup installs Chromium
 Setup SHALL install Chromium for website filters, with mpv and the other packages.
 
@@ -95,7 +81,7 @@ Before each picture of a page, the box SHALL ask for it as itself (the headless 
 - **AND** every request says it is HeadlessChrome, and a server that can't be reached is not counted as refusing
 
 ### Requirement: A site that refuses the box gets a note on the TV
-Instead of a picture of a refusing site, the box SHALL show a note drawn at the TV's size: the filter, the site, what it answered, and to pick another site under Filters. It SHALL log `WARNING: <host> won't let the box show it (<what it answered>); showing a note on the TV instead.` once until a picture of the page goes up again, then `Loaded <url> for <filter> again.`.
+Instead of a picture of a refusing site, the box SHALL show a note drawn at the TV's size: the filter, the site, what it answered, and to pick another site. It SHALL log `WARNING: <host> won't let the box show it (<what it answered>); showing a note on the TV instead.` once until a picture of the page goes up again, then `Loaded <url> for <filter> again.`.
 
 #### Scenario: a site that refuses the box gets a note on the TV
 - **GIVEN** the website filter CNN, for `http://cnn.com`, whose site answers only `Unknown Error`
@@ -172,13 +158,12 @@ A site with no picture yet SHALL be left out of the round until it has one, and 
 - **THEN** S1 is shown next, and from then on the village and S1 take turns
 
 ### Requirement: Play mixes website filters with anything
-The website SHALL play a filter with websites together with tags or other filters, like any pick. What plays SHALL have every pick's items and every pick's websites, each address once. The page SHALL pick and unpick filters with websites like any other choice.
+The website SHALL play a filter with websites together with tags or other filters, like any pick. What plays SHALL have every pick's items and every pick's websites, each address once.
 
 #### Scenario: the website plays a filter with websites together with other picks
 - **GIVEN** the website filter Weather and the tag `favorites`
 - **WHEN** the website is asked to play Weather and `favorites` together
 - **THEN** it plays them together, and nothing is refused
-- **AND** the page's picking adds Weather to the picks without unpicking `favorites`
 
 ### Requirement: A half-loaded page doesn't replace a good picture
 When pieces of a page from its own host never arrive, the box SHALL keep a good picture it has at the TV's shape, log `WARNING: Only part of <url> loaded for <filter> (<piece>: <error>); keeping its last picture.` once until the page loads whole, and try again a minute after the try ends. After an hour of such tries, or with no good picture, it SHALL show the half-loaded page.
@@ -247,29 +232,6 @@ A website in a filter MAY have `"hideAddressCode": true`, meaning the box's addr
 - **THEN** the box skips it, logged naming Cafe and that the setting is true or left out
 - **AND** the website refuses to save it, naming Cafe
 
-### Requirement: The page edits whether a website hides the address code
-The filter editor SHALL have a tick on each website row, "Hide the box's QR code while this page shows", unticked by default, saved as `"hideAddressCode": true` when ticked and left out when not. A filter's row SHALL describe such a website as `<url>, refreshed every N minutes, without the box's QR code`.
-
-#### Scenario: the page saves a website that hides the address code
-- **GIVEN** the filter editor with Cafe's two website rows, the tick on the first only
-- **WHEN** it is saved
-- **THEN** `filters.json` holds the first website with `"hideAddressCode": true` and the second without the setting
-- **AND** the page offers the tick, unticked, on each new website row, and Cafe's row reads `Shows https://example.com/sign, refreshed every 5 minutes, without the box's QR code; https://example.com/news, refreshed every minute`
-
-### Requirement: The page editor offers the box's own pages
-Each website in the filter editor SHALL offer a **Page on this box** list of the box's hosted pages. Picking one SHALL put its address in the website's address box. It SHALL be saved like any other address. The list SHALL be left out when the box has no pages.
-
-#### Scenario: picking a page on the box fills in its address
-- **GIVEN** a box named `tvbox` with the page `cafe`
-- **WHEN** a website in the filter editor picks `cafe` from Page on this box
-- **THEN** its address box holds `http://tvbox.local:8090/cafe/`
-- **AND** saving the filter saves that website with that address
-
-#### Scenario: the editor has no page list when the box has no pages
-- **GIVEN** no pages on the box
-- **WHEN** a website is opened in the filter editor
-- **THEN** it has no Page on this box list
-
 ### Requirement: The box loads its own pages by its IP
 When the box takes a picture of an address on its own name (`<box>.local`), Chromium SHALL be given that address with the name swapped for the box's current IP, or `127.0.0.1` when it has none. A page then loads without the box finding itself by name, and links the page makes from its own address work on any phone.
 
@@ -305,3 +267,20 @@ When a hosted page's files are saved or removed, or an earlier version is put ba
 - **GIVEN** the website filter Cafe showing `http://tvbox.local:8090/cafe/`, refreshed every 60 minutes, its picture taken at 9:00 AM
 - **WHEN** someone saves `menu.json` to the page `bakery` at 9:10:00 AM
 - **THEN** no new picture of Cafe's page is taken before 10:00 AM
+
+### Requirement: The website saves website filters
+The website SHALL save a filter with `websites`, each an address and the minutes between refreshes (1 when left out), in their order, with tags or without, and SHALL refuse an address it can't use, naming the filter and the address.
+
+#### Scenario: the website saves a website filter
+- **GIVEN** the website running
+- **WHEN** it is asked to save Weather (the websites `https://example.com/weather`, refreshed every 5 minutes, and `https://abcnews.go.com/`, every day 07:00–09:00), and Morning (any of `photos` and the same two websites)
+- **THEN** `filters.json` holds Weather with those two websites in order and no tags, and Morning with `photos` and those websites
+- **AND** asked to save it with the address `example.com`, it refuses, naming Weather and the address
+
+### Requirement: The website saves whether a website hides the address code
+A website in a filter SHALL be saved with `"hideAddressCode": true` when it is sent so, and without the setting when it isn't.
+
+#### Scenario: the website saves a website that hides the address code
+- **GIVEN** the filter Cafe with two websites, the setting on the first only
+- **WHEN** it is saved
+- **THEN** `filters.json` holds the first website with `"hideAddressCode": true` and the second without the setting

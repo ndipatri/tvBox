@@ -69,13 +69,23 @@ function createPlayer(options) {
   // A picture of the TV: mpv saves what it draws (turned for the TV, the
   // address code included) next to its socket, in memory under /run. The
   // answer is { jpeg, turned } (how far mpv turns the picture, so it can be
-  // turned back upright), or null. One at a time, so two askers don't
-  // overwrite each other's file.
+  // turned back upright), { black: why } when the TV is dark because there is
+  // nothing to show (mpv has no picture to save then), or null when it can't
+  // tell. One at a time, so two askers don't overwrite each other's file.
   const SNAPSHOT_PATH = path.dirname(options.config.box.mpvSocket) + '/tv.jpg';
   let snapping = Promise.resolve();
+  function whyBlack() {
+    if (signal.closed) return signal.lost ? null : 'The TV is asleep: the device it follows is off.';
+    if (status === null) return null; // just started
+    const { known, items, none } = active ? logic.playlistItems(active) : { known: true, items: [], none: 'nothing is on now.' };
+    if (!known || items.length) return null;
+    return 'The TV is black' + (code.shownAt !== null ? ' except for its QR code: ' : ': ') + (none || 'its website has no picture yet.');
+  }
   function snapshot() {
     const run = snapping.then(async () => {
-      if (signal.closed) return null; // asleep: there is no picture
+      const black = whyBlack();
+      if (black) return { black };
+      if (signal.closed) return null; // the screen isn't there
       try {
         if (options.removeFile) options.removeFile(SNAPSHOT_PATH);
         await mpv.command('screenshot-to-file', SNAPSHOT_PATH, 'window');
@@ -1167,7 +1177,7 @@ async function main() {
     now: () => new Date(),
     beforeRemove: player.dropFile,
     filtersChanged: player.refilter,
-    snapshot: player.snapshot, // a picture of the TV for See the TV
+    snapshot: player.snapshot, // a picture of the TV, for GET /api/tv
     smallPicture: createSmallPictures(), // of an upload, for an agent
     powerReading: player.powerReading, // roboPower's reading, beside its switch
     pageChanged: player.pageChanged, // a hosted page's website is taken again soon

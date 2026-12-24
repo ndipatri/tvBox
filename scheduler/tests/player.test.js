@@ -1086,7 +1086,7 @@ test('a sleeping monitor has no picture to show on the website', async () => {
   const b = monitorBox();
   await b.sleep();
   b.mpv.screenshotError = 'no video output';
-  assert.equal(await b.player.snapshot(), null);
+  assert.deepEqual(await b.player.snapshot(), { black: 'The TV is asleep: the device it follows is off.' });
   assert.ok(!b.logs.some((m) => m.includes('picture of the TV')), b.logs.join('\n'));
 });
 
@@ -1836,6 +1836,7 @@ test('the address code stays up on a dark screen when the box is set to', async 
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.overlay(), [1920 - 116 - 24, 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464], 'up on the dark screen');
   assert.equal(b.state().url, 'http://10.0.0.25/');
+  assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black except for its QR code: nothing is on now.' });
   // Black picked by hand: still up, never redrawn.
   b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: +b.now, expires: null, untilCleared: true });
   for (let s = 0; s < 10; s++) { b.later(1); await b.tick(); assert.ok(b.overlay(), 'up at ' + s); }
@@ -1951,7 +1952,7 @@ test('a page shown with another filter that hides it', async () => {
 // ---- A picture of the TV ----
 
 test('the box takes a picture of what is on the TV', async () => {
-  const b = box({ halloween: ['fuzzy.mp4'] });
+  const b = box({ halloween: ['fuzzy.mp4', 'wide.mp4'] });
   b.mpv.onScreenshot = (file) => { b.files[file] = 'the TV ' + b.mpv.props['video-rotate']; };
   await b.tick();
   let shot = await b.player.snapshot();
@@ -1980,6 +1981,30 @@ test("no picture of the TV when mpv can't take one", async () => {
     b.logs.some((l) => l.startsWith("WARNING: Couldn't take a picture of the TV: ") && l.includes('error running command')), b.logs.join('\n'));
   b.mpv.screenshotError = null; // saved nothing
   assert.equal(await b.player.snapshot(), null);
+});
+
+test('a black TV has no picture, and that is not a fault', async () => {
+  const b = box({ halloween: ['fuzzy.mp4'] });
+  b.mpv.onScreenshot = (file) => { b.files[file] = 'the TV'; };
+  assert.equal(await b.player.snapshot().then((s) => s && s.black), undefined, 'not before the box knows what to show');
+  await b.tick();
+  assert.ok((await b.player.snapshot()).jpeg);
+  b.mpv.screenshotError = 'error running command'; // as mpv answers with nothing playing
+  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: 0, untilCleared: true });
+  const asked = () => b.mpv.commands.filter((c) => c[0] === 'screenshot-to-file').length;
+  await b.tick();
+  const before = asked();
+  assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black: nothing is on now.' });
+  assert.equal(asked(), before, 'mpv is not asked');
+  assert.ok(!b.logs.some((m) => m.includes('picture of the TV')), b.logs.join('\n'));
+});
+
+test('a TV with nothing to play says why it is black', async () => {
+  const b = box({ halloween: [] });
+  await b.tick();
+  const shot = await b.player.snapshot();
+  assert.ok(shot.black.startsWith('The TV is black: Nothing in '), shot.black);
+  assert.ok(!b.logs.some((m) => m.includes('picture of the TV')), b.logs.join('\n'));
 });
 
 // ---- Website filters ----
@@ -2048,6 +2073,14 @@ test('turning the TV loads the page at its new shape', async () => {
   assert.deepEqual(b.shots.map((s) => s.slice(1)), [[1080, 1920], [1920, 1080]]);
   assert.deepEqual(b.screen(), [['/run/tvbox/web/page-2.png', HELD]]);
   assert.ok(!('/run/tvbox/web/page-1.png' in b.files));
+});
+
+test('a website with no picture yet is why the TV is black', async () => {
+  const b = webBox(1);
+  b.pageFails = true;
+  await b.tick();
+  await b.tick();
+  assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black: its website has no picture yet.' });
 });
 
 test('a page that stops loading keeps its last picture', async () => {

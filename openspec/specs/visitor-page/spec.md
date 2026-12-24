@@ -6,11 +6,11 @@ Gives someone at the TV, who scanned the QR code on the TV, one simple page to p
 ## Requirements
 
 ### Requirement: The easy page is the box's front page
-The website SHALL serve, at `/`, an easy page for visitors, titled tvBox, with a field for their name, a picker for photos and videos, a **Put them on the TV** button, and a link to the advanced page at `/advanced`. The QR code on the TV SHALL open this page.
+The website SHALL serve, at `/`, an easy page for visitors, titled tvBox, with a field for their name, a picker for photos and videos, a **Put them on the TV** button, and **Back to the schedule**. The QR code on the TV SHALL open this page.
 
 #### Scenario: the easy page is at the box's address
 - **WHEN** a phone opens `/`
-- **THEN** it gets the easy page, titled tvBox, with the name field, the photo and video picker, no PIN field, **Put them on the TV**, and a link to `/advanced`
+- **THEN** it gets the easy page, titled tvBox, with the name field, the photo and video picker, no PIN field, **Put them on the TV** and **Back to the schedule**
 
 #### Scenario: the address code opens the easy page
 - **GIVEN** the box at 10.0.0.25
@@ -121,3 +121,11 @@ The easy page SHALL have a **Back to the schedule** button below the card for ad
 - **GIVEN** a phone that has lost the box
 - **WHEN** **Back to the schedule** is tapped
 - **THEN** the page says `Couldn't reach the box.`
+
+### Requirement: The visitor page is the only one
+The visitor page SHALL be the only page of the box's own website. Everything else SHALL be done by an agent or with plain HTTP, and there SHALL be no page of settings.
+
+#### Scenario: the visitor page is the only one
+- **WHEN** a browser opens `/advanced`, where the settings page was
+- **THEN** it gets 404 `Not found.`
+- **AND** the visitor page has no link to it

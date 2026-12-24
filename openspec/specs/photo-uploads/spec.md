@@ -121,27 +121,13 @@ Asked by anyone on the home network, with no PIN, the website SHALL take the upl
 - **WHEN** the website is asked to remove `00001-a.jpg`
 - **THEN** `photos/00001-a.jpg` is gone
 - **AND** the website answers `Removed 00001-a.jpg.`
-- **AND** the log says `Removed photos/00001-a.jpg (from the website)`
+- **AND** the log says `Removed photos/00001-a.jpg`
 
 #### Scenario: the website refuses to remove something that isn't an upload
 - **GIVEN** `photos/.upload-123`, and the status file
 - **WHEN** the website is asked to remove `../status`, then `.upload-123`, then `missing.jpg`
 - **THEN** each is refused with `No upload named` and the name
 - **AND** the status file and `photos/.upload-123` are still there
-
-### Requirement: The page adds and removes photos with no PIN
-The page SHALL offer, at the top of its Photos and videos section, the phone's picker for photos and videos, several at a time, and a progress line per file, with no PIN. Below them, in the same section, it SHALL list each upload once, with a preview, its tags and a Remove button. It SHALL check the whole batch before sending any file and stop at the first refusal.
-
-#### Scenario: the website page offers adding and removing photos
-- **GIVEN** the website running
-- **WHEN** the page is opened
-- **THEN** its Photos and videos section has an Add photos or videos picker that accepts photos and videos, several at a time, and no PIN field
-- **AND** the same section lists the uploads from the website's items, each once, with a preview and a Remove button, and there is no separate list of uploads
-
-#### Scenario: the page sends a batch only after the box clears it
-- **GIVEN** the page, and a box that clears the batch
-- **WHEN** the person picks `a.jpg`, `b.mov` and `c.png`
-- **THEN** the page asks the box to check all three first, then sends them one after another in that order, showing each file's answer
 
 ### Requirement: Adds an upload with no PIN
 The website SHALL save an uploaded file in `~/video-scheduler/photos/` for anyone on the home network, with no PIN, SHALL say what it added, and SHALL log the upload.
@@ -166,22 +152,6 @@ Setup SHALL NOT ask for, or save, an upload PIN, and SHALL remove one an older s
 - **GIVEN** no `~/video-scheduler/photos/`
 - **WHEN** setup runs
 - **THEN** `~/video-scheduler/photos/` exists, and an upload already in it is kept when setup runs again
-
-### Requirement: Removes every upload at once
-Asked by anyone on the home network, with no PIN, the website SHALL delete every upload and drop their box tags, leaving the videos from GitHub, say how many it removed, and log it. The page SHALL offer a Delete all button under the uploads, only while there are any, that asks before deleting.
-
-#### Scenario: the website removes every upload at once
-- **GIVEN** `photos/00001-a.jpg` tagged `family`, `photos/00002-b.mp4`, and `halloween/fuzzy.mp4` from GitHub
-- **WHEN** the website is asked to remove all uploads
-- **THEN** both uploads are gone, their box tags with them, and `halloween/fuzzy.mp4` is still there
-- **AND** the website answers `Removed 2 uploads.`
-- **AND** the log says `Removed all 2 uploads (from the website)` and the player is told
-
-#### Scenario: the page offers Delete all, and asks first
-- **GIVEN** the website running
-- **WHEN** the page is opened
-- **THEN** its Photos and videos section has a Delete all button, shown only while there are uploads
-- **AND** it asks `Delete all 12 photos and videos added to the box? This can't be undone. Videos from GitHub stay.` (for 12) before deleting anything
 
 ### Requirement: The website gives a small picture of an upload
 `GET /api/uploads/picture?name=<upload>` SHALL answer a JPEG of the photo, or of the frame a tenth of the way into the video, upright, at most 512 pixels on a side. It SHALL be made by a program of its own, one at a time, stopped after 10 seconds, and nothing SHALL be kept, even after a restart midway. An upload that isn't there SHALL be a 404, one no picture can be made of a 500, logged, and one too many waiting a 503.
