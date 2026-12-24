@@ -1,7 +1,7 @@
 # filters Specification
 
 ## Purpose
-Decides what a filter shows (every item with any of its tags and none of its except tags) and in what order, and which filters a box has: the GitHub filters every box shares, and its own custom ones, edited on the website; and what happens on screen when tags or filters change.
+Decides what a filter shows (every item with any of its tags and none of its except tags) and in what order, and which filters a box has: the GitHub filters every box shares, and its own custom ones, changed through the box's website address or tools; and what happens on screen when tags or filters change.
 
 ## Requirements
 

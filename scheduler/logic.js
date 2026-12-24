@@ -53,7 +53,7 @@ function createScheduler(io) {
   // The GitHub filters, copied by sync from the repo's playlists/filters.json.
   const GITHUB_FILTERS_PATH = videoRoot + '/github-filters.json';
   // The GitHub filters turned off on this box, set on the website: { "off": ["Christmas"] }.
-  // They don't play on their schedule here, but can still be picked under Play.
+  // They don't play on their schedule here, but can still be picked by hand.
   const GITHUB_OFF_PATH = videoRoot + '/github-filters-off.json';
   // Which way the TV faces, set on the website: { "orientation": "landscape" }.
   const SCREEN_PATH = videoRoot + '/screen.json';
@@ -216,7 +216,7 @@ function createScheduler(io) {
       if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
     }
     if (f.schedule !== undefined && !Array.isArray(f.schedule)) return 'its schedule should be a list';
-    // No entries is fine: the filter plays only when picked under Play.
+    // No entries is fine: the filter plays only when picked by hand.
     for (const [i, e] of (f.schedule || []).entries()) {
       const error = entryError(e);
       if (error) return 'schedule entry ' + (i + 1) + ': ' + error;
@@ -377,7 +377,7 @@ function createScheduler(io) {
     });
     for (const f of github) if (!seen.has(f.name.toLowerCase())) filters.push(f);
     if (customText === null && githubText === null) {
-      log('No filters on this box yet, so nothing is scheduled. Add one on the website.');
+      log('No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.');
     }
     filtersCache = { key, filters, clean };
     return filters;
@@ -957,7 +957,7 @@ function createScheduler(io) {
   }
 
   // What a playlist plays, from its name: a filter's name (on its schedule),
-  // or a pick from the Play section ('#favorites + Halloween kid': tags with
+  // or a pick by hand ('#favorites + Halloween kid': tags with
   // '#', and filters). { known, items: [{ name, path (absolute) }], none }:
   // known is false when it names nothing playable (a filter that's gone);
   // none is what to say when nothing has those tags yet.

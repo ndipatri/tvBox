@@ -5,7 +5,7 @@ description: Use a tvBox (the Raspberry Pi that runs a TV) over the home Wi-Fi -
 
 # Using a tvBox
 
-Everything is plain HTTP on the same Wi‑Fi, with no password. Changes work at once and other people may use the same box, so: look, change one thing, check it.
+Everything is plain HTTP on the same Wi‑Fi, with no password. Others may use the same box, so: look, change one thing, check it.
 
 ## Find the box
 
@@ -16,17 +16,17 @@ BOX=tvbox.local
 curl -sS --max-time 5 http://$BOX/api/status
 ```
 
-No answer? This computer may not look up `.local` names, or the box has another name. Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone, or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
+No answer? Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone (none while it's black), or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
 
 ## Connect
 
-If you can use MCP tools, connect to the box once. In Claude Code, the person runs this and starts a new session:
+With MCP tools, connect once. In Claude Code, the person runs this and starts a new session:
 
 ```bash
 claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp   # the box's own address
 ```
 
-Then use its tools, which describe themselves: `see_tv` first and after every change. Ask first, all the same, as below. The curl commands below are for an agent without the tools, or a box too old to have them (404).
+Then use its tools: `see_tv` first and after every change. Ask first, as below. The curl commands are for an agent without the tools.
 
 ## See what's on
 
@@ -48,9 +48,9 @@ curl -sS -X POST -d '{"filters":["Christmas"],"until":60}' http://$BOX/api/show 
 curl -sS -X POST -d '{}' http://$BOX/api/schedule                                 # back to the schedule
 ```
 
-`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay. 
+`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
 
-If something was already picked by hand (`override` in the status), say that you're replacing it. When your time is up the box goes back to the **schedule**, not to that pick: to bring it back, show it again. A pick also hides the schedule until it ends, so a filter you add won't show on time under a pick that is `until cleared`: say so.
+If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick also hides the schedule until it ends, so a filter you add won't show on time under a pick that is `until cleared`: say so.
 
 ## Change the schedule
 
@@ -69,6 +69,17 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 - Leave `github` and `edited` as they came on filters that have them: those come from the shared repo.
 - 409 means someone else changed the filters: read them again and redo the change.
 - `POST /api/github-filters` with `{"name":"Christmas","on":false}` turns any filter's schedule off on this box; `true` turns it on. Leave `off` and `was` as they came.
+
+## TV settings
+
+`GET` gives each. To change one, send only what changes:
+
+- `POST /api/screen` `{"orientation":"landscape"}` or `portrait`
+- `POST /api/flip` `{"orientation":"portrait","flipped":true}`, always both: an upside-down picture
+- `POST /api/overlay` `{"show":true,"place":"Portland, OR"}`: time and weather
+- `POST /api/address-code` `{"show":true,"onDark":false}`: the QR code
+- `POST /api/tilt` `{"on":true,"closed":"portrait"}`, always with `on`: a tilt switch (`landscape` if it turns the wrong way)
+- `POST /api/power` `{"on":true,"threshold":300}`: the TV follows a device; `GET` has its reading
 
 ## Photos and videos
 
@@ -115,7 +126,7 @@ curl -sS -X POST -d '{"name":"sign","file":"beans.json","changes":[{"at":["decaf
 Tell the person exactly what would go, and wait for a yes, before you:
 
 - remove a page, or most of the files on one;
-- remove an upload (`/api/uploads/remove`) or all of them;
+- remove an upload;
 - remove a filter, or replace one that isn't yours to change;
 - turn off a filter from GitHub.
 
@@ -132,9 +143,9 @@ curl -sS "http://$BOX/api/pages/versions?name=menu"      # newest first
 curl -sS -X POST -d '{"name":"menu","version":"2026-12-22-11-01-17"}' http://$BOX/api/pages/restore
 ```
 
-Each version is the page **as it was before** the change made at that time, so the newest one undoes the last change or few close together. Putting one back can be undone the same way. The list is empty for a page made in the last few minutes: only your saved copy can undo that.
+Each version is the page **as it was before** the change made at that time, so the newest undoes the last. Putting one back can be undone too. A page made in the last few minutes has none: only your saved copy can undo that.
 
-A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way. When the card runs short, the box deletes the oldest versions early.
+A page removed in the last 30 days is in `GET /api/pages/removed`: put its version back in the same way.
 
 **The schedule:** send the `filters` you saved before the change, with the `version` it has now. **What's playing:** `/api/schedule`. **An upload:** can't be undone.
 

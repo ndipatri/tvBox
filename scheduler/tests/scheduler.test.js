@@ -183,7 +183,7 @@ test('no filters file means no filters', () => {
   const { T: t, logs } = load();
   fn(t, 'readFilters')();
   assert.deepEqual(t.readFilters(), []);
-  const msg = 'No filters on this box yet, so nothing is scheduled. Add one on the website.';
+  const msg = 'No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.';
   assert.equal(logs.filter((l) => l === msg).length, 1, logs.join('\n'));
 });
 
@@ -544,7 +544,7 @@ test("a GitHub filter turned off on a box doesn't play on its schedule", () => {
   assert.equal(show(box.T, at(12, 11, 16)).status, 'black (nothing scheduled until 5:00 PM)');
 });
 
-test('a GitHub filter turned off still plays when picked under Play', () => {
+test('a GitHub filter turned off still plays when picked by hand', () => {
   const box = startingBox({ files: { 'github-filters.json': STARTING, 'github-filters-off.json': JSON.stringify({ off: ['Christmas'] }) } });
   box.files[box.T.OVERRIDE_PATH] = JSON.stringify({ tags: [], filters: ['Christmas'], setAt: +at(12, 7, 19), expires: null, untilCleared: true });
   const r = show(box.T, at(12, 7, 20));
