@@ -1101,6 +1101,7 @@ async function main() {
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
   const { takePagePicture, clearLeftovers, savePicture, savedPicture } = require('./webshot.js');
+  const { createSmallPictures } = require('./small_picture.js');
   const { wakeTv, sleepTv, tvPower, showBox } = require('./cec.js');
   const { cutSignal } = require('./screen_signal.js');
   const { createPowerReader, openPort } = require('./power_sensor.js');
@@ -1167,6 +1168,7 @@ async function main() {
     beforeRemove: player.dropFile,
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV for See the TV
+    smallPicture: createSmallPictures(), // of an upload, for an agent
     powerReading: player.powerReading, // roboPower's reading, beside its switch
     pageChanged: player.pageChanged, // a hosted page's website is taken again soon
   }), box.webPort);

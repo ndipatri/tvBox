@@ -236,6 +236,17 @@ check "the website lists the uploads in order" bash -c "
     const d = JSON.parse(require(\"fs\").readFileSync(0));
     const names = d.uploads.map((u) => u.name);
     process.exit(names[0] === \"00001-red.jpg\" && names[1] === \"00002-sideways.jpg\" && names[2] === \"00003-half.png\" ? 0 : 1);'"
+small() { # upload -> the size and middle colour of its small picture
+  curl -fsS "$SITE/api/uploads/picture?name=$1" -o "$E/small.jpg" || return
+  ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$E/small.jpg"
+  ffmpeg -nostdin -loglevel error -i "$E/small.jpg" -vf "crop=2:2,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 - |
+    od -An -tu1 | awk '{ print ($1 > 150 ? "R" : "-") ($2 > 90 ? "G" : "-") ($3 > 150 ? "B" : "-") }'
+}
+check "a photo's small picture has its colour and shape" grep -qx '30[78],512 R--' <<<"$(small 00001-red.jpg | xargs)"
+check "a phone's sideways photo comes out upright" grep -qx '30[78],512 -G-' <<<"$(small 00002-sideways.jpg | xargs)"
+[ $hevc_ok -eq 1 ] && check "a phone's video gives a frame" grep -qx '288,512 RG-' <<<"$(small 00004-phone.mp4 | xargs)"
+check "an agent sees an upload" grep -qF '"mimeType":"image/jpeg"' <<<"$(agent tools/call '{"name":"see_uploads","arguments":{"names":["photos/00001-red.jpg"]}}')"
+check "and no copies are left" bash -c '! ls -d /tmp/tvbox-small-* 2>/dev/null'
 check "the website sends an upload with a range" \
   test "$(code -H 'Range: bytes=0-9' "$SITE/photos/00001-red.jpg")" = 206
 
