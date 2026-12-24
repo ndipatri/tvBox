@@ -219,7 +219,8 @@ node -e '
 ' "$E/sideways-plain.jpg" "$E/sideways.jpg"
 ffmpeg -loglevel error -f lavfi -i "color=c=blue:s=96x160,format=rgba,geq=r=0:g=0:b=255:a='if(lt(Y,80),0,255)'" -frames:v 1 "$E/half.png"
 hevc_ok=0
-if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx265; then
+# Not grep -q: it stops reading early, which pipefail counts as a failure.
+if ffmpeg -hide_banner -encoders 2>/dev/null | grep libx265 >/dev/null; then
   ffmpeg -loglevel error -f lavfi -i "color=c=yellow:s=108x192:d=2" -r 24 -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p "$E/hevc.mp4" && hevc_ok=1
 fi
 
