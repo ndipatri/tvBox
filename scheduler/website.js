@@ -539,6 +539,19 @@ function createWebsite(options) {
     return ok('Removed ' + name + '.');
   }
 
+  // GET /api/uploads/picture?name=…: a small picture of an upload, made now.
+  async function uploadPicture(name) {
+    if (!uploadNames().includes(name)) return json(404, { error: 'No upload named ' + (name || '') + '.' });
+    try {
+      return { status: 200, type: 'image/jpeg', body: await options.smallPicture(PHOTOS_DIR + '/' + name) };
+    } catch (e) {
+      if (e.busy) return json(503, { error: 'The box is busy with other small pictures. Try again in a minute.' });
+      if (!uploadNames().includes(name)) return json(404, { error: 'No upload named ' + name + '.' }); // removed meanwhile
+      log("WARNING: Couldn't make a small picture of photos/" + name + ': ' + e.message);
+      return json(500, { error: "The box couldn't make a small picture of " + name + '.' });
+    }
+  }
+
   // POST /api/uploads/remove-all: deletes every upload (not the videos from
   // GitHub), and their box tags, in one go.
   async function removeAllUploads() {
@@ -853,6 +866,7 @@ function createWebsite(options) {
     }
     if (route === 'GET /api/choices') return json(200, choices());
     if (route === 'GET /api/uploads') return json(200, listUploads());
+    if (route === 'GET /api/uploads/picture') return uploadPicture(new URL(path, 'http://box').searchParams.get('name'));
     if (route === 'GET /api/items') return json(200, listItems());
     if (route === 'GET /api/filters') return json(200, filtersGiven());
     if (route === 'GET /api/screen') return json(200, { orientation: logic.readScreen() });
@@ -1009,7 +1023,7 @@ function startWebsite(options, port) {
     startSync: syncStarter(options),
     freeBytes,
   }, options, { pages }));
-  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort });
+  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick });
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
     const send = (r) => sendAnswer(res, r);

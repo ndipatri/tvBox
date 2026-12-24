@@ -219,7 +219,8 @@ node -e '
 ' "$E/sideways-plain.jpg" "$E/sideways.jpg"
 ffmpeg -loglevel error -f lavfi -i "color=c=blue:s=96x160,format=rgba,geq=r=0:g=0:b=255:a='if(lt(Y,80),0,255)'" -frames:v 1 "$E/half.png"
 hevc_ok=0
-if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx265; then
+# Not grep -q: it stops reading early, which pipefail counts as a failure.
+if ffmpeg -hide_banner -encoders 2>/dev/null | grep libx265 >/dev/null; then
   ffmpeg -loglevel error -f lavfi -i "color=c=yellow:s=108x192:d=2" -r 24 -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p "$E/hevc.mp4" && hevc_ok=1
 fi
 
@@ -236,6 +237,24 @@ check "the website lists the uploads in order" bash -c "
     const d = JSON.parse(require(\"fs\").readFileSync(0));
     const names = d.uploads.map((u) => u.name);
     process.exit(names[0] === \"00001-red.jpg\" && names[1] === \"00002-sideways.jpg\" && names[2] === \"00003-half.png\" ? 0 : 1);'"
+small() { # upload -> the size and middle colour of its small picture
+  curl -fsS "$SITE/api/uploads/picture?name=$1" -o "$E/small.jpg" || return
+  ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$E/small.jpg"
+  ffmpeg -nostdin -loglevel error -i "$E/small.jpg" -vf "crop=2:2,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 - |
+    od -An -tu1 | awk '{ print ($1 > 150 ? "R" : "-") ($2 > 90 ? "G" : "-") ($3 > 150 ? "B" : "-") }'
+}
+check "a photo's small picture has its colour and shape" grep -qx '30[78],512 R--' <<<"$(small 00001-red.jpg | xargs)"
+check "a phone's sideways photo comes out upright" grep -qx '30[78],512 -G-' <<<"$(small 00002-sideways.jpg | xargs)"
+[ $hevc_ok -eq 1 ] && check "a phone's video gives a frame" grep -qx '288,512 RG-' <<<"$(small 00004-phone.mp4 | xargs)"
+check "an agent sees an upload" grep -qF '"mimeType":"image/jpeg"' <<<"$(agent tools/call '{"name":"see_uploads","arguments":{"names":["photos/00001-red.jpg"]}}')"
+echo "   $(upload <(printf '#EXTM3U\n%s\n' "$E/red.jpg") List.jpg)"
+echo "   $(upload <(printf '\377\330 not a photo') Broken.jpg)"
+fake="$(curl -fsS "$SITE/api/uploads" | grep -o '[0-9]*-list.jpg')"; broken="$(curl -fsS "$SITE/api/uploads" | grep -o '[0-9]*-broken.jpg')"
+check "a playlist named as a photo shows nothing" test "$(code "$SITE/api/uploads/picture?name=$fake")" = 500
+check "a broken photo's log line says why" \
+  bash -c "test $(code "$SITE/api/uploads/picture?name=$broken") = 500 && grep -q 'small picture of photos/$broken: .*JPEG' '$LOG'"
+for gone in "$fake" "$broken"; do curl -sS -o /dev/null -X POST -d "{\"name\":\"$gone\"}" "$SITE/api/uploads/remove"; done
+check "and no copies are left" bash -c '! ls -d /tmp/tvbox-small-* 2>/dev/null'
 check "the website sends an upload with a range" \
   test "$(code -H 'Range: bytes=0-9' "$SITE/photos/00001-red.jpg")" = 206
 

@@ -305,7 +305,7 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 // ---- The tools ----
 
-const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'get_tv_settings', 'list_pages', 'read_page', 'read_log'];
+const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page', 'read_log'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
 const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
   'make_page', 'change_page_data', 'restore_page', 'get_new_videos'];
@@ -635,6 +635,45 @@ test('an agent learns how to send a photo', () => withBox(async (box) => {
   assert.ok('shape' in u);
   assert.ok(r.text.includes('POST http://10.0.0.25/api/uploads?name='), r.text);
 }, { files: { 'photos/00001-beach.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-beach.jpg":["family"]}}' } }));
+
+const small = (more = {}) => Object.assign(photos('00001-a.jpg', '00002-b.mp4', '00003-bad.jpg'), {
+  smallPicture: async (file) => {
+    if (/bad/.test(file)) throw new Error('not a picture');
+    return Buffer.from('small ' + path.basename(file));
+  },
+}, more);
+
+test('an agent sees the uploads it names', () => withBox(async (box) => {
+  for (const other of ['list_uploads', 'remove_uploads']) {
+    assert.match((await toolList(box)).find((t) => t.name === other).description, /see_uploads/, other);
+  }
+  const { content } = await done(box, 'see_uploads', { names: ['photos/00001-a.jpg', '00002-b.mp4', 'photos/00003-bad.jpg'] });
+  const picture = (name) => ({ type: 'image', data: Buffer.from('small ' + name).toString('base64'), mimeType: 'image/jpeg' });
+  assert.deepEqual(content, [
+    { type: 'text', text: 'photos/00001-a.jpg:' }, picture('00001-a.jpg'),
+    { type: 'text', text: 'photos/00002-b.mp4, one frame of it:' }, picture('00002-b.mp4'),
+    { type: 'text', text: "photos/00003-bad.jpg: The box couldn't make a small picture of 00003-bad.jpg." },
+  ]);
+}, small()));
+
+test('an agent gets the pictures made in time', async () => {
+  let clock = 0;
+  await withBox(async (box) => {
+    const { content } = await done(box, 'see_uploads', { names: ['photos/00001-a.jpg', 'photos/00002-b.mp4', 'photos/00003-bad.jpg'] });
+    assert.deepEqual(content.map((c) => c.text || c.type), ['photos/00001-a.jpg:', 'image', 'photos/00002-b.mp4, one frame of it:', 'image',
+      'photos/00003-bad.jpg: The box ran out of time for this one. Ask for it again.']);
+  }, small({ tick: () => clock, smallPicture: async () => { clock += 25000; return Buffer.from('x'); } }));
+});
+
+test('an agent can\'t see what isn\'t an upload', async () => {
+  let made = 0;
+  await withBox(async (box) => {
+    assert.equal(await refused(box, 'see_uploads', { names: ['photos/00001-a.jpg', 'filters.json'] }), 'Not an upload on the box: photos/filters.json.');
+    assert.equal(await refused(box, 'see_uploads', { names: [] }), 'Name at least one upload to see.');
+    assert.equal(await refused(box, 'see_uploads', { names: Array(9).fill('photos/00001-a.jpg').map((n, i) => n + i) }), 'See at most 8 uploads at a time.');
+    assert.equal(made, 0);
+  }, small({ smallPicture: async () => { made++; return Buffer.from('x'); } }));
+});
 
 test('an agent tags an upload', () => withBox(async (box) => {
   const tags = async () => (await site(box, '/api/items')).items[0].boxTags;
