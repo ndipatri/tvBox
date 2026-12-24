@@ -12,7 +12,7 @@
 
 ## 3. Verification
 
-- [ ] 3.1 All tests, `openspec validate --strict`, and the rehearsal.
+- [x] 3.1 All tests, `openspec validate --strict`, and the rehearsal.
 - [x] 3.2 On the emulator, an agent with only the box's tools is asked which photo is of something. Verify it finds the right one.
 - [x] 3.3 An independent review.
 - [ ] 3.4 On a real box, after setup: how long a picture takes, and that the TV plays on smoothly meanwhile.
