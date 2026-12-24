@@ -64,40 +64,12 @@ A save SHALL be refused, before its body is read, when the file is over 20 MB, o
 - **THEN** it answers 507 with `Not enough room on the box for beans.jpg: 2 GB must stay free.`
 - **AND** nothing is added to the page
 
-### Requirement: The box's page shows its pages
-The box's website page SHALL have a **Pages** section listing each page's IP address as a link (its name address when there's no IP) and its size (whole KB under 1 MB, rounded, at least 1 KB; else MB to one decimal), with **Undo changes** when it has versions, and **Remove**, which asks first. It SHALL list each removed page with **Bring back**, and say `No pages on this box.` when there is no page.
-
-#### Scenario: the box's page lists its pages
-- **GIVEN** the page `cafe` of 1,300 bytes on a box named `tvbox` at `10.0.0.25`, with a version
-- **WHEN** the box's page loads its Pages section
-- **THEN** it shows a link to `http://10.0.0.25:8090/cafe/`, `1 KB`, and the buttons Undo changes and Remove
-
-#### Scenario: a page never changed has nothing to undo
-- **GIVEN** the page `cafe` with no versions
-- **WHEN** the box's page loads its Pages section
-- **THEN** cafe has the button Remove and no Undo changes
-
-#### Scenario: Undo changes offers a page's versions by when they were
-- **GIVEN** the page `cafe` with the versions `2026-12-22-11-01-17` and `2026-12-20-09-30-00`
-- **WHEN** Undo changes is tapped for cafe
-- **THEN** it offers `As it was before Tue, Dec 22, 11:01 AM` and then `As it was before Sun, Dec 20, 9:30 AM`
-
-#### Scenario: the box's page offers a removed page back
-- **GIVEN** no pages, and `cafe` removed today
-- **WHEN** the box's page loads its Pages section
-- **THEN** it shows `No pages on this box.`, and `cafe` with the button Bring back
-
-#### Scenario: the box's page says when there are no pages
-- **GIVEN** no pages
-- **WHEN** the box's page loads its Pages section
-- **THEN** it shows `No pages on this box.`
-
 ### Requirement: A hosted page can't show the box's website in itself
-The box's website SHALL send its pages with `X-Frame-Options: DENY`, so a hosted page can't put them in a frame and have someone tap a button on the box without knowing.
+The box's website SHALL send its page with `X-Frame-Options: DENY`, so a hosted page can't put it in a frame and have someone tap a button on the box without knowing.
 
 #### Scenario: the box's website can't be framed
-- **WHEN** the website is asked for `/` and for `/advanced`
-- **THEN** both answers carry `X-Frame-Options: DENY`
+- **WHEN** the website is asked for `/`
+- **THEN** the answer carries `X-Frame-Options: DENY`
 
 ### Requirement: A hosted page can't change the box
 The box's website SHALL refuse, with 403 `Pages on the box can't change the box.`, any request other than `GET` or `HEAD` that carries an `Origin` header whose port is not the website's own, `null` included, uploads included. A request with no `Origin` (curl, an agent) SHALL NOT be refused for this.

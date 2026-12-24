@@ -72,7 +72,7 @@ The website SHALL add or remove a box tag on an upload, with no PIN, keeping box
 - **WHEN** the website is asked to tag `photos/00001-a.jpg` with `favorites`
 - **THEN** the upload's tags are `upload` and `favorites`
 - **AND** the website answers `Tagged 00001-a.jpg favorites.`
-- **AND** the log says `Tags: photos/00001-a.jpg + favorites (from the website).`
+- **AND** the log says `Tags: photos/00001-a.jpg + favorites.`
 
 #### Scenario: the website removes a box tag from an upload
 - **GIVEN** `photos/00001-a.jpg` with the box tag `favorites`

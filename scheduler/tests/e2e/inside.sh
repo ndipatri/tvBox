@@ -178,6 +178,7 @@ check "the rotated log has no gap of empty bytes" bash -c "tr -d '\\000' < '$LOG
 sleep 3
 before=$(ls "$E/frames" | wc -l); sleep 4; after=$(ls "$E/frames" | wc -l)
 check "no frames are drawn while black" test "$before" -eq "$after"
+check "asked for a picture of a black TV, it says that it is black" bash -c "curl -s $SITE/api/tv | grep -qF '\"black\":true'"
 echo "   $(post /api/schedule '{}')"
 check "back to schedule removes the override" within 10 test ! -e "$VIDEOS/override.json"
 check "the status leaves the override" within 20 bash -c '! status | grep -q override'

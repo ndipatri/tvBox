@@ -31,7 +31,7 @@ Then use its tools: `see_tv` first and after every change. Ask first, as below. 
 ## See what's on
 
 - `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
-- `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means it can't tell now: go by `/api/status` and the log instead, and say that you haven't seen the picture.
+- `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means no picture: with `black`, `error` says why the TV is dark; without, go by the status and log, and say so.
 - `GET /api/choices`: the tags and filters that can be played.
 - `GET /api/log`: the last lines of the box's log, for finding out why.
 

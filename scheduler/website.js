@@ -856,6 +856,7 @@ function createWebsite(options) {
     if (route === 'GET /api/tv') {
       // A picture of the TV from the player, and how far it's turned.
       const shot = options.snapshot ? await options.snapshot() : null;
+      if (shot && shot.black) return json(503, { error: shot.black, black: true });
       if (!shot || !shot.jpeg) return json(503, { error: "Can't see the TV right now." });
       return { status: 200, type: 'image/jpeg', body: shot.jpeg, headers: { 'X-Turned': String(shot.turned) } };
     }

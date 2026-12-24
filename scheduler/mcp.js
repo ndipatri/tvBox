@@ -390,7 +390,9 @@ const TOOLS = [
       const now = 'On now: ' + (status || 'the box has not said yet') + '.';
       const shot = await box.raw('/api/tv');
       if (shot.status !== 200) {
-        return [words(now + ' ' + JSON.parse(shot.body).error + ' Go by the words here and read_log, and tell the person you haven\'t seen the picture.')];
+        const { error, black } = JSON.parse(shot.body);
+        if (black) return [words(now + ' ' + error + ' So there is no picture, and nothing is wrong with the box.')];
+        return [words(now + ' ' + error + ' Go by the words here and read_log, and tell the person you haven\'t seen the picture.')];
       }
       const turned = Number(shot.headers['X-Turned']) || 0;
       return [
