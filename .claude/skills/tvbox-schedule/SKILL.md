@@ -248,6 +248,7 @@ curl -sS -X POST -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"na
 | `GET /api/pages/versions?name=…` (website) | – | `[{ version, bytes }]`, newest first | 400 no name |
 | `GET /api/pages/removed` (website) | – | `[{ name, version }]`, the last 30 days' | – |
 | `POST /api/pages/restore` (website) | `{ name, version }` | `Put X back to <version>.` | 400; 404; 500 not kept |
+| `GET /api/pages/read?name=…&file=…` (website) | – | `{ path, text }`, the text exactly; without `file`, `{ files: [{ path, bytes }] }`. The agent tool `read_page` gives it | 400 `Bad file name.` or not text; 404; 413 over 64 KB |
 | `POST /api/pages/change` (website) | `{ name, file, changes: [{ at, was, now }] }`: `at` a list such as `["decaf","grind"]`; no `was` where nothing is yet, no `now` to only check | `Changed decaf.grind to 7 in beans.json.` | 400; 404; 409 a value isn't `was`; 413 over 1 MB; 507. All or nothing |
 | `GET /<page>/<path>` (8090) | – | the file (`index.html` for a folder), with its `ETag` | 404 |
 | `GET /<page>/.files` (8090) | – | `[{ path, bytes }]` | 404 |

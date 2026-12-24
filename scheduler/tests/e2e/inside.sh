@@ -534,6 +534,7 @@ check "another site can't change the page, or the box" bash -c "
 check "a page can't change the box" bash -c "
   [ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://$(hostname).local:8090' -d '{}' $SITE/api/schedule)\" = 403 ]"
 curl -fsS -X PUT --data-binary '{"decaf":{"name":"Colombian","grind":6.5}}' $PAGES/cafe/beans.json >/dev/null
+check "an agent reads what is on it" grep -qF 'Colombian' <<<"$(agent tools/call '{"name":"read_page","arguments":{"name":"cafe","file":"beans.json"}}')"
 regrind='{"name":"change_page_data","arguments":{"name":"cafe","file":"beans.json","changes":[{"at":["decaf","grind"],"was":6.5,"now":7}]}}'
 echo "   $(agent tools/call "$regrind")"
 check "an agent changes one number on it" bash -c "

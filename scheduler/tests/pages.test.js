@@ -10,6 +10,7 @@ const path = require('path');
 const { Readable } = require('stream');
 const config = require('../config.js');
 const { createPages } = require('../pages.js');
+const { withBox } = require('./hosted_page.js');
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -1031,6 +1032,40 @@ test("a file can't be saved under another file", async () => {
   assert.equal(r.status, 400);
   assert.equal(b.file('cafe/a.txt'), 'x');
 });
+
+// ---- Reading a page through the website ----
+
+test('the website lists a page\'s files and reads one', () => withBox(async (box) => {
+  const soup = '\ufeff{ "soup": "Leek é",\r\n  "price": 6.50 }\n';
+  await box.page('menu', { 'index.html': 'hello', 'data/soup.json': soup });
+  const read = async (query) => {
+    const r = await fetch(box.site + '/api/pages/read?' + query);
+    return [r.status, await r.json()];
+  };
+  assert.deepEqual(await read('name=menu'), [200, { files: [
+    { path: 'data/soup.json', bytes: Buffer.byteLength(soup) }, { path: 'index.html', bytes: 5 }] }]);
+  assert.deepEqual(await read('name=menu&file=data%2Fsoup.json'), [200, { path: 'data/soup.json', text: soup }]);
+}));
+
+test('a file that can\'t be read as text is refused', () => withBox(async (box) => {
+  await box.page('menu', {
+    'photo.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0]), 'nul.txt': 'a\0b',
+    'fits.txt': 'x'.repeat(64 * 1024), 'big.txt': 'x'.repeat(65 * 1024),
+  });
+  fs.writeFileSync(path.join(box.root, 'filters.json'), '{"filters":[]}');
+  const read = async (name, file) => {
+    const r = await fetch(box.site + '/api/pages/read?' + new URLSearchParams(file === undefined ? { name } : { name, file }));
+    return [r.status, (await r.json()).error];
+  };
+  assert.deepEqual(await read('menu', 'fits.txt'), [200, undefined]);
+  assert.deepEqual(await read('menu', 'big.txt'), [413, 'big.txt is too big to read this way: 65 KB, and at most 64 KB.']);
+  for (const file of ['photo.jpg', 'nul.txt']) assert.deepEqual(await read('menu', file), [400, file + " isn't text."]);
+  assert.deepEqual(await read('menu', 'gone.json'), [404, "There's no gone.json on menu."]);
+  for (const file of ['../filters.json', '../../filters.json', '.files', '', '/etc/passwd']) {
+    assert.deepEqual(await read('menu', file), [400, 'Bad file name.'], file);
+  }
+  for (const name of ['gone', '', '..', '.versions']) assert.deepEqual(await read(name), [404, 'There\'s no page called ' + name + '.'], name);
+}));
 
 (async () => {
   for (const [name, fn] of tests) {
