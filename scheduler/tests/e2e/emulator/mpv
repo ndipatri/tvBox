@@ -4,7 +4,8 @@
 # a second, saves the playing picture, turned as on the TV, as a JPEG in
 # /tmp/tv for the TV page (tv.js). Only the newest few are kept. Nothing is
 # saved while mpv is idle, which the TV page shows as black.
-# mpv takes the last value given for an option, so --vo=null wins.
+# mpv takes the last value given for an option, so --vo=null wins, and so does
+# its own socket: the player's goes through window.js, for pictures of the TV.
 frames=/tmp/tv
 socket=
 for a in "$@"; do
@@ -13,11 +14,16 @@ done
 
 # A screenshot while idle (black) fails, and mpv would say so in the box's
 # log every half second, so that one line is left out of its output.
-/usr/bin/mpv "$@" --vo=null > >(grep -v --line-buffered 'Taking screenshot failed') 2>&1 &
+own=()
+[ -n "$socket" ] && own=(--input-ipc-server="$socket.mpv")
+/usr/bin/mpv "$@" --vo=null ${own[@]+"${own[@]}"} > >(grep -v --line-buffered 'Taking screenshot failed') 2>&1 &
 mpv=$!
 trap 'kill -TERM $mpv 2>/dev/null' TERM INT
 
 if [ -n "$socket" ]; then
+  ffmpeg -loglevel error -y -f lavfi -i color=c=black:s=1920x1080 -frames:v 1 "$socket.black.jpg"
+  node "$(dirname "$0")/window.js" "$socket" "$socket.mpv" "$socket.black.jpg" &
+  window=$!
   node -e '
     const fs = require("fs");
     const net = require("net");
@@ -40,12 +46,12 @@ if [ -n "$socket" ]; then
         }, 500);
       });
     })();
-  ' "$socket" "$frames" &
+  ' "$socket.mpv" "$frames" &
   shots=$!
 fi
 
 wait $mpv
 code=$?
 kill -0 $mpv 2>/dev/null && { wait $mpv; code=$?; }
-[ -n "${shots:-}" ] && kill $shots 2>/dev/null
+[ -n "${shots:-}" ] && kill $shots $window 2>/dev/null
 exit $code
