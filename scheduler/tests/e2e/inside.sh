@@ -246,6 +246,13 @@ check "a photo's small picture has its colour and shape" grep -qx '30[78],512 R-
 check "a phone's sideways photo comes out upright" grep -qx '30[78],512 -G-' <<<"$(small 00002-sideways.jpg | xargs)"
 [ $hevc_ok -eq 1 ] && check "a phone's video gives a frame" grep -qx '288,512 RG-' <<<"$(small 00004-phone.mp4 | xargs)"
 check "an agent sees an upload" grep -qF '"mimeType":"image/jpeg"' <<<"$(agent tools/call '{"name":"see_uploads","arguments":{"names":["photos/00001-red.jpg"]}}')"
+echo "   $(upload <(printf '#EXTM3U\n%s\n' "$E/red.jpg") List.jpg)"
+echo "   $(upload <(printf '\377\330 not a photo') Broken.jpg)"
+fake="$(curl -fsS "$SITE/api/uploads" | grep -o '[0-9]*-list.jpg')"; broken="$(curl -fsS "$SITE/api/uploads" | grep -o '[0-9]*-broken.jpg')"
+check "a playlist named as a photo shows nothing" test "$(code "$SITE/api/uploads/picture?name=$fake")" = 500
+check "a broken photo's log line says why" \
+  bash -c "test $(code "$SITE/api/uploads/picture?name=$broken") = 500 && grep -q 'small picture of photos/$broken: .*JPEG' '$LOG'"
+for gone in "$fake" "$broken"; do curl -sS -o /dev/null -X POST -d "{\"name\":\"$gone\"}" "$SITE/api/uploads/remove"; done
 check "and no copies are left" bash -c '! ls -d /tmp/tvbox-small-* 2>/dev/null'
 check "the website sends an upload with a range" \
   test "$(code -H 'Range: bytes=0-9' "$SITE/photos/00001-red.jpg")" = 206

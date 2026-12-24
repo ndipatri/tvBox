@@ -1114,7 +1114,7 @@ async function main() {
   watchMpv(child, { log: io.log, exit: (code) => process.exit(code) });
   const mpv = await connect(box.mpvSocket);
 
-  clearLeftovers(); // Chromium profiles from a run cut short by a restart
+  clearLeftovers(); // from a run cut short by a restart
   // and websites' pictures from before it (on /run, which a reboot clears anyway)
   const webDir = path.dirname(box.mpvSocket) + '/web';
   try { for (const n of fs.readdirSync(webDir)) fs.rmSync(path.join(webDir, n), { force: true }); } catch (e) { /* none yet */ }

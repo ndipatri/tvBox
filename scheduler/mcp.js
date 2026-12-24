@@ -279,6 +279,9 @@ async function tvSettings(box) {
 const uploadPath = (name) => (name.startsWith('photos/') ? name : 'photos/' + name);
 
 const MOST_SEEN = 8; // uploads at once: each takes the box a second or so
+// Later ones aren't started, as the website closes a connection silent for
+// two minutes, and the pictures made would be lost with it.
+const SEEING_MS = 45 * 1000;
 
 async function seeUploads(box, { names }) {
   if (!names.length) refuse('Name at least one upload to see.');
@@ -288,7 +291,12 @@ async function seeUploads(box, { names }) {
   const wrong = paths.filter((p) => !items.some((i) => i.path === p));
   if (wrong.length) refuse('Not an upload on the box: ' + wrong.join(', ') + '.');
   const seen = [];
+  const from = box.tick();
   for (const p of paths) {
+    if (box.tick() - from > SEEING_MS) {
+      seen.push(words(p + ': The box ran out of time for this one. Ask for it again.'));
+      continue;
+    }
     const { status, body } = await box.raw('/api/uploads/picture?name=' + encodeURIComponent(p.slice('photos/'.length)));
     if (status !== 200) {
       seen.push(words(p + ': ' + JSON.parse(body).error));
@@ -672,7 +680,7 @@ const failure = (status, id, code, message) => reply(status, { jsonrpc: '2.0', i
 // not given), pagesPort }. answer({ method, headers, body, tooLong }) ->
 // promise of { status, type, body, headers }, once startWebsite has checked
 // where the request came from.
-function createMcp({ handle, log, hostname, pagesPort }) {
+function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
   // What a tool's run() is given: the website, as this agent reached it.
   function boxFor(tool, host) {
     const raw = (path) => handle({ method: 'GET', path, headers: {}, body: '' });
@@ -689,6 +697,7 @@ function createMcp({ handle, log, hostname, pagesPort }) {
     const post = async (path, body) => reworded((await change(path, body)).message);
     return {
       log,
+      tick, // the time in milliseconds
       raw,
       ask,
       change,

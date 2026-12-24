@@ -1,12 +1,16 @@
 ## ADDED Requirements
 
 ### Requirement: An agent sees what an upload looks like
-`see_uploads` SHALL give a small picture of each upload named, up to 8, each after its name. One that can't be shown SHALL say so in its place. A name that isn't an upload SHALL refuse the call. `list_uploads` and `remove_uploads` SHALL name the tool.
+`see_uploads` SHALL give a small picture of each upload named, up to 8, each after its name. One that can't be shown, or not within 45 seconds of the call, SHALL say so in its place. A name that isn't an upload SHALL refuse the call. `list_uploads` and `remove_uploads` SHALL name the tool.
 
 #### Scenario: an agent sees the uploads it names
 - **GIVEN** the uploads `00001-a.jpg`, `00002-b.mp4` and `00003-bad.jpg`, of which the last isn't really a picture
 - **WHEN** `see_uploads` is called with all three
 - **THEN** the result has each name in turn, the first two followed by a picture, and the third by why there is none
+
+#### Scenario: an agent gets the pictures made in time
+- **WHEN** `see_uploads` is called with three, and the first two take the box 50 seconds
+- **THEN** the result has those two, and says the box ran out of time for the third
 
 #### Scenario: an agent can't see what isn't an upload
 - **WHEN** `see_uploads` is called with an upload and `filters.json`, with nothing, and with nine

@@ -545,6 +545,8 @@ function createWebsite(options) {
     try {
       return { status: 200, type: 'image/jpeg', body: await options.smallPicture(PHOTOS_DIR + '/' + name) };
     } catch (e) {
+      if (e.busy) return json(503, { error: 'The box is busy with other small pictures. Try again in a minute.' });
+      if (!uploadNames().includes(name)) return json(404, { error: 'No upload named ' + name + '.' }); // removed meanwhile
       log("WARNING: Couldn't make a small picture of photos/" + name + ': ' + e.message);
       return json(500, { error: "The box couldn't make a small picture of " + name + '.' });
     }
@@ -1021,7 +1023,7 @@ function startWebsite(options, port) {
     startSync: syncStarter(options),
     freeBytes,
   }, options, { pages }));
-  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort });
+  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick });
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
     const send = (r) => sendAnswer(res, r);

@@ -19,7 +19,7 @@ const DRAW_MS = 8000; // how long the page's scripts get to draw it, in the page
 // renderers) are killed together. Resolves when it exits 0; rejects saying
 // why not. It settles as soon as it is killed, not waiting for helpers that
 // might hold its output open.
-function run(cmd, args, { timeout, signal }) {
+function run(cmd, args, { timeout, signal, stdout = false }) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const settle = (fn, value) => {
@@ -29,14 +29,17 @@ function run(cmd, args, { timeout, signal }) {
       if (signal) signal.removeEventListener('abort', onAbort);
       fn(value);
     };
-    const child = spawn(cmd, args, { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(cmd, args, { detached: true, stdio: ['ignore', stdout ? 'pipe' : 'ignore', 'pipe'] });
     const kill = (why) => {
       try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone already */ }
       child.stderr.destroy();
+      if (stdout) child.stdout.destroy();
       settle(reject, new Error(why));
     };
     let stderr = '';
-    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
+    const hear = (d) => { stderr = (stderr + d).slice(-4000); };
+    child.stderr.on('data', hear);
+    if (stdout) child.stdout.on('data', hear); // where mpv says what went wrong
     const timer = setTimeout(() => kill('it took over ' + timeout / 1000 + ' seconds'), timeout);
     const onAbort = () => kill('it was stopped');
     if (signal) {
@@ -56,13 +59,14 @@ function run(cmd, args, { timeout, signal }) {
 }
 
 const PROFILE_PREFIX = 'tvbox-chromium-';
+const SMALL_PREFIX = 'tvbox-small-'; // small_picture.js's folders
 
-// Profiles left in the temp folder by a run the box was restarted during.
+// Profiles, and small pictures of uploads, left in the temp folder by a run the box was restarted during.
 function clearLeftovers(tmp = os.tmpdir()) {
   let names = [];
   try { names = fs.readdirSync(tmp); } catch (e) { return; }
   for (const n of names) {
-    if (n.startsWith(PROFILE_PREFIX)) fs.rmSync(path.join(tmp, n), { recursive: true, force: true });
+    if (n.startsWith(PROFILE_PREFIX) || n.startsWith(SMALL_PREFIX)) fs.rmSync(path.join(tmp, n), { recursive: true, force: true });
   }
 }
 
@@ -311,4 +315,4 @@ function savedPicture(savedDir, url, shape, dir) {
   return file;
 }
 
-module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, missingPiece, savePicture, savedPicture };
+module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, SMALL_PREFIX, missingPiece, savePicture, savedPicture };

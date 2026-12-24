@@ -78,6 +78,7 @@ test('a Chromium run over its time is killed with what it started', async () => 
 test("profiles left by a run cut short are cleared when the box starts", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'webshot-test-'));
   fs.mkdirSync(path.join(tmp, 'tvbox-chromium-abc', 'Default'), { recursive: true });
+  fs.mkdirSync(path.join(tmp, 'tvbox-small-abc')); // a small picture of an upload
   fs.mkdirSync(path.join(tmp, 'something-else'));
   clearLeftovers(tmp);
   assert.deepEqual(fs.readdirSync(tmp), ['something-else']);

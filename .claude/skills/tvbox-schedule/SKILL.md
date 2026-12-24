@@ -215,7 +215,7 @@ The player serves it (`scheduler/website.js`) as two pages: the **easy page** `E
   | `POST /api/uploads/check` | `{ files: [{ name, bytes }], name? }` | `Ready to add N files.` (and `tag` with a name) | 400 name or type; 413 too big; 507 no room |
   | `POST /api/uploads?name=…[&tag=…]` | `Content-Length`; the file as the body | `Added <name>.` | as check; 400 `Bad request.` |
   | `POST /api/uploads/remove` | `{ name }` | `Removed <name>.` | 404 `No upload named <name>.` |
-  | `GET /api/uploads/picture?name=…` | – | a JPEG, at most 512 pixels a side, of the photo or one frame of the video, upright. A separate mpv makes it (`small_picture.js`), one at a time, and it isn't kept. The agent tool `see_uploads` gives up to 8 | 404; 500 when it can't be made (logged) |
+  | `GET /api/uploads/picture?name=…` | – | a JPEG, at most 512 pixels a side, of the photo or one frame of the video, upright. A separate mpv makes it (`small_picture.js`), one at a time, and it isn't kept. The agent tool `see_uploads` gives up to 8 | 404; 500 when it can't be made (logged, with mpv's reason); 503 when 16 are waiting or its turn took over 30 s |
   | `GET /photos/<name>` | optional `Range` | 200 or 206, cacheable for a year | 404 `Not found.`; 416 |
 - Nothing on the website needs a PIN or password: it is only reachable on the home network.
 - **Only its own page changes the box:** any request but `GET`/`HEAD` with an `Origin` on another port than `webPort` (`null` included) gets 403 `Pages on the box can't change the box.` (`refusedOrigin`, run first in `startWebsite`, before the streamed upload, and in `handle`). No `Origin` (curl) is fine.

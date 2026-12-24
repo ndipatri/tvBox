@@ -656,6 +656,15 @@ test('an agent sees the uploads it names', () => withBox(async (box) => {
   ]);
 }, small()));
 
+test('an agent gets the pictures made in time', async () => {
+  let clock = 0;
+  await withBox(async (box) => {
+    const { content } = await done(box, 'see_uploads', { names: ['photos/00001-a.jpg', 'photos/00002-b.mp4', 'photos/00003-bad.jpg'] });
+    assert.deepEqual(content.map((c) => c.text || c.type), ['photos/00001-a.jpg:', 'image', 'photos/00002-b.mp4, one frame of it:', 'image',
+      'photos/00003-bad.jpg: The box ran out of time for this one. Ask for it again.']);
+  }, small({ tick: () => clock, smallPicture: async () => { clock += 25000; return Buffer.from('x'); } }));
+});
+
 test('an agent can\'t see what isn\'t an upload', async () => {
   let made = 0;
   await withBox(async (box) => {
