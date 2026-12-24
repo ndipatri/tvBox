@@ -8,5 +8,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 All tests, `openspec validate --strict`, and the rehearsal.
+- [x] 2.1 All tests, `openspec validate --strict`, and the rehearsal.
 - [ ] 2.2 On a real box that is black: `see_tv` says so, and the log has no new warning.
