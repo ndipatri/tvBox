@@ -134,7 +134,7 @@ player=$!
 
 check "the player starts and logs its filters" within 90 logged "Filters: Halloween kid, Halloween grownup, Thanksgiving, Christmas"
 check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS $SITE/api/status 2>/dev/null)\" ]"
-check "the advanced page loads at /advanced" bash -c "curl -fsS $SITE/advanced | grep -q 'Back to schedule'"
+check "there is no page at /advanced" bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' $SITE/advanced) = 404 ]"
 check "the easy page loads at the box's address" bash -c "curl -fsS $SITE/ | grep -q 'Put them on the TV'"
 
 check "the log says where the pages are" logged "Pages: http://$(hostname).local:8090/"
@@ -314,7 +314,7 @@ playing="$(grep -o '#upload: playing [^ ]*' "$LOG" | tail -1 | cut -d' ' -f3)"
 errors_before=$(grep -c 'ERROR' "$LOG")
 echo "   removing $playing: $(curl -sS -X POST -d "{\"name\":\"$playing\"}" "$SITE/api/uploads/remove")"
 check "removing the upload on screen deletes it and logs it" \
-  bash -c "test ! -e '$VIDEOS/photos/$playing' && logged 'Removed photos/$playing (from the website)'"
+  bash -c "test ! -e '$VIDEOS/photos/$playing' && logged 'Removed photos/$playing'"
 check "the next upload comes on at once after the removed one" within 5 bash -c "
   tail -n +\$(grep -n 'Removed photos/$playing' '$LOG' | tail -1 | cut -d: -f1) '$LOG' | grep '#upload: playing' | grep -qv '$playing'"
 # A full round of the uploads left, so a stale queue entry would be reached.
@@ -329,7 +329,7 @@ up2="$(ls "$VIDEOS/photos" | sed -n 2p)"
 echo "   $(post /api/tags "{\"path\":\"photos/$up1\",\"add\":\"favorites\"}")"
 echo "   $(post /api/tags "{\"path\":\"photos/$up2\",\"add\":\"favorites\"}")"
 check "tagging writes the box's tags and logs them" \
-  bash -c "grep -q 'photos/$up1' '$VIDEOS/tags.json' && logged 'Tags: photos/$up1 + favorites (from the website).'"
+  bash -c "grep -q 'photos/$up1' '$VIDEOS/tags.json' && logged 'Tags: photos/$up1 + favorites.'"
 check "the website lists the uploads with their tags" bash -c "
   curl -fsS $SITE/api/items | node -e '
     const d = JSON.parse(require(\"fs\").readFileSync(0));
@@ -374,7 +374,7 @@ check "a custom filter can't take a GitHub filter's name" test "$clash_code" = 4
 # The version from before Rehearsal was saved: a page opened earlier.
 stale_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[],"version":"'"$filters_version"'"}' "$SITE/api/filters")"
 check "filters from an out-of-date page are refused, logged, and nothing is lost" bash -c "
-  [ '$stale_code' = 409 ] && grep -q Rehearsal $VIDEOS/filters.json && logged 'Filters not saved (from the website): the page was out of date.'"
+  [ '$stale_code' = 409 ] && grep -q Rehearsal $VIDEOS/filters.json && logged 'Filters not saved: they had changed since they were read.'"
 check "a filter scheduled all year plays" within 20 bash -c '[ "$(status)" = "Rehearsal (scheduled all day)" ]'
 check "a video after the photos is fitted whole again (panscan back to 0)" \
   within 30 bash -c "logged 'Rehearsal: playing' && panscan_is 0"
@@ -456,7 +456,7 @@ check "setup installs the DejaVu fonts, for the strip" test -f /usr/share/fonts/
 strip_from=$(($(wc -l < "$LOG") + 1))
 echo "   $(post /api/overlay '{"show":true}')"
 check "switched on on the website, it is saved and logged" \
-  bash -c "curl -fsS $SITE/api/overlay | grep -q '\"show\":true' && grep -qF 'Time and weather: on (from the website).' '$LOG'"
+  bash -c "curl -fsS $SITE/api/overlay | grep -q '\"show\":true' && grep -qF 'Time and weather: on.' '$LOG'"
 echo "   $(post /api/show '{"tags":["upload"],"until":"cleared"}')"
 sleep 4
 check "with no place, no strip is drawn" bash -c "! strip_up"
@@ -511,10 +511,10 @@ kill $holder 2>/dev/null; pkill -u pi -x sleep 2>/dev/null
 echo "== A GitHub filter turned off on this box"
 echo "   $(post /api/github-filters '{"name":"Christmas","on":false}')"
 check "turning Christmas off on the box saves it and logs it" bash -c "
-  grep -q Christmas $VIDEOS/github-filters-off.json && logged 'GitHub filter Christmas: off on this box (from the website).'"
+  grep -q Christmas $VIDEOS/github-filters-off.json && logged 'GitHub filter Christmas: off on this box.'"
 check "the website lists Christmas as off" bash -c "curl -fsS $SITE/api/filters | grep -qF '\"off\":[\"Christmas\"]'"
 echo "   $(post /api/github-filters '{"name":"Christmas","on":true}')"
-check "turning it back on is logged" logged 'GitHub filter Christmas: on (from the website).'
+check "turning it back on is logged" logged 'GitHub filter Christmas: on.'
 echo "== A GitHub filter edited on this box"
 # The box's list as the website gives it, with Christmas on Fridays only, saved back.
 edited=$(curl -fsS $SITE/api/filters | node -e '
@@ -646,7 +646,7 @@ pageserver=$!
 within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/
 with_weather=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
-  // The old single website (saved as a list of one); no days and times: played under Play.
+  // The old single website (saved as a list of one); no days and times: played when picked.
   d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [] });
   process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));')
 echo "   $(post /api/filters "$with_weather")"

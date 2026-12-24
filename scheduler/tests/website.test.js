@@ -107,7 +107,6 @@ test('the website says when the box has not started yet', async () => {
   const r = await s.call('GET', '/api/status');
   assert.equal(r.status, 200);
   assert.equal(r.json.status, null);
-  assert.ok((await s.call('GET', '/advanced')).body.includes("r.status || 'The box has not started yet.'"));
 });
 
 // ---- Shows tags for a while ----
@@ -139,7 +138,7 @@ test('the website shows several tags until switched back', async () => {
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(s.override().tags, ['halloween', 'thanksgiving']);
   assert.equal(s.override().untilCleared, true);
-  assert.equal(r.json.message, 'Showing #halloween + #thanksgiving until you choose Back to schedule.');
+  assert.equal(r.json.message, 'Showing #halloween + #thanksgiving until someone goes back to the schedule.');
 });
 
 test('the website shows a tag and a filter together', async () => {
@@ -147,7 +146,7 @@ test('the website shows a tag and a filter together', async () => {
   const r = await show(s, { tags: ['favorites', 'favorites'], filters: ['Halloween kid', 'Halloween kid'], until: 'cleared' });
   assert.equal(r.status, 200, r.body);
   assert.deepEqual([s.override().tags, s.override().filters, s.override().untilCleared], [['favorites'], ['Halloween kid'], true]);
-  assert.equal(r.json.message, 'Showing #favorites + Halloween kid until you choose Back to schedule.');
+  assert.equal(r.json.message, 'Showing #favorites + Halloween kid until someone goes back to the schedule.');
 });
 
 test('the website turns the screen black', async () => {
@@ -206,7 +205,7 @@ test("the website refuses minutes that aren't a whole number above zero", async 
   assert.equal(s.override(), null);
 });
 
-// ---- Offers the tags under Play ----
+// ---- Lists what can be played ----
 
 test('the website lists the tags as choices', async () => {
   const s = site({ halloween: ['fuzzy.mp4'], 'halloween/grownup': ['jump.mp4'], thanksgiving: ['dusk.mp4'], christmas: ['tree.mp4'], photos: ['00001-a.jpg'] },
@@ -215,50 +214,6 @@ test('the website lists the tags as choices', async () => {
   assert.deepEqual(r.json.tags, ['favorites', 'upload']);
   assert.deepEqual(r.json.filters, ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
 });
-
-test('the page offers each tag under Play, to pick several and play', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const load = page.slice(page.indexOf('async function load()'), page.indexOf('let filterNames') > 0 ? page.length : page.length);
-  assert.ok(/for \(const tag of c\.tags\)[\s\S]*?pickButton\(tagLabel\(tag\), '#' \+ tag\)/.test(load), 'a button per tag, labelled as words');
-  assert.ok(/for \(const name of c\.filters\)[\s\S]*?pickButton\(name, name\)/.test(load), 'a button per filter');
-  assert.ok(page.includes('id="tagpicks"') && page.includes('id="filterpicks"'), 'tags and filters in rows of their own');
-  assert.ok(page.includes('id="play-picked"') && page.includes(">Play<"), 'a Play button');
-  assert.ok(page.includes("$('play-picked').disabled = !picked.size"), 'Play is off while nothing is selected');
-  assert.ok(/'\/api\/show', \{ tags[\s\S]*?filters[\s\S]*?until: \$\('until'\)\.value \}/.test(page), 'Play shows what is picked for the chosen duration');
-  assertScriptCompiles(page);
-});
-
-test('the page labels tags as words', async () => {
-  const tagLabel = await pageFunction('tagLabel');
-  assert.deepEqual(['halloween-grownup', 'favorites', 'upload'].map(tagLabel), ['Halloween grownup', 'Favorites', 'Uploads']);
-});
-
-// ---- The page highlights the playing tags ----
-
-test('the page shows the status under Play and outlines what is playing', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const play = body.indexOf('<h2>Play</h2>');
-  assert.ok(play !== -1 && body.indexOf('id="status"') > play && body.indexOf('id="status"') < body.indexOf('id="tagpicks"'),
-    'the status line is in the Play section, before its buttons');
-  assert.ok(!body.slice(0, play).includes('class="card"'), 'no separate status card above Play');
-  assert.ok(page.includes('data-choice="black"'), 'Black can be outlined');
-  assert.ok(/button\.current \{[^}]*outline/.test(page), 'the playing buttons are outlined');
-  assert.ok(page.includes("setAttribute('aria-current', 'true')"), 'and marked as current');
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes('const playing = playingChoices(r.status, filterNames);') && refresh.includes('outline(playing);'), 'the outline follows the status');
-  assertScriptCompiles(page);
-});
-
-// Pulls a function out of the page's DOM-free script block.
-async function pageFunction(name) {
-  const page = (await site().call('GET', '/advanced')).body;
-  const code = page.split('<script>').map((p) => p.split('</script>')[0]).find((p) => p.includes('function ' + name));
-  assert.ok(code, 'the page has ' + name);
-  const context = {};
-  require('vm').runInNewContext(code + '\nthis.' + name + ' = ' + name + ';', context);
-  return context[name];
-}
 
 // ---- A picture of the TV ----
 
@@ -280,49 +235,6 @@ test("the website says when it can't see the TV", async () => {
   }
 });
 
-test('the page offers See the TV', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const tv = page.slice(page.indexOf('<h2>TV</h2>'), page.indexOf('<h2>Photos and videos</h2>'));
-  assert.ok(tv.includes('<button id="seetv">See the TV</button>'), 'the button is under TV');
-  assert.ok(tv.includes('<canvas id="tvpicture" hidden>'), 'a place for the picture');
-  assert.ok(/\$\('seetv'\)\.onclick[\s\S]*?fetch\('\/api\/tv'[\s\S]*?uprightTurn\(r\.headers\.get\('X-Turned'\)\)[\s\S]*?g\.rotate/.test(page), 'it fetches the picture and draws it upright');
-  const uprightTurn = await pageFunction('uprightTurn');
-  assert.deepEqual([270, 0, 90, 180, '270', null].map(uprightTurn), [90, 0, 270, 180, 90, 0]);
-});
-
-test('the page works out which tags are playing from the status', async () => {
-  const playingChoices = await pageFunction('playingChoices');
-  const filters = ['Halloween kid', 'Thanksgiving'];
-  const cases = [
-    ['#halloween + #thanksgiving (override until cleared)', ['#halloween', '#thanksgiving']],
-    ['#favorites + Halloween kid (override until 6:30 PM)', ['#favorites', 'Halloween kid']],
-    ['Thanksgiving (scheduled until 11:00 PM)', ['Thanksgiving']],
-    ['black (nothing scheduled)', ['black']],
-    ['black (waiting for the clock to be set)', ['black']],
-    [null, []],
-  ];
-  for (const [status, choices] of cases) assert.deepEqual(Array.from(playingChoices(status, filters)), choices, String(status));
-});
-
-test('the page starts the Play picks as what is playing', async () => {
-  const startingPicks = await pageFunction('startingPicks');
-  assert.deepEqual(Array.from(startingPicks(['#nick', 'Halloween grownup'])), ['#nick', 'Halloween grownup']);
-  assert.deepEqual(Array.from(startingPicks(['black'])), [], 'black is never picked');
-  assert.deepEqual(Array.from(startingPicks([])), []);
-  const page = (await site().call('GET', '/advanced')).body;
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes('pickPlaying(playing)'), 'the picks follow the status');
-  const pickPlaying = page.slice(page.indexOf('function pickPlaying('), page.indexOf('function pickButton('));
-  assert.ok(pickPlaying.includes('if (touched) return;') && pickPlaying.includes('startingPicks(playing)'), 'until a choice is tapped');
-  const pickButton = page.slice(page.indexOf('function pickButton('), page.indexOf('async function load()'));
-  assert.ok(pickButton.includes('touched = true;'), 'tapping a choice stops the following');
-  const play = page.slice(page.indexOf("$('play-picked').onclick"), page.indexOf('// ---- Adding and removing photos'));
-  assert.ok(play.includes('touched = false'), 'after Play the picks follow the box again');
-  assert.ok(/\$\('black'\)\.onclick = [^\n]*touched = false/.test(page), 'and after Black');
-  assert.ok(/\$\('schedule'\)\.onclick = [^\n]*touched = false/.test(page), 'and after Back to schedule');
-  assertScriptCompiles(page);
-});
-
 // ---- Which way the TV faces ----
 
 test('the website saves which way the TV faces', async () => {
@@ -333,7 +245,7 @@ test('the website saves which way the TV faces', async () => {
   assert.equal(r.status, 200, r.body);
   assert.match(r.json.message, /landscape TV/);
   assert.equal(JSON.parse(s.files[ROOT + '/screen.json']).orientation, 'landscape');
-  assert.ok(logs.includes('Screen: landscape (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Screen: landscape.'), logs.join('\n'));
   assert.equal((await s.call('GET', '/api/screen')).json.orientation, 'landscape');
 });
 
@@ -344,19 +256,6 @@ test('the website refuses an unknown orientation', async () => {
   assert.ok(!((ROOT + '/screen.json') in s.files));
 });
 
-test('the page offers Portrait and Landscape', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const tv = body.indexOf('<h2>TV</h2>');
-  assert.ok(tv !== -1, 'a TV section');
-  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
-  assert.ok(section.includes('data-tv="portrait"') && section.includes('data-tv="landscape"'), section);
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes("fetch('/api/screen')") && refresh.includes('markScreen('), 'the saved way is marked');
-  assert.ok(page.includes("post('/api/screen'"), 'the buttons save it');
-  assertScriptCompiles(page);
-});
-
 test('the website saves a flip for the way the TV faces', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m) });
@@ -364,13 +263,13 @@ test('the website saves a flip for the way the TV faces', async () => {
   const r = await s.call('POST', '/api/flip', { orientation: 'portrait', flipped: true });
   assert.equal(r.status, 200, r.body);
   assert.equal(r.json.message, 'The picture is turned over for a portrait TV.');
-  assert.ok(logs.includes('Picture: turned over for a portrait TV (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Picture: turned over for a portrait TV.'), logs.join('\n'));
   assert.deepEqual((await s.call('GET', '/api/flip')).json, { portrait: true, landscape: false });
   await s.call('POST', '/api/flip', { orientation: 'landscape', flipped: true });
   assert.deepEqual(JSON.parse(s.files[ROOT + '/flip.json']), { portrait: true, landscape: true }, 'portrait kept');
   const back = await s.call('POST', '/api/flip', { orientation: 'portrait', flipped: false });
   assert.equal(back.json.message, 'The picture is the usual way up for a portrait TV.');
-  assert.ok(logs.includes('Picture: the usual way up for a portrait TV (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Picture: the usual way up for a portrait TV.'), logs.join('\n'));
   assert.deepEqual((await s.call('GET', '/api/flip')).json, { portrait: false, landscape: true });
   assert.ok(!((ROOT + '/screen.json') in s.files), "which way the TV faces isn't touched");
 });
@@ -384,19 +283,6 @@ test("the website refuses a flip it doesn't understand", async () => {
   assert.ok(!((ROOT + '/flip.json') in s.files));
 });
 
-test('the page offers Flip the picture', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const tv = body.indexOf('<h2>TV</h2>');
-  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
-  assert.ok(/<button id="flip"[^>]*>Flip the picture<\/button>/.test(section), section);
-  assert.ok(section.includes('upside down'), 'says what it is for');
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes("fetch('/api/flip')"), 'the saved flip is marked');
-  assert.ok(page.includes("post('/api/flip', { orientation: tvFacing, flipped })"), 'Flip saves it for the way the TV faces');
-  assertScriptCompiles(page);
-});
-
 test('the website switches the tilt switch on and off', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m) });
@@ -404,13 +290,13 @@ test('the website switches the tilt switch on and off', async () => {
   const r = await s.call('POST', '/api/tilt', { on: true });
   assert.equal(r.status, 200, r.body);
   assert.equal(r.json.message, 'The box follows the tilt switch on the TV.');
-  assert.ok(logs.includes('Tilt switch: on, closed while portrait (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Tilt switch: on, closed while portrait.'), logs.join('\n'));
   assert.deepEqual(JSON.parse(s.files[ROOT + '/tilt.json']), { on: true, closed: 'portrait' });
   await s.call('POST', '/api/tilt', { on: true, closed: 'landscape' });
   assert.deepEqual((await s.call('GET', '/api/tilt')).json, { on: true, closed: 'landscape' });
   const off = await s.call('POST', '/api/tilt', { on: false });
-  assert.equal(off.json.message, "The box doesn't read a tilt switch. Tap Portrait or Landscape when you turn the TV.");
-  assert.ok(logs.includes('Tilt switch: off (from the website).'), logs.join('\n'));
+  assert.equal(off.json.message, "The box doesn't read a tilt switch. Say which way the TV faces when you turn it.");
+  assert.ok(logs.includes('Tilt switch: off.'), logs.join('\n'));
   assert.deepEqual((await s.call('GET', '/api/tilt')).json, { on: false, closed: 'landscape' }, 'which way round is kept');
 });
 
@@ -438,18 +324,18 @@ test('the website switches roboPower on and sets its threshold', async () => {
   assert.equal(r.status, 200, r.body);
   assert.equal(r.json.message, 'The TV turns on while the device reads more than 1000, and off 5 seconds after it stops.');
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 1000 });
-  assert.ok(logs.includes('roboPower: on, threshold 1000 (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('roboPower: on, threshold 1000.'), logs.join('\n'));
   const set = await s.call('POST', '/api/power', { threshold: 900 });
   assert.equal(set.json.message, 'The TV turns on while the device reads more than 900, and off 5 seconds after it stops.');
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: true, threshold: 900 });
   const off = await s.call('POST', '/api/power', { on: false });
   assert.equal(off.json.message, 'The TV turns on and off with the shows again.');
-  assert.ok(logs.includes('roboPower: off (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('roboPower: off.'), logs.join('\n'));
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: false, threshold: 900 }, 'the threshold is kept');
   // Set while off: kept for when it is switched on.
   const later = await s.call('POST', '/api/power', { threshold: 4095 });
   assert.equal(later.json.message, "Saved. It's used once you switch this on.");
-  assert.ok(logs.includes('roboPower: off, threshold 4095 (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('roboPower: off, threshold 4095.'), logs.join('\n'));
   assert.deepEqual(JSON.parse(s.files[POWER]), { on: false, threshold: 4095 });
 });
 
@@ -474,39 +360,6 @@ test("the website shows roboPower's reading", async () => {
   assert.equal(none.above, false);
 });
 
-test('the page offers roboPower', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const tv = body.indexOf('<h2>TV</h2>');
-  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
-  assert.ok(section.includes('<input id="power" type="checkbox"> Turn the TV on and off with a device plugged into roboPower'), section);
-  assert.ok(/<input id="powerthreshold" type="number"[^>]*>\s*<button id="powerset">Set<\/button>/.test(section), section);
-  assert.ok(section.includes('id="powersays"'), 'a line for the reading');
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes("fetch('/api/power')") && refresh.includes('markPower('), 'the saved setting and the reading are shown');
-  // What markPower does with an answer, run with stand-ins for the elements.
-  const els = { power: {}, powerthreshold: {}, powersays: {} };
-  const code = page.slice(page.indexOf('let typingThreshold'), page.indexOf("$('power').onchange"));
-  const mark = new Function('$', 'setText', code + '; return { markPower, type() { typingThreshold = true; } };')(
-    (id) => els[id], (el, text) => { el.textContent = text; });
-  mark.markPower({ on: true, threshold: 300, reading: { power: 1712, secondsAgo: 0 }, above: true });
-  assert.equal(els.power.checked, true);
-  assert.equal(els.powerthreshold.value, 300);
-  assert.equal(els.powersays.textContent, 'roboPower reads 1712 now, above the threshold.');
-  mark.type();
-  mark.markPower({ on: true, threshold: 200, reading: { power: 15, secondsAgo: 0 }, above: false });
-  assert.equal(els.powerthreshold.value, 300, 'a threshold being typed is left alone');
-  assert.equal(els.powersays.textContent, 'roboPower reads 15 now, not above the threshold.');
-  mark.markPower({ on: true, threshold: 200, reading: null, above: false });
-  assert.equal(els.powersays.textContent, 'No reading from roboPower. Is it plugged into the box by USB?');
-  mark.markPower({ on: false, threshold: 200, reading: null, above: false });
-  assert.equal(els.power.checked, false);
-  assert.equal(els.powersays.textContent, 'No reading from a roboPower.');
-  assert.ok(page.includes("post('/api/power', { on: $('power').checked })"), 'the switch saves it');
-  assert.ok(page.includes("post('/api/power', { threshold: Number($('powerthreshold').value) })"), 'Set saves the threshold');
-  assertScriptCompiles(page);
-});
-
 // ---- GitHub filters turned off on a box ----
 
 test('the website turns a GitHub filter off and on', async () => {
@@ -515,13 +368,13 @@ test('the website turns a GitHub filter off and on', async () => {
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, [], 'none off as shipped');
   const r = await s.call('POST', '/api/github-filters', { name: 'Christmas', on: false });
   assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, "Christmas won't play on its schedule on this box. It still plays when picked under Play.");
-  assert.ok(logs.includes('GitHub filter Christmas: off on this box (from the website).'), logs.join('\n'));
+  assert.equal(r.json.message, "Christmas won't play on its schedule on this box. It can still be picked by hand.");
+  assert.ok(logs.includes('GitHub filter Christmas: off on this box.'), logs.join('\n'));
   assert.deepEqual(JSON.parse(s.files[ROOT + '/github-filters-off.json']), { off: ['Christmas'] });
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, ['Christmas']);
   const on = await s.call('POST', '/api/github-filters', { name: 'Christmas', on: true });
   assert.equal(on.json.message, 'Christmas plays on its schedule again.');
-  assert.ok(logs.includes('GitHub filter Christmas: on (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('GitHub filter Christmas: on.'), logs.join('\n'));
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, []);
 });
 
@@ -535,19 +388,19 @@ test("the website turns one of the box's own filters off and on", async () => {
   const s = site({}, { filters: [broken, ownFilter('Party')], github: JSON.parse(STARTING).filters, log: (m) => logs.push(m) });
   const off = await s.call('POST', '/api/github-filters', { name: 'Party', on: false });
   assert.equal(off.status, 200, off.body);
-  assert.equal(off.json.message, "Party won't play on its schedule on this box. It still plays when picked under Play.");
+  assert.equal(off.json.message, "Party won't play on its schedule on this box. It can still be picked by hand.");
   assert.deepEqual(savedOn(s), [broken, ownFilter('Party', { off: true })], 'the rest is as it was');
-  assert.ok(logs.includes('Filter Party: off on this box (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Filter Party: off on this box.'), logs.join('\n'));
   const on = await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
   assert.equal(on.json.message, 'Party plays on its schedule again.');
   assert.deepEqual(savedOn(s), [broken, ownFilter('Party')]);
-  assert.ok(logs.includes('Filter Party: on (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Filter Party: on.'), logs.join('\n'));
 });
 
 test('turning on a filter with no days and times says so', async () => {
   const s = site({}, { filters: [ownFilter('Party', { schedule: [], off: true })] });
   const r = await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
-  assert.equal(r.json.message, 'Party is on, but it has no days and times, so it only plays when picked under Play.');
+  assert.equal(r.json.message, 'Party is on, but it has no days and times, so it only plays when picked by hand.');
 });
 
 test("the website refuses to turn off a filter it doesn't have", async () => {
@@ -560,111 +413,6 @@ test("the website refuses to turn off a filter it doesn't have", async () => {
   assert.equal((await s.call('POST', '/api/github-filters', { name: 'Easter', on: false })).json.error, 'There is no filter called Easter on this box.');
   assert.ok(!((ROOT + '/github-filters-off.json') in s.files));
   assert.equal(s.files[FILTERS], before);
-});
-
-// The advanced page's list of filters, drawn by the page's own script with
-// the real website `s` behind it. row(name) has the filter's switch, or null.
-async function filterList(s, extra = {}) {
-  const page = (await s.call('GET', '/advanced')).body;
-  assertScriptCompiles(page);
-  const cut = (from, to) => { const i = page.indexOf(from); assert.ok(i !== -1, from); return page.slice(i, page.indexOf(to, i)); };
-  const code = cut('  let filters = [];', '  function ticks(') + cut('async function loadFilters() {', "$('black').onclick");
-  // An element whose parts are found by class.
-  const element = () => {
-    const found = {};
-    return { children: [], textContent: '', setAttribute() {}, appendChild(c) { this.children.push(c); }, querySelector: (sel) => found[sel] || (found[sel] = element()) };
-  };
-  const els = { filterlist: null, 'filter-editor': { hidden: true }, 'filter-save': {}, 'filter-new': {}, 'filter-note': {} };
-  els.filterlist = { rows: [], appendChild(r) { this.rows.push(r); }, set textContent(t) { this.rows = []; } };
-  const notes = [];
-  const post = async (at, body) => { const r = await s.call('POST', at, body); return Object.assign({ ok: r.status === 200 }, r.json); };
-  const fetch = async (at, req) => {
-    const r = await s.call(req ? req.method : 'GET', at, req ? JSON.parse(req.body) : undefined);
-    if (extra.answered && req) await extra.answered();
-    return { ok: r.status === 200, json: async () => r.json };
-  };
-  const app = new Function('$', 'fetch', 'post', 'document', 'setText', 'button', 'describeFilter', 'moveFilter', 'githubVersion', 'keepEdit', 'load', 'openEditor',
-    code + 'return { loadFilters, drawFilters, get: () => filters, set: (f) => { filters = f; changed(); } };')(
-    (id) => els[id], fetch, post, { createElement: element }, (el, t) => notes.push(t), element, () => '', () => {}, () => {}, () => {}, () => {}, () => {});
-  await app.loadFilters();
-  return Object.assign(app, {
-    notes,
-    save: () => els['filter-save'].onclick(),
-    row(name) {
-      const row = els.filterlist.rows.find((r) => r.querySelector('.name').textContent === name);
-      const sw = row.children.find((c) => c.className === 'switch');
-      return sw ? sw.querySelector('.plays') : null;
-    },
-    async tick(name, on) { const sw = this.row(name); sw.checked = on; await sw.onchange(); return sw; },
-  });
-}
-
-test('the page offers turning GitHub filters off', async () => {
-  const s = site();
-  assert.ok((await s.call('GET', '/advanced')).body.includes('<input type="checkbox" class="plays"> Plays on its schedule on this box'), 'a switch on each GitHub filter');
-  await s.call('POST', '/api/github-filters', { name: 'Thanksgiving', on: false });
-  const page = await filterList(s);
-  assert.equal(page.row('Christmas').checked, true);
-  assert.equal(page.row('Thanksgiving').checked, false, 'ticked unless turned off');
-  await page.tick('Christmas', false);
-  assert.deepEqual((await s.call('GET', '/api/filters')).json.off, ['Thanksgiving', 'Christmas'], 'changing it saves it');
-  page.drawFilters();
-  assert.equal(page.row('Christmas').checked, false);
-});
-
-test("the page offers turning the box's own filters off", async () => {
-  const s = site({}, { filters: [ownFilter('Cafe', { off: true }), ownFilter('Late'), ownFilter('Party', { schedule: [] })] });
-  const page = await filterList(s);
-  assert.deepEqual([page.row('Cafe').checked, page.row('Late').checked, page.row('Party')], [false, true, null]);
-  // A change not saved yet, then the switch, then Save.
-  page.set(page.get().slice().reverse());
-  await page.tick('Cafe', true);
-  assert.ok(!savedOn(s)[0].off, 'at once');
-  assert.deepEqual(page.get().map((f) => f.name), ['Party', 'Late', 'Cafe'], 'the change is still on the page');
-  await page.save();
-  assert.deepEqual(savedOn(s).map((f) => [f.name, f.off]), [['Party', undefined], ['Late', undefined], ['Cafe', undefined]]);
-  // One the box doesn't have yet: the tick goes back.
-  page.set(page.get().concat([ownFilter('New')]));
-  assert.equal((await page.tick('New', false)).checked, true);
-  assert.equal(page.notes.pop(), 'There is no filter called New on this box.');
-});
-
-test('the page keeps a filter off when it is edited', async () => {
-  const applyEdit = await pageFunction('applyEdit');
-  const cafe = ownFilter('Cafe', { off: true, was: 'Cafe' });
-  const next = ownFilter('Coffee', { schedule: [{ from: '01-01', to: '12-31', times: [{ start: '08:00', stop: '18:00' }] }] });
-  assert.deepEqual(applyEdit([cafe], 0, next, cafe), [Object.assign({}, next, { was: 'Cafe', off: true })]);
-  assert.deepEqual(applyEdit([cafe], -1, next, null)[1], next, 'a new one has neither');
-});
-
-test('a switch changed during a save stays as it was left', async () => {
-  let page;
-  const s = site({}, { filters: [ownFilter('Late'), ownFilter('Cafe')] });
-  page = await filterList(s, { answered: () => page.tick('Late', false) });
-  page.set(page.get().slice().reverse());
-  await page.save();
-  assert.equal(savedOn(s).find((f) => f.name === 'Late').off, true, 'the box has it off');
-  assert.deepEqual(page.get().map((f) => [f.name, !!f.off]), [['Cafe', false], ['Late', true]]);
-  assert.equal(page.row('Late').checked, false);
-  assert.equal(page.row('Cafe').checked, true);
-});
-
-test('a filter renamed in a save the page has moved on from keeps its switch', async () => {
-  let page;
-  const during = [() => page.set(page.get().slice().reverse())];
-  const s = site({}, { filters: [ownFilter('Cafe'), ownFilter('Cafe page', { off: true })] });
-  page = await filterList(s, { answered: () => { const f = during.shift(); if (f) f(); } });
-  const [cafe, other] = page.get();
-  page.set([Object.assign({}, cafe, { name: 'Old' }), Object.assign({}, other, { name: 'Cafe' }), ownFilter('New')]);
-  await page.save(); // its list is turned round before the answer
-  const isOff = () => Object.fromEntries(savedOn(s).map((f) => [f.name, f.off === true]));
-  assert.deepEqual(isOff(), { Old: false, Cafe: true, New: false });
-  await page.tick('New', false);
-  await page.tick('Old', false);
-  await page.tick('Old', true);
-  await page.save();
-  assert.deepEqual(savedOn(s).map((f) => f.name), ['New', 'Cafe', 'Old']);
-  assert.deepEqual(isOff(), { Old: false, Cafe: true, New: true });
 });
 
 // ---- A save keeps the switches ----
@@ -714,19 +462,6 @@ test("an off that isn't true or false is refused", async () => {
   assert.deepEqual(savedOn(s), [ownFilter('Late', { off: true }), ownFilter('Party')], 'a new one is as it was sent');
 });
 
-test('the page offers the tilt switch', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const tv = body.indexOf('<h2>TV</h2>');
-  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
-  assert.ok(section.includes('<input id="tilt" type="checkbox"> This TV has a tilt switch'), section);
-  assert.ok(section.includes('<input id="tiltwrong" type="checkbox"> The tilt switch gets it the wrong way round'), section);
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes("fetch('/api/tilt')") && refresh.includes('markTilt('), 'the saved setting is shown');
-  assert.ok(page.includes("post('/api/tilt', { on: $('tilt').checked, closed: $('tiltwrong').checked ? 'landscape' : 'portrait' })"), 'the switches save it');
-  assertScriptCompiles(page);
-});
-
 // ---- The address code ----
 
 test('the address code is on until switched off', async () => {
@@ -744,7 +479,7 @@ test('the address code is switched off and on with no PIN', async () => {
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false, onDark: false });
   assert.equal((await s.call('GET', '/api/address-code')).json.show, false);
-  assert.ok(logs.includes('Address code on the TV: off (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Address code on the TV: off.'), logs.join('\n'));
   r = await s.call('POST', '/api/address-code', { show: true });
   assert.equal(r.status, 200);
   assert.equal((await s.call('GET', '/api/address-code')).json.show, true);
@@ -762,7 +497,7 @@ test('the address code is kept up on a dark screen when switched so', async () =
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(JSON.parse(s.files[ROOT + '/address-code.json']), { show: false, onDark: true }, 'the code\'s own switch is kept');
   assert.equal((await s.call('GET', '/api/address-code')).json.onDark, true);
-  assert.ok(logs.includes('Address code on a dark screen: on (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Address code on a dark screen: on.'), logs.join('\n'));
   r = await s.call('POST', '/api/address-code', { onDark: false });
   assert.equal(r.status, 200);
   assert.equal((await s.call('GET', '/api/address-code')).json.onDark, false);
@@ -794,7 +529,7 @@ test('the overlay is switched on and off with no PIN', async () => {
   let r = await s.call('POST', '/api/overlay', { show: true });
   assert.equal(r.status, 200, r.body);
   assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Portland, Oregon' }, 'the place is kept');
-  assert.ok(logs.includes('Time and weather: on (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Time and weather: on.'), logs.join('\n'));
   r = await s.call('POST', '/api/overlay', { show: false });
   assert.equal(r.status, 200);
   assert.equal((await s.call('GET', '/api/overlay')).json.show, false);
@@ -819,7 +554,7 @@ test('a place is looked up and saved', async () => {
     place: { name: 'Portland', region: 'Oregon', country: 'United States', latitude: 45.52, longitude: -122.68 },
   });
   assert.deepEqual((await s.call('GET', '/api/overlay')).json, { show: true, place: 'Portland, Oregon' });
-  assert.ok(logs.includes('Time and weather place: Portland, Oregon (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Time and weather place: Portland, Oregon.'), logs.join('\n'));
   assert.ok(!logs.some((l) => /40\.02|75\.32/.test(l)), 'the log names the town only');
 });
 
@@ -855,39 +590,6 @@ test('a place that can\'t be found is refused', async () => {
   assert.equal(down.files[OVERLAY], undefined);
 });
 
-test('the page has the time and weather switch under TV', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const tv = body.indexOf('<h2>TV</h2>');
-  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
-  assert.ok(section.includes('<input id="overlay" type="checkbox"> Show the time and weather on the TV'), section);
-  assert.ok(section.includes('<input id="overlayplace" type="text"') && section.includes('<button id="overlayset">Set</button>'), section);
-  assert.ok(section.includes('<div class="hint" id="overlaysays">No place set</div>'), section);
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes("fetch('/api/overlay')") && refresh.includes("$('overlay').checked = o.show"), 'ticked as the box has it');
-  assert.ok(refresh.includes("o.place ? 'Weather for ' + o.place + '.' : 'No place set'"), 'shows the saved place');
-  assert.ok(page.includes("post('/api/overlay', { show: $('overlay').checked })"), 'the checkbox saves it');
-  assert.ok(page.includes("post('/api/overlay', { place: $('overlayplace').value }, true)"), 'Set looks the place up');
-  assertScriptCompiles(page);
-});
-
-test('the page has the address code switch under TV', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const body = page.slice(page.indexOf('<main>'));
-  const tv = body.indexOf('<h2>TV</h2>');
-  const section = body.slice(tv, body.indexOf('<h2>', tv + 1));
-  assert.ok(section.includes('<input id="addresscode" type="checkbox"> Show the box\'s address on the TV'), section);
-  assert.ok(section.includes('id="address"'), section);
-  const refresh = page.slice(page.indexOf('async function refresh()'), page.indexOf('let filterNames'));
-  assert.ok(refresh.includes("fetch('/api/address-code')") && refresh.includes("$('addresscode').checked = a.show"), 'ticked as the box has it');
-  assert.ok(refresh.includes("'No network address.'"), 'says when there is none');
-  assert.ok(page.includes("post('/api/address-code', { show: $('addresscode').checked })"), 'the checkbox saves it');
-  assert.ok(section.includes('<input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark'), section);
-  assert.ok(refresh.includes("$('addresscodedark').checked = a.onDark"), 'ticked as the box has it');
-  assert.ok(page.includes("post('/api/address-code', { onDark: $('addresscodedark').checked })"), 'it saves it');
-  assertScriptCompiles(page);
-});
-
 // ---- Tags ----
 
 test('the website adds a box tag to an upload', async () => {
@@ -901,7 +603,7 @@ test('the website adds a box tag to an upload', async () => {
   assert.deepEqual(JSON.parse(s.files[TAGS]).tags['photos/00001-a.jpg'], ['favorites']);
   const item = (await s.call('GET', '/api/items')).json.items.find((i) => i.path === 'photos/00001-a.jpg');
   assert.deepEqual(item.folderTags.concat(item.boxTags), ['upload', 'favorites']);
-  assert.ok(logs.includes('Tags: photos/00001-a.jpg + favorites (from the website).'), logs.join('\n'));
+  assert.ok(logs.includes('Tags: photos/00001-a.jpg + favorites.'), logs.join('\n'));
 });
 
 test('the website removes a box tag from an upload', async () => {
@@ -974,14 +676,6 @@ test('the website says each upload\'s measured shape', async () => {
   assert.deepEqual(r.json.items.map((i) => i.shape), ['portrait', 'landscape', 'square', null]);
 });
 
-test('the website page marks each untagged upload\'s thumbnail with its measured shape', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  for (const text of ['class="shape"', 'item.shape', "'?'", "includes('portrait')", "includes('landscape')"]) {
-    assert.ok(page.includes(text), 'page has ' + text);
-  }
-  assertScriptCompiles(page);
-});
-
 test('box tags of an item no longer on the box are left out', async () => {
   const s = site({ photos: ['00001-a.jpg'] }, { tags: { 'photos/00009-gone.jpg': ['family'] } });
   const r = await s.call('GET', '/api/items');
@@ -1048,7 +742,7 @@ test('the website saves the filters with no PIN', async () => {
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s).map((f) => f.name), ['Christmas', 'Late']);
   assert.equal(r.json.message, 'Saved 2 filters.');
-  assert.ok(logs.includes('Filters changed (from the website): Christmas, Late.'), logs.join('\n'));
+  assert.ok(logs.includes('Filters changed: Christmas, Late.'), logs.join('\n'));
   assert.equal(changed, 1);
 });
 
@@ -1090,14 +784,14 @@ test("the website saves a GitHub filter as GitHub's or the box's", async () => {
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s)[0], { name: 'Christmas', anyOf: theirs.anyOf, except: theirs.except, schedule: fridays.schedule, github: 'Christmas' });
   assert.equal(saved(s)[1].name, 'Late');
-  assert.ok(logs.includes('Filters changed (from the website): Christmas, Late.'), logs.join('\n'));
+  assert.ok(logs.includes('Filters changed: Christmas, Late.'), logs.join('\n'));
   assert.equal(s.files[GITHUB], githubBefore, 'github-filters.json unchanged');
 });
 
-const OUT_OF_DATE = 'The filters have changed since this page was opened, so nothing was saved. Note down your change, reload the page, and make it again.';
-const OUT_OF_DATE_LOG = 'Filters not saved (from the website): the page was out of date.';
+const OUT_OF_DATE = 'The filters have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.';
+const OUT_OF_DATE_LOG = 'Filters not saved: they had changed since they were read.';
 
-test('the website refuses filters from an out-of-date page', async () => {
+test('the website refuses an out-of-date list of filters', async () => {
   const logs = [];
   const dayless = Object.assign({}, late, { schedule: [] });
   const s = filterSite({ log: (m) => logs.push(m), filters: [dayless], github: [] });
@@ -1163,242 +857,12 @@ test('saving the same filters again is not refused', async () => {
   assert.equal(r.json.version, (await s.call('GET', '/api/filters')).json.version);
 });
 
-test('turning a GitHub filter off does not make the page out of date', async () => {
+test('turning a GitHub filter off does not make a list out of date', async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const page = (await s.call('GET', '/api/filters')).json;
   assert.equal((await s.call('POST', '/api/github-filters', { name: 'Christmas', on: false })).status, 200);
   const r = await s.call('POST', '/api/filters', { filters: page.filters.concat([late]), version: page.version });
   assert.equal(r.status, 200, r.body);
-});
-
-// ---- The page tags items and edits filters ----
-
-test('the website page offers tagging items', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  for (const text of ['<h2>Photos and videos</h2>', 'id="taglist"', "fetch('/api/items')", "'/api/tags'", '<datalist id="tagnames">',
-    'Videos from GitHub take their tags from their folders',
-    "c.className = 'chip'", "{ add: 'favorites' }", "{ remove: 'favorites' }", '☆', '★', '×']) {
-    assert.ok(page.includes(text), 'page has ' + text);
-  }
-  assertScriptCompiles(page);
-});
-
-test('the website page offers editing filters with no PIN', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  for (const text of ['<h2>Filters</h2>', 'id="filterlist"', "fetch('/api/filters')", "'/api/filters'",
-    'id="filter-note"', 'New filter', 'Save filters', 'moveFilter(', '↑', '↓', 'Edit', 'Delete', 'Any of', 'Except', 'Times',
-    "'From GitHub, changed on this box'", "'From GitHub'", "Use GitHub's version", 'githubVersion(filters, githubFilters, i)',
-    "if (f.github === undefined) {", ".readOnly = f.github !== undefined", 'filters = d.filters;',
-    "const done = button('Done editing', keepEdit);", "done.className = 'primary';", "button('Cancel',"]) {
-    assert.ok(page.includes(text), 'page has ' + text);
-  }
-  assert.ok(!page.includes('id="githubfilters"'), 'no separate GitHub list');
-  for (const text of ['id="filter-pin"', 'X-Upload-Pin', 'Type the PIN first.']) assert.ok(!page.includes(text), 'no PIN: ' + text);
-  assertScriptCompiles(page);
-});
-
-// The page's own loading and saving of filters, with the real website `s`
-// behind fetch. `net.before(req)` and `net.after(req)` run around each
-// request; throwing there is the Wi-Fi dropping it on the way there or back.
-async function filtersPage(s, net = {}) {
-  const page = (await s.call('GET', '/advanced')).body;
-  const start = page.indexOf('async function loadFilters() {');
-  const end = page.indexOf("$('black').onclick");
-  assert.ok(start !== -1 && start < end, 'the page has loading and saving filters');
-  const els = { 'filter-editor': { hidden: true }, 'filter-save': { disabled: false }, 'filter-new': {} };
-  const notes = [];
-  const fetch = async (path, req) => {
-    if (net.before && req) await net.before(req);
-    const r = await s.call(req ? req.method : 'GET', path, req ? JSON.parse(req.body) : undefined);
-    if (net.after && req) await net.after(req);
-    return { ok: r.status === 200, status: r.status, json: async () => r.json };
-  };
-  const app = new Function('$', 'fetch', 'noteFilters', 'drawFilters', 'keepEdit', 'load', 'openEditor', 'setTimeout',
-    'let filters = [], filtersVersion = null, githubFilters = [], githubOff = [], switched = {};' + page.slice(start, end) +
-    'return { loadFilters, github: () => githubFilters, get: () => filters, set: (f) => { filters = f; } };')(
-    (id) => els[id], fetch, (text, error) => notes.push([text, Boolean(error)]), () => {}, () => {}, () => {}, () => {},
-    (fn, ms) => setTimeout(fn, net.hurry ? 1 : ms));
-  await app.loadFilters();
-  const settle = () => new Promise((r) => setTimeout(r, 5));
-  return Object.assign(app, {
-    els,
-    names: () => app.get().map((f) => f.name),
-    note: () => notes[notes.length - 1],
-    tapSave: async () => { if (!els['filter-save'].disabled) await els['filter-save'].onclick(); await settle(); },
-    settle,
-  });
-}
-const party = Object.assign({}, christmas, { name: 'Party' });
-// Something to wait for, and what lets it go on.
-function gate() { let open; const shut = new Promise((r) => { open = r; }); return { shut, open }; }
-
-test('the page saves with the version it was given', async () => {
-  const s = filterSite({ filters: [late], github: [] });
-  const page = await filtersPage(s);
-  page.set(page.get().concat([party]));
-  await page.tapSave();
-  assert.deepEqual(page.note(), ['✓ Saved 2 filters.', false]);
-  assert.deepEqual(page.get(), saved(s).map((f) => ({ ...f, was: f.name })), 'the page goes on from the list as saved');
-  assert.ok(page.get()[1] !== party);
-  // A second change straight away.
-  page.set([party]);
-  await page.tapSave();
-  assert.deepEqual(page.note(), ['✓ Saved 1 filter.', false]);
-  assert.deepEqual(saved(s).map((f) => f.name), ['Party']);
-  // Changed from another page meanwhile.
-  assert.equal((await save(s, [late])).status, 200);
-  page.set([party, christmas]);
-  await page.tapSave();
-  assert.deepEqual(page.note(), [OUT_OF_DATE, true]);
-  assert.deepEqual(page.names(), ['Party', 'Christmas'], 'what was changed stays on the page');
-  assert.equal(page.els['filter-save'].disabled, false, 'Save can be tapped again');
-  assert.deepEqual(saved(s).map((f) => f.name), ['Late'], 'and nothing was saved');
-});
-
-test('a change made on the page during a save is kept', async () => {
-  const wait = gate();
-  const s = filterSite({ filters: [late], github: [], filtersChanged: () => wait.shut });
-  const page = await filtersPage(s);
-  page.set([christmas, late]);
-  const first = page.tapSave();
-  await page.settle();
-  assert.equal(page.els['filter-save'].disabled, true, 'one save at a time');
-  page.set(page.get().concat([party]));
-  wait.open();
-  await first;
-  assert.deepEqual(page.names(), ['Christmas', 'Late', 'Party'], 'the change made meanwhile is still there');
-  assert.deepEqual(page.note(), ['✓ Saved 2 filters. Changes made since then are not saved yet: tap Save filters.', false]);
-  await page.tapSave();
-  assert.deepEqual(page.note(), ['✓ Saved 3 filters.', false]);
-  assert.deepEqual(saved(s).map((f) => f.name), ['Christmas', 'Late', 'Party']);
-});
-
-test('another page saving while a filter is open in the editor is not undone', async () => {
-  let wait = gate();
-  const s = filterSite({ filters: [late], github: [], filtersChanged: () => wait.shut });
-  const page = await filtersPage(s);
-  page.set([late, party]);
-  const first = page.tapSave();
-  await page.settle();
-  page.els['filter-editor'].hidden = false; // Late is opened in the editor
-  const before = page.get();
-  wait.open();
-  // The other page saves before this one has its answer.
-  const days = Object.assign({}, late, { schedule: christmas.schedule });
-  assert.equal((await save(s, [days, party])).status, 200);
-  await first;
-  assert.equal(page.get(), before, 'the list under the editor stays');
-  page.els['filter-editor'].hidden = true;
-  page.set([Object.assign({}, late, { anyOf: ['upload'] }), party]);
-  await page.tapSave();
-  assert.deepEqual(page.note(), [OUT_OF_DATE, true]);
-  assert.deepEqual(saved(s)[0].schedule, christmas.schedule, "the other page's days are kept");
-});
-
-test('a save that gets no answer can be tapped again', async () => {
-  const s = filterSite({ filters: [late], github: [] });
-  const net = {};
-  const page = await filtersPage(s, net);
-  const NO_ANSWER = ["Couldn't reach the box. Tap Save filters again.", true];
-  // Taken, but the answer is lost.
-  net.after = () => { throw new Error('no Wi-Fi'); };
-  page.set([late, party]);
-  await page.tapSave();
-  assert.deepEqual(page.note(), NO_ANSWER);
-  assert.deepEqual(saved(s).map((f) => f.name), ['Late', 'Party'], 'taken all the same');
-  net.after = null;
-  await page.tapSave();
-  assert.deepEqual(page.note(), ['✓ Saved 2 filters.', false]);
-  // Never answered: given up after a while.
-  net.hurry = true;
-  let givenUp = false;
-  net.before = (req) => new Promise((yes, no) => {
-    if (req.signal) req.signal.addEventListener('abort', () => { givenUp = true; no(new Error('aborted')); });
-  });
-  page.set([late]);
-  await Promise.race([page.tapSave(), new Promise((r) => setTimeout(r, 500))]);
-  assert.ok(givenUp, 'the request is stopped');
-  assert.deepEqual(page.note(), NO_ANSWER);
-  assert.equal(page.els['filter-save'].disabled, false);
-  net.before = null;
-  net.hurry = false;
-  await page.tapSave();
-  assert.deepEqual(page.note(), ['✓ Saved 1 filter.', false]);
-  assert.deepEqual(saved(s).map((f) => f.name), ['Late']);
-  // GitHub's Christmas changes after a lost answer: the page has the new one
-  // once the same list is taken, so going back to GitHub's follows GitHub.
-  const github = JSON.parse(STARTING).filters;
-  const theirs = github.find((f) => f.name === 'Christmas');
-  const b = site({}, { filters: [Object.assign({}, theirs, { github: 'Christmas', schedule: [] })], github });
-  const lossy = {};
-  const other = await filtersPage(b, lossy);
-  lossy.after = () => { throw new Error('no Wi-Fi'); };
-  other.set(other.get().concat([late]));
-  await other.tapSave();
-  lossy.after = null;
-  const fridays = Object.assign({}, theirs, { schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
-  b.files[GITHUB] = JSON.stringify({ filters: github.map((f) => (f.name === 'Christmas' ? fridays : f)) });
-  await other.tapSave();
-  const githubVersion = await pageFunction('githubVersion');
-  other.set(githubVersion(other.get(), other.github(), other.names().indexOf('Christmas')));
-  await other.tapSave();
-  assert.deepEqual(other.note(), ['✓ Saved ' + other.get().length + ' filters.', false]);
-  assert.ok(saved(b).some((f) => JSON.stringify(f) === '{"github":"Christmas"}'), JSON.stringify(saved(b)));
-});
-
-test("the page puts a GitHub filter back to GitHub's version", async () => {
-  const githubVersion = await pageFunction('githubVersion');
-  const party = { name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
-  const theirs = { name: 'Christmas', anyOf: ['christmas'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const mine = Object.assign({}, theirs, { github: 'Christmas', edited: true, schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
-  const out = JSON.parse(JSON.stringify(githubVersion([party, mine], [theirs], 1)));
-  assert.deepEqual(out, [party, Object.assign({}, theirs, { github: 'Christmas', edited: false })]);
-});
-
-test('the page saves a filter still open in the editor', async () => {
-  const applyEdit = await pageFunction('applyEdit');
-  const party = { name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
-  const theirs = { name: 'Christmas', anyOf: ['christmas'], except: [], schedule: [{ from: '12-01', to: '12-31' }], github: 'Christmas', edited: false };
-  const next = { name: 'Christmas', anyOf: ['christmas', 'upload'], except: [], schedule: theirs.schedule };
-  const out = JSON.parse(JSON.stringify(applyEdit([party, theirs], 1, next, theirs)));
-  assert.deepEqual(out, [party, Object.assign({}, next, { github: 'Christmas', edited: true })]);
-  const added = JSON.parse(JSON.stringify(applyEdit([party], -1, next, null)));
-  assert.deepEqual(added, [party, next], 'a new filter goes at the end');
-  const page = (await site().call('GET', '/advanced')).body;
-  const save = page.slice(page.indexOf("$('filter-save').onclick"), page.indexOf("$('black').onclick"));
-  assert.ok(/if \(!\$\('filter-editor'\)\.hidden\) keepEdit\(\);[\s\S]*const sent = filters;[\s\S]*JSON\.stringify\(\{ filters: sent, version: filtersVersion \}\)/.test(save), 'Save keeps an open edit before sending: ' + save);
-});
-
-test('the page moves a filter up and down', async () => {
-  const moveFilter = await pageFunction('moveFilter');
-  const first = moveFilter(['Halloween kid', 'Christmas', 'Favorites'], 2, -1);
-  assert.deepEqual(Array.from(first), ['Halloween kid', 'Favorites', 'Christmas']);
-  const second = moveFilter(first, 0, 1);
-  assert.deepEqual(Array.from(second), ['Favorites', 'Halloween kid', 'Christmas']);
-  assert.deepEqual(Array.from(moveFilter(second, 0, -1)), Array.from(second), 'the first stays first');
-});
-
-// ---- Durations, choices, sync and activity (unchanged) ----
-
-test('the page starts For how long on until switched back', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const select = page.slice(page.indexOf('<select id="until">'), page.indexOf('</select>', page.indexOf('<select id="until">')));
-  const chosen = select.split('<option').filter((o) => /\sselected[\s>]/.test(o.split('>')[0] + '>'));
-  assert.equal(chosen.length, 1, 'one option chosen: ' + select);
-  assert.ok(chosen[0].includes('value="cleared"'), chosen[0]);
-  for (const v of ['schedule', '15', '30', '60']) assert.ok(select.includes('value="' + v + '"'), 'still offers ' + v);
-});
-
-test('the website page offers each choice', async () => {
-  const s = site();
-  const r = await s.call('GET', '/advanced');
-  assert.equal(r.status, 200);
-  assert.equal(r.type, 'text/html');
-  for (const text of ['>Black<', '>Back to schedule<',
-    'value="schedule"', 'value="15"', 'value="30"', 'value="60"', 'value="cleared"']) {
-    assert.ok(r.body.includes(text), 'page has ' + text);
-  }
-  assertScriptCompiles(r.body);
 });
 
 // ---- Syncs on request ----
@@ -1408,7 +872,7 @@ test('the website starts a sync when asked', async () => {
   const r = await s.call('POST', '/api/sync');
   assert.equal(r.status, 200);
   assert.equal(s.sync.started, 1);
-  assert.equal(r.json.message, 'Checking GitHub for new videos. New ones play within a minute or two; watch Recent activity below.');
+  assert.equal(r.json.message, 'Checking GitHub for new videos. New ones play within a minute or two.');
 });
 
 test("the website doesn't start a second sync while one is running", async () => {
@@ -1436,17 +900,6 @@ test('the website shows no log lines when there is no log yet', async () => {
   const r = await s.call('GET', '/api/log');
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.lines, []);
-});
-
-test('the website page offers checking for new videos and shows recent activity', async () => {
-  const s = site();
-  const page = (await s.call('GET', '/advanced')).body;
-  assert.ok(!page.includes('Sync now'), 'the old wording is gone');
-  for (const text of ['<h2>New videos from GitHub</h2>', 'The box checks GitHub for new videos every hour by itself.',
-    'id="sync">Check for new videos now<', 'id="sync-note"', "setText($('sync-note')", 'Recent activity', 'id="log"', "fetch('/api/log')", "post('/api/sync', {}, true)"]) {
-    assert.ok(page.includes(text), 'page has ' + text);
-  }
-  assertScriptCompiles(page);
 });
 
 // ---- Uploads ----
@@ -1668,7 +1121,7 @@ test('the website removes an upload with no PIN', async () => {
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(u.photos(), []);
   assert.equal(r.json.message, 'Removed 00001-a.jpg.');
-  assert.ok(u.logs.includes('Removed photos/00001-a.jpg (from the website)'), u.logs.join('\n'));
+  assert.ok(u.logs.includes('Removed photos/00001-a.jpg'), u.logs.join('\n'));
   assert.deepEqual(u.removed, [u.root + '/photos/00001-a.jpg']);
 });
 
@@ -1682,37 +1135,6 @@ test('removing an upload drops its box tags', async () => {
   assert.ok(!('photos/00001-a.jpg' in tags), JSON.stringify(tags));
   assert.ok(!('halloween/fuzzy.mp4' in tags), 'box tags on a video from GitHub are dropped too');
   assert.equal(u.filtersChanged, 1, 'the player is told');
-});
-
-test('the website removes every upload at once', async () => {
-  const u = uploads();
-  u.put('00001-a.jpg');
-  u.put('00002-b.mp4');
-  fs.mkdirSync(u.root + '/halloween');
-  fs.writeFileSync(u.root + '/halloween/fuzzy.mp4', 'v');
-  fs.writeFileSync(u.root + '/tags.json', JSON.stringify({ tags: { 'photos/00001-a.jpg': ['family'] } }));
-  const r = await u.call('POST', '/api/uploads/remove-all');
-  assert.equal(r.status, 200, r.body);
-  assert.deepEqual(u.photos(), []);
-  assert.ok(fs.existsSync(u.root + '/halloween/fuzzy.mp4'), 'the videos from GitHub stay');
-  const tags = JSON.parse(fs.readFileSync(u.root + '/tags.json', 'utf8')).tags;
-  assert.ok(!('photos/00001-a.jpg' in tags), JSON.stringify(tags));
-  assert.equal(r.json.message, 'Removed 2 uploads.');
-  assert.ok(u.logs.includes('Removed all 2 uploads (from the website)'), u.logs.join('\n'));
-  assert.equal(u.removed.length, 2, 'each taken off mpv first');
-  assert.equal(u.filtersChanged, 1, 'the player is told');
-});
-
-test('the page offers Delete all, and asks first', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  const section = page.slice(page.indexOf('<h2>Photos and videos</h2>'), page.indexOf('<h2>Filters</h2>'));
-  assert.ok(section.includes('id="remove-all"') && section.includes('>Delete all<'), 'a Delete all button in the section');
-  assert.ok(page.includes("$('remove-all').hidden = !uploadCount;"), 'shown only while there are uploads');
-  assert.ok(/if \(!confirm\(removeAllQuestion\(uploadCount\)\)\) return;\s*await post\('\/api\/uploads\/remove-all'\)/.test(page), 'asks before deleting');
-  const removeAllQuestion = await pageFunction('removeAllQuestion');
-  assert.equal(removeAllQuestion(12), "Delete all 12 photos and videos added to the box? This can't be undone. Videos from GitHub stay.");
-  assert.equal(removeAllQuestion(1), "Delete all 1 photo or video added to the box? This can't be undone. Videos from GitHub stay.");
-  assertScriptCompiles(page);
 });
 
 test("the website refuses to remove something that isn't an upload", async () => {
@@ -1800,65 +1222,7 @@ test("the website won't show a folder inside photos", async () => {
   assert.ok(!fs.existsSync(u.root + '/override.json'));
 });
 
-// ---- The page adds and removes photos ----
-
-// The page's batch flow, run on its own with a fake box and page.
-function batchFlow() {
-  const page = PAGE_TEXT();
-  const code = page.split('<script>').map((p) => p.split('</script>')[0]).find((p) => p.includes('function sendBatch'));
-  assert.ok(code, 'the page has sendBatch');
-  const context = {};
-  require('vm').runInNewContext(code + '\nthis.sendBatch = sendBatch;', context);
-  return context.sendBatch;
-}
-let pageText = null;
-const PAGE_TEXT = () => pageText;
-
-test('the website page offers adding and removing photos', async () => {
-  const s = site();
-  const page = (await s.call('GET', '/advanced')).body;
-  for (const text of ['Add photos or videos', 'type="file"', 'accept="image/*,video/*"', 'multiple',
-    '>Remove<', 'preload="metadata"']) {
-    assert.ok(page.includes(text), 'page has ' + text);
-  }
-  for (const text of ['id="pin"', 'Adding photos is off', 'X-Upload-Pin', 'Type the PIN first.']) assert.ok(!page.includes(text), 'no PIN: ' + text);
-  // One section: the picker, then each upload once with its tags and Remove.
-  const section = page.slice(page.indexOf('<h2>Photos and videos</h2>'), page.indexOf('<h2>Filters</h2>'));
-  for (const text of ['id="files"', 'id="taglist"']) assert.ok(section.includes(text), 'section has ' + text);
-  for (const text of ['<h2>Tags</h2>', '<h2>Add photos or videos</h2>', '<h2>Photos and videos added</h2>', 'id="uploads"']) {
-    assert.ok(!page.includes(text), 'page no longer has ' + text);
-  }
-  assertScriptCompiles(page);
-});
-
-function fakeBatch(checkAnswer) {
-  const calls = [];
-  const said = [];
-  const progress = [];
-  const api = {
-    check: async (files) => { calls.push(['check', files.map((f) => f.name)]); return checkAnswer; },
-    upload: async (file) => { calls.push(['upload', file.name]); return { ok: true, message: 'Added ' + file.name + '.' }; },
-  };
-  const ui = {
-    say: (text, error) => said.push([text, !!error]),
-    progress: (name, text) => progress.push([name, text]),
-  };
-  return { api, ui, calls, said, progress };
-}
-
-test('the page sends a batch only after the box clears it', async () => {
-  pageText = (await site().call('GET', '/advanced')).body;
-  const sendBatch = batchFlow();
-  const f = fakeBatch({ ok: true, message: 'Ready to add 3 files.' });
-  const files = [{ name: 'a.jpg', size: 3 }, { name: 'b.mov', size: 200 }, { name: 'c.png', size: 1 }];
-  await sendBatch(files, f.api, f.ui);
-  assert.deepEqual(f.calls, [
-    ['check', ['a.jpg', 'b.mov', 'c.png']],
-    ['upload', 'a.jpg'], ['upload', 'b.mov'], ['upload', 'c.png'],
-  ]);
-  assert.deepEqual(f.progress.filter((p) => /^Added/.test(p[1])),
-    [['a.jpg', 'Added a.jpg.'], ['b.mov', 'Added b.mov.'], ['c.png', 'Added c.png.']]);
-});
+// ---- Tags and filters on odd boxes ----
 
 test("a picks file that can't be read is kept, and logged", async () => {
   const logs = [];
@@ -1923,15 +1287,6 @@ test('the website saves a filter without days and times', async () => {
   const again = site({}, { log: (m) => logs.push(m), files: s.files });
   assert.deepEqual(JSON.parse(again.files[FILTERS]).filters.find((f) => f.name === 'Party').schedule, []);
   assert.ok(!logs.some((l) => l.startsWith('Dropping')), logs.join('\n'));
-});
-
-test('the page describes a filter without days and times', async () => {
-  const describeFilter = await pageFunction('describeFilter');
-  assert.equal(describeFilter({ name: 'Favorites', anyOf: ['favorites'], except: [], schedule: [] }), 'Any of favorites. Only when picked under Play.');
-  assert.equal(describeFilter({ name: 'Weather', websites: [{ url: 'https://example.com/w', refreshMinutes: 5 }] }),
-    'Shows https://example.com/w, refreshed every 5 minutes. Only when picked under Play.');
-  assert.equal(describeFilter({ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] }),
-    'Any of halloween. 12-01 to 12-31: 17:00-23:00');
 });
 
 test('the choices list custom filters before the GitHub ones', async () => {
@@ -1999,11 +1354,18 @@ test('the easy page is at the box\'s address', async () => {
   assert.equal(r.type, 'text/html');
   assert.ok(!r.body.includes('id="pin"') && !r.body.includes('X-Upload-Pin'), 'no PIN field');
   for (const text of ['<title>tvBox</title>', 'id="name"', 'type="file"', 'accept="image/*,video/*"', 'multiple',
-    '>Put them on the TV<', 'href="/advanced"']) {
+    '>Put them on the TV<', '>Back to the schedule<']) {
     assert.ok(r.body.includes(text), 'easy page has ' + text);
   }
-  assert.ok(!r.body.includes('>Back to schedule<'), 'not the advanced page');
   assertScriptCompiles(r.body);
+});
+
+test('the visitor page is the only one', async () => {
+  const s = site();
+  assert.ok(!(await s.call('GET', '/')).body.includes('/advanced'), 'and links to no other');
+  const r = await s.call('GET', '/advanced');
+  assert.equal(r.status, 404);
+  assert.deepEqual(r.json, { error: 'Not found.' });
 });
 
 test('the address code opens the easy page', async () => {
@@ -2012,12 +1374,6 @@ test('the address code opens the easy page', async () => {
   assert.equal(url, 'http://10.0.0.25/');
   const r = await site().call('GET', new URL(url).pathname);
   assert.ok(r.body.includes('>Put them on the TV<'));
-});
-
-test('the advanced page is at /advanced and links to the easy page', async () => {
-  const r = await site().call('GET', '/advanced');
-  assert.equal(r.status, 200);
-  for (const text of ['<title>tvBox</title>', '<h1>tvBox', '>Back to schedule<', '>Black<', '<h2>Play</h2>', 'href="/"']) assert.ok(r.body.includes(text), 'advanced page has ' + text);
 });
 
 test('a visitor\'s name becomes their tag', async () => {
@@ -2323,25 +1679,6 @@ const SIGN_SITE = { url: 'https://example.com/sign', refreshMinutes: 5, hideAddr
 const NEWS_SITE = { url: 'https://example.com/news', refreshMinutes: 1 };
 const CAFE = { name: 'Cafe', websites: [SIGN_SITE, NEWS_SITE], schedule: [] };
 
-test('the page saves a website that hides the address code', async () => {
-  const s = site({}, { filters: [], github: [] });
-  // As the editor sends it: the tick off on the second site is left out, as false would be.
-  const r = await save(s, [{ name: 'Cafe', anyOf: [], except: [], websites: [SIGN_SITE, { url: NEWS_SITE.url, refreshMinutes: 1 }], schedule: [] }]);
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [CAFE]);
-  assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.find((f) => f.name === 'Cafe').websites, [SIGN_SITE, NEWS_SITE]);
-  const page = (await s.call('GET', '/advanced')).body;
-  assert.ok(page.includes("Hide the box\\'s QR code while this page shows") && page.includes('class="hide-code"'), 'the tick on each website row');
-  const siteForm = page.slice(page.indexOf('function siteForm('), page.indexOf('function entryForm('));
-  assert.ok(/\.hide-code'\)\.checked = site\.hideAddressCode === true/.test(siteForm), 'unticked unless the site hides the code');
-  const sitesFrom = await pageFunction('sitesFrom');
-  assert.deepEqual(JSON.parse(JSON.stringify(sitesFrom([['https://example.com/sign', '5', true], ['https://example.com/news', '', false]]))),
-    [SIGN_SITE, NEWS_SITE]);
-  const whatItShows = await pageFunction('whatItShows');
-  assert.equal(whatItShows(CAFE),
-    "Shows https://example.com/sign, refreshed every 5 minutes, without the box's QR code; https://example.com/news, refreshed every minute");
-});
-
 test("a website's hide setting is true or left out", async () => {
   const s = site({}, { filters: [], github: [] });
   const r = await save(s, [{ name: 'Cafe', websites: [{ url: 'https://example.com/sign', hideAddressCode: 'yes' }], schedule: [] }]);
@@ -2376,26 +1713,13 @@ test('the website plays a filter with websites together with other picks', async
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(s.override().filters, ['Weather']);
   assert.deepEqual(s.override().tags, ['favorites']);
-  const pickWith = await pageFunction('pickWith');
-  assert.deepEqual(Array.from(pickWith(['#favorites'], 'Weather')), ['#favorites', 'Weather'], 'Weather joins the picks');
-  assert.deepEqual(Array.from(pickWith(['#favorites', 'Weather'], 'Weather')), ['#favorites'], 'tapping a pick unpicks it');
 });
 
-test('the page offers website filters', async () => {
-  const page = (await site().call('GET', '/advanced')).body;
-  assert.ok(!page.includes('<label>Shows</label>'), 'no choice between tags and a website');
-  assert.ok(page.includes('<label>Websites</label>') && page.includes('Add a website'), 'a Websites list');
-  assert.ok(page.includes('class="url"') && page.includes('Refresh every') && page.includes('class="refresh"'), 'an address and its refresh');
-  const whatItShows = await pageFunction('whatItShows');
-  assert.equal(whatItShows(MORNING),
-    'Any of photos; shows https://example.com/weather, refreshed every 5 minutes; https://abcnews.go.com/, refreshed every minute');
-  assert.equal(whatItShows({ name: 'W', websites: [{ url: 'https://example.com' }] }), 'Shows https://example.com, refreshed every minute');
-  assert.equal(whatItShows({ name: 'W', website: { url: 'https://example.com' } }), 'Shows https://example.com, refreshed every minute');
-  assert.equal(whatItShows({ name: 'K', anyOf: ['halloween'], except: ['scary'] }), 'Any of halloween, except scary');
-  const sitesFrom = await pageFunction('sitesFrom');
-  assert.deepEqual(JSON.parse(JSON.stringify(sitesFrom([['https://a.example', '5'], ['', '3'], [' https://b.example ', '']]))),
-    [{ url: 'https://a.example', refreshMinutes: 5 }, { url: 'https://b.example', refreshMinutes: 1 }], 'rows with an address, in order');
-  assertScriptCompiles(page);
+test('the website saves a website that hides the address code', async () => {
+  const s = site({}, { filters: [], github: [] });
+  assert.equal((await save(s, [CAFE])).status, 200);
+  assert.deepEqual(savedOn(s)[0].websites, CAFE.websites, 'on the first only');
+  assert.deepEqual(CAFE.websites.map((w) => w.hideAddressCode), [true, undefined]);
 });
 
 // ---- Pages hosted on the box ----
@@ -2591,9 +1915,7 @@ test('the website lists versions, puts one back and lists removed pages', async 
 });
 
 test("the box's website can't be framed", async () => {
-  for (const path of ['/', '/advanced']) {
-    assert.equal(((await site().call('GET', path)).headers || {})['X-Frame-Options'], 'DENY', path);
-  }
+  assert.equal(((await site().call('GET', '/')).headers || {})['X-Frame-Options'], 'DENY');
 });
 
 const REFUSED = { error: "Pages on the box can't change the box." };
@@ -2792,145 +2114,6 @@ test('the pages server saves, serves and removes, and says when the card is full
     assert.ok(logs.some((l) => l.startsWith("ERROR: Pages: couldn't save a.txt: ENOSPC")), logs.join('\n'));
     assert.deepEqual(pagesFs.readdirSync(pagesPath.join(root, 'pages', 'cafe')), [], 'nothing left');
   });
-});
-
-// The page's own Pages section and website form, run with stand-in elements
-// and the real website `s` behind fetch. `yes` answers its questions, kept in `asked`.
-async function pagesPage(s, yes = () => true) {
-  const asked = [];
-  const page = (await s.call('GET', '/advanced')).body;
-  assertScriptCompiles(page);
-  assert.ok(page.includes('<h2>Pages</h2>') && page.includes('id="pagelist"'), 'a Pages section');
-  assert.ok(page.includes('\n  loadPages().catch('), 'loaded when the page opens');
-  const from = page.indexOf('  let boxPages = [];');
-  const code = page.slice(from, page.indexOf('async function loadFilters() {', from)) +
-    page.slice(page.indexOf('function siteForm('), page.indexOf('function entryForm('));
-  const els = { pagelist: { innerHTML: 'Loading…' }, 'page-note': {} };
-  // An element whose parts are found by class, if its HTML has them.
-  const element = () => {
-    const parts = {};
-    return {
-      innerHTML: '', appendChild() {},
-      querySelector(sel) {
-        if (!this.innerHTML.includes('class="' + sel.slice(1) + '"')) return null;
-        return parts[sel] || (parts[sel] = { value: '' });
-      },
-    };
-  };
-  const call = async (method, path, body) => { const r = await s.call(method, path, body); return Object.assign({ ok: r.status < 300 }, r.json); };
-  const pure = {};
-  for (const n of ['pagesHtml', 'versionText', 'boxPageChoice', 'boxPageAddress']) pure[n] = await pageFunction(n);
-  const app = new Function('$', 'fetch', 'post', 'confirm', 'document', 'button', 'pagesHtml', 'versionText', 'boxPageChoice', 'boxPageAddress',
-    code + '\nreturn { loadPages, siteForm };')(
-    (id) => els[id], async (path) => ({ json: async () => (await s.call('GET', path)).json }),
-    (path, body) => call('POST', path, body), (question) => { asked.push(question); return yes(); }, { createElement: element }, () => ({}),
-    pure.pagesHtml, pure.versionText, pure.boxPageChoice, pure.boxPageAddress);
-  await app.loadPages();
-  // Taps a page's button of this class.
-  app.tap = (cls, name, version) => els.pagelist.onclick({ target: { closest: () => ({ dataset: { page: name, version }, classList: { contains: (c) => c === cls } }) } });
-  return Object.assign(app, { els, asked });
-}
-
-// A version of the page cafe, made by hand.
-function versionOf(s, version, text = 'old') {
-  const dir = pagesPath.join(s.root, '.versions/cafe', version);
-  pagesFs.mkdirSync(dir, { recursive: true });
-  pagesFs.writeFileSync(pagesPath.join(dir, 'index.html'), text);
-}
-
-test("the box's page lists its pages", async () => {
-  const s = pageSite('10.0.0.25');
-  await s.call('POST', '/api/pages', { name: 'cafe' });
-  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'x'.repeat(1300));
-  versionOf(s, '2026-12-20-09-30-00');
-  const html = (await pagesPage(s)).els.pagelist.innerHTML;
-  assert.ok(html.includes('href="http://10.0.0.25:8090/cafe/"'), html);
-  assert.ok(html.includes('1 KB'), html);
-  assert.ok(html.includes('data-page="cafe">Undo changes</button>') && html.includes('data-page="cafe">Remove</button>'), html);
-  const noIp = pageSite(null);
-  await noIp.call('POST', '/api/pages', { name: 'cafe' });
-  assert.ok((await pagesPage(noIp)).els.pagelist.innerHTML.includes('href="http://tvbox.local:8090/cafe/"'), 'the name address with no IP');
-  const sizeText = await pageFunction('sizeText');
-  assert.deepEqual([0, 1300, 900 * 1024, 1024 * 1024 + 1, 5.25 * 1024 * 1024].map(sizeText), ['1 KB', '1 KB', '900 KB', '1.0 MB', '5.3 MB']);
-});
-
-test("the box's page says when there are no pages", async () => {
-  assert.equal((await pagesPage(pageSite())).els.pagelist.innerHTML, 'No pages on this box.');
-});
-
-test('a page never changed has nothing to undo', async () => {
-  const s = pageSite();
-  await s.call('POST', '/api/pages', { name: 'cafe' });
-  const html = (await pagesPage(s)).els.pagelist.innerHTML;
-  assert.ok(html.includes('data-page="cafe">Remove</button>') && !html.includes('Undo changes'), html);
-});
-
-test("Undo changes offers a page's versions by when they were", async () => {
-  const s = pageSite();
-  await s.call('POST', '/api/pages', { name: 'cafe' });
-  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'now');
-  versionOf(s, '2026-12-22-11-01-17', 'Tuesday');
-  versionOf(s, '2026-12-20-09-30-00', 'Sunday');
-  let answer = false;
-  const page = await pagesPage(s, () => answer);
-  const offered = () => [...page.els.pagelist.innerHTML.matchAll(/data-version="([^"]*)">([^<]*)</g)].map((m) => m.slice(1));
-  assert.deepEqual(offered(), [], 'only once tapped');
-  await page.tap('undo-page', 'cafe');
-  assert.deepEqual(offered(), [['2026-12-22-11-01-17', 'As it was before Tue, Dec 22, 11:01 AM'], ['2026-12-20-09-30-00', 'As it was before Sun, Dec 20, 9:30 AM']]);
-  await page.tap('put-back', 'cafe', '2026-12-20-09-30-00'); // no
-  assert.deepEqual(page.asked, ['Put cafe back to how it was before Sun, Dec 20, 9:30 AM?']);
-  assert.equal(pagesFs.readFileSync(pagesPath.join(s.root, 'cafe/index.html'), 'utf8'), 'now');
-  answer = true;
-  await page.tap('put-back', 'cafe', '2026-12-20-09-30-00');
-  assert.equal(pagesFs.readFileSync(pagesPath.join(s.root, 'cafe/index.html'), 'utf8'), 'Sunday');
-  assert.equal(page.els['page-note'].textContent, 'cafe is back to how it was before Sun, Dec 20, 9:30 AM.');
-  assert.deepEqual(offered(), [], 'the list closes');
-  const versionText = await pageFunction('versionText');
-  assert.equal(versionText('2026-12-22-00-05-00'), 'Tue, Dec 22, 12:05 AM');
-  assert.equal(versionText('2026-12-22-12-05-00-2'), 'Tue, Dec 22, 12:05 PM (2)');
-});
-
-test("the box's page offers a removed page back", async () => {
-  const s = pageSite();
-  await s.call('POST', '/api/pages', { name: 'cafe' });
-  pagesFs.writeFileSync(pagesPath.join(s.root, 'cafe', 'index.html'), 'the sign');
-  let answer = false;
-  const page = await pagesPage(s, () => answer);
-  await page.tap('remove-page', 'cafe'); // no
-  assert.deepEqual(page.asked, ['Remove the page cafe? You can bring it back for 30 days.']);
-  assert.equal((await s.call('GET', '/api/pages')).json.length, 1);
-  answer = true;
-  await page.tap('remove-page', 'cafe');
-  assert.equal(page.els['page-note'].textContent, 'Removed the page cafe.');
-  const html = page.els.pagelist.innerHTML;
-  assert.ok(html.startsWith('No pages on this box.'), html);
-  assert.ok(html.includes('cafe') && html.includes('data-version="2026-12-22-11-01-17">Bring back</button>'), html);
-  await page.tap('bring-back', 'cafe', '2026-12-22-11-01-17');
-  assert.equal((await s.call('GET', '/api/pages')).json[0].name, 'cafe');
-  assert.ok(!page.els.pagelist.innerHTML.includes('Bring back'));
-});
-
-test('picking a page on the box fills in its address', async () => {
-  const s = pageSite();
-  await s.call('POST', '/api/pages', { name: 'cafe' });
-  const form = (await pagesPage(s)).siteForm({ url: '', refreshMinutes: 60 });
-  assert.ok(form.innerHTML.includes('Page on this box') && form.innerHTML.includes('<option value="cafe">cafe</option>'), form.innerHTML);
-  const pick = form.querySelector('.box-page');
-  pick.value = 'cafe';
-  pick.onchange();
-  const url = form.querySelector('.url').value;
-  assert.equal(url, 'http://tvbox.local:8090/cafe/');
-  const sitesFrom = await pageFunction('sitesFrom');
-  const websites = JSON.parse(JSON.stringify(sitesFrom([[url, form.querySelector('.refresh').value, false]])));
-  const r = await save(s, [{ name: 'Cafe', anyOf: [], except: [], websites, schedule: [] }]);
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters[0].websites, [{ url: 'http://tvbox.local:8090/cafe/', refreshMinutes: 60 }]);
-});
-
-test('the editor has no page list when the box has no pages', async () => {
-  const form = (await pagesPage(pageSite())).siteForm({ url: '' });
-  assert.equal(form.querySelector('.box-page'), null);
-  assert.ok(form.querySelector('.url'), 'only the address box');
 });
 
 (async () => {

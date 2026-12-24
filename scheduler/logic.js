@@ -53,7 +53,7 @@ function createScheduler(io) {
   // The GitHub filters, copied by sync from the repo's playlists/filters.json.
   const GITHUB_FILTERS_PATH = videoRoot + '/github-filters.json';
   // The GitHub filters turned off on this box, set on the website: { "off": ["Christmas"] }.
-  // They don't play on their schedule here, but can still be picked under Play.
+  // They don't play on their schedule here, but can still be picked by hand.
   const GITHUB_OFF_PATH = videoRoot + '/github-filters-off.json';
   // Which way the TV faces, set on the website: { "orientation": "landscape" }.
   const SCREEN_PATH = videoRoot + '/screen.json';
@@ -216,7 +216,7 @@ function createScheduler(io) {
       if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
     }
     if (f.schedule !== undefined && !Array.isArray(f.schedule)) return 'its schedule should be a list';
-    // No entries is fine: the filter plays only when picked under Play.
+    // No entries is fine: the filter plays only when picked by hand.
     for (const [i, e] of (f.schedule || []).entries()) {
       const error = entryError(e);
       if (error) return 'schedule entry ' + (i + 1) + ': ' + error;

@@ -57,7 +57,7 @@ function createWebsite(options) {
     }
   } catch (e) { /* no photos folder yet */ }
 
-  // What can be picked under Play: every tag in use, and every filter.
+  // What can be picked by hand: every tag in use, and every filter.
   // What Play offers: every filter, and the tags in use that no GitHub filter
   // names (the GitHub videos play through their filters).
   function choices() {
@@ -112,7 +112,7 @@ function createWebsite(options) {
     return item.path.startsWith(logic.PHOTOS + '/');
   }
 
-  // A visitor's name as their tag, for the easy page: { tag } or { error }.
+  // A visitor's name as their tag, for the visitor page: { tag } or { error }.
   // 'Aunt Sue' -> 'aunt-sue', 'José María' -> 'jose-maria'. Tags the box
   // uses for something else are refused; another visitor's are not, so the
   // same name adds to the same tag.
@@ -159,7 +159,7 @@ function createWebsite(options) {
     }
     tags[rel] = own;
     writeBoxTags(tags);
-    log('Tags: ' + rel + (adding ? ' + ' : ' - ') + tag + ' (from the website).');
+    log('Tags: ' + rel + (adding ? ' + ' : ' - ') + tag + '.');
     await filtersChanged();
     return adding ? ok('Tagged ' + item.name + ' ' + tag + '.') : ok('Took ' + tag + ' off ' + item.name + '.');
   }
@@ -268,12 +268,12 @@ function createWebsite(options) {
   // order, after checking every one: its own, and GitHub ones (with `github`,
   // their GitHub name), saved as a marker when the same as GitHub's and in
   // full (the box's) when not. No PIN, like the rest of the website.
-  // `version` came with the list the page started from. If the filters have
+  // `version` came with the list the change was made to. If the filters have
   // changed since, from another page or in GitHub, saving would undo that, so
   // it is refused; without one too (a page from before there were versions).
   // Not when it is what is saved already: the answer to a first try was lost.
   // The box's own filters stay off or on as the box has them, whatever is
-  // sent: a page's list can be older than a switch, which takes effect at once.
+  // sent: a list can be older than a switch, which takes effect at once.
   // Answers as GET does, with what it saved.
   async function saveFilters(body) {
     if (!body || !Array.isArray(body.filters)) return fail('Bad request.');
@@ -317,13 +317,13 @@ function createWebsite(options) {
     });
     const text = JSON.stringify({ filters: saved }, null, 2) + '\n';
     if (body.version !== filtersGiven().version && text !== readText(logic.FILTERS_PATH)) {
-      log('Filters not saved (from the website): the page was out of date.');
-      return json(409, { error: 'The filters have changed since this page was opened, so nothing was saved. Note down your change, reload the page, and make it again.' });
+      log('Filters not saved: they had changed since they were read.');
+      return json(409, { error: 'The filters have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.' });
     }
     writeText(logic.FILTERS_PATH, text);
     const answer = filtersGiven(); // now: another page may save during the wait below
     const names = full.map((f) => f.name).join(', ');
-    log('Filters changed (from the website): ' + (names || 'none') + '.');
+    log('Filters changed: ' + (names || 'none') + '.');
     await filtersChanged();
     return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' filter.' : ' filters.') }, answer));
   }
@@ -417,7 +417,7 @@ function createWebsite(options) {
     const valid = files && files.length > 0 && files.every((f) =>
       f && typeof f.name === 'string' && Number.isInteger(f.bytes) && f.bytes >= 0);
     if (!valid) return fail('Bad request.');
-    // From the easy page: the visitor's name.
+    // From the visitor page: the visitor's name.
     let tag;
     if (body.name !== undefined) {
       const v = visitorTag(body.name);
@@ -433,7 +433,7 @@ function createWebsite(options) {
 
   // One file, streamed to a hidden part file and then numbered into place.
   // `stream` is not read at all when the upload is refused.
-  // With `tag` (from the easy page) the saved file gets that box tag.
+  // With `tag` (from the visitor page) the saved file gets that box tag.
   async function receiveUpload({ name, length, stream, tag }) {
     if (typeof name !== 'string' || !Number.isInteger(length) || length < 0) return fail('Bad request.');
     const refused = checkVisitorTag(tag) || checkFiles([{ name, bytes: length }], true);
@@ -533,7 +533,7 @@ function createWebsite(options) {
     const file = PHOTOS_DIR + '/' + name;
     if (options.beforeRemove) await options.beforeRemove(file);
     removeFile(file);
-    log('Removed photos/' + name + ' (from the website)');
+    log('Removed photos/' + name + '');
     dropTags(logic.PHOTOS + '/' + name);
     await filtersChanged();
     return ok('Removed ' + name + '.');
@@ -552,22 +552,7 @@ function createWebsite(options) {
     }
   }
 
-  // POST /api/uploads/remove-all: deletes every upload (not the videos from
-  // GitHub), and their box tags, in one go.
-  async function removeAllUploads() {
-    const names = uploadNames();
-    for (const name of names) {
-      const file = PHOTOS_DIR + '/' + name;
-      if (options.beforeRemove) await options.beforeRemove(file);
-      removeFile(file);
-      dropTags(logic.PHOTOS + '/' + name);
-    }
-    log('Removed all ' + names.length + (names.length === 1 ? ' upload' : ' uploads') + ' (from the website)');
-    await filtersChanged();
-    return ok(names.length === 1 ? 'Removed 1 upload.' : 'Removed ' + names.length + ' uploads.');
-  }
-
-  // POST /api/visitor/play { tag, keep: [name…] }: the easy page's last step.
+  // POST /api/visitor/play { tag, keep: [name…] }: the visitor page's last step.
   // Every other upload with the visitor's tag (from an earlier visit under
   // the same name) is deleted, so only `keep` is left under it, then the tag
   // plays until cleared. Refused, doing nothing, unless the tag is one a
@@ -677,7 +662,7 @@ function createWebsite(options) {
 
     const label = black ? 'black' : logic.pickName(tags, picked);
     if (until === 'schedule') return ok('Showing ' + label + ' until the schedule next changes.');
-    if (until === 'cleared') return ok('Showing ' + label + ' until you choose Back to schedule.');
+    if (until === 'cleared') return ok('Showing ' + label + ' until someone goes back to the schedule.');
     return ok('Showing ' + label + ' until ' + logic.formatTime(new Date(override.expires), at) +
       ', then back to the schedule.');
   }
@@ -688,7 +673,7 @@ function createWebsite(options) {
     const orientation = body && body.orientation;
     if (!logic.ORIENTATIONS.includes(orientation)) return fail('The TV is portrait or landscape.');
     writeText(logic.SCREEN_PATH, JSON.stringify({ orientation }) + '\n');
-    log('Screen: ' + orientation + ' (from the website).');
+    log('Screen: ' + orientation + '.');
     return ok('The picture is turned for a ' + orientation + ' TV.');
   }
 
@@ -703,7 +688,7 @@ function createWebsite(options) {
     if (flipped !== true && flipped !== false) return fail('Say true or false.');
     const saved = Object.assign(logic.readFlip(), { [orientation]: flipped });
     writeText(logic.FLIP_PATH, JSON.stringify(saved) + '\n');
-    log('Picture: ' + (flipped ? 'turned over' : 'the usual way up') + ' for a ' + orientation + ' TV (from the website).');
+    log('Picture: ' + (flipped ? 'turned over' : 'the usual way up') + ' for a ' + orientation + ' TV.');
     return ok(flipped ? 'The picture is turned over for a ' + orientation + ' TV.'
       : 'The picture is the usual way up for a ' + orientation + ' TV.');
   }
@@ -719,9 +704,9 @@ function createWebsite(options) {
     if (closed !== undefined && !logic.ORIENTATIONS.includes(closed)) return fail('The TV is portrait or landscape.');
     const saved = { on, closed: closed || logic.readTilt().closed };
     writeText(logic.TILT_PATH, JSON.stringify(saved) + '\n');
-    log('Tilt switch: ' + (on ? 'on, closed while ' + saved.closed : 'off') + ' (from the website).');
+    log('Tilt switch: ' + (on ? 'on, closed while ' + saved.closed : 'off') + '.');
     return ok(on ? 'The box follows the tilt switch on the TV.'
-      : "The box doesn't read a tilt switch. Tap Portrait or Landscape when you turn the TV.");
+      : "The box doesn't read a tilt switch. Say which way the TV faces when you turn it.");
   }
 
   // GET /api/power: whether the TV follows the device plugged into
@@ -745,7 +730,7 @@ function createWebsite(options) {
     if (given('threshold')) saved.threshold = body.threshold;
     writeText(logic.POWER_PATH, JSON.stringify(saved) + '\n');
     const said = saved.on || given('threshold') ? ', threshold ' + saved.threshold : '';
-    log('roboPower: ' + (saved.on ? 'on' : 'off') + said + ' (from the website).');
+    log('roboPower: ' + (saved.on ? 'on' : 'off') + said + '.');
     if (saved.on) {
       return ok('The TV turns on while the device reads more than ' + saved.threshold + ', and off 5 seconds after it stops.');
     }
@@ -762,7 +747,7 @@ function createWebsite(options) {
     if (on !== true && on !== false) return fail('Say true or false.');
     const github = logic.readFilters().filter((f) => f.source === 'github').map((f) => f.name);
     const answer = () => ok(on ? name + ' plays on its schedule again.'
-      : name + " won't play on its schedule on this box. It still plays when picked under Play.");
+      : name + " won't play on its schedule on this box. It can still be picked by hand.");
     if (typeof name !== 'string' || !github.includes(name)) {
       const { custom } = logic.readRawFilters();
       const at = custom.findIndex((f) => f && f.github === undefined && typeof name === 'string' && f.name === name);
@@ -770,14 +755,14 @@ function createWebsite(options) {
       const { off: was, ...filter } = custom[at];
       custom[at] = Object.assign(filter, on ? {} : { off: true });
       writeText(logic.FILTERS_PATH, JSON.stringify({ filters: custom }, null, 2) + '\n');
-      log('Filter ' + name + ': ' + (on ? 'on' : 'off on this box') + ' (from the website).');
+      log('Filter ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
       return on && !(filter.schedule || []).length
-        ? ok(name + ' is on, but it has no days and times, so it only plays when picked under Play.') : answer();
+        ? ok(name + ' is on, but it has no days and times, so it only plays when picked by hand.') : answer();
     }
     const off = logic.readGithubOff().filter((n) => n !== name && github.includes(n));
     if (!on) off.push(name);
     writeText(logic.GITHUB_OFF_PATH, JSON.stringify({ off }) + '\n');
-    log('GitHub filter ' + name + ': ' + (on ? 'on' : 'off on this box') + ' (from the website).');
+    log('GitHub filter ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
     return answer();
   }
 
@@ -796,8 +781,8 @@ function createWebsite(options) {
     }
     const saved = { show: given('show') ? body.show : logic.addressCodeOn(), onDark: given('onDark') ? body.onDark : logic.addressCodeOnDark() };
     writeText(logic.ADDRESS_CODE_PATH, JSON.stringify(saved) + '\n');
-    if (given('show')) log('Address code on the TV: ' + (saved.show ? 'on' : 'off') + ' (from the website).');
-    if (given('onDark')) log('Address code on a dark screen: ' + (saved.onDark ? 'on' : 'off') + ' (from the website).');
+    if (given('show')) log('Address code on the TV: ' + (saved.show ? 'on' : 'off') + '.');
+    if (given('onDark')) log('Address code on a dark screen: ' + (saved.onDark ? 'on' : 'off') + '.');
     if (given('onDark') && !given('show')) {
       return ok(saved.onDark ? 'The address stays up when the screen is dark.' : 'The address goes when the screen is dark.');
     }
@@ -831,8 +816,8 @@ function createWebsite(options) {
     if (given('show')) saved.show = body.show;
     if (given('place')) saved.place = found || null;
     writeText(logic.OVERLAY_PATH, JSON.stringify(saved) + '\n');
-    if (given('show')) log('Time and weather: ' + (saved.show ? 'on' : 'off') + ' (from the website).');
-    if (given('place')) log('Time and weather place: ' + (overlay.placeLabel(saved.place) || 'none') + ' (from the website).');
+    if (given('show')) log('Time and weather: ' + (saved.show ? 'on' : 'off') + '.');
+    if (given('place')) log('Time and weather place: ' + (overlay.placeLabel(saved.place) || 'none') + '.');
     if (given('place')) return ok(saved.place ? 'Weather for ' + overlay.placeLabel(saved.place) + '.' : 'No place set.');
     return ok(saved.show ? 'The TV shows the time and weather.' : "The TV doesn't show the time and weather.");
   }
@@ -858,8 +843,7 @@ function createWebsite(options) {
       if (route === 'POST /api/pages/change') return pages.change(name, file, changes);
       return route === 'POST /api/pages/remove' ? pages.remove(name) : pages.restore(name, version);
     }
-    if (route === 'GET /') return { status: 200, type: 'text/html', body: EASY_PAGE, headers: NO_FRAMES };
-    if (route === 'GET /advanced') return { status: 200, type: 'text/html', body: PAGE, headers: NO_FRAMES };
+    if (route === 'GET /') return { status: 200, type: 'text/html', body: PAGE, headers: NO_FRAMES };
     if (route === 'GET /api/status') {
       const text = readText(logic.STATUS_PATH);
       return json(200, { status: text === null ? null : text.trim() });
@@ -928,7 +912,6 @@ function createWebsite(options) {
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       return route === 'POST /api/uploads/check' ? checkBatch(parsed) : removeUpload(parsed);
     }
-    if (route === 'POST /api/uploads/remove-all') return removeAllUploads();
     if (route === 'GET /api/log') {
       const text = readTail(videoRoot + '/scheduler.log', LOG_TAIL_BYTES);
       const lines = text === null ? [] : text.split('\n').filter((l) => l.trim() !== '');
@@ -939,7 +922,7 @@ function createWebsite(options) {
     }
     if (route === 'POST /api/sync') {
       return startSync()
-        ? ok('Checking GitHub for new videos. New ones play within a minute or two; watch Recent activity below.')
+        ? ok('Checking GitHub for new videos. New ones play within a minute or two.')
         : ok('Already checking for new videos.');
     }
     if (route === 'POST /api/schedule') {
@@ -1155,1085 +1138,10 @@ function syncStarter(options) {
   };
 }
 
-const PAGE = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tvBox</title>
-<style>
-  :root { color-scheme: dark; --bg: #121212; --card: #1e1e1e; --text: #f2f2f2; --dim: #a0a0a0; --accent: #ff8a1f; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 17px/1.4 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-  main { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; }
-  h1 { font-size: 22px; margin: 0 0 14px; }
-  h2 { font-size: 15px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 22px 0 8px; }
-  .card { background: var(--card); border-radius: 12px; padding: 14px 16px; }
-  .now { margin-bottom: 12px; }
-  #status { font-weight: 600; }
-  button.current { border-color: var(--accent); outline: 3px solid var(--accent); outline-offset: 2px; }
-  button.picked { background: #4a3317; border-color: var(--accent); }
-  .playrow { margin-top: 12px; }
-  .picks:empty { display: none; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  button, select { font: inherit; color: var(--text); background: #2c2c2c; border: 1px solid #3a3a3a; border-radius: 10px; padding: 12px; width: 100%; }
-  button { cursor: pointer; }
-  button.danger { margin-top: 12px; color: #ff8a80; border-color: #8a3b35; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
-  .row { display: flex; gap: 10px; }
-  .row > * { flex: 1; }
-  #message { min-height: 1.4em; margin-top: 10px; color: var(--accent); }
-  #message.error { color: #ff6b6b; }
-  #log { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); white-space: pre-wrap; word-break: break-word; }
-  input[type=password] { font: inherit; color: var(--text); background: #2c2c2c; border: 1px solid #3a3a3a; border-radius: 10px; padding: 12px; width: 100%; margin-bottom: 10px; }
-  .pick { display: block; position: relative; text-align: center; background: var(--accent); color: #1a1a1a; font-weight: 600; border-radius: 10px; padding: 12px; cursor: pointer; }
-  .pick input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
-  #progress { font-size: 14px; color: var(--dim); margin-top: 8px; }
-  .tagrow .thumbbox { position: relative; flex: none; }
-  .tagrow .thumb { display: block; width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #000; }
-  .tagrow .shape { position: absolute; left: 2px; bottom: 2px; padding: 0 3px; font-size: 9px; line-height: 13px; border-radius: 3px; color: #fff; background: rgba(0, 0, 0, 0.7); white-space: nowrap; }
-  .tagrow .remove { width: auto; padding: 4px 10px; font-size: 13px; }
-  .group { font-size: 13px; color: var(--dim); margin: 12px 0 4px; }
-  .group:first-child { margin-top: 0; }
-  .hint { font-size: 14px; color: var(--dim); margin-bottom: 10px; }
-  .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; }
-  #seetv { margin-top: 14px; }
-  #tvpicture { display: block; max-width: 100%; max-height: 70vh; margin: 8px auto 0; border-radius: 6px; }
-  #tvpicture[hidden] { display: none; }
-  .switch input { width: 20px; height: 20px; }
-  .note { font-size: 14px; color: var(--accent); margin-top: 8px; }
-  .note:empty { display: none; }
-  .note.error { color: #ff6b6b; }
-  .page { margin-top: 12px; overflow-wrap: anywhere; }
-  .page .row { align-items: stretch; }
-  .page .row button { margin-top: 8px; }
-  button:disabled { opacity: .45; cursor: default; }
-  button:active:not(:disabled) { transform: scale(.96); filter: brightness(1.2); }
-  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 12px; background: #2c2c2c; font-size: 13px; }
-  .chip.fixed { color: var(--dim); }
-  .chip button { width: auto; padding: 0 2px; border: none; background: none; font-size: 15px; line-height: 1; color: var(--dim); }
-  .tagrow { padding: 8px 0; border-top: 1px solid #2c2c2c; }
-  .tagrow .top { display: flex; align-items: center; gap: 8px; }
-  .tagrow .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tagrow .star { width: auto; padding: 2px 8px; font-size: 20px; color: var(--accent); background: none; border: none; }
-  .tagrow .add, .editor .add { display: flex; gap: 6px; margin-top: 4px; }
-  .tagrow .add input, .editor input[type=text] { font: inherit; font-size: 14px; color: var(--text); background: #2c2c2c; border: 1px solid #3a3a3a; border-radius: 8px; padding: 6px 8px; flex: 1; min-width: 0; width: 100%; }
-  .tagrow .add button { width: auto; padding: 6px 12px; }
-  .filterrow { padding: 8px 0; border-top: 1px solid #2c2c2c; }
-  .filterrow .top { display: flex; align-items: center; gap: 6px; }
-  .filterrow .name { flex: 1; font-weight: 600; }
-  .filterrow button, .editor button { width: auto; padding: 6px 10px; font-size: 14px; margin: 4px 4px 0 0; }
-  .filterrow .what { font-size: 13px; color: var(--dim); }
-  .filterrow .from { font-size: 13px; color: var(--dim); }
-  .editor { border: 1px solid #3a3a3a; border-radius: 10px; padding: 10px; margin: 8px 0; }
-  .editor label { display: block; font-size: 14px; color: var(--dim); margin: 8px 0 4px; }
-  .editor .ticks label { display: inline-flex; align-items: center; gap: 4px; margin: 2px 10px 2px 0; color: var(--text); }
-  .editor .entry, .editor .site { border-top: 1px dashed #3a3a3a; margin-top: 8px; padding-top: 6px; }
-  #filter-save { margin-top: 10px; }
-  h1 .other { float: right; font-size: 15px; font-weight: 400; color: var(--accent); margin-top: 4px; }
-  [hidden] { display: none !important; }
-</style>
-</head>
-<body>
-<main>
-  <h1>tvBox <a class="other" href="/">Easy page</a></h1>
-
-  <h2>Play</h2>
-  <div class="card">
-    <div class="now" role="status">Now: <span id="status">Checking…</span></div>
-    <div class="hint">What's playing starts out picked. Tap to pick or unpick, then tap Play.</div>
-    <div class="group" id="taglabel">Tags</div>
-    <div class="grid picks" id="tagpicks"></div>
-    <div class="group">Filters</div>
-    <div class="grid picks" id="filterpicks"></div>
-    <div class="grid playrow"><button class="primary" id="play-picked" disabled>Play</button><button id="black" data-choice="black">Black</button></div>
-  </div>
-  <div id="message"></div>
-
-  <h2>For how long</h2>
-  <select id="until">
-    <option value="schedule">Until the schedule changes</option>
-    <option value="15">15 minutes</option>
-    <option value="30">30 minutes</option>
-    <option value="60">60 minutes</option>
-    <option value="cleared" selected>Until switched back</option>
-  </select>
-
-  <h2>TV</h2>
-  <div class="card">
-    <div class="hint">Turned the TV on its mount? Tap the way it faces now, and the picture turns to match.</div>
-    <div class="grid"><button data-tv="portrait">Portrait</button><button data-tv="landscape">Landscape</button></div>
-    <div class="hint">Picture upside down? Tap Flip the picture, and it turns over. It's saved for the way the TV faces now, and stays after the box restarts.</div>
-    <button id="flip" aria-pressed="false">Flip the picture</button>
-    <label class="switch"><input id="tilt" type="checkbox"> This TV has a tilt switch, so the box notices by itself when it's turned</label>
-    <label class="switch"><input id="tiltwrong" type="checkbox"> The tilt switch gets it the wrong way round</label>
-    <label class="switch"><input id="power" type="checkbox"> Turn the TV on and off with a device plugged into roboPower</label>
-    <div class="row"><input id="powerthreshold" type="number" inputmode="numeric" min="1" max="4095" aria-label="On above this reading"><button id="powerset">Set</button></div>
-    <div class="hint">The TV is on while roboPower reads more than this number. Set it between what it reads with the device off and on.</div>
-    <div class="hint" id="powersays"></div>
-    <label class="switch"><input id="addresscode" type="checkbox"> Show the box's address on the TV</label>
-    <label class="switch"><input id="addresscodedark" type="checkbox"> Keep the address up when the screen is dark</label>
-    <div class="hint" id="address"></div>
-    <label class="switch"><input id="overlay" type="checkbox"> Show the time and weather on the TV</label>
-    <div class="row"><input id="overlayplace" type="text" placeholder="Place, e.g. Portland, OR or 97201"><button id="overlayset">Set</button></div>
-    <div class="hint" id="overlaysays">No place set</div>
-    <button id="seetv">See the TV</button>
-    <div class="hint" id="tvsays">Shows what the TV is showing right now, the way it looks in front of it.</div>
-    <canvas id="tvpicture" hidden></canvas>
-  </div>
-
-  <h2>Photos and videos</h2>
-  <div class="card">
-    <label class="pick">Add photos or videos<input id="files" type="file" accept="image/*,video/*" multiple></label>
-    <div id="progress"></div>
-    <div class="hint">Tap ☆ to add one to Favorites, or add any tag to put it in the filters with that tag. Each change is saved straight away. Videos from GitHub take their tags from their folders there.</div>
-    <div id="taglist">Loading…</div>
-    <datalist id="tagnames"></datalist>
-    <button id="remove-all" class="danger" hidden>Delete all</button>
-  </div>
-
-  <h2>Filters</h2>
-  <div class="card">
-    <div class="hint">A filter plays everything with any of its tags, except its "except" tags. Where schedules overlap, the higher filter wins. Filters from GitHub come with the videos and follow GitHub until you change them here; a changed one is this box's from then on. Changes need Save filters.</div>
-    <div id="filterlist">Loading…</div>
-    <div id="filter-editor" class="editor" hidden></div>
-    <button id="filter-new">New filter</button>
-    <button class="primary" id="filter-save">Save filters</button>
-    <div id="filter-note" class="note" role="status" aria-live="polite"></div>
-  </div>
-
-  <h2>Schedule</h2>
-  <button class="primary" id="schedule">Back to schedule</button>
-
-  <h2>Pages</h2>
-  <div class="card">
-    <div class="hint">Web pages this box hosts, such as a sign. Anyone on the Wi‑Fi can look at one and change it; earlier versions are kept, so a mistake can be undone. A filter can show one: pick it under Websites in the filter.</div>
-    <div id="pagelist">Loading…</div>
-    <div id="page-note" class="note" role="status" aria-live="polite"></div>
-  </div>
-
-  <h2>New videos from GitHub</h2>
-  <div class="card">
-    <div class="hint">The box checks GitHub for new videos every hour by itself. New ones play within a minute or two; ones taken out are set aside on the box, not deleted. Your uploads, tags and filters aren't touched, and the box's own software doesn't change.</div>
-    <button id="sync">Check for new videos now</button>
-    <div id="sync-note" class="note" role="status" aria-live="polite"></div>
-  </div>
-
-  <h2>Recent activity</h2>
-  <div class="card"><div id="log">Loading…</div></div>
-</main>
-<script>
-  const $ = (id) => document.getElementById(id);
-  const say = (text, error) => { $('message').textContent = text; $('message').className = error ? 'error' : ''; };
-
-  // Sends a request and shows the answer in the message line, unless
-  // quiet (the caller shows it next to its own button).
-  async function post(path, body, quiet) {
-    try {
-      const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-      const data = await r.json();
-      if (!quiet) say(data.message || data.error, !r.ok);
-      setTimeout(refresh, 1500);
-      return Object.assign({ ok: r.ok }, data);
-    } catch (e) {
-      if (!quiet) say("Couldn't reach the box.", true);
-      return { ok: false, error: "Couldn't reach the box." };
-    }
-  }
-  const show = (target) => post('/api/show', { target, until: $('until').value });
-
-  function button(text, onClick, cls) {
-    const b = document.createElement('button');
-    b.textContent = text;
-    if (cls) b.className = cls;
-    b.onclick = onClick;
-    return b;
-  }
-
-  // Changes an element's text only when it differs, so a screen reader
-  // doesn't read a status line out again on every poll.
-  function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
-
-  // Outlines the Play button for what is on the window (none for null).
-  function outline(on) {
-    for (const b of document.querySelectorAll('button[data-choice]')) {
-      const yes = on.includes(b.dataset.choice);
-      b.classList.toggle('current', yes);
-      if (yes) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
-    }
-  }
-
-  // The way the TV faces, and which ways the picture is turned over, as
-  // last read from the box: Flip turns it over (or back) for the way it faces.
-  let tvFacing = 'portrait';
-  let flips = { portrait: false, landscape: false };
-  function markFlip() {
-    $('flip').setAttribute('aria-pressed', flips[tvFacing] ? 'true' : 'false');
-    $('flip').classList.toggle('current', flips[tvFacing]);
-  }
-  // Outlines the way the box has the TV facing, and Flip when the picture
-  // is turned over for that way.
-  function markScreen(orientation) {
-    tvFacing = orientation;
-    for (const b of document.querySelectorAll('button[data-tv]')) {
-      const yes = b.dataset.tv === orientation;
-      b.classList.toggle('current', yes);
-      b.setAttribute('aria-pressed', yes ? 'true' : 'false');
-    }
-    markFlip();
-  }
-  for (const b of document.querySelectorAll('button[data-tv]')) {
-    b.onclick = async () => { if ((await post('/api/screen', { orientation: b.dataset.tv })).ok) markScreen(b.dataset.tv); };
-  }
-  $('flip').onclick = async () => {
-    const flipped = !flips[tvFacing];
-    if ((await post('/api/flip', { orientation: tvFacing, flipped })).ok) {
-      flips[tvFacing] = flipped;
-      markFlip();
-    }
-  };
-
-  // The tilt switch: on or off, and which way round it reads ("wrong way
-  // round" is closed while landscape). The second only matters while it's on.
-  function markTilt(t) {
-    $('tilt').checked = t.on;
-    $('tiltwrong').checked = t.closed === 'landscape';
-    $('tiltwrong').disabled = !t.on;
-  }
-  const sendTilt = () => post('/api/tilt', { on: $('tilt').checked, closed: $('tiltwrong').checked ? 'landscape' : 'portrait' });
-  $('tilt').onchange = () => { $('tiltwrong').disabled = !$('tilt').checked; sendTilt(); };
-  $('tiltwrong').onchange = sendTilt;
-
-  // roboPower: the switch, the threshold (not over one typed but not Set
-  // yet), and what it reads now.
-  let typingThreshold = false;
-  function markPower(p) {
-    $('power').checked = p.on;
-    if (!typingThreshold) $('powerthreshold').value = p.threshold;
-    setText($('powersays'), p.reading
-      ? 'roboPower reads ' + p.reading.power + ' now, ' + (p.above ? '' : 'not ') + 'above the threshold.'
-      : p.on ? 'No reading from roboPower. Is it plugged into the box by USB?' : 'No reading from a roboPower.');
-  }
-  $('power').onchange = () => post('/api/power', { on: $('power').checked });
-  $('powerthreshold').oninput = () => { typingThreshold = true; };
-  $('powerset').onclick = async () => {
-    if ((await post('/api/power', { threshold: Number($('powerthreshold').value) })).ok) typingThreshold = false;
-  };
-
-  // The address code switch, and the address written beside it.
-  $('addresscode').onchange = () => post('/api/address-code', { show: $('addresscode').checked });
-  $('addresscodedark').onchange = () => post('/api/address-code', { onDark: $('addresscodedark').checked });
-  $('overlay').onchange = () => post('/api/overlay', { show: $('overlay').checked });
-  $('overlayset').onclick = async () => {
-    setText($('overlaysays'), 'Looking it up…');
-    const r = await post('/api/overlay', { place: $('overlayplace').value }, true);
-    setText($('overlaysays'), (r && (r.message || r.error)) || "Couldn't reach the box.");
-    if (r && r.ok) $('overlayplace').value = '';
-  };
-
-  // See the TV: the picture as mpv draws it on the panel, drawn here turned
-  // back upright (uprightTurn), the way the TV looks in front of it.
-  $('seetv').onclick = async () => {
-    setText($('tvsays'), 'Looking at the TV…');
-    try {
-      const r = await fetch('/api/tv', { cache: 'no-store' });
-      if (!r.ok) {
-        setText($('tvsays'), (await r.json()).error || "Can't see the TV right now.");
-        return;
-      }
-      const turn = uprightTurn(r.headers.get('X-Turned'));
-      const picture = await createImageBitmap(await r.blob());
-      const canvas = $('tvpicture');
-      const sideways = turn % 180 !== 0;
-      canvas.width = sideways ? picture.height : picture.width;
-      canvas.height = sideways ? picture.width : picture.height;
-      const g = canvas.getContext('2d');
-      g.translate(canvas.width / 2, canvas.height / 2);
-      g.rotate((turn * Math.PI) / 180);
-      g.drawImage(picture, -picture.width / 2, -picture.height / 2);
-      canvas.hidden = false;
-      setText($('tvsays'), 'The TV at ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) + '. Tap See the TV again for a new picture.');
-    } catch (e) {
-      setText($('tvsays'), "Couldn't reach the box.");
-    }
-  };
-  async function refresh() {
-    try {
-      flips = await (await fetch('/api/flip')).json();
-      markTilt(await (await fetch('/api/tilt')).json());
-      markPower(await (await fetch('/api/power')).json());
-      markScreen((await (await fetch('/api/screen')).json()).orientation);
-      const a = await (await fetch('/api/address-code')).json();
-      $('addresscode').checked = a.show;
-      $('addresscodedark').checked = a.onDark;
-      const o = await (await fetch('/api/overlay')).json();
-      $('overlay').checked = o.show;
-      setText($('overlaysays'), o.place ? 'Weather for ' + o.place + '.' : 'No place set');
-      setText($('address'), a.url ? 'The address: ' + a.url + ' (a QR code of it shows in the corner of the TV as each item starts).' : 'No network address.');
-    } catch (e) { /* the status line says when the box can't be reached */ }
-    try {
-      const r = await (await fetch('/api/status')).json();
-      setText($('status'), r.status || 'The box has not started yet.');
-      // playingChoices is in the second script block, loaded by the time this runs (after an await).
-      const playing = playingChoices(r.status, filterNames);
-      outline(playing);
-      pickPlaying(playing);
-    } catch (e) { setText($('status'), "Couldn't reach the box."); outline([]); }
-    try {
-      const l = await (await fetch('/api/log')).json();
-      $('log').textContent = l.lines.length ? l.lines.join('\\n') : 'Nothing yet.';
-    } catch (e) { /* the status line already says the box can't be reached */ }
-  }
-
-  let filterNames = []; // the box's filters, for outlining the playing ones
-  const picked = new Set(); // what is selected under Play: '#tag' or a filter's name
-  let touched = false; // someone has picked or unpicked since the picks last followed the box
-
-  // Marks each Play button picked or not, and turns Play off while nothing is picked.
-  function showPicks() {
-    for (const b of document.querySelectorAll('.picks button')) {
-      b.classList.toggle('picked', picked.has(b.dataset.choice));
-      b.setAttribute('aria-pressed', String(picked.has(b.dataset.choice)));
-    }
-    $('play-picked').disabled = !picked.size;
-  }
-
-  // Until someone taps a choice, the picks are what is playing, so tapping a
-  // playing tag or filter unpicks it (and Play then plays the rest).
-  function pickPlaying(playing) {
-    if (touched) return;
-    picked.clear();
-    for (const x of startingPicks(playing)) picked.add(x);
-    showPicks();
-  }
-
-  // A button that selects or unselects the choice without showing anything.
-  function pickButton(text, choice) {
-    const b = button(text, () => {
-      touched = true;
-      const next = pickWith(Array.from(picked), choice);
-      picked.clear();
-      for (const x of next) picked.add(x);
-      showPicks();
-    });
-    b.dataset.choice = choice;
-    b.classList.toggle('picked', picked.has(choice));
-    b.setAttribute('aria-pressed', String(picked.has(choice)));
-    return b;
-  }
-
-  // The Play section: a button per tag and per filter (custom first), to pick
-  // several and play them together.
-  async function load() {
-    const c = await (await fetch('/api/choices')).json();
-    const offered = c.tags.map((t) => '#' + t).concat(c.filters);
-    for (const x of Array.from(picked)) if (!offered.includes(x)) picked.delete(x); // keep picks still offered
-    $('play-picked').disabled = !picked.size;
-    $('tagpicks').textContent = '';
-    $('filterpicks').textContent = '';
-    filterNames = c.filters;
-    $('taglabel').hidden = !c.tags.length; // no heading over an empty row
-    for (const tag of c.tags) $('tagpicks').appendChild(pickButton(tagLabel(tag), '#' + tag));
-    for (const name of c.filters) $('filterpicks').appendChild(pickButton(name, name));
-    refresh();
-  }
-
-  $('play-picked').onclick = async () => {
-    const choice = Array.from(picked);
-    const tags = choice.filter((x) => x.startsWith('#')).map((x) => x.slice(1));
-    const filters = choice.filter((x) => !x.startsWith('#'));
-    const r = await post('/api/show', { tags, filters, until: $('until').value });
-    if (r.ok) {
-      touched = false; // the picks follow the box again: what was just played
-    }
-  };
-
-  // ---- Adding and removing photos ----
-
-  // A PIN kept by an older page is no longer needed.
-  try { localStorage.removeItem('tvbox-upload-pin'); } catch (e) { /* nothing kept */ }
-
-  const api = {
-    async check(files) {
-      try {
-        const r = await fetch('/api/uploads/check', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ files: files.map((f) => ({ name: f.name, bytes: f.size })) }),
-        });
-        const d = await r.json();
-        return { ok: r.ok, message: d.message, error: d.error };
-      } catch (e) { return { ok: false, error: "Couldn't reach the box." }; }
-    },
-    upload(file, onProgress) {
-      return new Promise((resolve) => {
-        const x = new XMLHttpRequest();
-        x.open('POST', '/api/uploads?name=' + encodeURIComponent(file.name));
-        x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded * 100) / e.total)); };
-        x.onload = () => {
-          let d = {};
-          try { d = JSON.parse(x.responseText); } catch (e) { /* no answer */ }
-          resolve({ ok: x.status === 200, message: d.message, error: d.error || 'The box refused it.' });
-        };
-        x.onerror = () => resolve({ ok: false, error: 'The upload stopped. Keep this page open while it sends, then try again.' });
-        x.send(file);
-      });
-    },
-  };
-
-  const rows = {};
-  const ui = {
-    say,
-    progress(name, text) {
-      if (!rows[name]) {
-        rows[name] = document.createElement('div');
-        $('progress').appendChild(rows[name]);
-      }
-      rows[name].textContent = name + ': ' + text;
-    },
-  };
-
-  $('files').onchange = async () => {
-    const files = Array.from($('files').files);
-    $('files').value = '';
-    if (!files.length) return;
-    $('progress').textContent = '';
-    for (const k of Object.keys(rows)) delete rows[k];
-    await sendBatch(files, api, ui);
-    loadItems();
-  };
-
-  async function removeUpload(name) {
-    try {
-      const r = await fetch('/api/uploads/remove', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      });
-      const d = await r.json();
-      say(d.message || d.error, !r.ok);
-    } catch (e) { say("Couldn't reach the box.", true); }
-    loadItems();
-  }
-
-  // Delete all: every photo and video added here, after asking.
-  let uploadCount = 0;
-  $('remove-all').onclick = async () => {
-    if (!confirm(removeAllQuestion(uploadCount))) return;
-    await post('/api/uploads/remove-all');
-    loadItems();
-  };
-
-  // ---- Tags ----
-
-  let tagNames = []; // every tag in use, for suggestions and the filter editor
-  const tagNotes = {}; // path -> { text, error }: each row's last answer, kept when the list is redrawn
-
-  const typed = {}; // path -> text typed in its add-a-tag field, kept across redraws
-  // The note of the row for path, as the page is now (rows are redrawn).
-  function rowNote(path) {
-    const row = Array.from(document.querySelectorAll('.tagrow')).find((r) => r.dataset.path === path);
-    return row ? row.querySelector('.note') : null;
-  }
-
-  async function changeTag(path, change) {
-    const show = (text, error) => {
-      tagNotes[path] = { text, error };
-      const note = rowNote(path);
-      if (note) { note.className = 'note' + (error ? ' error' : ''); setText(note, text); }
-    };
-    show('Saving…', false);
-    const r = await post('/api/tags', Object.assign({ path }, change), true);
-    show(r.ok ? '✓ ' + r.message : r.error, !r.ok);
-    if (r.ok) {
-      if (change.add) delete typed[path];
-      loadItems();
-    }
-  }
-
-  function chip(text, onRemove) {
-    const c = document.createElement('span');
-    c.className = 'chip' + (onRemove ? '' : ' fixed');
-    c.textContent = text;
-    if (onRemove) {
-      const x = document.createElement('button');
-      x.textContent = '×';
-      x.setAttribute('aria-label', 'Take ' + text + ' off');
-      x.onclick = onRemove;
-      c.appendChild(x);
-    }
-    return c;
-  }
-
-  async function loadItems() {
-    try {
-      const d = await (await fetch('/api/items')).json();
-      tagNames = d.tags;
-      load().catch(() => {}); // the tags in use may have changed: offer them under Play
-      $('tagnames').textContent = '';
-      for (const t of d.tags) {
-        const o = document.createElement('option');
-        o.value = t;
-        $('tagnames').appendChild(o);
-      }
-      const list = $('taglist');
-      list.textContent = d.items.length ? '' : 'Nothing added yet.';
-      uploadCount = d.items.length; // the list is the uploads
-      $('remove-all').hidden = !uploadCount;
-      let group = null;
-      for (const item of d.items) {
-        if (item.group !== group) {
-          group = item.group;
-          const h = document.createElement('div');
-          h.className = 'group';
-          h.textContent = group;
-          list.appendChild(h);
-        }
-        const row = document.createElement('div');
-        row.className = 'tagrow';
-        row.dataset.path = item.path;
-        const name = item.path.split('/').pop();
-        const src = '/photos/' + encodeURIComponent(name);
-        row.innerHTML = '<div class="top">' +
-          '<span class="thumbbox">' +
-          (item.kind === 'photo' ? '<img class="thumb" loading="lazy" alt="">' : '<video class="thumb" preload="metadata" muted playsinline></video>') +
-          '<span class="shape" hidden></span></span>' +
-          '<button class="star"></button><span class="name"></span><button class="remove">Remove</button></div>' +
-          '<div class="chips"></div><div class="add"><input list="tagnames" placeholder="add a tag"><button>Add</button></div>' +
-          '<div class="note" role="status"></div>';
-        const note = row.querySelector('.note');
-        if (tagNotes[item.path]) {
-          note.textContent = tagNotes[item.path].text;
-          note.className = 'note' + (tagNotes[item.path].error ? ' error' : '');
-        }
-        const fav = item.boxTags.includes('favorites');
-        const star = row.querySelector('.star');
-        star.textContent = fav ? '★' : '☆';
-        star.setAttribute('aria-label', fav ? 'Take out of Favorites' : 'Add to Favorites');
-        star.onclick = () => changeTag(item.path, fav ? { remove: 'favorites' } : { add: 'favorites' });
-        row.querySelector('.thumb').src = item.kind === 'photo' ? src : src + '#t=0.1';
-        row.querySelector('.name').textContent = name;
-        // The shape the box measured, unless a portrait or landscape tag says otherwise.
-        if (!item.boxTags.includes('portrait') && !item.boxTags.includes('landscape')) {
-          const mark = row.querySelector('.shape');
-          mark.textContent = item.shape || '?';
-          mark.title = item.shape ? 'The box measures this as ' + item.shape + '.'
-            : "The box can't tell its shape: tag it portrait or landscape to play it.";
-          mark.hidden = false;
-        }
-        row.querySelector('.remove').onclick = () => removeUpload(name);
-        const chips = row.querySelector('.chips');
-        for (const t of item.folderTags) chips.appendChild(chip(t));
-        for (const t of item.boxTags) chips.appendChild(chip(t, () => changeTag(item.path, { remove: t })));
-        const input = row.querySelector('.add input');
-        input.value = typed[item.path] || '';
-        input.oninput = () => { typed[item.path] = input.value; };
-        const add = () => { const t = input.value.trim(); if (t) changeTag(item.path, { add: t }); };
-        row.querySelector('.add button').onclick = add;
-        input.onkeydown = (e) => { if (e.key === 'Enter') add(); };
-        list.appendChild(row);
-      }
-    } catch (e) { /* the status line already says the box can't be reached */ }
-  }
-
-  // ---- Filters ----
-
-  let filters = []; // as saved on the box, plus any changes not saved yet
-  let filtersVersion = null; // the box's version of them, sent back with a save
-  let editing = -1; // the filter open in the editor, or -1 for a new one
-  const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  const timesText = (times) => (times || []).map((w) => w.start + '-' + w.stop).join(', ');
-  function noteFilters(text, error) {
-    $('filter-note').className = 'note' + (error ? ' error' : '');
-    setText($('filter-note'), text);
-  }
-
-  let githubFilters = []; // GitHub's filters as GitHub has them, for Use GitHub's version
-  let githubOff = []; // the GitHub filters turned off on this box
-  let switched = {}; // the box's own filters switched since the last save was sent: name -> off
-
-  function drawFilters() {
-    const list = $('filterlist');
-    list.textContent = filters.length ? '' : 'None yet: New filter makes one.';
-    filters.forEach((f, i) => {
-      const row = document.createElement('div');
-      row.className = 'filterrow';
-      row.innerHTML = '<div class="top"><span class="name"></span></div><div class="from" hidden></div><div class="what"></div>';
-      row.querySelector('.name').textContent = f.name;
-      row.querySelector('.what').textContent = describeFilter(f);
-      const top = row.querySelector('.top');
-      const act = (text, label, fn) => { const b = button(text, fn); b.setAttribute('aria-label', label + ' ' + f.name); top.appendChild(b); };
-      act('↑', 'Move up', () => { filters = moveFilter(filters, i, -1); changed(); });
-      act('↓', 'Move down', () => { filters = moveFilter(filters, i, 1); changed(); });
-      act('Edit', 'Edit', () => openEditor(i));
-      if (f.github === undefined) {
-        act('Delete', 'Delete', () => { filters = filters.filter((x, j) => j !== i); changed(); });
-      } else {
-        // A GitHub filter: where it's from, back to GitHub's version, and whether it plays here.
-        const from = row.querySelector('.from');
-        from.hidden = false;
-        from.textContent = f.edited ? 'From GitHub, changed on this box' : 'From GitHub';
-        if (f.edited && githubFilters.some((g) => g.name === f.github)) {
-          act("Use GitHub's version", "Use GitHub's version of", () => { filters = githubVersion(filters, githubFilters, i); changed(); });
-        }
-      }
-      if (f.github !== undefined || f.off || (f.schedule || []).length) row.appendChild(playsSwitch(f));
-      list.appendChild(row);
-    });
-  }
-
-  // Whether a filter plays on its schedule here. It takes effect at once: the
-  // list's other changes wait for Save filters.
-  function playsSwitch(f) {
-    const sw = document.createElement('label');
-    sw.className = 'switch';
-    sw.innerHTML = '<input type="checkbox" class="plays"> Plays on its schedule on this box';
-    const plays = sw.querySelector('.plays');
-    plays.checked = f.github !== undefined ? !githubOff.includes(f.github) : !f.off;
-    plays.onchange = async () => {
-      const on = plays.checked;
-      const name = f.github !== undefined ? f.github : f.was || f.name; // as the box has it
-      const r = await post('/api/github-filters', { name, on }, true);
-      noteFilters(r.ok ? '✓ ' + r.message : r.error, !r.ok);
-      if (!r.ok) plays.checked = !on;
-      else if (f.github !== undefined) githubOff = on ? githubOff.filter((n) => n !== name) : githubOff.concat([name]);
-      else {
-        switched[name] = !on;
-        f.off = !on;
-        for (const x of filters) if (x.github === undefined && (x.was || x.name) === name) x.off = !on;
-      }
-      load();
-    };
-    return sw;
-  }
-
-  function changed() {
-    editing = -1;
-    $('filter-editor').hidden = true;
-    drawFilters();
-    noteFilters('Not saved yet: tap Save filters.');
-  }
-
-  function ticks(chosen) {
-    const box = document.createElement('div');
-    box.className = 'ticks';
-    for (const t of Array.from(new Set(tagNames.concat(chosen)))) {
-      const l = document.createElement('label');
-      l.innerHTML = '<input type="checkbox">';
-      l.firstChild.dataset.tag = t;
-      l.firstChild.checked = chosen.includes(t);
-      l.appendChild(document.createTextNode(t));
-      box.appendChild(l);
-    }
-    return box;
-  }
-
-  // One website in the editor: its address and refresh, whether the box's
-  // QR code steps aside while it shows, and Remove.
-  function siteForm(site) {
-    const div = document.createElement('div');
-    div.className = 'site';
-    div.innerHTML = boxPageChoice(boxPages) + '<label>Address (e.g. https://example.com/weather)</label><input type="url" class="url" maxlength="2000">' +
-      '<label>Refresh every N minutes (empty for 1)</label><input type="number" class="refresh" min="1" max="1440" step="1">' +
-      '<div class="ticks"><label><input type="checkbox" class="hide-code">Hide the box\\'s QR code while this page shows</label></div>';
-    div.querySelector('.url').value = site.url || '';
-    const pick = div.querySelector('.box-page');
-    if (pick) {
-      const current = boxPages.find((p) => p.address === site.url);
-      pick.value = current ? current.name : '';
-      pick.onchange = () => { if (pick.value) div.querySelector('.url').value = boxPageAddress(boxPages, pick.value); };
-    }
-    div.querySelector('.refresh').value = site.refreshMinutes ? String(site.refreshMinutes) : '';
-    div.querySelector('.hide-code').checked = site.hideAddressCode === true;
-    div.appendChild(button('Remove this website', () => div.remove()));
-    return div;
-  }
-
-  function entryForm(e) {
-    const div = document.createElement('div');
-    div.className = 'entry';
-    div.innerHTML = '<label>From and to (e.g. 10-01 and 10-31, or 11-01 and 11-4thu)</label><div class="add"><input type="text" class="from"><input type="text" class="to"></div>' +
-      '<label>Only on</label><div class="ticks wk"></div>' +
-      '<label>Extra days (e.g. 11-4thu-1, 2026-12-24)</label><input type="text" class="also">' +
-      '<label>Times (e.g. 05:00-07:00, 17:00-19:30; empty for all day)</label><input type="text" class="times">';
-    div.querySelector('.from').value = e.from || '';
-    div.querySelector('.to').value = e.to || '';
-    div.querySelector('.also').value = (e.also || []).join(', ');
-    div.querySelector('.times').value = timesText(e.times);
-    for (const d of WEEK) {
-      const l = document.createElement('label');
-      l.innerHTML = '<input type="checkbox">';
-      l.firstChild.dataset.day = d;
-      l.firstChild.checked = (e.weekdays || []).includes(d);
-      l.appendChild(document.createTextNode(d));
-      div.querySelector('.wk').appendChild(l);
-    }
-    div.appendChild(button('Remove these days', () => div.remove()));
-    return div;
-  }
-
-  // The editor's fields, read back as a filter.
-  function readEditor(ed) {
-    const words = (text) => text.split(',').map((x) => x.trim()).filter(Boolean);
-    const chosen = (sel) => Array.from(ed.querySelectorAll(sel + ' input:checked')).map((x) => x.dataset.tag);
-    const sites = sitesFrom(Array.from(ed.querySelectorAll('.site'))
-      .map((row) => [row.querySelector('.url').value, row.querySelector('.refresh').value, row.querySelector('.hide-code').checked]));
-    const shows = { anyOf: Array.from(new Set(chosen('.any').concat(words(ed.querySelector('.anymore').value)))), except: chosen('.except') };
-    if (sites.length) shows.websites = sites;
-    return {
-      name: ed.querySelector('.fname').value.trim(),
-      ...shows,
-      schedule: Array.from(ed.querySelectorAll('.entry')).map((div) => {
-        const e = {};
-        const from = div.querySelector('.from').value.trim();
-        const to = div.querySelector('.to').value.trim();
-        if (from || to) { e.from = from; e.to = to; }
-        const wk = Array.from(div.querySelectorAll('.wk input:checked')).map((x) => x.dataset.day);
-        if (wk.length) e.weekdays = wk;
-        const also = words(div.querySelector('.also').value);
-        if (also.length) e.also = also;
-        const times = words(div.querySelector('.times').value).map((w) => {
-          const parts = w.split('-').map((x) => x.trim());
-          return { start: parts[0] || '', stop: parts[1] || '' };
-        });
-        if (times.length) e.times = times;
-        return e;
-      }),
-    };
-  }
-
-  let editingFilter = null; // the filter open in the editor as it was, or null for a new one
-
-  // Puts what's in the editor into the list (Done editing, and Save with the editor open).
-  function keepEdit() {
-    filters = applyEdit(filters, editing, readEditor($('filter-editor')), editingFilter);
-    changed();
-  }
-
-  function openEditor(i) {
-    editing = i;
-    const f = i === -1 ? { name: '', anyOf: [], except: [], schedule: [] } : filters[i];
-    const ed = $('filter-editor');
-    ed.hidden = false;
-    ed.innerHTML = '<label>Name</label><input type="text" class="fname" maxlength="30">' +
-      '<label>Any of</label><div class="any"></div><input type="text" class="anymore" placeholder="other tags, with commas">' +
-      '<label>Except</label><div class="except"></div>' +
-      '<label>Websites</label><div class="hint">Each one takes its turn on the TV, like a photo.</div><div class="sites"></div>' +
-      '<label>Days and times</label><div class="entries"></div>';
-    ed.querySelector('.fname').value = f.name;
-    const sitesBox = ed.querySelector('.sites');
-    for (const site of f.websites || (f.website ? [f.website] : [])) sitesBox.appendChild(siteForm(site));
-    sitesBox.after(button('Add a website', () => sitesBox.appendChild(siteForm({}))));
-    // A GitHub filter keeps its name.
-    ed.querySelector('.fname').readOnly = f.github !== undefined;
-    ed.querySelector('.any').appendChild(ticks(f.anyOf || []));
-    ed.querySelector('.except').appendChild(ticks(f.except || []));
-    for (const e of f.schedule || []) ed.querySelector('.entries').appendChild(entryForm(e));
-    ed.appendChild(button('Add days and times', () => ed.querySelector('.entries').appendChild(entryForm({}))));
-    editingFilter = i === -1 ? null : f;
-    const done = button('Done editing', keepEdit);
-    done.className = 'primary';
-    ed.appendChild(done);
-    ed.appendChild(button('Cancel', () => { editing = -1; ed.hidden = true; }));
-    ed.scrollIntoView({ block: 'nearest' });
-  }
-
-  // The pages this box hosts: listed under Pages, and offered to websites
-  // in the filter editor.
-  let boxPages = [];
-  let undoing = null; // the page whose versions are listed
-  async function loadPages() {
-    const get = async (path) => (await fetch(path)).json();
-    boxPages = await get('/api/pages');
-    const versions = {};
-    for (const p of boxPages) versions[p.name] = (await get('/api/pages/versions?name=' + p.name)).map((v) => v.version);
-    $('pagelist').innerHTML = pagesHtml(boxPages, versions, await get('/api/pages/removed'), undoing);
-  }
-  $('pagelist').onclick = async (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    const name = b.dataset.page, version = b.dataset.version;
-    const note = (r, done) => { $('page-note').textContent = r.ok ? done : r.error; $('page-note').className = r.ok ? 'note' : 'note error'; };
-    if (b.classList.contains('undo-page')) {
-      undoing = undoing === name ? null : name;
-    } else if (b.classList.contains('put-back')) {
-      const when = 'how it was before ' + versionText(version);
-      if (!confirm('Put ' + name + ' back to ' + when + '?')) return;
-      note(await post('/api/pages/restore', { name, version }, true), name + ' is back to ' + when + '.');
-      undoing = null;
-    } else if (b.classList.contains('bring-back')) {
-      note(await post('/api/pages/restore', { name, version }, true), name + ' is back.');
-    } else if (b.classList.contains('remove-page')) {
-      if (!confirm('Remove the page ' + name + '? You can bring it back for 30 days.')) return;
-      note(await post('/api/pages/remove', { name }, true), 'Removed the page ' + name + '.');
-      undoing = null;
-    }
-    await loadPages().catch(() => {});
-  };
-
-  async function loadFilters() {
-    try {
-      const d = await (await fetch('/api/filters')).json();
-      filters = d.filters;
-      filtersVersion = d.version;
-      githubFilters = d.github;
-      githubOff = d.off;
-      drawFilters();
-    } catch (e) { /* the status line already says the box can't be reached */ }
-  }
-
-  $('filter-new').onclick = () => openEditor(-1);
-  // One save at a time. A change made while one is sent isn't in it (every
-  // change makes a new list), so the page's list is replaced with the saved
-  // one only if there was none and no filter is open in the editor. After an
-  // answer that didn't arrive, the box takes the same list again.
-  const SAVE_WAIT_MS = 30000; // a phone that lost the Wi-Fi can wait for minutes
-  $('filter-save').onclick = async () => {
-    if (!$('filter-editor').hidden) keepEdit(); // an edit still open is saved too
-    noteFilters('Saving…');
-    $('filter-save').disabled = true;
-    const sent = filters;
-    switched = {};
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), SAVE_WAIT_MS);
-    try {
-      const r = await fetch('/api/filters', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: sent, version: filtersVersion }),
-        signal: stop.signal,
-      });
-      const d = await r.json();
-      if (r.ok) {
-        filtersVersion = d.version;
-        githubFilters = d.github;
-        const same = filters === sent;
-        if (same && $('filter-editor').hidden) {
-          filters = d.filters; // not d.off: a tick changed meanwhile is newer
-          for (const f of filters.filter((x) => x.github === undefined)) {
-            const s = sent.find((x) => x.name === f.name);
-            const name = s && s.was || f.name;
-            if (name in switched) f.off = switched[name];
-          }
-          drawFilters();
-        } else {
-          // The page's own list stays: each filter saved is now one the box
-          // has, under the name it was sent with.
-          const now = sent.filter((x) => x.github === undefined).map((x) => [x, x.was, x.name]);
-          const kept = filters.filter((x) => x.github === undefined).map((x) => [x, x.was]);
-          for (const [x, was] of kept) {
-            const s = now.find((n) => n[0] === x || (was !== undefined && n[1] === was));
-            if (s) x.was = s[2];
-          }
-        }
-        noteFilters('✓ ' + d.message + (same ? '' : ' Changes made since then are not saved yet: tap Save filters.'));
-        load();
-      } else {
-        noteFilters(d.error, true);
-      }
-    } catch (e) { noteFilters("Couldn't reach the box. Tap Save filters again.", true); }
-    clearTimeout(timer);
-    $('filter-save').disabled = false;
-  };
-
-  $('black').onclick = async () => { if ((await show('black')).ok) touched = false; };
-  $('schedule').onclick = async () => { if ((await post('/api/schedule')).ok) touched = false; };
-  // The answer shows under the button, where it was tapped.
-  $('sync').onclick = async () => {
-    const r = await post('/api/sync', {}, true);
-    setText($('sync-note'), r.ok ? r.message : r.error);
-    $('sync-note').className = 'note' + (r.ok ? '' : ' error');
-  };
-  load().catch(() => say("Couldn't reach the box.", true));
-  loadItems();
-  loadFilters();
-  loadPages().catch(() => { $('pagelist').textContent = "Couldn't reach the box."; });
-  refresh();
-  setInterval(refresh, 3000);
-</script>
-<script>
-  // Adding a batch of files: the box checks the whole batch first, then each
-  // file is sent in turn. Stops at the first refusal. No page code here, so
-  // it can be tried on its own.
-  async function sendBatch(files, api, ui) {
-    const checked = await api.check(files);
-    if (!checked.ok) {
-      ui.say(checked.error, true);
-      return false;
-    }
-    for (const file of files) {
-      ui.progress(file.name, 'Sending…');
-      const r = await api.upload(file, (percent) => ui.progress(file.name, 'Sending… ' + percent + '%'));
-      ui.progress(file.name, r.ok ? r.message : r.error);
-      if (!r.ok) {
-        ui.say(r.error, true);
-        return false;
-      }
-    }
-    ui.say(files.length === 1 ? 'Added 1 file.' : 'Added ' + files.length + ' files.');
-    return true;
-  }
-
-  // What is playing, from the status line, as Play's choices: '#tag' for
-  // each tag picked, the name of each filter (picked, or on its schedule),
-  // or 'black'. '#favorites + Halloween kid (override until cleared)' ->
-  // ['#favorites', 'Halloween kid']. Filter names can't contain '(' or '+'.
-  function playingChoices(status, filters) {
-    const key = String(status || '').split(' (')[0];
-    if (key === 'black') return ['black'];
-    if (!key || key === 'null') return [];
-    return key.split(' + ').filter((p) => p.startsWith('#') || filters.includes(p));
-  }
-
-  // What Play starts out with picked: what is playing, but not Black (which
-  // has a button of its own). ['#nick', 'Halloween grownup'] stays as it is.
-  function startingPicks(playing) {
-    return playing.filter((x) => x !== 'black');
-  }
-
-  // What Delete all asks first.
-  function removeAllQuestion(count) {
-    return 'Delete all ' + count + (count === 1 ? ' photo or video' : ' photos and videos') +
-      " added to the box? This can't be undone. Videos from GitHub stay.";
-  }
-
-  // A tag as words: 'halloween-grownup' -> 'Halloween grownup', 'upload' -> 'Uploads'.
-  function tagLabel(tag) {
-    if (tag === 'upload') return 'Uploads';
-    const words = tag.replace(/-/g, ' ');
-    return words.charAt(0).toUpperCase() + words.slice(1);
-  }
-
-  // A filter's row: what it shows, then its days and times, or that it plays
-  // only when picked (a filter with no days and times).
-  function describeFilter(f) {
-    const times = (list) => (list || []).map((w) => w.start + '-' + w.stop).join(', ');
-    const entries = (f.schedule || []).map((e) => {
-      let days = e.from ? e.from + ' to ' + e.to : '';
-      if ((e.weekdays || []).length) days += ' (' + e.weekdays.join('/') + ')';
-      if ((e.also || []).length) days += (days ? ' plus ' : '') + e.also.join(', ');
-      return days + ': ' + (times(e.times) || 'all day');
-    });
-    return whatItShows(f) + '. ' + (entries.length ? entries.join('; ') : 'Only when picked under Play.');
-  }
-
-  // A page's size, in whole KB (at least 1) under 1 MB, else MB.
-  function sizeText(bytes) {
-    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-  }
-  // When a version was made, from its name: 'Tue, Dec 22, 11:01 AM'. By the
-  // box's clock, so not through this phone's time zone.
-  function versionText(version) {
-    const [year, month, day, hour, minute, , again] = version.split('-').map(Number);
-    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-    const name = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1];
-    return weekday + ', ' + name + ' ' + day + ', ' + (hour % 12 || 12) + ':' + String(minute).padStart(2, '0') + (hour < 12 ? ' AM' : ' PM') + (again ? ' (' + again + ')' : '');
-  }
-  // The box's pages, as the Pages list: each one's address (by IP, which
-  // every phone can open), its size, Undo changes (when it has versions,
-  // listed under the page named undoing) and Remove; then the removed ones.
-  // Names are only lowercase letters, digits and dashes, and versions digits
-  // and dashes, so they are safe in HTML.
-  function pagesHtml(pages, versions, removed, undoing) {
-    const button = (kind, name, text, version) => '<button class="' + kind + '" data-page="' + name + '"' + (version ? ' data-version="' + version + '"' : '') + '>' + text + '</button>';
-    const shown = pages.map((p) => {
-      const link = p.ipAddress || p.address;
-      const kept = versions[p.name] || [];
-      return '<div class="page"><a href="' + link + '" target="_blank" rel="noopener">' + link + '</a> <span class="hint">' + sizeText(p.bytes) + '</span>' +
-        '<div class="row">' + (kept.length ? button('undo-page', p.name, 'Undo changes') : '') + button('danger remove-page', p.name, 'Remove') + '</div>' +
-        (undoing === p.name ? kept.map((v) => button('put-back', p.name, 'As it was before ' + versionText(v), v)).join('') : '') + '</div>';
-    }).join('');
-    return (shown || 'No pages on this box.') + removed.map((p) =>
-      '<div class="page"><span class="hint">' + p.name + ', removed</span><div class="row">' + button('bring-back', p.name, 'Bring back', p.version) + '</div></div>').join('');
-  }
-  // The filter editor's list of the box's pages, for a website; none with no pages.
-  function boxPageChoice(pages) {
-    if (!pages.length) return '';
-    return '<label>Page on this box</label><select class="box-page"><option value="">None (type an address)</option>' +
-      pages.map((p) => '<option value="' + p.name + '">' + p.name + '</option>').join('') + '</select>';
-  }
-  function boxPageAddress(pages, name) {
-    const page = pages.find((p) => p.name === name);
-    return page ? page.address : '';
-  }
-
-  // What a filter shows, for its row: its tags, then its websites.
-  function whatItShows(f) {
-    const sites = (f.websites || (f.website ? [f.website] : [])).map((site) => {
-      const every = site.refreshMinutes || 1;
-      return site.url + ', refreshed every ' + (every === 1 ? 'minute' : every + ' minutes') +
-        (site.hideAddressCode ? ", without the box's QR code" : '');
-    });
-    let text = '';
-    if ((f.anyOf || []).length) {
-      text = 'Any of ' + f.anyOf.join(', ');
-      if ((f.except || []).length) text += ', except ' + f.except.join(', ');
-    }
-    if (!sites.length) return text;
-    return (text ? text + '; shows ' : 'Shows ') + sites.join('; ');
-  }
-
-  // The editor's website rows, [address, refresh, hide the code] each, as
-  // websites: the rows with an address, in order, an empty refresh being
-  // every minute, and hideAddressCode only when ticked.
-  function sitesFrom(rows) {
-    return rows.map(([url, every, hide]) => [url.trim(), String(every).trim(), hide]).filter(([url]) => url)
-      .map(([url, every, hide]) => Object.assign({ url, refreshMinutes: every === '' ? 1 : Number(every) },
-        hide ? { hideAddressCode: true } : {}));
-  }
-
-  // Play's picks after tapping a choice: tapped again, it's unpicked.
-  function pickWith(picks, choice) {
-    if (picks.includes(choice)) return picks.filter((x) => x !== choice);
-    return picks.concat([choice]);
-  }
-
-  // The list with the editor's filter (next) put in: at the end for a new
-  // one (i -1), otherwise in place of filter i (original), a GitHub one
-  // keeping its GitHub name and marked as changed on this box.
-  function applyEdit(list, i, next, original) {
-    if (i === -1) return list.concat([next]);
-    const kept = Object.assign({}, next);
-    if (original && original.github !== undefined) Object.assign(kept, { github: original.github, edited: true });
-    else if (original) for (const k of ['was', 'off']) if (original[k] !== undefined) kept[k] = original[k];
-    return list.map((x, j) => (j === i ? kept : x));
-  }
-
-  // The filters with filter i, a GitHub one changed on this box, back to
-  // GitHub's version: it follows GitHub again once saved.
-  function githubVersion(list, github, i) {
-    const theirs = github.find((g) => g.name === list[i].github);
-    if (!theirs) return list.slice();
-    return list.map((f, j) => (j === i ? Object.assign({}, theirs, { github: theirs.name, edited: false }) : f));
-  }
-
-  // The list with item i moved by step (-1 up, 1 down), staying in bounds.
-  function moveFilter(list, i, step) {
-    const j = i + step;
-    if (j < 0 || j >= list.length) return list.slice();
-    const out = list.slice();
-    const moved = out.splice(i, 1)[0];
-    out.splice(j, 0, moved);
-    return out;
-  }
-
-  // A picture of the TV comes as mpv draws it on the panel, turned "turned"
-  // degrees clockwise for the TV; turning it this much more (clockwise)
-  // puts it upright, the way the TV looks in front of it.
-  function uprightTurn(turned) {
-    const t = Number(turned) || 0;
-    return (((360 - t) % 360) + 360) % 360;
-  }
-</script>
-</body>
-</html>
-`;
-
-// The easy page, at /: for someone who scanned the code on the TV and wants
+// The only page, at /: for someone who scanned the code on the TV and wants
 // to put a few of their own pictures on it. Their name becomes a tag on
 // everything they add, and that tag then plays until someone changes it.
-const EASY_PAGE = `<!DOCTYPE html>
+const PAGE = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2262,7 +1170,6 @@ const EASY_PAGE = `<!DOCTYPE html>
   #back { background: #2c2c2c; color: var(--text); border: 1px solid #3a3a3a; }
   #backsaid { min-height: 1.4em; margin-top: 10px; text-align: center; color: var(--accent); font-weight: 600; }
   #backsaid.error { color: #ff6b6b; }
-  .other { display: block; text-align: center; margin-top: 28px; color: var(--dim); font-size: 15px; }
   #thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   #thumbs:empty { display: none; }
   .thumb { position: relative; aspect-ratio: 1; background: #000; border-radius: 8px; overflow: hidden; }
@@ -2293,7 +1200,6 @@ const EASY_PAGE = `<!DOCTYPE html>
   </div>
   <button id="back">Back to the schedule</button>
   <div id="backsaid" role="status" aria-live="polite"></div>
-  <a class="other" href="/advanced">Advanced</a>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);

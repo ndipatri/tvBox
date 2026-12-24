@@ -135,15 +135,6 @@ function check(tool, args) {
 class Refusal extends Error {}
 const refuse = (why) => { throw new Refusal(why); };
 
-// Where the box's own words name a button on the website.
-const OWN_WORDS = [
-  ['until you choose Back to schedule.', 'until someone goes back to the schedule (back_to_schedule).'],
-  ['; watch Recent activity below.', '.'],
-  ['when picked under Play.', 'when picked with play.'],
-  ['Tap Portrait or Landscape when you turn the TV.', 'Set orientation when the TV is turned.'],
-];
-const reworded = (words) => OWN_WORDS.reduce((t, [theirs, ours]) => t.replace(theirs, ours), words);
-
 const words = (t) => ({ type: 'text', text: t });
 const facts = (value) => [words(JSON.stringify(value, null, 1))];
 
@@ -692,9 +683,9 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
     // Makes the change and gives the answer, or refuses with the box's reason.
     async function change(path, body) {
       const { status, value } = await ask('POST', path, body);
-      return status >= 400 ? refuse(reworded(value.error)) : value;
+      return status >= 400 ? refuse(value.error) : value;
     }
-    const post = async (path, body) => reworded((await change(path, body)).message);
+    const post = async (path, body) => (await change(path, body)).message;
     return {
       log,
       tick, // the time in milliseconds

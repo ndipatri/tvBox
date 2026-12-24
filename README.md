@@ -1,6 +1,6 @@
 # tvBox
 
-tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box plugged into the TV shows videos, photos and web pages full-screen, on a schedule or whenever you pick them. One box can be a spooky window at Halloween, a "now serving" sign beside the coffee machine, or a picture frame that visitors add to by scanning a QR code on the screen. Everything is run from a web page on your phone, with nothing to install.
+tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box plugged into the TV shows videos, photos and web pages full-screen, on a schedule or whenever you pick them. One box can be a spooky window at Halloween, a "now serving" sign beside the coffee machine, or a picture frame that visitors add to by scanning a QR code on the screen. You run it by asking an AI assistant, in plain words. Visitors only need their phone's camera.
 
 <table align="center">
   <tr>
@@ -46,8 +46,7 @@ The same box works in three quite different ways, and can switch between them wh
 **As a sign.** The TV stands in a cafe, a shop, a kitchen or an office, and shows a web page: a menu, today's specials, opening hours, a calendar, the news. You change the page and the TV follows, so there's nothing to update on the box. To set one up:
 
 1. Make your sign a page that fits the TV's shape. It can be any page on the web, or one the box keeps itself (see [Pages the box hosts](#pages-the-box-hosts)). Mochi Cafe's is on its box, and you can have your own like it: ask an AI assistant such as Claude Code to help you set up an espresso station from `github.com/ndipatri/tvBox`. This repo has a guide the assistant follows, from making the box to your first coffee.
-2. On the box's advanced page, under **Filters**, make a new filter, tap **Add a website** and type the page's address and how often to load it again. For a page on the box, pick it under **Page on this box** instead; a change to it shows within about a minute, however often you load it.
-3. Pick the filter under **Play** and leave it **Until switched back**, or give it days and times, like opening hours.
+2. [Ask your assistant](#ask-an-ai-assistant) to put it on the TV: "Show example.com/menu on the TV every day from 7 to 5, and load it again every 10 minutes". For a page on the box, say its name; a change to it shows within about a minute, however often it's loaded.
 
 A filter with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
@@ -58,24 +57,25 @@ The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code 
 **As a picture frame at home.** The TV sits in a room, portrait or landscape, and shows your own photos and videos. Anyone at home can add pictures whenever they like, straight from their phone, with no app and no password:
 
 - scan the QR code in the corner of the TV, type a name, pick some photos or videos, and tap **Put them on the TV**: they start playing straight away, under that name;
-- or, on the advanced page, add them under **Photos and videos**, star the best ones into **Favorites**, or give them tags like `family` or `summer-2026`.
+- or ask your assistant to add some from your computer, and to give them tags like `favorites`, `family` or `summer-2026`.
 
-Then pick what the frame shows under **Play** (Favorites, one person's pictures, a tag, or several at once) and leave it **Until switched back**, so it stays on that until someone changes it. Or make your own filter to put a tag on a schedule, like the kids' pictures every morning. If you don't want the QR code on screen, switch it off under **TV**. Choosing **Black** under **Play**, or a time with nothing scheduled, keeps the TV fully dark, with no QR code; for a frame, tick **Keep the address up when the screen is dark** under **TV**, so the QR code stays on screen even then and anyone can always reach the page.
+Then say what the frame should show: "Play our favorites until I say otherwise", or "Show the kids' pictures every morning". If you don't want the QR code on screen, ask for it to be off. While the screen is black, the TV is fully dark, with no QR code; for a frame, ask to keep the code up when the screen is dark, so anyone can always scan it and add a picture.
 
-One thing to know when using it as a sign or a frame: the shared holiday schedule still applies in its season. Anything you choose **Until switched back** stays on regardless, but if you go **Back to schedule** in October, the Halloween videos take over. A box can happily be a sign or a picture frame most of the year and a window display for the holidays.
+One thing to know when using it as a sign or a frame: the shared holiday schedule still applies in its season. Anything you pick until you say otherwise stays on regardless, but if you go back to the schedule in October, the Halloween videos take over. A box can happily be a sign or a picture frame most of the year and a window display for the holidays.
 
 ## What it does
 
 - **Plays on a schedule.** Videos come in seasons (Halloween, Thanksgiving, …), and **filters** decide what plays on which days and at which times: gentle "kid" videos early in the evening, scarier ones later, a black screen the rest of the time. A filter is just a set of tags, days and times, and you can add your own.
-- **Plays what you pick, now.** From your phone, play any filter or tag right away, for 15, 30 or 60 minutes, until the schedule changes, or until you switch back. Or show black.
+- **Plays what you pick, now.** Play any filter or tag right away, for as many minutes as you like, until the schedule changes, or until you say otherwise. Or show black.
 - **Shows web pages.** Put a menu, a sign, the news or any other page on the TV, on its own or taking turns with photos and videos. The box loads it again as often as you say.
-- **Shows your own photos and videos.** Add them from your phone's camera roll. Star them into **Favorites**, give them your own tags, and play them whenever you like or put them on a schedule.
+- **Shows your own photos and videos.** Add them from your phone's camera roll. Give them your own tags, like `favorites`, and play them whenever you like or put them on a schedule.
 - **Lets visitors add theirs.** A small QR code in the corner of the TV opens a simple page on their phone: they type their name, pick photos or videos, and tap **Put them on the TV**. Their pictures play straight away, under their own name. Each thumbnail shows whether it's portrait or landscape, with a warning if none fit the way the TV faces.
-- **Works portrait or landscape.** Turn the TV on its mount and tap **Portrait** or **Landscape** (or fit a tiny tilt switch so the box notices by itself). The picture turns to match, and the box plays only what fits that shape.
-- **Shows the time and weather, if you like.** On the box's advanced page, under TV, tick **Show the time and weather on the TV**, type your town (e.g. *Portland, OR*, or a ZIP code) and tap **Set**. The time and today's weather show in the bottom corner of the TV over whatever plays, and go away when the screen is dark. Your town stays on the box.
+- **Works portrait or landscape.** Turn the TV on its mount and tell your assistant (or fit a tiny tilt switch so the box notices by itself). The picture turns to match, and the box plays only what fits that shape.
+- **Shows the time and weather, if you like.** Ask for them, and say your town (e.g. *Portland, OR*, or a ZIP code). The time and today's weather show in the bottom corner of the TV over whatever plays, and go away when the screen is dark. Your town stays on the box.
 - **Keeps itself up to date.** New videos and shared filters come from this repo; every box picks them up within the hour.
 - **Is easy to set up, many times over.** One command on a Mac writes ready-to-go SD cards, one per box; each box sets itself up the first time it's plugged in.
-- **No passwords on the home Wi‑Fi.** The page and everything on it is open to anyone on your Wi‑Fi, and only to them.
+- **Does what you ask.** An AI assistant on your Wi‑Fi has the box's own tools: it can look at the TV, play something, change the schedule, look after your photos and change a sign.
+- **No passwords on the home Wi‑Fi.** The box is open to anyone on your Wi‑Fi, and only to them.
 
 ## How it works
 
@@ -86,11 +86,11 @@ A Raspberry Pi box, plugged into the TV's HDMI, shows videos, photos and web pag
 - **Tags:** every video has a tag from its folder in this repo (`halloween`, `halloween-grownup`, `thanksgiving`, …). Photos and videos you add are tagged `upload`, and you can give them your own tags, like `favorites` or `family`. A visitor's pictures are tagged with their name.
 - **Filters:** a filter plays everything with its tags, and any web pages you give it, on the days and at the times you give it. Where two overlap, the higher one wins. When no filter is on, the screen is black.
 
-The box serves a web page at **http://tvbox.local/** (two pages: a simple one for visitors, and an advanced one for everything else). The videos are kept in this repo, and the box picks up the latest by itself every hour.
+The box has one web page, **http://tvbox.local/**, where anyone can add pictures from their phone. Everything else is done by asking an assistant that's connected to the box. The videos are kept in this repo, and the box picks up the latest by itself every hour.
 
 ## What's playing
 
-What plays is chosen by **filters**. These come from GitHub, so every box has them; a box can add its own on its page (see "Change what plays when" below):
+What plays is chosen by **filters**. These come from GitHub, so every box has them; a box can have its own too (see "Change what plays when" below):
 
 | Filter | Plays | When |
 |---|---|---|
@@ -99,7 +99,7 @@ What plays is chosen by **filters**. These come from GitHub, so every box has th
 | Thanksgiving | The fall sunset, Mochi the pilgrim and the steady fall sun | Fridays and Saturdays in November until Thanksgiving, then the day before and Thanksgiving Day itself, 5–11 pm |
 | Christmas | Mochi, Santa's helper, the snowy window and the snowy village | Every day in December, 5–11 pm |
 
-At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the photos you've starred, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags: play those videos with their filter.
+At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the ones you've tagged so, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags: play those videos with their filter.
 
 ## The videos
 
@@ -129,7 +129,7 @@ At any other time the screen stays black. You can also play your own **tags** wh
 | **Snowy window:** looking in from the street through a wet, misted window at a blurry, glowing room with a lamp and a lit Christmas tree, as big snowflakes fall, drips run down the glass and snow piles up deep against it | All evening | 0:15 |
 | **Snowy village:** a little New England village on a snowy night, its cottages glowing with Christmas lights, a church steeple and a lit tree in the square, chimney smoke rising and big snowflakes falling under a full moon | All evening | 0:20 |
 
-The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, add a filter on that box's website (under Filters), say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm. A box's own filters come first, so it plays Mochi and the snowy window, but not the village.
+The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, ask for a filter on that box, say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm, above Christmas. It then plays Mochi and the snowy window, but not the village.
 
 The videos play one after another and start over, each fading in from black and back out, so there's no visible jump between them.
 
@@ -215,13 +215,14 @@ Each box is a Raspberry Pi with an SD card made on your Mac. One run makes as ma
    - it finds the SD card and asks you to type its name (like `disk4`) so nothing else gets erased;
    - it writes the card, which takes a few minutes. It asks for your Mac password to do this, and if macOS offers to initialise the card, choose **Ignore**.
 2. Put the card in the Pi, plug the Pi into the TV, and power it on.
-3. Wait 10–20 minutes. The first time, the box connects to your Wi‑Fi, downloads what it needs, and sets itself up. Then open **http://tvbox.local/** (or `tvbox2.local`, …) on your phone.
+3. Wait 10–20 minutes. The first time, the box connects to your Wi‑Fi, downloads what it needs, and sets itself up. Then open **http://tvbox.local/** (or `tvbox2.local`, …) on your phone: it's the page for adding pictures.
+4. Connect an assistant to the box, so you can change things on it: see [Ask an AI assistant](#ask-an-ai-assistant).
 
 From then on, each box starts by itself whenever it's plugged in. The screen stays black for a moment after it starts, until the box has the right time from the internet.
 
 Whenever something starts playing, the box also asks the TV, through the HDMI cable, to turn on and switch to the box, so a TV left asleep or on another input comes back by itself. For the first few minutes it checks that the TV really came on, and asks again if not. After that it checks every 2 minutes for as long as the show plays: it tells the TV again to show the box, and turns it back on if it went off. So while something is playing, the TV belongs to the box: turned off or switched to another input, it comes back within 2 minutes. When the window goes black, the box turns the TV off, whatever it is showing. If yours doesn't, turn on HDMI control in the TV's settings (it may be called HDMI-CEC, Anynet+, SimpLink or Bravia Sync). (With roboPower switched on, the TV turns on and off with a device instead; see below.)
 
-If the picture comes out upside down, open **http://tvbox.local/advanced** and, under **TV**, tap **Flip the picture**. It turns over within a second, and the box remembers it.
+If the picture comes out upside down, tell your assistant: "The picture on the TV is upside down". It turns over within a second, and the box remembers it.
 
 ### Placing the TV in a window
 
@@ -236,75 +237,11 @@ Anywhere a TV can stand or hang works. For a window seen from outside, as with t
 
 ## Using it
 
-### See what's on, or play something else for a while
+You ask an AI assistant for what you want, and it uses the box's own tools. Visitors, and anyone adding pictures from a phone, use the box's web page.
 
-Open **http://tvbox.local/advanced** on a phone or computer on the same Wi‑Fi (or **Advanced** at the bottom of http://tvbox.local/). It shows what's on screen and why, and has buttons to:
+### Ask an AI assistant
 
-- play your **tags** (Favorites, Uploads, any you've added) and any **filters** (Halloween kid, Thanksgiving, …), whatever day it is: tap one or more to pick them (tap again to unpick), then tap **Play**. Several picked play together as one mix, everything once, round and round. What's playing is outlined;
-- show **Black**;
-- choose **For how long**: until the schedule next changes, for 15, 30 or 60 minutes, or until you switch back;
-- go **Back to schedule**;
-- **Check for new videos now**, to get new videos from GitHub straight away instead of within the hour. It only brings videos; your filters and tags stay as they are.
-
-At the bottom, **Recent activity** shows the last things the box did: each video as it starts, changes, and syncs.
-
-#### When tvbox.local doesn't open
-
-Some phones and computers (many Android phones among them) can't open names ending in `.local`. For those, the TV shows the box's number address as a small QR code in its bottom-right corner, the whole time something plays, and also when the screen is black only because there's nothing to play yet (say every photo was removed, or none fit the way the TV faces), so someone can still scan it and add some: point the phone's camera at it and tap the link. It opens the easy page (see "Let a visitor add their pictures" below), which links to the advanced one. The address is also written on the page under **TV**, next to **Show the box's address on the TV**, which turns the code off and on. Below it, **Keep the address up when the screen is dark** keeps the code on screen even when the TV is dark because nothing is scheduled or **Black** was chosen: leave it off for a window (so it goes fully dark at night), and tick it for a picture frame. A website in a filter can also hide the code while its page shows (see **Websites** under "Change what plays when: filters").
-
-The router can give the box a new number now and then (the code always shows the current one). To keep it the same, so a bookmark keeps working, reserve the box's address in your router's settings (often called a DHCP reservation or reserved IP).
-
-To see what the TV is showing without being in front of it, open the advanced page and, under **TV**, tap **See the TV**. It shows a picture of the screen right now, QR code and all, turned the way the TV looks; tap it again for a new one.
-
-Changes show on the TV within a couple of seconds. **For how long** starts on "Until switched back", so whatever you choose stays on until you press **Back to schedule**, even overnight. To have it end by itself, pick "Until the schedule changes" or a number of minutes first.
-
-### Favorites and tags
-
-Under **Photos and videos** on the page are the photos and videos you've added from your phone, each once, with its tags and a **Remove** button.
-
-- Tap **☆** to add one to **Favorites** (it turns to ★). Pick **Favorites** under Play and tap **Play** to show them all, in name order, round and round.
-- Each one is tagged `upload`. You can add your own tags too, like `family`, by typing one and tapping **Add**. Every tag in use shows under Play; make a filter for it only if it should play on a schedule. Tap × on a tag to take it off.
-- The videos from GitHub aren't listed here: each one's tag comes from its folder there (`halloween`, `halloween-grownup`, …), and filters use those tags. To play a GitHub video in a different filter, it goes in a different folder in GitHub.
-- Tags you add are kept on this box only, and changes show on the TV straight away if that filter is playing.
-
-### Change what plays when: filters
-
-Under **Filters** is one list of every filter on this box. A filter plays everything with **any of** its tags, leaving out anything with one of its **except** tags, and its **websites** if it has any (see **Websites** below), on its days and times. A filter with no days and times never plays by itself: it's for picking under Play whenever you like, and its row says **Only when picked under Play**.
-
-Some filters are **From GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it says **From GitHub, changed on this box**: it's this box's from then on, and changes in GitHub no longer reach it. **Use GitHub's version** puts it back, and then it follows GitHub again. A GitHub filter keeps its name and can't be deleted. A new filter added in GitHub shows up at the bottom of the list.
-
-- Untick **Plays on its schedule on this box** to turn a filter off, and tick it to turn it on. It takes effect at once, and you can still pick the filter under Play. If something is picked now, tap **Back to schedule** to see the change.
-- **Edit** a filter to change what it shows, or its days and times (and the name, for your own):
-  - **Websites** puts web pages in a filter, alongside its tags or on their own. Tap **Add a website** for each one (up to 10), type its address (starting `http://` or `https://`) and how often to load it again, **Refresh every N minutes** (every minute if left empty); **Remove this website** takes one out. Tick **Hide the box's QR code while this page shows** for a page that has its own QR code, like a sign: the box's code goes away while that page is on the TV and comes back for the next photo or video. Each website takes its turn on the TV like a photo, for 10 seconds, spread evenly between the filter's photos and videos (with 6 photos and 2 websites: 3 photos, the first website, 3 photos, the second). The TV shows a picture of the page, sized for the TV, taken again on each refresh and whenever the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the news, the weather or a clock. A website waits for its first picture, which takes a few seconds, and then takes its place among the photos and videos straight away (with one video, right after it); a filter of just one website keeps it on screen. A page that can't be loaded, or only half loads, keeps its last good picture and is tried again; the box also keeps a copy for starting up with no internet, which may be up to an hour older. (With no good picture yet, a page that can't be loaded sits out.) Some sites refuse to show their pages to automated browsers like the box's (CNN does); for those, the TV shows a note saying so instead of the site's error page, and you can pick another site (ABC News and CBS News work). A filter with websites mixes with anything else under **Play**.
-  - days are written like `10-01` (October 1) or `11-4thu` (the 4th Thursday in November);
-  - **Only on** picks weekdays;
-  - **Extra days** can be things like `11-4thu-1` (the day before Thanksgiving);
-  - times look like `17:00-23:00`; leave times empty for all day;
-  - leave out days and times altogether (or tap **Remove these days**) for a filter you'll only pick under Play.
-- **↑** and **↓** change the order, GitHub's filters and yours alike: where two filters' times overlap, the higher one plays.
-- **New filter** adds one of your own, and **Delete** removes one of yours. Your own can't have the same name as a GitHub filter.
-- **Done editing** puts your changes into the list (**Cancel** drops them). Nothing changes on the box until you tap **Save filters**, which also keeps a change still open in the editor. If something can't be used, it says which filter and why. If the filters have changed since you opened the page (on another phone, say, or in GitHub), it saves nothing, so the newer changes are kept: note down your change, reload the page, and make it again.
-
-Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
-
-### Pages the box hosts
-
-The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one and change it, like everything else on the box, so in a cafe or shop keep the box off the customers' Wi‑Fi. A new page comes with a filter named after it, set for all day, every day, and turned off. To put the page on the TV, tick **Plays on its schedule on this box** under that filter. It's at the top of the list, so while it's on nothing below it plays, unless you give it hours. To show the page in another filter, add a website there and choose it under **Page on this box**. When the page changes, the TV follows within a minute.
-
-**Pages**, near the bottom of the advanced page, lists them, each with a link and these buttons:
-
-- **Undo changes** puts the page back to how it was before a change. The box keeps the last ten, and counts changes less than five minutes apart as one. If that wasn't the one you wanted, you can undo it too.
-- **Remove** takes the page away. It stays on the list for 30 days with **Bring back**.
-
-If the box's card gets nearly full, the oldest of these go first to make room. Pages are kept only on the box's SD card.
-
-To make a page, or change one, ask an AI assistant (next section).
-
-### Ask an AI assistant to do it
-
-An assistant that can run commands on a computer on your Wi‑Fi, such as Claude Code, can do most of what's here for you. Point it at this repo: "Read `github.com/ndipatri/tvBox`, then put our beach photos on the TV until 9". The repo tells it how to talk to a box, what to ask you first, and how to undo a change. No keys or passwords are needed.
-
-Claude Code can also be connected to the box, so it has the box's own tools and doesn't need this repo. Do this once, on a computer on the same Wi‑Fi as the box:
+It has to run on a computer on the same Wi‑Fi as the box, as Claude Code does. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Connect Claude Code to the box once:
 
 1. Find the box's address: scan the QR code on the TV, and it's what the phone opens, such as `http://10.0.0.25/`.
 2. In a terminal on the computer, run this with your box's address:
@@ -313,51 +250,85 @@ Claude Code can also be connected to the box, so it has the box's own tools and 
    claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp
    ```
 
-3. Start Claude Code and ask "What's on the TV?". It can look at the TV, play something for a while, change what plays when, look after your photos, change a word or number on a page ("Set the decaf grind to 7"), and change the TV's settings.
+3. Start Claude Code and ask "What's on the TV?".
 
-If you have two boxes, do it again for the other with another name in place of `tvbox`. If the box's address changes, run `claude mcp remove --scope user tvbox` and add it again. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Anyone on your Wi‑Fi can connect one, as with everything else on the box.
+Then just say what you want, for example:
 
-### Put your own photos and videos on the TV
+- "What's on the TV, and why?" It can see the screen, and read what the box has been doing.
+- "Play Halloween grownup for 30 minutes." "Make the TV black until 9." "Go back to the schedule."
+- "Show me the photos on the box, and tag the beach ones `summer`."
+- "Put the photos in my Downloads folder on the TV."
+- "Play the summer photos every morning from 7 to 9." "Turn the Christmas schedule off on this box."
+- "Set the decaf grind to 7" on a sign, and "Undo that".
+- "I turned the TV to landscape." "Show the time and the weather for Portland, OR."
+- "Check for new videos now."
 
-1. On your phone, open **http://tvbox.local/advanced**.
-2. Under **Photos and videos**, tap **Add photos or videos** and pick as many as you like. On an iPhone they come from Photos; on Android you can pick from Google Photos too.
-3. Keep the page open until each one says **Added**. A long video takes a while, and an iPhone may spend a moment "Preparing" it before it starts sending.
-4. Pick **Uploads** under Play and tap **Play** to show them all, for as long as you choose. Star them under **Photos and videos** to add them to **Favorites** too.
+It asks you before it deletes anything. Something you pick stays on for as long as you say, even overnight if you say until you change it. Several things picked together play as one mix, everything once, round and round.
 
-They play in the order you added them, round and round: each photo for 10 seconds, each video all the way through. When there's only one photo to play, it just stays on screen until something else is added. A photo the same shape as the screen fills it (and with the TV turned, only photos and videos of its shape play; see "Turn the TV" below): the box zooms it until there's no black around it, so whatever doesn't fit is cut off evenly at the edges (for a typical phone photo, about an eighth of its width on each side). To choose what's kept, crop it on the phone to the screen's shape (9:16) before adding it. Any other photo, and every video, is shown whole, with black around it if it isn't the screen's shape.
+If you have two boxes, connect the other with another name in place of `tvbox`. If the box's address changes, run `claude mcp remove --scope user tvbox` and add it again. No keys or passwords are needed, so anyone on your Wi‑Fi can connect one: in a cafe or shop, keep the box off the customers' Wi‑Fi.
 
-To take one off, tap **Remove** next to it under **Photos and videos**. It goes for good.
+An assistant that can run commands but can't be connected can still do it. Point it at this repo: "Read `github.com/ndipatri/tvBox`, then put our beach photos on the TV until 9". The repo tells it how to talk to a box, what to ask you first, and how to undo a change.
 
-### Let a visitor add their pictures
+### When tvbox.local doesn't open
 
-The box's address, **http://tvbox.local/**, and the QR code on the TV open the easy page, made for someone standing at the TV with their phone:
+Some phones and computers (many Android phones among them) can't open names ending in `.local`. For those, the TV shows the box's number address as a small QR code in its bottom-right corner, the whole time something plays, and also when the screen is black only because there's nothing to play yet (say every photo was removed, or none fit the way the TV faces), so someone can still scan it and add some: point the phone's camera at it and tap the link. Your assistant can turn the code off and on, and can keep it up even when the TV is dark because nothing is scheduled or black was picked: leave that off for a window (so it goes fully dark at night), and have it on for a picture frame. A web page in a filter can also hide the code while it shows, for a page with its own QR code.
+
+The router can give the box a new number now and then (the code always shows the current one). To keep it the same, so a bookmark and your assistant keep working, reserve the box's address in your router's settings (often called a DHCP reservation or reserved IP).
+
+### Put photos and videos on the TV
+
+The box's address, **http://tvbox.local/**, and the QR code on the TV open a page made for someone standing at the TV with their phone:
 
 1. They type **their name** and tap **Choose photos or videos**. Each one shows as a thumbnail marked **Portrait**, **Landscape** or **Square**. If none of them fit the way the TV faces now (say, all landscape on a portrait TV), the page warns them: those won't show until the TV is turned.
-2. They tap **Put them on the TV**. Each file is sent, and once they're all added the TV plays their pictures, and only theirs, until someone changes it on either page.
+2. They tap **Put them on the TV** and keep the page open until it says **Done**. A long video takes a while. Once they're all added the TV plays their pictures, and only theirs, until someone changes it.
 
 To stop them, tap **Back to the schedule** below. It ends whatever was picked, by anyone, and deletes no pictures.
 
-Their name becomes a tag (`Sue Smith` → `sue-smith`) on everything they add, so you'll find it under Play and on each upload on the advanced page. The same name next time replaces what they added before: once the new pictures are all on the box, their earlier ones under that name are deleted, so only the latest batch plays. A name that would make a tag the box already uses for something else (`upload`, `portrait`, `landscape`, `square`, or a GitHub folder's, like `halloween`) is refused: "That name is taken by the box. Try adding your last name." **Advanced** at the bottom goes to the full page, which has **Easy page** at the top to come back.
+Their name becomes a tag (`Sue Smith` → `sue-smith`) on everything they add, so you can ask for "Sue's pictures" later. **The same name next time replaces what they added before:** once the new pictures are all on the box, their earlier ones under that name are deleted, so only the latest batch plays. To keep the earlier ones, use another name (like `Sue beach`), or ask your assistant to add the new ones from your computer. A name that would make a tag the box already uses for something else (`upload`, `portrait`, `landscape`, `square`, or a GitHub folder's, like `halloween`) is refused: "That name is taken by the box. Try adding your last name."
 
 Good to know:
-- The GitHub filters never show your photos by themselves: they show when you play Uploads or Favorites, or in a filter of your own that names their tags.
-- They live only on this box. They aren't in the repo, aren't backed up, and other boxes don't have them.
+- They play in the order they were added, round and round: each photo for 10 seconds, each video all the way through. When there's only one photo to play, it just stays on screen.
+- A photo the same shape as the screen fills it: the box zooms it until there's no black around it, so whatever doesn't fit is cut off evenly at the edges (for a typical phone photo, about an eighth of its width on each side). To choose what's kept, crop it on the phone to the screen's shape (9:16) before adding it. Any other photo, and every video, is shown whole, with black around it if it isn't the screen's shape.
+- Every photo and video added is tagged `upload`, and can have your own tags too, like `family` or `favorites`. Ask for a tag to be played whenever you like, or for a filter that puts it on a schedule. The GitHub filters never show your photos by themselves.
+- They live only on this box, with their tags. They aren't in the repo, aren't backed up, and other boxes don't have them. Removing one is for good.
 - Each file can be up to 1 GB, and the box keeps 2 GB of its card free, so it may say there isn't room.
-- There's no PIN: anyone on your Wi‑Fi can add photos, remove them, and change filters, just as they can pick what plays.
+- There's no PIN: anyone on your Wi‑Fi can add photos.
+
+### Change what plays when: filters
+
+A filter plays everything with **any of** its tags, leaving out anything with one of its **except** tags, and its web pages if it has any, on its days and times. Where two filters' times overlap, the higher one in the box's list plays. A filter with no days and times never plays by itself: it's for asking for whenever you like. Ask for a filter in your own words ("Fridays in December from 5 to 9, play the family photos, ahead of Christmas"), and ask to see the list if you want to check it.
+
+Some filters are **from GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it's this box's from then on, and changes in GitHub no longer reach it, until you ask to go back to GitHub's version. A GitHub filter keeps its name and can't be deleted, but any filter's schedule can be turned off on one box. It can still be picked by hand. The videos from GitHub get their tags from their folders there, and those can't be changed on a box.
+
+Days can be a date (October 1), a rule like the 4th Thursday in November, only some weekdays, or extra days like the day before Thanksgiving.
+
+Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
+
+#### Web pages in a filter
+
+A filter can have up to 10 web pages, alongside its tags or on their own, each loaded again as often as you say. Each takes its turn on the TV like a photo, for 10 seconds, spread evenly between the filter's photos and videos (with 6 photos and 2 pages: 3 photos, the first page, 3 photos, the second). A filter of just one page keeps it on screen. The TV shows a picture of the page, sized for the TV, taken again on each refresh and whenever the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the news, the weather or a clock.
+
+A page that can't be loaded, or only half loads, keeps its last good picture and is tried again; the box also keeps a copy for starting up with no internet, which may be up to an hour older. (With no good picture yet, a page that can't be loaded sits out.) Some sites refuse to show their pages to automated browsers like the box's (CNN does); for those, the TV shows a note saying so instead of the site's error page, and you can pick another site (ABC News and CBS News work).
+
+### Pages the box hosts
+
+The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one and change it. Ask your assistant to make one, or to change one: "Make a page with tonight's menu and put it on the TV". A new page comes with a filter named after it, set for all day, every day, at the top of the list and turned off; your assistant turns it on to show the page. While it's on nothing below it plays, unless you give it hours. When the page changes, the TV follows within a minute.
+
+Changes can be undone. The box keeps the last ten, and counts changes less than five minutes apart as one. A page that's removed can be brought back for 30 days. If the box's card gets nearly full, the oldest of these go first to make room. Pages are kept only on the box's SD card.
 
 ### Turn the TV for landscape photos and videos
 
-The TV hangs on its side (portrait), but its mount turns. For landscape photos and videos, turn the TV to landscape, then on the page under **TV** tap **Landscape**. The picture turns to match within a second. Tap **Portrait** when you turn it back. The box remembers which way it's facing, even after it's unplugged.
+The TV hangs on its side (portrait), but its mount turns. For landscape photos and videos, turn the TV to landscape, then tell your assistant. The picture turns to match within a second. Tell it again when you turn the TV back. The box remembers which way it's facing, even after it's unplugged.
 
-The box plays only what fits the way the TV faces: out of whatever is playing (the schedule, or what you picked under **Play**), portrait photos and videos while the TV is portrait, landscape ones while it's landscape. Square ones play either way. When you turn the TV, whatever is on screen moves on at once if it no longer fits. If nothing playing fits (say, the schedule's videos are all portrait and the TV is landscape), the screen stays black, and Recent activity says `Nothing in … is landscape. Showing black until something is, or the TV is turned back.` It plays again as soon as something fits: turn the TV back, add something that shape, or tag something **portrait** or **landscape**.
+The box plays only what fits the way the TV faces: out of whatever is playing (the schedule, or what you picked), portrait photos and videos while the TV is portrait, landscape ones while it's landscape. Square ones play either way. When you turn the TV, whatever is on screen moves on at once if it no longer fits. If nothing playing fits (say, the schedule's videos are all portrait and the TV is landscape), the screen stays black, and the box's log says `Nothing in … is landscape. Showing black until something is, or the TV is turned back.` It plays again as soon as something fits: turn the TV back, add something that shape, or tag something **portrait** or **landscape**.
 
-Under **Photos and videos**, each thumbnail is marked with the shape the box measured (**portrait**, **landscape** or **square**), or **?** when it can't tell: a **?** doesn't play until it's tagged. To have something play the other way, give it the tag **portrait** or **landscape** under **Photos and videos** (then the mark is left off, since the tag decides). The box then treats it as that shape, whatever shape it really is: a landscape video tagged portrait plays while the TV is portrait, shown whole with black above and below. A photo tagged the other way is shown whole too, not cropped. Tags can be added only to your own photos and videos, not to the videos from the repo.
+To have something play the other way, ask for it to be tagged **portrait** or **landscape**. The box then treats it as that shape, whatever shape it really is: a landscape video tagged portrait plays while the TV is portrait, shown whole with black above and below. A photo tagged the other way is shown whole too, not cropped. Something the box can't measure doesn't play until it's tagged. Only your own photos and videos can be tagged, not the videos from the repo.
 
-If the picture is upside down while the TV is landscape, tap **Flip the picture** under **TV** while the TV is landscape. The box remembers it for each way the TV faces, so portrait and landscape are flipped separately.
+If the picture is upside down, say so. The box remembers it for each way the TV faces, so portrait and landscape are flipped separately.
 
 #### Let the box notice by itself: a tilt switch
 
-A tilt switch on the back of the TV tells the box which way the TV faces, so you don't have to tap anything. It's a tiny sealed tube with a metal ball inside and two legs: when the legs point down, the ball rests on them and connects them; when they point up, the ball rolls away. The first tvBox uses [these tilt switches from Amazon](https://www.amazon.com/dp/B00R2MQD1Y) (any "SW-520D" ball tilt switch works).
+A tilt switch on the back of the TV tells the box which way the TV faces, so you don't have to tell anyone. It's a tiny sealed tube with a metal ball inside and two legs: when the legs point down, the ball rests on them and connects them; when they point up, the ball rolls away. The first tvBox uses [these tilt switches from Amazon](https://www.amazon.com/dp/B00R2MQD1Y) (any "SW-520D" ball tilt switch works).
 
 You also need:
 
@@ -387,12 +358,12 @@ So pins 9 and 11 are the 5th and 6th pins of the inner row, counting from the en
 **Setting it up.**
 
 1. Connect the two wires to pins 9 and 11 and the other ends to the switch's legs, then plug the Pi back in.
-2. Open the advanced page and, under **TV**, switch on **This TV has a tilt switch**. It's off until you do, so a box without one is never fooled by the empty pin.
-3. Try it in your hand first: hold the switch with its legs pointing down, wait about two seconds, and the page's Recent activity says `Screen: portrait (from the tilt switch).`; turn it legs up and it says `Screen: landscape (from the tilt switch).` If nothing happens, check that the wires are on pins 9 and 11 and firmly on the legs.
+2. Tell your assistant "This TV has a tilt switch". It's off until you do, so a box without one is never fooled by the empty pin.
+3. Try it in your hand first: hold the switch with its legs pointing down, wait about two seconds, and ask what the box's log says: it should have `Screen: portrait (from the tilt switch).`; turn it legs up and it has `Screen: landscape (from the tilt switch).` If nothing happens, check that the wires are on pins 9 and 11 and firmly on the legs.
 4. Fix the switch to the back of the TV so that its legs point well downward while the TV is portrait, and well upward once the TV is turned to landscape. Slanting it halfway between straight down and sideways, towards the side that goes up when you turn the TV, does both. Run the wire along the TV's edge so it doesn't pull when the TV turns.
 5. Turn the TV. About two seconds after it stops moving, the picture turns to match.
 
-If it always gets it the wrong way round, switch on **The tilt switch gets it the wrong way round** just below (or turn the switch over on the TV). The Portrait and Landscape buttons still work: what you tap stays until the TV is next turned. To stop using the switch, switch **This TV has a tilt switch** off again. The setting is kept on the box, so it stays on after the box is unplugged or updated.
+If it always gets it the wrong way round, say so (or turn the switch over on the TV). You can still say which way the TV faces: that stays until the TV is next turned. To stop using the switch, ask for it to be off. The setting is kept on the box, so it stays on after the box is unplugged or updated.
 
 #### Turn the TV on with a lamp or another device: roboPower
 
@@ -401,13 +372,12 @@ roboPower is a box with an outlet. It measures how much the thing plugged into i
 With a TV, turn on its HDMI control, as above. A computer monitor has none, and doesn't need it: the box stops sending it a picture, so it goes to sleep, and what was playing carries on when it wakes. It sleeps only for the thing plugged into roboPower: when the schedule says black, it stays on and shows black. roboPower needs tvBox's own software on it, put there once from a Mac: see [roboPower for tvBox](hardware/roboPower/README.md).
 
 1. Plug roboPower into the wall, the lamp (or whatever the TV should follow) into roboPower, and roboPower's USB cable into the Pi. roboPower's outlet always has power, so use the lamp's own switch.
-2. Open the advanced page. Under **TV** it says what roboPower reads now. Write down the number with the lamp off, then with it on. If the two are nearly the same, the lamp uses too little for roboPower to notice (a small LED bulb may): use something bigger.
-3. Type a number between the two in the box above it and tap **Set**. Leave some room: the number wanders a little.
-4. Switch on **Turn the TV on and off with a device plugged into roboPower**. If the lamp is off, the TV turns off right away.
+2. Ask your assistant what roboPower reads now, with the lamp off, then with it on. If the two are nearly the same, the lamp uses too little for roboPower to notice (a small LED bulb may): use something bigger.
+3. Ask for the TV to follow roboPower, above a number between the two. Leave some room: the number wanders a little. If the lamp is off, the TV turns off right away.
 
 Try it: switch the lamp on and the TV comes on within a couple of seconds. Switch it off, and the TV goes off a few seconds later. (Something that stops drawing power now and then while it's on, like a heater, would turn the TV off each time.)
 
-If roboPower is unplugged, the TV stays as it is until it's plugged back in. To have the TV turn on and off with what's playing again, switch **Turn the TV on and off with a device plugged into roboPower** off. The setting is kept on the box, so it lasts after the box is unplugged or updated.
+If roboPower is unplugged, the TV stays as it is until it's plugged back in. To have the TV turn on and off with what's playing again, ask for the TV to stop following roboPower. The setting is kept on the box, so it lasts after the box is unplugged or updated.
 
 ### Everyday tasks
 
@@ -415,14 +385,14 @@ The `ssh tvbox.local` commands below log in to the box. They work as written whe
 
 | To | Do this |
 |---|---|
-| See what's on screen | Open http://tvbox.local/advanced |
-| Get new videos from the repo | Nothing: the box checks every hour. To get them now, press **Check for new videos now** on the page |
+| See what's on screen | Ask "What's on the TV?" |
+| Get new videos from the repo | Nothing: the box checks every hour. To get them now, ask "Check for new videos now" |
 | Get the latest version of the box's software | `ssh tvbox.local`, then `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh` |
-| Show your own photos and videos | On the page: **Add photos or videos**, then pick **Uploads** and tap **Play** (see above) |
-| Play just the photos and videos you choose | On the page: star them under **Photos and videos**, then pick **Favorites** and tap **Play** (see above) |
-| Change the dates or times | For every box: in `playlists/filters.json` in GitHub. For one box only: edit the filter under **Filters** on its page, or add your own (see above) |
+| Show your own photos and videos | Add them at http://tvbox.local/ on your phone, or ask your assistant to add some from your computer (see above) |
+| Play just the photos and videos you choose | Ask for them to be tagged `favorites`, then "Play the favorites" |
+| Change the dates or times | For every box: in `playlists/filters.json` in GitHub. For one box only: ask your assistant (see above) |
 | Turn it off | Unplug the box. It starts again when plugged back in |
-| See what it's been doing | **Recent activity** on the page. For more: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log` |
+| See what it's been doing | Ask "What has the box been doing?" For more: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log` |
 | See what it did last week | `ssh tvbox.local`, then `less ~/video-scheduler/scheduler.log.1` (the box keeps about a month of logs) |
 
 Videos removed from the repo aren't deleted from the box; they're moved to `~/video-scheduler/.removed/`.
@@ -435,41 +405,39 @@ Before the box, a Mac ran the first tvBox. That version is kept at the git tag `
 
 ## If something's wrong
 
-Open http://tvbox.local/advanced first: it says what should be on screen and why.
+Ask your assistant "What's on the TV, and why?" first. It can see the screen and read the box's log. With no assistant at hand, **Back to the schedule** at http://tvbox.local/ ends anything someone picked, and unplugging the box and plugging it back in is safe.
 
 | Problem | Try |
 |---|---|
-| The page doesn't open on one phone, but does on another | That phone can't open `.local` names: scan the QR code in the corner of the TV, or type the address shown under **TV** on another phone |
-| The page doesn't open | The box is off or not on the Wi‑Fi. Unplug it and plug it back in, wait two minutes, and try again |
+| The page doesn't open on one phone, but does on another | That phone can't open `.local` names: scan the QR code in the corner of the TV |
+| The page doesn't open, or the assistant can't reach the box | The box is off or not on the Wi‑Fi. Unplug it and plug it back in, wait two minutes, and try again. If the page opens but the assistant still can't, the box's address may have changed: connect it again (see "Ask an AI assistant") |
 | A new box's page never opens | The first setup takes up to 20 minutes, and needs the Wi‑Fi you typed for the card. If it's longer: `ssh tvbox.local` (your box's name), then `cat /var/log/tvbox-firstboot.log` shows how far it got |
-| It says `waiting for the clock to be set` | The box has just started and can't reach the internet to get the time. After 2 minutes it goes by its own clock, which is behind by as long as the power was out, so a show may start late until the Wi‑Fi is back. Something you picked **until I clear it** plays straight away |
+| It says `waiting for the clock to be set` | The box has just started and can't reach the internet to get the time. After 2 minutes it goes by its own clock, which is behind by as long as the power was out, so a show may start late until the Wi‑Fi is back. Something you picked until you say otherwise plays straight away |
 | The internet is down | Nothing to do: photos and videos play from the box, and websites keep their last good picture until they load properly again |
 | It says `Open the box by its own address to change it.` | Open the box's page by its number address (scan the QR code on the TV) or by `tvbox.local`, not by another name |
-| Saving filters says they `have changed since this page was opened` | Nothing was saved. Note down your change, reload the page, and make it again |
-| The wrong thing is playing | Check the filters' days and times, and their order, under **Filters** |
+| The wrong thing is playing | Ask why it's on, and to see the filters' days, times and order |
 | It says `nothing scheduled` | No filter is scheduled right now, so black is expected |
-| It's not following the schedule | Someone changed it on the page: press **Back to schedule** |
-| A new video doesn't play | Press **Check for new videos now** on the page, and watch Recent activity for `Copied` |
-| The page says `The box has not started yet` | Unplug it and plug it back in. If that doesn't help, run setup again |
-| The picture is upside down | On the advanced page, under **TV**, tap **Flip the picture** |
-| The picture is sideways | Under **TV** on the page, tap the way the TV faces now |
-| Recent activity says `Leaving out … it can't be measured` | That file is probably damaged: remove it and add it again, or tag it **portrait** or **landscape** to play it that way |
-| Recent activity says `Couldn't read the tilt switch` | Check its two wires (pins 11 and 9), then run setup again. No switch on this TV? Switch **This TV has a tilt switch** off under **TV** |
-| The TV keeps going to landscape by itself | **This TV has a tilt switch** is on under **TV** but there's no switch, or it's loose: switch it off, or check the switch |
-| The TV is off but the page says something is playing | If **Turn the TV on and off with a device plugged into roboPower** is on under **TV**, the TV waits for that device: switch the device on, or switch that off. Otherwise turn on the TV's HDMI control (it may be called HDMI-CEC, Anynet+, Bravia Sync or SimpLink) in its settings, so the box can turn it on |
+| It's not following the schedule | Someone picked something: tap **Back to the schedule** at http://tvbox.local/, or ask for it |
+| A new video doesn't play | Ask "Check for new videos now", then whether the log says `Copied` |
+| The box has nothing to say about what's on | Unplug it and plug it back in. If that doesn't help, run setup again |
+| The picture is upside down | Say so: "The picture on the TV is upside down" |
+| The picture is sideways | Say which way the TV faces now |
+| The log says `Leaving out … it can't be measured` | That file is probably damaged: have it removed and add it again, or have it tagged **portrait** or **landscape** to play it that way |
+| The log says `Couldn't read the tilt switch` | Check its two wires (pins 11 and 9), then run setup again. No switch on this TV? Ask for the tilt switch to be off |
+| The TV keeps going to landscape by itself | The tilt switch is on but there's no switch, or it's loose: ask for it to be off, or check the switch |
+| The TV is off but something should be playing | If the TV follows roboPower, it waits for that device: switch the device on, or ask for that to be off. Otherwise turn on the TV's HDMI control (it may be called HDMI-CEC, Anynet+, Bravia Sync or SimpLink) in its settings, so the box can turn it on |
 | The screen says `No signal` while the device is off | That's the box putting it to sleep, as it doesn't answer HDMI control. If it's a TV, turn its HDMI control on (see above) and it turns off properly |
-| The TV doesn't turn on or off with the device | Look at what roboPower reads under **TV** with the device on and off, and set a number between the two. If they're nearly the same, the device uses too little for roboPower to notice |
-| The page says `No reading from roboPower` (or `from a roboPower`) | No roboPower on this box? Ignore it. Otherwise, check its USB cable to the box, and that roboPower is plugged in. A new or different roboPower needs [tvBox's software](hardware/roboPower/README.md) first |
-| The picture is upside down with the TV landscape | Tap **Flip the picture** while the TV is landscape |
-| The screen is black but the page says something is playing | Tap **See the TV** under **TV**: if the picture there isn't black, check the TV's input and brightness, and that the curtain isn't too thick. If the page can't see the TV, and the box puts a computer monitor to sleep for roboPower, that's normal while the device is off |
+| The TV doesn't turn on or off with the device | Ask what roboPower reads with the device on and off, and for a number between the two. If they're nearly the same, the device uses too little for roboPower to notice |
+| There's no reading from roboPower | Check its USB cable to the box, and that roboPower is plugged in. A new or different roboPower needs [tvBox's software](hardware/roboPower/README.md) first |
+| The screen is black but something should be playing | Ask to see what's on the TV: if that picture isn't black, check the TV's input and brightness, and that the curtain isn't too thick. If the assistant can't see the TV, and the box puts a computer monitor to sleep for roboPower, that's normal while the device is off |
 | The TV turns itself off in the evening | Turn off the TV's auto power-off |
 | A photo is refused as not a JPEG or PNG | The phone sent it as HEIC. On an iPhone: Settings → Camera → Formats → Most Compatible, then add it again |
 | A video of yours stutters on the TV | Share or save it at 1080p (not 4K) and add it again |
-| Your photos show black | Nothing has been added yet, or everything was removed: add some on the page |
-| Favorites shows black, or won't start | Nothing is starred yet: star something under **Photos and videos** |
-| A website shows a note: the site won't let the box show it | That site refuses automated browsers. Pick another site for the filter under **Filters** (for news, ABC News or CBS News work) |
+| Your photos show black | Nothing has been added yet, or everything was removed: add some at http://tvbox.local/ |
+| Favorites shows black, or won't start | Nothing is tagged `favorites` yet: ask for something to be |
+| A website shows a note: the site won't let the box show it | That site refuses automated browsers. Ask for another site in its place (for news, ABC News or CBS News work) |
 | A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
-| A filter won't start: `Nothing in … yet` | Nothing has its tags yet: add the tag to something under **Photos and videos**, or edit the filter |
+| A filter won't start: `Nothing in … yet` | Nothing has its tags yet: have something tagged, or the filter changed |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.
 

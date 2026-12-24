@@ -202,7 +202,7 @@ test('the note names the filter, the site and what it answered', () => {
   const { noteHtml } = require('../webshot.js');
   const html = noteHtml('CNN <b>', 'http://cnn.com/', 'it answered only "Unknown Error"');
   assert.ok(html.includes('CNN &lt;b&gt;'), 'escaped');
-  assert.ok(html.includes('cnn.com') && html.includes('Unknown Error') && html.includes('Filters'), html);
+  assert.ok(html.includes('cnn.com') && html.includes('Unknown Error'), html);
   assert.ok(!html.includes('CNN <b>'), 'the name is not taken as HTML');
 });
 

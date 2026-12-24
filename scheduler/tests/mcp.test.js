@@ -320,21 +320,14 @@ test('the box lists its tools', () => withBox(async (box) => {
   }
 }));
 
-test('every change the advanced page makes has a tool', async () => {
+test('every change the box takes has a tool', () => {
   const code = fs.readFileSync(path.join(__dirname, '..', 'website.js'), 'utf8');
-  const page = /\nconst PAGE = `([\s\S]*?)\n`;\n/.exec(code);
-  assert.ok(page, 'the advanced page is found');
-  const posts = new Set();
-  for (const [, at] of page[1].matchAll(/\bpost\('(\/api\/[a-z/-]+)/g)) posts.add(at);
-  for (const [, at] of page[1].matchAll(/\bfetch\('(\/api\/[a-z/-]+)'[^;]{0,80}?method: 'POST'/g)) posts.add(at);
-  for (const [, at] of page[1].matchAll(/\.open\('POST', '(\/api\/[a-z/-]+)/g)) posts.add(at);
-  assert.ok(posts.size >= 14, posts.size + ' found: ' + [...posts].join(', '));
-  assert.ok(posts.has('/api/uploads') && posts.has('/api/filters'), 'uploads and filters among them');
-  let addresses;
-  try { addresses = require('../mcp.js').ADDRESSES; } catch (e) { addresses = null; }
-  assert.ok(Array.isArray(addresses), 'mcp.js says which addresses its tools use');
-  const missing = [...posts].filter((at) => !addresses.includes(at)).sort();
-  assert.deepEqual(missing, ['/api/uploads/check', '/api/uploads/remove-all']);
+  const taken = new Set([...code.matchAll(/'POST (\/api\/[a-z/-]+)'/g)].map((m) => m[1]));
+  if (/urlPath === '\/api\/uploads'/.test(code)) taken.add('/api/uploads');
+  assert.ok(taken.size >= 18, taken.size + ' found: ' + [...taken].join(', '));
+  assert.ok(taken.has('/api/uploads') && taken.has('/api/filters'), 'uploads and filters among them');
+  const { ADDRESSES } = require('../mcp.js');
+  assert.deepEqual([...taken].filter((at) => !ADDRESSES.includes(at)).sort(), ['/api/uploads/check', '/api/visitor/play']);
 });
 
 test('tools that delete are marked', () => withBox(async (box) => {

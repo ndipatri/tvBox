@@ -1813,7 +1813,7 @@ test('no address code on a black screen chosen on the website or by the schedule
   b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: +b.now, expires: null, untilCleared: true });
   await b.tick();
   assert.equal(b.mpv.playing(), null);
-  assert.equal(b.overlay(), null, 'black chosen under Play');
+  assert.equal(b.overlay(), null, 'black picked by hand');
   assert.equal(b.state().showing, false);
   for (let s = 0; s < 5; s++) { b.later(1); await b.tick(); assert.equal(b.overlay(), null, 'stays dark'); }
   // Nothing scheduled: dark too.
@@ -1836,7 +1836,7 @@ test('the address code stays up on a dark screen when the box is set to', async 
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.overlay(), [1920 - 116 - 24, 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464], 'up on the dark screen');
   assert.equal(b.state().url, 'http://10.0.0.25/');
-  // Black chosen under Play: still up, never redrawn.
+  // Black picked by hand: still up, never redrawn.
   b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: +b.now, expires: null, untilCleared: true });
   for (let s = 0; s < 10; s++) { b.later(1); await b.tick(); assert.ok(b.overlay(), 'up at ' + s); }
   assert.equal(b.adds, 1, 'drawn once');
@@ -1882,7 +1882,7 @@ test('the address code stays up on a black screen when nothing fits', async () =
   assert.equal(c.state().url, 'http://10.0.0.25/');
 });
 
-// A box with the code on, playing `filters` (the first picked under Play):
+// A box with the code on, playing `filters` (the first picked by hand):
 // each a filter of the upload a and its websites. Pages are pictures
 // /run/tvbox/web/page-N.png. `b.on()` says what is on screen: 'a' or a page.
 async function pageCodeBox(filters) {

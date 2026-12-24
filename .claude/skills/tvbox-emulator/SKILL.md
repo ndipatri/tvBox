@@ -9,11 +9,11 @@ For ndipatri/tvBox. `scheduler/tests/e2e/emulate.sh` runs the box's own software
 
 ## What it is
 
-- **The website:** http://localhost:8080/ (the box's http://tvbox.local/): the easy page for visitors; the full page is http://localhost:8080/advanced. From a phone on the same Wi‑Fi: `http://<this-mac>.local:8080/`.
-- **The TV:** http://localhost:8081/ (`scheduler/tests/e2e/emulator/tv.js`): the newest frame mpv drew (about twice a second, no sound), turned and shaped as the TV shows it (portrait, or landscape once **Landscape** is tapped under TV on the website), plus the status line. Black there when nothing has been drawn in the last two seconds.
-- **A picture of the TV:** See the TV on the website, and the agent tool `see_tv`, give the playing picture, or black (`emulator/window.js`). What the player draws over it, such as the QR code and the weather, shows only on the TV page.
+- **The website:** http://localhost:8080/ (the box's http://tvbox.local/): the page for visitors. Everything else is done with the tools at http://localhost:8080/mcp, or with plain HTTP, as on a real box. From a phone on the same Wi‑Fi: `http://<this-mac>.local:8080/`.
+- **The TV:** http://localhost:8081/ (`scheduler/tests/e2e/emulator/tv.js`): the newest frame mpv drew (about twice a second, no sound), turned and shaped as the TV shows it (portrait, or landscape once `POST /api/screen` says so), plus the status line. Black there when nothing has been drawn in the last two seconds.
+- **A picture of the TV:** `GET /api/tv`, and the agent tool `see_tv`, give the playing picture, or black (`emulator/window.js`). What the player draws over it, such as the QR code and the weather, shows only on the TV page.
 - **Code:** this folder as it is when the emulator **starts**, uncommitted changes included. Sync "pulls" from this folder's current branch (its `origin` is the mounted folder), never from GitHub.
-- **Clock:** the Mac's, in `TVBOX_TIMEZONE` (default America/New_York), so today's schedule applies. To see another season, play its filter under Play.
+- **Clock:** the Mac's, in `TVBOX_TIMEZONE` (default America/New_York), so today's schedule applies. To see another season, pick its filter (`POST /api/show`).
 - **Container:** `tvbox-emulator`, run with `--rm`. Nothing is kept outside it.
 - **Can't show:** smooth motion, sound, the real TV's colours, booting, Wi‑Fi. Those stay checks on the real box.
 - **Website filters:** Chromium is in the image (run without its sandbox there, through the rehearsal's fake). A page must be reachable from inside the container: serve one there (`docker exec tvbox-emulator python3 -m http.server 8099`), or use a public address.
@@ -44,17 +44,17 @@ The emulator copies the code only when it starts. **After any change to the code
   docker exec tvbox-emulator bash -c 'ffmpeg -loglevel error -y -f lavfi -i color=c=green:s=720x1280 -frames:v 1 /tmp/test.png && curl -sS -X POST --data-binary @/tmp/test.png "localhost:8080/api/uploads?name=test.png"'
   ```
 
-- **Tags, filters, Play:** through the page, or the API (`POST /api/tags`, `POST /api/filters`, `POST /api/show`); see the tvbox-schedule skill for the bodies.
+- **Tags, filters, what plays:** with the agent tools, or the API (`POST /api/tags`, `POST /api/filters`, `POST /api/show`); see the tvbox-schedule skill for the bodies.
 
 ## Checking a change
 
 1. Restart it on the current code and wait for `/api/choices` to answer.
 2. Look at the API first: `curl -s localhost:8080/api/status`, `/api/choices`, `/api/items`.
 3. Read the log: `curl -s localhost:8080/api/log` (the last 20 lines), or `docker exec tvbox-emulator tail -50 /home/pi/video-scheduler/scheduler.log`.
-4. Look at the page at phone size: in the browser pane, `resize_window` preset `mobile`, reload, screenshot, try the change (tap, pick, Play), screenshot again. Reset with preset `desktop` when done.
+4. Look at the page at phone size: in the browser pane, `resize_window` preset `mobile`, reload, screenshot, try the change, screenshot again. Reset with preset `desktop` when done.
 5. For anything that plays, check the TV on 8081, or the log's `<what>: playing <file>` lines, not just the status line.
 
-When something "doesn't show", check the status before suspecting a bug: an upload plays only when it is picked under Play (or is in a filter whose schedule is on now). Outside every schedule the window is black.
+When something "doesn't show", check the status before suspecting a bug: an upload plays only when it is picked by hand (or is in a filter whose schedule is on now). Outside every schedule the window is black.
 
 ## Stopping
 
