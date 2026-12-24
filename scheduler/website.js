@@ -832,6 +832,10 @@ function createWebsite(options) {
     if (route === 'GET /api/pages/versions') {
       return pages ? pages.versions(new URL(path, 'http://box').searchParams.get('name')) : json(200, []);
     }
+    if (route === 'GET /api/pages/read') {
+      const asked = new URL(path, 'http://box').searchParams;
+      return pages ? pages.read(asked.get('name'), asked.get('file')) : json(404, { error: 'Not found.' });
+    }
     if (['POST /api/pages', 'POST /api/pages/remove', 'POST /api/pages/restore', 'POST /api/pages/change'].includes(route)) {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }

@@ -30,6 +30,7 @@ const REMOVED_FOR = 30 * 24 * 3600 * 1000; // how long a removed page is kept
 const PART_PREFIX = '.part-';
 const ABOUT_WITHIN = 16 * 1024; // bytes of index.html read for what the page is about
 const MOST_ABOUT = 160; // characters
+const MOST_READ = 48 * 1024; // bytes in a file read() gives: about what an agent can take in at once
 const MOST_DATA = 1024 * 1024; // bytes in a file change() reads, all at once
 
 const TYPES = {
@@ -42,6 +43,7 @@ const TYPES = {
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 function sizeText(bytes) {
+  if (bytes < MB) return Math.ceil(bytes / 1024) + ' KB';
   return bytes >= GB ? Math.round((bytes / GB) * 10) / 10 + ' GB' : Math.round(bytes / MB) + ' MB';
 }
 
@@ -473,6 +475,24 @@ function createPages(options) {
     return answer(200, { message: 'Saved ' + rel + '.' });
     }
   }
+  // A page's files, or with `file`, the exact text of that one, for an agent
+  // that can't open the page's address.
+  function read(name, file) {
+    if (!name || !exists(name)) return answer(404, { error: "There's no page called " + (name || '') + '.' });
+    if (file === null) return answer(200, { files: filesOf(pageDir(name)) });
+    const rel = filePath(file.split('/'));
+    const full = rel && inside(name, rel);
+    if (!full) return answer(400, { error: 'Bad file name.' });
+    let stat;
+    try { stat = fs.statSync(full); } catch (e) { stat = null; }
+    if (!stat || !stat.isFile()) return answer(404, { error: "There's no " + rel + ' on ' + name + '.' });
+    if (stat.size > MOST_READ) {
+      return answer(413, { error: rel + ' is too big to read this way: ' + sizeText(stat.size) + ', and at most ' + sizeText(MOST_READ) + '.', at: rel });
+    }
+    const text = textOf(fs.readFileSync(full));
+    return text === null || text.includes('\0') ? answer(400, { error: rel + " isn't text.", at: rel }) : answer(200, { path: rel, text });
+  }
+
   // Changes values in a page's JSON file: `changes` is [{ at: ['decaf',
   // 'grind'], was: 6.5, now: 7 }], with `was` left out where nothing is yet,
   // and `now` left out to only check. It all happens before any other
@@ -488,8 +508,8 @@ function createPages(options) {
     if (!stat || !stat.isFile()) return answer(404, { error: "There's no " + rel + ' on ' + name + '.' });
     if (stat.size > MOST_DATA) return tooBig(rel);
     let data;
-    let was = '';
-    try { was = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(full)); data = JSON.parse(was); } catch (e) { data = null; }
+    const was = textOf(fs.readFileSync(full));
+    try { data = JSON.parse(was); } catch (e) { data = null; }
     if (data === null || typeof data !== 'object') return answer(400, { error: rel + " isn't JSON with values to change." });
     if (!keepsNumbers(was)) return answer(400, { error: rel + ' has a number too long to keep as it is. Save the whole file instead.' });
     let what;
@@ -563,7 +583,7 @@ function createPages(options) {
     walk(root);
   }
 
-  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, change, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, clearLeftovers };
 }
 
 // ---- Whether a file is still as it was read ----
@@ -641,6 +661,11 @@ function holderOf(data, at, file) {
     if (i < at.length - 1) holder = holder[key];
   }
   return holder;
+}
+
+// Bytes as text, with nothing in them altered; null when they aren't UTF-8.
+function textOf(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch (e) { return null; }
 }
 
 // The first `most` bytes of a file as text; '' when it can't be read.

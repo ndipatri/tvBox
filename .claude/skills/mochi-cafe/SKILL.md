@@ -65,7 +65,7 @@ node scheduler/sign.js $AT/ regular '{"name":"Ethiopia Yirgacheffe","roaster":"C
 
 It prints the coffees as they are now. For the cafe's name or picture: `node scheduler/sign.js $AT/ cafe '{"top":"MOCHI"}'`, with a picture's file last if it changes too.
 
-Connected to the box's agent tools and changing only words or the grind? `change_page_data` does that without this repo, and won't undo anyone else's change: check the coffee's `name` in the same call. It takes any name and number, so get them right. It answers with what changed.
+Connected to the box's agent tools and changing only words or the grind? `read_page` with `beans.json` gives the coffees as they are, and `change_page_data` changes them, without this repo. It won't undo anyone else's change: check the coffee's `name` in the same call. It takes any name and number, so get them right. It answers with what changed.
 
 ## 4. Check it
 

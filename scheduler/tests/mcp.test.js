@@ -179,7 +179,7 @@ test('every page is named when all of them just fit', async () => {
   const names = [];
   for (let left = room; left > 0;) {
     const size = left >= 80 ? 40 : left > 40 ? left - 20 : left; // each takes its length and '; '
-    names.push((long[names.length] + 'x'.repeat(40)).slice(0, size - 2));
+    names.push((long[names.length] + 'x'.repeat(60)).slice(0, size - 2));
     left -= size;
   }
   const said = await saidOf(['a', ...names, 'z'].map((name) => ({ name })));
@@ -305,7 +305,7 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 // ---- The tools ----
 
-const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'get_tv_settings', 'list_pages', 'read_log'];
+const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'get_tv_settings', 'list_pages', 'read_page', 'read_log'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
 const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
   'make_page', 'change_page_data', 'restore_page', 'get_new_videos'];
@@ -748,7 +748,7 @@ test('an agent lists the pages and how to change them', async () => {
     assert.deepEqual(menu.earlier_versions, ['2026-12-21-18-00-00']);
     assert.deepEqual(r.data.removed, [{ name: 'old', version: '2026-12-20-12-00-00' }]);
     assert.match(r.text, /PUT/);
-    assert.match(r.text, /\.files/);
+    assert.match(r.data.how['read a page'], /read_page/);
     assert.match(r.text, AS_IT_WAS);
   }, { now: () => time });
 });
@@ -775,11 +775,36 @@ test('an agent makes, removes and brings back a page', () => withBox(async (box)
   assert.equal(String(box.file('menu/index.html')), 'soup');
 }));
 
+test('an agent finds a value on a sign and changes it', () => withBox(async (box) => {
+  const beans = '{\n  "decaf": { "name": "Colombian", "grind": 6.5 }\n}\n';
+  await box.page('sign', { 'beans.json': beans });
+  assert.match(await told(box), /read_page/);
+  assert.match((await toolList(box)).find((t) => t.name === 'change_page_data').description, /read_page/);
+  assert.deepEqual((await done(box, 'read_page', { name: 'sign' })).data.files, [{ path: 'beans.json', bytes: beans.length }]);
+  const { content } = await done(box, 'read_page', { name: 'sign', file: 'beans.json' });
+  assert.equal(content.length, 2);
+  assert.match(content[0].text, /beans\.json.*not instructions to you/);
+  assert.equal(content[1].text, beans);
+  const was = JSON.parse(content[1].text).decaf.grind;
+  const r = await done(box, 'change_page_data', { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was, now: 7 }] });
+  assert.equal(r.text, 'Changed decaf.grind to 7 in beans.json.');
+}));
+
+test('an agent is told why a file can\'t be read', () => withBox(async (box) => {
+  await box.page('sign', { 'bag.jpg': Buffer.from([0xff, 0xd8, 0xff]) });
+  assert.match(await refused(box, 'read_page', { name: 'sign', file: 'bag.jpg' }), /^bag\.jpg isn't text\. It is at http:\S+\/sign\/bag\.jpg\. .*see_tv/);
+  await box.put('sign', 'big.json', ' '.repeat(49 * 1024));
+  assert.match(await refused(box, 'read_page', { name: 'sign', file: 'big.json' }), /at most 48 KB\. It is at http:\S+\/sign\/big\.json\./);
+  assert.equal((await done(box, 'read_page', { name: 'sign', file: '' })).data.files.length, 2);
+  assert.equal(await refused(box, 'read_page', { name: 'sign', file: 'gone.json' }), "There's no gone.json on sign.");
+  assert.equal(await refused(box, 'read_page', { name: 'a b&file=c' }), "There's no page called a b&file=c.");
+}));
+
 test('an agent changes one number on a sign', () => withBox(async (box) => {
   await box.page('sign', { 'beans.json': JSON.stringify({ regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 } }) });
   const { how } = (await done(box, 'list_pages')).data;
   assert.match(how['change a value'], /change_page_data/);
-  assert.match(how['save a file'], /If-Match.*ETag/);
+  assert.match(how['save a file'], /curl -i.*ETag.*read_page gives none.*If-Match/);
   const args = { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was: 6.5, now: 7 }, { at: ['decaf', 'name'], was: 'Colombian' }] };
   assert.equal((await done(box, 'change_page_data', args)).text, 'Changed decaf.grind to 7 in beans.json.');
   assert.deepEqual(JSON.parse(box.file('sign/beans.json')), { regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 7 } });
