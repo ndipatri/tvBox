@@ -30,4 +30,11 @@ Merge, then setup on each box. Settings, filters, tags and photos aren't touched
 
 ## Design review
 
-Pending.
+An independent review of the design and the code found nothing blocking. It led to:
+
+- The README says how to get an assistant, and how to find the box's address when the TV is black and shows no QR code.
+- The tvbox-use guide gives the whole request for each TV setting.
+- The log no longer says to add a filter "on the website"; a few guides named the page still.
+- Two rules that had no test have one: a GitHub filter GitHub no longer has is left out, and a list of filters over 200,000 characters is refused.
+
+Kept on purpose: `GET /api/uploads`. No page or tool reads it now, but it is part of the plain HTTP that agents without tools can use.

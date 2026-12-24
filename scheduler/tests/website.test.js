@@ -5,6 +5,7 @@
 const assert = require('assert');
 const config = require('../config.js');
 const { createWebsite } = require('../website.js');
+const { withBox } = require('./hosted_page.js');
 
 const ROOT = '/home/test/video-scheduler';
 const OVERRIDE = ROOT + '/override.json';
@@ -746,6 +747,23 @@ test('the website saves the filters with no PIN', async () => {
   assert.equal(changed, 1);
 });
 
+test('a GitHub filter GitHub no longer has is left out', async () => {
+  const s = filterSite({ github: [christmas] });
+  const r = await save(s, [late, { github: 'Easter' }]);
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(saved(s).filter((f) => !f.github).map((f) => f.name), ['Late']);
+  assert.ok(!s.files[FILTERS].includes('Easter'), s.files[FILTERS]);
+});
+
+test('a list of filters that is too long is refused', () => withBox(async (box) => {
+  const ask = (body) => fetch(box.site + '/api/filters', { method: 'POST', body });
+  const r = await ask(JSON.stringify({ filters: [late], pad: 'x'.repeat(200000) }));
+  assert.equal(r.status, 413);
+  assert.deepEqual(await r.json(), { error: 'That list of filters is too long.' });
+  // One just under the limit is read, and refused for its missing version only.
+  assert.equal((await ask(JSON.stringify({ filters: [], pad: 'x'.repeat(199900) }))).status, 409);
+}, { files: { 'filters.json': JSON.stringify({ filters: [late] }) } }));
+
 test("the website refuses a filter it can't use", async () => {
   const s = filterSite({ github: [{ name: 'Halloween kid', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }] });
   const f = (o) => Object.assign({}, christmas, o);
@@ -807,12 +825,12 @@ test('the website refuses an out-of-date list of filters', async () => {
   assert.equal(s.files[FILTERS], before, 'nothing saved');
   assert.deepEqual(saved(s).map((f) => [f.name, f.schedule]), [['Late', late.schedule]], 'Late keeps its days and times');
   assert.equal(logs.filter((m) => m === OUT_OF_DATE_LOG).length, 1, logs.join('\n'));
-  // With no version: a page from before there was one.
+  // With no version.
   r = await s.call('POST', '/api/filters', { filters: [party] });
   assert.equal(r.status, 409, r.body);
   assert.equal(r.json.error, OUT_OF_DATE);
   assert.equal(s.files[FILTERS], before, 'nothing saved');
-  // Another page saves while the box is still acting on this one's: its
+  // Someone else saves while the box is still acting on the first: its
   // answer has the version of what it saved, not of the other's.
   const both = filterSite({ filters: [], github: [], filtersChanged: async () => {
     if (saved(both).length === 1) await save(both, [late, party]);

@@ -57,8 +57,7 @@ function createWebsite(options) {
     }
   } catch (e) { /* no photos folder yet */ }
 
-  // What can be picked by hand: every tag in use, and every filter.
-  // What Play offers: every filter, and the tags in use that no GitHub filter
+  // What can be picked by hand: every filter, and the tags in use that no GitHub filter
   // names (the GitHub videos play through their filters).
   function choices() {
     const filters = logic.readFilters();
@@ -95,8 +94,8 @@ function createWebsite(options) {
   }
 
   // The uploads, for tagging, with the shape the box measures for each
-  // (null when it can't), and every tag in use (folder tags too, for the
-  // filter editor).
+  // (null when it can't), and every tag in use (folder tags
+  // too).
   function listItems() {
     const list = logic.items();
     return {
@@ -269,8 +268,8 @@ function createWebsite(options) {
   // their GitHub name), saved as a marker when the same as GitHub's and in
   // full (the box's) when not. No PIN, like the rest of the website.
   // `version` came with the list the change was made to. If the filters have
-  // changed since, from another page or in GitHub, saving would undo that, so
-  // it is refused; without one too (a page from before there were versions).
+  // changed since, on the box or in GitHub, saving would undo that, so
+  // it is refused; without one too.
   // Not when it is what is saved already: the answer to a first try was lost.
   // The box's own filters stay off or on as the box has them, whatever is
   // sent: a list can be older than a switch, which takes effect at once.
@@ -533,7 +532,7 @@ function createWebsite(options) {
     const file = PHOTOS_DIR + '/' + name;
     if (options.beforeRemove) await options.beforeRemove(file);
     removeFile(file);
-    log('Removed photos/' + name + '');
+    log('Removed photos/' + name);
     dropTags(logic.PHOTOS + '/' + name);
     await filtersChanged();
     return ok('Removed ' + name + '.');
@@ -855,8 +854,7 @@ function createWebsite(options) {
     if (route === 'GET /api/filters') return json(200, filtersGiven());
     if (route === 'GET /api/screen') return json(200, { orientation: logic.readScreen() });
     if (route === 'GET /api/tv') {
-      // A picture of the TV from the player, and how far it's turned (the
-      // page turns it back upright).
+      // A picture of the TV from the player, and how far it's turned.
       const shot = options.snapshot ? await options.snapshot() : null;
       if (!shot || !shot.jpeg) return json(503, { error: "Can't see the TV right now." });
       return { status: 200, type: 'image/jpeg', body: shot.jpeg, headers: { 'X-Turned': String(shot.turned) } };

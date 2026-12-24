@@ -195,6 +195,7 @@ What was asked for, word for word. The woman's video is two clips joined togethe
 
 - A TV or monitor. The box starts set up for one standing upright (portrait, like the first tvBox's 1080 × 1920); it can be turned to landscape any time (see "Turn the TV" below).
 - A Raspberry Pi 5 with its power supply, a microSD card (32 GB or more) and a micro-HDMI to HDMI cable. The first tvBox uses [this Raspberry Pi 5 from Amazon](https://www.amazon.com/dp/B0CRSPKPNG); before you order, check the listing for which of the other parts come with it, and buy the rest separately. Use the official 27 W USB‑C power supply or one as strong: a weaker one makes the Pi slow down or restart.
+- A computer on the same Wi‑Fi with an AI assistant such as [Claude Code](https://claude.com/claude-code): it's how you change what plays (see "Ask an AI assistant" below).
 - For a window like the first tvBox: a sheer white or grey curtain.
 - Optional, so the box notices by itself when the TV is turned: a tilt switch ([these, from Amazon](https://www.amazon.com/dp/B00R2MQD1Y)) and two jumper wires. See "Let the box notice by itself: a tilt switch" below.
 - Optional, to have the TV turn on and off with something else in the room, like a lamp or a fan: roboPower, the home-made box with an outlet that measures what's plugged into it, and its USB cable. See "Turn the TV on with a lamp or another device: roboPower" below.
@@ -243,14 +244,15 @@ You ask an AI assistant for what you want, and it uses the box's own tools. Visi
 
 It has to run on a computer on the same Wi‑Fi as the box, as Claude Code does. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Connect Claude Code to the box once:
 
-1. Find the box's address: scan the QR code on the TV, and it's what the phone opens, such as `http://10.0.0.25/`.
-2. In a terminal on the computer, run this with your box's address:
+1. If the computer doesn't have [Claude Code](https://claude.com/claude-code) yet, install it and sign in. It needs a Claude account.
+2. Find the box's address: open http://tvbox.local/ on the computer. If the page opens, the address is `http://tvbox.local`. If it doesn't, scan the QR code in the corner of the TV: the address is what the phone opens, such as `http://10.0.0.25`. (No code on a black TV? Your router's list of devices has the number, next to `tvbox`.)
+3. In a terminal on the computer, run this with your box's address, then `/mcp`:
 
    ```bash
-   claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp
+   claude mcp add --scope user --transport http tvbox http://tvbox.local/mcp
    ```
 
-3. Start Claude Code and ask "What's on the TV?".
+4. Start Claude Code and ask "What's on the TV?".
 
 Then just say what you want, for example:
 

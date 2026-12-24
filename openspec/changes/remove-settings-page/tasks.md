@@ -12,6 +12,6 @@
 ## 3. Verification
 
 - [ ] 3.1 All tests, `openspec validate --strict`, and the rehearsal.
-- [ ] 3.2 The visitor page in a browser: adds a picture, goes back to the schedule, has no other link.
-- [ ] 3.3 An independent review.
+- [x] 3.2 The visitor page in a browser: adds a picture, goes back to the schedule, has no other link.
+- [x] 3.3 An independent review.
 - [ ] 3.4 On the real boxes, after setup: `/advanced` is not found, the visitor page and the tools work, and the settings are as they were.

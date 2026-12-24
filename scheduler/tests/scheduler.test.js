@@ -183,7 +183,7 @@ test('no filters file means no filters', () => {
   const { T: t, logs } = load();
   fn(t, 'readFilters')();
   assert.deepEqual(t.readFilters(), []);
-  const msg = 'No filters on this box yet, so nothing is scheduled. Add one on the website.';
+  const msg = 'No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.';
   assert.equal(logs.filter((l) => l === msg).length, 1, logs.join('\n'));
 });
 

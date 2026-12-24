@@ -21,6 +21,16 @@ Asked by anyone on the home network, with no PIN, the website SHALL replace the 
 - **AND** the log says `Filters changed: Christmas, Late.`
 - **AND** `github-filters.json` is unchanged
 
+#### Scenario: a GitHub filter GitHub no longer has is left out
+- **GIVEN** the box's filters read when GitHub had Easter, which it then takes away
+- **WHEN** the website is asked to save Late and Easter as they were read
+- **THEN** only Late is saved
+
+#### Scenario: a list of filters that is too long is refused
+- **GIVEN** `filters.json` holding Late
+- **WHEN** the website is asked to save a list of more than 200,000 characters
+- **THEN** it answers 413 `That list of filters is too long.` and nothing is saved
+
 ### Requirement: The website refuses a filter it can't use
 The website SHALL refuse a list with any filter it can't use, naming the filter and the problem and saving nothing: a bad, repeated or reserved name, a GitHub filter's name on one of the box's own or another name on a GitHub one, no "any of" tags, a bad tag, or a bad day or time. This SHALL be reported before anything about the list being out of date.
 
@@ -107,6 +117,21 @@ A filter MAY have no schedule entries. Such a filter SHALL be kept by the box an
 - **AND** nothing is logged about dropping it
 
 ## MODIFIED Requirements
+
+### Requirement: Bad filters in the filters file are skipped
+The box SHALL skip, and log once as an error naming why, any filter or schedule entry in `filters.json` or `github-filters.json` it can't use, and play the rest. Missing or unreadable files SHALL mean no filters from them; no filters at all SHALL be logged once.
+
+#### Scenario: a bad filter in the filters file is skipped and logged
+- **GIVEN** `filters.json` holding a filter with no "any of" tags, then Christmas
+- **WHEN** the box reads the filters twice
+- **THEN** only Christmas is kept
+- **AND** `ERROR: Ignoring filter 1` is logged once, saying it has no "any of" tags
+
+#### Scenario: no filters file means no filters
+- **GIVEN** no `filters.json` and no `github-filters.json`
+- **WHEN** the box reads the filters twice
+- **THEN** there are no filters
+- **AND** `No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.` is logged once
 
 ### Requirement: Saving the filters keeps their switches
 `GET /api/filters` SHALL give each of the box's own filters its saved name as `was`, for a save to send back. A save SHALL leave a filter off or on as the box has it now, found by `was`, or by its name when there is no such filter and no other in the list was it, whatever `off` it is sent with. Only a filter found by neither is new, and SHALL be off when sent with `off` true. `was` SHALL NOT be saved. An `off` on an own filter that isn't true or false SHALL be refused.

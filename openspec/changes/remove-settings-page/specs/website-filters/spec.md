@@ -22,7 +22,7 @@ A website in a filter SHALL be saved with `"hideAddressCode": true` when it is s
 ## MODIFIED Requirements
 
 ### Requirement: The box shows a website filter's page
-While a filter with websites plays, on its schedule or picked by hand, the box SHALL keep a picture of each of its sites, taken with headless Chromium at the TV's size, one picture at a time. It SHALL take each site again every `refreshMinutes`, and at once for a new address or when the TV is turned. A filter of one website and nothing else SHALL hold that site's picture on screen, logging `<filter>: showing <url>` once, and SHALL swap in each new picture with no black between. The address code and See the TV SHALL work as for any picture.
+While a filter with websites plays, on its schedule or picked by hand, the box SHALL keep a picture of each of its sites, taken with headless Chromium at the TV's size, one picture at a time. It SHALL take each site again every `refreshMinutes`, and at once for a new address or when the TV is turned. A filter of one website and nothing else SHALL hold that site's picture on screen, logging `<filter>: showing <url>` once, and SHALL swap in each new picture with no black between. The address code and `GET /api/tv` SHALL work as for any picture.
 
 #### Scenario: the box takes a picture of a page at the TV's size
 - **WHEN** the box asks for a picture of `https://example.com/weather` for a portrait TV, then for a landscape one

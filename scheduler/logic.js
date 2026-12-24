@@ -377,7 +377,7 @@ function createScheduler(io) {
     });
     for (const f of github) if (!seen.has(f.name.toLowerCase())) filters.push(f);
     if (customText === null && githubText === null) {
-      log('No filters on this box yet, so nothing is scheduled. Add one on the website.');
+      log('No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.');
     }
     filtersCache = { key, filters, clean };
     return filters;
@@ -957,7 +957,7 @@ function createScheduler(io) {
   }
 
   // What a playlist plays, from its name: a filter's name (on its schedule),
-  // or a pick from the Play section ('#favorites + Halloween kid': tags with
+  // or a pick by hand ('#favorites + Halloween kid': tags with
   // '#', and filters). { known, items: [{ name, path (absolute) }], none }:
   // known is false when it names nothing playable (a filter that's gone);
   // none is what to say when nothing has those tags yet.

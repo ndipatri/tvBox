@@ -5,7 +5,7 @@ description: Use a tvBox (the Raspberry Pi that runs a TV) over the home Wi-Fi -
 
 # Using a tvBox
 
-Everything is plain HTTP on the same Wi‑Fi, with no password. Changes work at once and other people may use the same box, so: look, change one thing, check it.
+Everything is plain HTTP on the same Wi‑Fi, with no password. Others may use the same box, so: look, change one thing, check it.
 
 ## Find the box
 
@@ -16,7 +16,7 @@ BOX=tvbox.local
 curl -sS --max-time 5 http://$BOX/api/status
 ```
 
-No answer? This computer may not look up `.local` names, or the box has another name. Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone, or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
+No answer? Ask the person for the address, such as `10.0.0.25`: the QR code in the TV's corner opens it on a phone (none while it's black), or it's in their router's list. Still nothing: the box is off, or this computer isn't on its Wi‑Fi. More than one box? Ask which.
 
 ## Connect
 
@@ -48,7 +48,7 @@ curl -sS -X POST -d '{"filters":["Christmas"],"until":60}' http://$BOX/api/show 
 curl -sS -X POST -d '{}' http://$BOX/api/schedule                                 # back to the schedule
 ```
 
-`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay. 
+`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
 
 If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick also hides the schedule until it ends, so a filter you add won't show on time under a pick that is `until cleared`: say so.
 
@@ -75,10 +75,11 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 `GET` gives each. To change one, send only what changes:
 
 - `POST /api/screen` `{"orientation":"landscape"}` or `portrait`
-- `POST /api/flip` `{"orientation":"portrait","flipped":true}` for an upside-down picture
+- `POST /api/flip` `{"orientation":"portrait","flipped":true}`, always both: an upside-down picture
 - `POST /api/overlay` `{"show":true,"place":"Portland, OR"}`: time and weather
 - `POST /api/address-code` `{"show":true,"onDark":false}`: the QR code
-- `POST /api/tilt` and `POST /api/power`: a tilt switch, or a device's power to follow
+- `POST /api/tilt` `{"on":true,"closed":"portrait"}`, always with `on`: a tilt switch (`landscape` if it turns the wrong way)
+- `POST /api/power` `{"on":true,"threshold":300}`: the TV follows a device; `GET` has its reading
 
 ## Photos and videos
 

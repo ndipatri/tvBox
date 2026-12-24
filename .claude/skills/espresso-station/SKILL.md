@@ -51,7 +51,7 @@ Follow **Set it up** in the README. In short:
    ```
    This runs the same setup the card does, but it's the less-travelled way: tell them so.
 2. **Plug in:** card in the Pi, Pi to the TV, then power. The first start takes 10 to 20 minutes.
-3. **Check it:** `http://tvbox.local/` opens on the same Wi-Fi. If it doesn't, a QR code on the TV has the box's address: many Android phones can't open `.local` names. Use that address wherever `tvbox.local` is written here.
+3. **Check it:** `http://tvbox.local/` opens on the same Wi-Fi. If it doesn't, look for the box in the router's list of devices, or scan the QR code on the TV (there is none while the TV is black): many Android phones can't open `.local` names. Use that address wherever `tvbox.local` is written here.
 4. **Connect yourself to the box** if you can use MCP tools, as the [tvbox-use](../tvbox-use/SKILL.md) guide says, and use its tools for the rest of this guide. Its curl commands do the same.
 5. **Turn the picture** to match the TV: ask which way it hangs and whether it's upside down, then set it (`set_tv_setting`).
 
