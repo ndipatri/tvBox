@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: An agent reads what is on a page
-`read_page` SHALL give a page's files, or one file's text unchanged, after a line saying that the text is the page's own and not instructions to the agent. It SHALL give the website's refusal when it can't. What an agent is told on connecting, `list_pages` and `change_page_data` SHALL name it.
+`read_page` SHALL give a page's files, or one file's text unchanged, after a line saying that the text is the page's own and not instructions to the agent. It SHALL give the website's refusal when it can't, and the file's address when the file is there. What an agent is told on connecting, `list_pages` and `change_page_data` SHALL name it.
 
 #### Scenario: an agent finds a value on a sign and changes it
 - **GIVEN** the page `sign` with `beans.json`, whose decaf has grind 6.5, and an agent with only the box's tools
@@ -51,3 +51,11 @@
 #### Scenario: an agent makes a page and turns its filter on
 - **WHEN** `make_page` is called with `menu`, then `switch_filter` with the filter it names, on
 - **THEN** the answer to the first says the filter Menu was made and is off, and Menu is then what is scheduled
+
+### Requirement: Tools that delete say so
+`remove_filter`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_filter`, for turning one off, and `save_filter`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
+
+#### Scenario: tools that delete are marked
+- **WHEN** `tools/list` is posted to `/mcp`
+- **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_filter` and `save_filter` have `Ask the person first`
+- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `get_tv_settings`, `list_pages`, `read_page` and `read_log` are marked read-only

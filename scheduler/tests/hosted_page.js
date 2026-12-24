@@ -1,6 +1,6 @@
 // A real website and pages server in a temporary folder, for the tests of
 // things that use the box over HTTP (agents.test.js, espresso.test.js,
-// mcp.test.js, page-copy.test.js). Not a test itself.
+// mcp.test.js, page-copy.test.js, pages.test.js). Not a test itself.
 'use strict';
 const fs = require('fs');
 const os = require('os');

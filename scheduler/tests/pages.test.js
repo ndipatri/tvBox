@@ -1050,7 +1050,7 @@ test('the website lists a page\'s files and reads one', () => withBox(async (box
 test('a file that can\'t be read as text is refused', () => withBox(async (box) => {
   await box.page('menu', {
     'photo.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0]), 'nul.txt': 'a\0b',
-    'fits.txt': 'x'.repeat(64 * 1024), 'big.txt': 'x'.repeat(65 * 1024),
+    'fits.txt': 'x'.repeat(48 * 1024), 'big.txt': 'x'.repeat(48 * 1024 + 1),
   });
   fs.writeFileSync(path.join(box.root, 'filters.json'), '{"filters":[]}');
   const read = async (name, file) => {
@@ -1058,7 +1058,7 @@ test('a file that can\'t be read as text is refused', () => withBox(async (box) 
     return [r.status, (await r.json()).error];
   };
   assert.deepEqual(await read('menu', 'fits.txt'), [200, undefined]);
-  assert.deepEqual(await read('menu', 'big.txt'), [413, 'big.txt is too big to read this way: 65 KB, and at most 64 KB.']);
+  assert.deepEqual(await read('menu', 'big.txt'), [413, 'big.txt is too big to read this way: 49 KB, and at most 48 KB.']);
   for (const file of ['photo.jpg', 'nul.txt']) assert.deepEqual(await read('menu', file), [400, file + " isn't text."]);
   assert.deepEqual(await read('menu', 'gone.json'), [404, "There's no gone.json on menu."]);
   for (const file of ['../filters.json', '../../filters.json', '.files', '', '/etc/passwd']) {

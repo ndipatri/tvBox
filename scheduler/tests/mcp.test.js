@@ -792,7 +792,10 @@ test('an agent finds a value on a sign and changes it', () => withBox(async (box
 
 test('an agent is told why a file can\'t be read', () => withBox(async (box) => {
   await box.page('sign', { 'bag.jpg': Buffer.from([0xff, 0xd8, 0xff]) });
-  assert.match(await refused(box, 'read_page', { name: 'sign', file: 'bag.jpg' }), /^bag\.jpg isn't text\./);
+  assert.match(await refused(box, 'read_page', { name: 'sign', file: 'bag.jpg' }), /^bag\.jpg isn't text\. It is at http:\S+\/sign\/bag\.jpg\. .*see_tv/);
+  await box.put('sign', 'big.json', ' '.repeat(49 * 1024));
+  assert.match(await refused(box, 'read_page', { name: 'sign', file: 'big.json' }), /at most 48 KB\. It is at http:\S+\/sign\/big\.json\./);
+  assert.equal((await done(box, 'read_page', { name: 'sign', file: '' })).data.files.length, 2);
   assert.equal(await refused(box, 'read_page', { name: 'sign', file: 'gone.json' }), "There's no gone.json on sign.");
   assert.equal(await refused(box, 'read_page', { name: 'a b&file=c' }), "There's no page called a b&file=c.");
 }));
@@ -801,7 +804,7 @@ test('an agent changes one number on a sign', () => withBox(async (box) => {
   await box.page('sign', { 'beans.json': JSON.stringify({ regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 } }) });
   const { how } = (await done(box, 'list_pages')).data;
   assert.match(how['change a value'], /change_page_data/);
-  assert.match(how['save a file'], /If-Match.*ETag/);
+  assert.match(how['save a file'], /curl -i.*ETag.*read_page gives none.*If-Match/);
   const args = { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was: 6.5, now: 7 }, { at: ['decaf', 'name'], was: 'Colombian' }] };
   assert.equal((await done(box, 'change_page_data', args)).text, 'Changed decaf.grind to 7 in beans.json.');
   assert.deepEqual(JSON.parse(box.file('sign/beans.json')), { regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 7 } });

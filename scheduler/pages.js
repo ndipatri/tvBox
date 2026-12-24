@@ -30,7 +30,7 @@ const REMOVED_FOR = 30 * 24 * 3600 * 1000; // how long a removed page is kept
 const PART_PREFIX = '.part-';
 const ABOUT_WITHIN = 16 * 1024; // bytes of index.html read for what the page is about
 const MOST_ABOUT = 160; // characters
-const MOST_READ = 64 * 1024; // bytes in a file read() gives: about what an agent can take in at once
+const MOST_READ = 48 * 1024; // bytes in a file read() gives: about what an agent can take in at once
 const MOST_DATA = 1024 * 1024; // bytes in a file change() reads, all at once
 
 const TYPES = {
@@ -487,10 +487,10 @@ function createPages(options) {
     try { stat = fs.statSync(full); } catch (e) { stat = null; }
     if (!stat || !stat.isFile()) return answer(404, { error: "There's no " + rel + ' on ' + name + '.' });
     if (stat.size > MOST_READ) {
-      return answer(413, { error: rel + ' is too big to read this way: ' + sizeText(stat.size) + ', and at most ' + sizeText(MOST_READ) + '.' });
+      return answer(413, { error: rel + ' is too big to read this way: ' + sizeText(stat.size) + ', and at most ' + sizeText(MOST_READ) + '.', at: rel });
     }
     const text = textOf(fs.readFileSync(full));
-    return text === null || text.includes('\0') ? answer(400, { error: rel + " isn't text." }) : answer(200, { path: rel, text });
+    return text === null || text.includes('\0') ? answer(400, { error: rel + " isn't text.", at: rel }) : answer(200, { path: rel, text });
   }
 
   // Changes values in a page's JSON file: `changes` is [{ at: ['decaf',
