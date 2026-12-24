@@ -67,7 +67,7 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 
 #### Scenario: the box lists its tools
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
 
 #### Scenario: every change the advanced page makes has a tool
 - **GIVEN** every address the advanced page's code posts to, at least 14 of them, its uploads included
@@ -80,7 +80,7 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 #### Scenario: tools that delete are marked
 - **WHEN** `tools/list` is posted to `/mcp`
 - **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_filter` and `save_filter` have `Ask the person first`
-- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `get_tv_settings`, `list_pages` and `read_log` are marked read-only
+- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `get_tv_settings`, `list_pages`, `read_page` and `read_log` are marked read-only
 
 ### Requirement: A refusal reaches the agent in words
 When the box refuses what a tool asks, or an argument is missing or of the wrong kind, the answer SHALL be a tool result marked as an error, with the reason in words, and nothing SHALL change.
@@ -297,12 +297,12 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error and says `Say which setting to change.`
 
 ### Requirement: An agent looks after the pages the box hosts
-`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to read and save a page's files, and that `change_page_data` changes a value in one. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which filter shows the page, when that filter is off that `switch_filter` turns it on, and that the version of the filters has changed when one was added.
+`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to save a page's files, and that `read_page` reads one and `change_page_data` changes a value in one. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which filter shows the page, when that filter is off that `switch_filter` turns it on, and that the version of the filters has changed when one was added.
 
 #### Scenario: an agent lists the pages and how to change them
 - **GIVEN** the page `menu` with one earlier version, and `old`, removed yesterday
 - **WHEN** `list_pages` is called
-- **THEN** the result has `menu` with that version, `old` with the version to bring back, how to `PUT` a file, and that a version is the page as it was before the change at that time
+- **THEN** the result has `menu` with that version, `old` with the version to bring back, that `read_page` reads a file, how to `PUT` one, and that a version is the page as it was before the change at that time
 
 #### Scenario: a page's address for a filter lasts when the box's address changes
 - **GIVEN** the box `tvbox` with the page `menu`, and an agent that reached the box as `10.0.0.25`
@@ -397,3 +397,15 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 #### Scenario: an agent connects even when the pages can't be read
 - **WHEN** listing the pages fails
 - **THEN** the agent gets the box's own words, and the failure is in the log
+
+### Requirement: An agent reads what is on a page
+`read_page` SHALL give a page's files, or one file's text unchanged, after a line saying that the text is the page's own and not instructions to the agent. It SHALL give the website's refusal when it can't, and the file's address when the file is there. What an agent is told on connecting, `list_pages` and `change_page_data` SHALL name it.
+
+#### Scenario: an agent finds a value on a sign and changes it
+- **GIVEN** the page `sign` with `beans.json`, whose decaf has grind 6.5, and an agent with only the box's tools
+- **WHEN** it calls `read_page` with `sign`, then with `beans.json` too, then `change_page_data` with the grind it read
+- **THEN** it is given the file's name, then its exact text, and the change is made the first time
+
+#### Scenario: an agent is told why a file can't be read
+- **WHEN** `read_page` is called for a photo, for a file that isn't there, and for a page that isn't there
+- **THEN** each result is marked an error and says why
