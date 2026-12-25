@@ -232,7 +232,7 @@ The website SHALL let anyone on the home network, without the PIN, switch the bo
 - **THEN** each answer is 400 and nothing is saved
 
 ### Requirement: Gives a picture of the TV
-The website SHALL let anyone on the home network, without the PIN, see a picture of what the TV shows: `GET /api/tv` SHALL answer the player's JPEG with how far it is turned (`X-Turned`), or 503 `Can't see the TV right now.` when there is none.
+The website SHALL let anyone on the home network, without the PIN, see a picture of what the TV shows: `GET /api/tv` SHALL answer the player's JPEG with how far it is turned (`X-Turned`). With none it SHALL answer 503: the player's reason and `black: true` when the TV is black or asleep, and `Can't see the TV right now.` otherwise.
 
 #### Scenario: the website answers with a picture of the TV
 - **GIVEN** the player has a picture of the TV, turned 270
@@ -243,6 +243,11 @@ The website SHALL let anyone on the home network, without the PIN, see a picture
 - **GIVEN** the player has no picture of the TV, or no player to ask
 - **WHEN** someone asks for `GET /api/tv`
 - **THEN** the answer is 503 `Can't see the TV right now.`
+
+#### Scenario: the website says when the TV is black
+- **GIVEN** the player says `The TV is black: nothing is on now.`
+- **WHEN** someone asks for `GET /api/tv`
+- **THEN** the answer is 503 with those words and `black: true`
 
 ### Requirement: Switches the time and weather on and off
 The website SHALL let anyone on the box's network, with no PIN, switch the time and weather overlay on or off, saved on the box without changing its place (off, with no place, when never set), and log it.
