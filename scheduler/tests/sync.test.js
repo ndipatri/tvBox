@@ -330,6 +330,45 @@ test('sync keeps the GitHub filters when the repo isn\'t there', () => {
   }
 });
 
+// ---- What describes the videos, and how the last check went ----
+
+test("sync copies the videos' descriptions and the guide", () => {
+  const s = setup({ 'playlists/videos.json': '{"a":1}', 'playlists/halloween/a.mp4': 'a' });
+  s.sync();
+  assert.deepEqual([s.read('github-videos.json'), s.read('github-guide.md')], ['{"a":1}', 'test\n']);
+  s.commit({ 'playlists/videos.json': '{"b":2}', 'README.md': '# New\n' });
+  s.sync();
+  assert.deepEqual([s.read('github-videos.json'), s.read('github-guide.md')], ['{"b":2}', '# New\n']);
+  s.commit({}, ['playlists/videos.json']);
+  s.sync();
+  assert.ok(!s.has('github-videos.json') && s.has('github-guide.md'));
+});
+
+test('sync notes a check that worked', () => {
+  const s = setup({ 'playlists/halloween/a.mp4': 'a', 'scheduler/player.js': '1' });
+  const software = git(s.work, 'rev-parse', 'HEAD');
+  const commit = s.commit({ 'playlists/halloween/b.mp4': 'b', 'scheduler/tests/x.test.js': '1' });
+  s.sync();
+  const note = JSON.parse(s.read('github.json'));
+  assert.equal(note.worked, true);
+  assert.equal(note.why, null);
+  assert.ok(Math.abs(Date.now() - Date.parse(note.checked)) < 60000, note.checked);
+  assert.equal(note.commit, commit);
+  assert.ok(Date.parse(note.committed) > 0, note.committed);
+  assert.equal(note.software, software, 'a new video or test is no new software');
+});
+
+test('sync notes a check that failed', () => {
+  const s = setup({ 'playlists/halloween/a.mp4': 'a' });
+  const has = git(s.repo, 'rev-parse', '--short', 'HEAD');
+  git(s.repo, 'remote', 'set-url', 'origin', path.join(s.dir, 'no "such" place'));
+  s.sync();
+  const note = JSON.parse(s.read('github.json'));
+  assert.equal(note.worked, false);
+  assert.ok(note.why.length > 5, note.why);
+  assert.equal(note.commit, has);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + e.message); process.exitCode = 1; }

@@ -26,14 +26,15 @@ With MCP tools, connect once. In Claude Code, the person runs this and starts a 
 claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp   # the box's own address
 ```
 
-Then use its tools: `see_tv` first and after every change. Ask first, as below. The curl commands are for an agent without the tools.
+Then use its tools: `see_tv` first and after every change. Ask first, as below. The curl commands are for without the tools.
 
 ## See what's on
 
 - `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
 - `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means no picture: with `black`, `error` says why the TV is dark; without, go by the status and log, and say so.
-- `GET /api/choices`: the tags and filters that can be played.
-- `GET /api/log`: the last lines of the box's log, for finding out why.
+- `GET /api/choices`: the tags and filters to play. `GET /api/everything`: every video and photo. Look there before saying one isn't on the box.
+- `GET /api/log`: the last lines of the box's log. Also `?lines=200` or `?containing=sync:`.
+- `GET /api/box`: free space, last GitHub check, whether it needs an update.
 
 ```bash
 curl -sS -o tv.jpg http://$BOX/api/tv
@@ -48,9 +49,9 @@ curl -sS -X POST -d '{"filters":["Christmas"],"until":60}' http://$BOX/api/show 
 curl -sS -X POST -d '{}' http://$BOX/api/schedule                                 # back to the schedule
 ```
 
-`filters` and `tags` are names exactly as `/api/choices` gives them; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
+`filters` and `tags` are names as `/api/choices` gives them, `items` single ones from `/api/everything`; give any. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
 
-If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick also hides the schedule until it ends, so a filter you add won't show on time under a pick that is `until cleared`: say so.
+If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick hides the schedule, and any filter you add, until it ends: say so.
 
 ## Change the schedule
 
@@ -87,7 +88,7 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 curl -sS -X POST -H 'Content-Type: application/octet-stream' --data-binary @beach.jpg "http://$BOX/api/uploads?name=beach.jpg"
 ```
 
-JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads with their `path` and tags. Tag one for a filter:
+JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads. Tag one for a filter:
 
 ```bash
 curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$BOX/api/tags

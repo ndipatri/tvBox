@@ -51,6 +51,40 @@ github_filters() {
   fi
 }
 
+# A file of the repo that describes the box or its videos goes to the box
+# whole, only when it changed. With none in the repo, the box's copy goes too.
+#   copy_words <file in the repo> <its name on the box>
+copy_words() {
+  local from="$1" to="$root/$2"
+  if [ -f "$from" ]; then
+    cmp -s "$from" "$to" && return 0
+    if ! { cp "$from" "$root/.$2.syncing" && mv -f "$root/.$2.syncing" "$to"; }; then
+      rm -f "$root/.$2.syncing"
+      log "ERROR: Couldn't copy $2"
+    fi
+  elif [ -e "$to" ] && git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
+    rm -f "$to"
+  fi
+}
+descriptions() {
+  copy_words "$src/videos.json" github-videos.json
+  copy_words "$repo/README.md" github-guide.md
+}
+
+# Notes how a check of GitHub went, for about_box: note_check <reason it
+# failed, or nothing>. `software` is the last commit that changed what runs
+# on the box, as setup.sh notes of what it installs.
+note_check() {
+  local why worked=true
+  why="$(printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+  if [ -n "$why" ]; then why="\"$why\""; worked=false; else why=null; fi
+  printf '{"checked":"%s","worked":%s,"why":%s,"commit":"%s","committed":"%s","software":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$worked" "$why" \
+    "$(git -C "$repo" log -1 --format=%h 2>/dev/null)" "$(git -C "$repo" log -1 --format=%cI 2>/dev/null)" \
+    "$(git -C "$repo" log -1 --format=%H -- scheduler ':!scheduler/tests' 2>/dev/null)" > "$root/.github.json.syncing" &&
+    mv -f "$root/.github.json.syncing" "$root/github.json" || log "ERROR: Couldn't note how the check of GitHub went"
+}
+
 is_video() {
   case "$1" in
     .*) return 1 ;;
@@ -62,6 +96,7 @@ is_video() {
 pull() {
   if ! git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
     log "ERROR: $repo isn't a git checkout, so can't pull. Using the videos as they are."
+    note_check "$repo isn't a git checkout"
     return
   fi
   local errors status
@@ -77,12 +112,14 @@ pull() {
   reason="$(tail -n 1 "$errors" | sed 's/^fatal: //')"
   if [ "$status" -eq 0 ]; then
     log "Pulled the latest from GitHub ($(git -C "$repo" log -1 --format=%h))."
+    note_check ""
   else
     # 124: timeout ended it; 137: it had to be killed.
     if [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || [ -z "$reason" ]; then
       reason="no answer within $pull_timeout seconds"
     fi
     log "Couldn't pull from GitHub ($reason). Using the videos already in the repo."
+    note_check "$reason"
   fi
   rm -f "$errors"
 }
@@ -91,6 +128,7 @@ copy_videos() {
   if [ ! -d "$src" ]; then
     log "No playlists/ folder in $repo yet; nothing to copy."
     github_filters
+    descriptions
     return
   fi
   local copied=0 set_aside=0 dir name dest file base
@@ -149,6 +187,7 @@ copy_videos() {
   done < <(cd "$root" && find . -mindepth 2 -type d ! -path '*/.*' | sed 's|^\./||' | sort)
 
   github_filters
+  descriptions
   log "Done: $copied copied, $set_aside moved aside."
 }
 

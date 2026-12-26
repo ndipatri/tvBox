@@ -7,6 +7,7 @@ halloween/            tag: halloween
 └── grownup/          tag: halloween-grownup
 christmas/            tag: christmas
 └── village/          tag: christmas-village (the snowy village, so a box can leave it out)
+videos.json           what each video is called, what it shows and how long it is, so it can be asked for
 filters.json          the filters every box shares: which tags play on which days and at which times
 ```
 
@@ -14,6 +15,7 @@ filters.json          the filters every box shares: which tags play on which day
 
 The box copies these into `~/video-scheduler/` a minute after it starts and then every hour. This folder is the master copy: once a season folder exists here, videos in that season on the box that aren't in it are moved to `~/video-scheduler/.removed/`.
 
+- Every video needs its entry in `videos.json`: `title` and `length` as in the main README's table, and `shows`, a sentence that says what someone would call it by. A test checks.
 - `.mp4`, `.m4v` or `.mov`, 1080 × 1920 portrait, under 100 MB each (GitHub's limit).
 - A filter plays its videos in file-name order, all its folders mixed; a number prefix (`1-`, `2-`, …) sets the order.
 - Videos that start and end on black loop without a visible jump.

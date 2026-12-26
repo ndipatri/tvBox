@@ -45,6 +45,7 @@ clip "$TESTREPO/playlists/halloween/a.mp4" orange
 clip "$TESTREPO/playlists/halloween/b.mp4" purple
 clip "$TESTREPO/playlists/halloween/grownup/c.mp4" lime
 echo "not a video" > "$TESTREPO/playlists/halloween/broken.mp4"
+echo '{"halloween/a.mp4":{"title":"Orange","shows":"An orange clip.","length":"0:02"}}' > "$TESTREPO/playlists/videos.json"
 # A repo folder with the uploads' name, which sync must leave alone.
 mkdir -p "$TESTREPO/playlists/photos"
 clip "$TESTREPO/playlists/photos/x.mp4" white
@@ -198,6 +199,13 @@ refused="$(agent tools/call '{"name":"back_to_schedule","arguments":{}}' -o /dev
 check "another website can't use the tools" test "$refused" = 403 -a -e "$VIDEOS/override.json"
 echo "   $(agent tools/call '{"name":"back_to_schedule","arguments":{}}')"
 check "its back_to_schedule ends the pick" within 20 bash -c '! status | grep -q override'
+check "it is told what each video shows" bash -c "agent tools/call '{\"name\":\"what_can_play\",\"arguments\":{}}' | grep -qF 'An orange clip'"
+echo "   $(agent tools/call '{"name":"play","arguments":{"items":["halloween/a.mp4"],"until":"cleared"}}')"
+check "one video by itself shows in the status" within 20 bash -c '[ "$(status)" = "halloween/a.mp4 (override until cleared)" ]'
+check "and plays" within 20 logged 'halloween/a.mp4: playing a.mp4'
+agent tools/call '{"name":"back_to_schedule","arguments":{}}' > /dev/null
+check "it can read about the box" bash -c "agent tools/call '{\"name\":\"about_box\",\"arguments\":{}}' | tee /dev/stderr | grep -qF 'needs_setup\\\": false'"
+check "and its guide" bash -c "agent tools/call '{\"name\":\"read_guide\",\"arguments\":{\"section\":\"Everyday tasks\"}}' | grep -qF 'ssh tvbox.local'"
 
 echo "== The owner's chat"
 check "its page opens" bash -c "curl -fsS $SITE/chat | grep -qF 'Set up the chat'"

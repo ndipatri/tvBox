@@ -1180,6 +1180,7 @@ async function main() {
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV, for GET /api/tv
     smallPicture: createSmallPictures(), // of an upload, for an agent
+    softwareVersion: () => io.readText(require('path').join(__dirname, 'version')), // noted by setup
     powerReading: player.powerReading, // roboPower's reading, beside its switch
     pageChanged: player.pageChanged, // a hosted page's website is taken again soon
   }), box.webPort);

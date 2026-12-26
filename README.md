@@ -100,7 +100,7 @@ What plays is chosen by **filters**. These come from GitHub, so every box has th
 | Thanksgiving | The fall sunset, Mochi the pilgrim and the steady fall sun | Fridays and Saturdays in November until Thanksgiving, then the day before and Thanksgiving Day itself, 5–11 pm |
 | Christmas | Mochi, Santa's helper, the snowy window and the snowy village | Every day in December, 5–11 pm |
 
-At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the ones you've tagged so, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags: play those videos with their filter.
+At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the ones you've tagged so, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags on the visitor page. When you ask, any of them can be played, and so can any one video by itself: "Play Mochi, Santa's helper for 10 minutes".
 
 ## The videos
 
@@ -258,13 +258,15 @@ It has to run on a computer on the same Wi‑Fi as the box, as Claude Code does.
 Then just say what you want, for example:
 
 - "What's on the TV, and why?" It can see the screen, and read what the box has been doing.
+- "Which Christmas videos do you have?" "Play just the snowy village for 10 minutes."
 - "Play Halloween grownup for 30 minutes." "Make the TV black until 9." "Go back to the schedule."
 - "Show me the photos on the box, and tag the beach ones `summer`."
 - "Put the photos in my Downloads folder on the TV."
 - "Play the summer photos every morning from 7 to 9." "Turn the Christmas schedule off on this box."
 - "Set the decaf grind to 7" on a sign, and "Undo that".
 - "I turned the TV to landscape." "Show the time and the weather for Portland, OR."
-- "Check for new videos now."
+- "Check for new videos now." "When did you last check GitHub, and does the box need an update?"
+- "How do I add a tilt switch?" It can read this guide.
 
 It asks you before it deletes anything. Something you pick stays on for as long as you say, even overnight if you say until you change it. Several things picked together play as one mix, everything once, round and round.
 
@@ -416,6 +418,7 @@ The `ssh tvbox.local` commands below log in to the box. They work as written whe
 |---|---|
 | See what's on screen | Ask "What's on the TV?" |
 | Get new videos from the repo | Nothing: the box checks every hour. To get them now, ask "Check for new videos now" |
+| See whether the box's software is out of date | Ask "Does the box need an update?" |
 | Get the latest version of the box's software | `ssh tvbox.local`, then `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh` |
 | Show your own photos and videos | Add them at http://tvbox.local/ on your phone, or ask your assistant to add some from your computer (see above) |
 | Play just the photos and videos you choose | Ask for them to be tagged `favorites`, then "Play the favorites" |

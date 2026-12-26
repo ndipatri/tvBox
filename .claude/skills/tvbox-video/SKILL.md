@@ -111,6 +111,7 @@ Settings each current video was finished with:
 ## 7. Add it to the repo
 
 - Branch from `origin/main`; copy to `playlists/<season>/` (tag `<season>`) or a subfolder like `playlists/<season>/grownup/` (tag `<season>-grownup`) with a snake_case name. Under 100 MB (GitHub limit). Files play in name order.
+- Add the video to `playlists/videos.json` (`title`, `shows`, `length`): it is how someone finds it by asking the box. `title` and `length` are the ones in the README's table; a test fails without them.
 - Update `README.md`. It is a plain, non-technical guide for the person: no costs, model names, settings, credits, ffmpeg, file paths of videos or anything else in this skill. Only:
   - "What's playing": the filter's Plays column (by name, e.g. "the fall sunset");
   - "The videos": a row in the season's table: **Name:** one plain sentence of what you see | Kid and grownup hours / Grownup hours / All evening | m:ss;
