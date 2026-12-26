@@ -2,7 +2,7 @@
 
 ## 1. Before building
 
-- [ ] 1.1 The owner tries the first step on their phone, at Anthropic and at OpenAI: signs in, makes a key with a monthly limit, and can copy it. Verify that it works on a phone; if not, change the setup page's steps first.
+- [x] 1.1 The owner tries the first step, at Anthropic (done in a browser on a computer, not on a phone): signs in, makes a key with a monthly limit, and can copy it. Verify that it works on a phone; if not, change the setup page's steps first.
 - [x] 1.2 Check in Anthropic's and OpenAI's documentation the fields sent, how answers end, the errors, what must be sent back for thinking, how tokens are counted, what each keeps and for how long, and the prices. Verify that each one design.md names is right, or correct it.
 - [x] 1.3 An independent reading of the Port in design.md against both companies' formats. Verify that each finding is settled in the plan before the tests are written.
 
@@ -27,7 +27,7 @@
 ## 5. The second adapter
 
 - [x] 5.1 `chat-openai.js`, straight after the first. Verify that every `every provider` test passes for both, and that `git diff` shows no change to `chat.js` or `chat-port.js`; if one was needed, put the Port right in design.md too.
-- [ ] 5.2 With real keys: one request with each adapter where a call's arguments can't be read, sent back. Verify that it is taken, and write the answer in design.md.
+- [x] 5.2 With a real key: one request with Anthropic's adapter where a call's arguments can't be read, sent back. Verify that it is taken, and write the answer in design.md.
 
 ## 6. The pages
 
@@ -42,9 +42,10 @@
 - [x] 7.2 Break the new code in many small ways, one at a time, in a copy, and confirm that a test notices each.
 - [x] 7.3 The rehearsal, with the checks design.md names.
 - [x] 7.4 An independent review of the code, for security first.
-- [ ] 7.5 The trial of the models on the practice box, once the owner has put their keys in it and agreed to the cost. Verify with a table of what each got right, its time and its cost; those that passed go on the list, and the owner picks.
+- [x] 7.5 The trial of Claude's models on the practice box, once the owner has put their key in it and agreed to the cost. Verify with a table of what each got right, its time and its cost; those that passed go on the list, and the owner picks.
 
 ## Workflow follow-up
 
+- OpenAI, when the owner wants it: its key made on their phone, the unreadable call (5.2) and the trial (7.5) with its two models; then `openai` goes in `TRIED` in `website.js`, and in the README.
 - After the merge, setup on each box; then, on the phone: set the chat up, ask what's on the TV, play something for a while, and say **No** to a delete.
 - The new phone app on the cafe's page, with the owner's yes, keeping their coffees and pictures.

@@ -241,7 +241,7 @@ Kept in `~/video-scheduler/chat.json` (mode 0600: the key, the PIN's hash, the p
 1. `scheduler/chat-<company>.js` exports `create<Company>({ fetch })`, which gives `{ id, name, keysPage, limitHint, dataPage, models, check, ask }`, as the top of `chat-port.js` says. Make every request with `reach()`, which follows no redirect and lets no error's words out. Copy `chat-openai.js` to start.
 2. Add it to `chatAdapters` in `website.js`, to the file list in `setup.sh`, and to the lists in `setup.test.js` and `inside.sh`.
 3. In `scheduler/tests/chat_companies.js`, a stand-in that answers as the company does and refuses what it would. The `every provider` tests then run over it.
-4. Check the fields and prices in the company's documentation, then one real request with the owner's key, which they type on the page. Don't ship a model that hasn't been tried.
+4. Check the fields and prices in the company's documentation, then one real request with the owner's key, which they type on the page. Don't ship a model that hasn't been tried: the page offers a company only once it is in `TRIED` in `website.js`. OpenAI's adapter is there and passes the tests, but is still waiting for that trial.
 
 ```bash
 BOX=tvbox.local

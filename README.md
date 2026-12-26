@@ -75,7 +75,7 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 - **Keeps itself up to date.** New videos and shared filters come from this repo; every box picks them up within the hour.
 - **Is easy to set up, many times over.** One command on a Mac writes ready-to-go SD cards, one per box; each box sets itself up the first time it's plugged in.
 - **Does what you ask.** An AI assistant on your Wi‑Fi has the box's own tools: it can look at the TV, play something, change the schedule, look after your photos and change a sign.
-- **Takes requests from your phone, if you like.** With a key from Anthropic or OpenAI, the box has a chat page of its own: type "Play Christmas for an hour", with no computer needed.
+- **Takes requests from your phone, if you like.** With a key from Anthropic, the box has a chat page of its own: type "Play Christmas for an hour", with no computer needed.
 - **No passwords on the home Wi‑Fi.** The box is open to anyone on your Wi‑Fi, and only to them. (The chat has a PIN, since its requests cost its owner money.)
 
 ## How it works
@@ -274,22 +274,22 @@ An assistant that can run commands but can't be connected can still do it. Point
 
 ### Ask the box from your phone
 
-The box can take requests in your own words by itself, at **http://tvbox.local/chat**, with no computer switched on. It passes what you type to an AI from Anthropic or OpenAI, and does what the AI asks for with the same tools an assistant has. You need an account with one of them, with some credit on it. This is separate from a Claude or ChatGPT subscription.
+The box can take requests in your own words by itself, at **http://tvbox.local/chat**, with no computer switched on. It passes what you type to an AI, Claude from Anthropic, and does what the AI asks for with the same tools an assistant has. You need an account on Anthropic's Claude Console, with some credit on it. This is separate from a Claude subscription.
 
 To set it up, on your phone at home:
 
 1. Type the box's address, then `/chat`: `http://tvbox.local/chat`, or its number, such as `http://10.0.0.25/chat`.
-2. Pick the company and the model.
-3. Follow the link to that company's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
+2. Pick the model.
+3. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
 4. Back on the box's page, paste the key, choose a PIN of 6 to 12 digits, and say the most it may spend a day. Tap **Set up the chat**.
 
 Then add the page to your Home Screen, and ask. On an iPhone it asks for the PIN once more there. Any other phone needs the PIN too.
 
 - **It asks before it deletes anything**, changes a filter you have, or shows a new website: nothing happens until you tap **Yes**.
-- **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. GPT's haven't been measured. The page shows about how much went today, and the box stops at your daily limit. The company's own bill is the true one.
-- **What is sent:** what you type, what the box answers, and, when a request needs them, pictures of the TV and of the photos on the box. They go to the company you picked. The setup page links to what it keeps.
+- **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. The page shows about how much went today, and the box stops at your daily limit. Anthropic's own bill is the true one.
+- **What is sent:** what you type, what the box answers, and, when a request needs them, pictures of the TV and of the photos on the box. They go to Anthropic. The setup page links to what it keeps.
 - **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
-- **Changing it:** tap **Settings** for another model, company, key, PIN or limit, or to take the chat off. Then delete the old key on the company's page too.
+- **Changing it:** tap **Settings** for another model, key, PIN or limit, or to take the chat off. Then delete the old key on Anthropic's page too.
 - **Forgot the PIN?** On a computer: `ssh tvbox.local`, `rm ~/video-scheduler/chat.json`, then `sudo systemctl restart tvbox`, and set it up again.
 - **Only from the address you typed.** Any page on the box can be changed by anyone on your Wi‑Fi, so don't type the PIN or a key after following a link from one: open the chat from your Home Screen.
 

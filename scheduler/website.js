@@ -18,9 +18,12 @@ const { chatPage } = require('./chat-page.js');
 const { createAnthropic } = require('./chat-anthropic.js');
 const { createOpenAI } = require('./chat-openai.js');
 
-// The AI companies the owner can pick from for the chat, first to last. One
-// more is an adapter (see chat-port.js), a line here and one in setup.sh.
+// The AI companies the chat has an adapter for, first to last. One more is an
+// adapter (see chat-port.js), a line here and one in setup.sh.
 const chatAdapters = (fetch) => [createAnthropic({ fetch }), createOpenAI({ fetch })];
+// Those the owner can pick: only once its models have been tried with a real
+// key, on real requests.
+const TRIED = ['anthropic'];
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
@@ -1018,7 +1021,7 @@ function startWebsite(options, port) {
   const { fetch: chatFetch = fetch, ...forChat } = options.chat || {};
   const chat = createChat(Object.assign({
     agents,
-    adapters: chatAdapters(chatFetch),
+    adapters: chatAdapters(chatFetch).filter((a) => TRIED.includes(a.id)),
     log: options.log,
     now: options.now,
     clockIsSet: options.clockIsSet,

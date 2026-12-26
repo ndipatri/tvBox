@@ -6,12 +6,17 @@ Lets the owner ask the box for things in plain words from a phone on the same Wi
 ## ADDED Requirements
 
 ### Requirement: The chat has its own page
-The website SHALL serve the chat at `/chat`. With no key saved it SHALL show how to set it up, with the providers the box knows; with a key, a phone that hasn't given the PIN SHALL be asked for it; otherwise it SHALL show the conversation, a box to type in, **Ask** and **Start again**.
+The website SHALL serve the chat at `/chat`. With no key saved it SHALL show how to set it up, with the providers whose models have been tried with a real key; with a key, a phone that hasn't given the PIN SHALL be asked for it; otherwise it SHALL show the conversation, a box to type in, **Ask** and **Start again**.
 
 #### Scenario: a box with no key shows how to set the chat up
 - **GIVEN** a box with no key saved
 - **WHEN** a phone opens `/chat` and asks how things stand
 - **THEN** it is told that the chat isn't set up, and the page has the companies and models to pick from, a link to each company's page for keys, a field for a key, one for the PIN, and one for the most to spend a day, holding 2
+
+#### Scenario: a company that hasn't been tried isn't offered
+- **GIVEN** a box with adapters for Anthropic and OpenAI, of which only Anthropic's models have been tried with a real key
+- **WHEN** a phone asks how things stand, and then sends a setup for OpenAI
+- **THEN** only Anthropic is offered, starting on Claude Haiku 5.5, and the setup is refused with `The box doesn't know that AI. Pick one from the list.`, with nothing sent to OpenAI
 
 #### Scenario: a phone without the PIN is asked for it
 - **GIVEN** a box with a key saved and the PIN 482913

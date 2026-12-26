@@ -208,13 +208,13 @@ None said it had done something it hadn't, and none deleted anything without a Y
 
 Also changed: after "Set the decaf grind to 7.5", Sonnet and Opus kept looking at a TV that hadn't caught up, and Opus said it could take an hour. The tool now says when the change shows. And when the AI can't be reached after a change was made, the chat now says that it may be done.
 
-Repeated on the changed box: Haiku got all 12 right, for $0.02. Sonnet and Opus got the play, the stop and the grind right. Opus's "What will be on tomorrow at 6?" was cut off twice, once by the network and once by the limit agreed for the trial, after it had looked at the right things. **Still to do:** that one, and OpenAI's two models. The whole trial cost at most $2.28, counting each cut-off answer at the most it could have cost.
+Repeated on the changed box: Haiku got all 12 right, for $0.02. Sonnet and Opus got the play, the stop and the grind right. Opus's "What will be on tomorrow at 6?" was cut off twice, once by the network and once by the limit agreed for the trial, after it had looked at the right things. **Still to do, later:** that one, and OpenAI's two models, which the page doesn't offer until then (`TRIED` in `website.js`). The whole trial cost at most $2.28, counting each cut-off answer at the most it could have cost.
 
 Some answers were cut off while the network was fine. Node had kept a connection open, and the other end closed it just as it was used again. Each request now has its own. The Mac's own network also dropped for about a minute at a time, so a request that was never sent is now tried once more.
 
 Haiku also took the turned picture in `see_tv` for a fault, and offered to put it right. `see_tv` now says that it isn't one.
 
-**A call whose arguments can't be read:** Anthropic takes it back as an empty object with an error for its result, and the model calls again properly (Haiku and Sonnet, one real request each). There was no thinking in those answers, so that part is untried. OpenAI's is still to do.
+**A call whose arguments can't be read:** Anthropic takes it back as an empty object with an error for its result, and the model calls again properly (Haiku and Sonnet, one real request each). There was no thinking in those answers, so that part is untried. OpenAI's is for later, with its trial.
 
 ## Risks / Trade-offs
 

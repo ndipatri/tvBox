@@ -49,8 +49,8 @@ To confirm with the owner:
 
 - **A PIN for the chat only.** Rejected: open to the Wi‑Fi like the rest, since guests could spend the owner's money.
 - **$2 a day to start with**, from $0.50 to $50, changed on the page. Rejected: no limit on the box, and trusting only the provider's own.
-- **Anthropic first, OpenAI straight after, in the same change** (the owner's choice). The second is written without touching the core: if it can't be, the Port is wrong and is put right then.
-- **Only models that passed the trial are on the list.** Running a box with 23 tools is more than some cheap models manage. The trial has three Claude models and two GPT. Claude Opus 5.6 is picked to begin with, until the owner has seen it.
+- **Anthropic first, OpenAI straight after, in the same change** (the owner's choice). OpenAI isn't offered on the page until its models have been tried with a real key: on December 26, 2026 the owner chose to ship Claude first. The second is written without touching the core: if it can't be, the Port is wrong and is put right then.
+- **Only models that passed the trial are on the list.** Running a box with 23 tools is more than some cheap models manage. The trial has three Claude models and two GPT. The page starts on Claude Haiku 5.5, which got all 12 right at about a 50th of the price of Opus.
 - **One company at a time.** Changing it replaces the key. Rejected: moving to another by itself when one is down, since what is sent would go to a company nobody picked.
 - **Its own page, linked from the cafe's phone app.** Rejected: a chat inside that app, since the pages the box hosts are kept from changing the box.
 - **A tap for changing a filter that's already there**, as well as for deletes: the old one isn't kept anywhere. A new filter, playing something, and a grind setting need none.

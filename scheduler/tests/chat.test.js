@@ -24,6 +24,7 @@ function test(name, fn) { tests.push([name, fn]); }
 
 const PROVIDERS = chatAdapters(() => {});
 const [ANTHROPIC, OPENAI] = PROVIDERS;
+const OPUS = ANTHROPIC.models.find((m) => m.id === 'claude-opus-5-6'); // whose prices the sums below are in
 const KEY = 'sk-ant-test-1234';
 const PIN = '482913';
 const REPLY = 120000;
@@ -44,8 +45,8 @@ const BEACH_ASK = 'Delete photos/00001-beach.jpg? This can\'t be undone.';
 // Runs `use(chat)` on a box. `steps`: what the AI answers, one after the
 // other (then `Done.`), or a function that gives each. `more`: `files` and
 // options for withBox, `check` (trouble for a key that is checked), `chat`
-// (options for the chat itself).
-async function withChat(steps, use, { files = {}, check = null, chat: forChat = {}, spent, ...more } = {}) {
+// (options for the chat itself), `offered` (only the companies the page offers).
+async function withChat(steps, use, { files = {}, check = null, chat: forChat = {}, spent, offered = false, ...more } = {}) {
   const lines = [];
   const list = Array.isArray(steps) ? [...steps] : null;
   const ai = standIn((read, one) => (list ? list.shift() || { words: 'Done.' } : steps(read, one)), { check });
@@ -84,7 +85,7 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
         if (body !== undefined) req.write(JSON.stringify(body));
         req.end();
       }),
-      setup: (body = {}, pass) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', model: ANTHROPIC.models[0].id, key: KEY, pin: PIN, limit: 2 }, body), pass),
+      setup: (body = {}, pass) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', model: OPUS.id, key: KEY, pin: PIN, limit: 2 }, body), pass),
       // Sets it up, and gives the phone's pass.
       ready: async (body) => {
         const r = await chat.setup(body);
@@ -125,7 +126,7 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
     files: given, now: () => clock.day, log: (l) => lines.push(l), clockIsSet: () => true,
     snapshot: async () => ({ jpeg: Buffer.from('the TV'), turned: 90 }),
     smallPicture: async (file) => Buffer.from('small ' + path.basename(file)),
-    chat: Object.assign({ fetch: ai.fetch, wait, tick: () => clock.ms }, forChat),
+    chat: Object.assign(offered ? { fetch: ai.fetch } : { adapters: chatAdapters(ai.fetch) }, { wait, tick: () => clock.ms }, forChat),
   }, more));
 }
 async function until(what, ready) {
@@ -174,6 +175,14 @@ test('a box with no key shows how to set the chat up', () => withChat([], async 
   for (const id of ['provider', 'model', 'keyspage', 'key', 'pin', 'limit']) assert.ok(page.includes('id="' + id + '"'), id);
   assert.match(page, /id="limit"[^>]*value="2"/);
 }));
+
+test('a company that hasn\'t been tried isn\'t offered', () => withChat([], async (chat) => {
+  const { providers } = (await chat.call('/api/chat')).json;
+  assert.deepEqual(providers.map((p) => p.name), ['Anthropic']);
+  assert.equal(providers[0].models[0].name, 'Claude Haiku 5.5', 'what the page starts on');
+  refusal(await chat.setup({ provider: 'openai', model: OPENAI.models[0].id }), 400, 'The box doesn\'t know that AI. Pick one from the list.');
+  assert.equal(chat.ai.checked.length, 0);
+}, { offered: true }));
 
 test('a phone without the PIN is asked for it', () => withChat([], async (chat) => {
   await chat.said(await chat.ready(), 'Play Christmas');
@@ -898,7 +907,7 @@ test('a tool that deletes and has no words to ask with is refused', async () => 
 
 test('the day\'s cost is added up', () => withChat([{ words: 'Hi.', used: { in: 1000, kept: 6000, reused: 10000, out: 500 } }], async (chat) => {
   const pass = await chat.ready();
-  assert.deepEqual(ANTHROPIC.models[0].prices, { in: 4, keep: 5, reuse: 0.2, out: 20 });
+  assert.deepEqual(OPUS.prices, { in: 4, keep: 5, reuse: 0.2, out: 20 });
   await chat.said(pass);
   assert.equal(chat.spentToday().toFixed(6), '0.046000');
   assert.equal((await chat.talk(pass)).today, 0.05);
