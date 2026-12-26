@@ -1393,6 +1393,12 @@ test('the visitor page is the only one', async () => {
   assert.deepEqual(r.json, { error: 'Not found.' });
 });
 
+test('visitors aren\'t sent to the chat', async () => {
+  const { body } = await site().call('GET', '/');
+  assert.ok(body.includes('>Put them on the TV<'));
+  assert.ok(!/\/chat|ask the box/i.test(body), 'no link to it');
+});
+
 test('the address code opens the easy page', async () => {
   const { addressUrl } = require('../address_code.js');
   const url = addressUrl('10.0.0.25', 80);

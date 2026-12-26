@@ -12,12 +12,13 @@ const VERSIONS = ['2025-11-25', '2025-06-18']; // the newest first: offered to a
 const MAX_LENGTH = 200000; // characters in one message
 const LOGGED = 200; // characters of a call's arguments in the log
 
+const ASK_FIRST = 'Before you delete anything, tell the person exactly what would go and wait for a yes. ';
 const INSTRUCTIONS = [
   'This is a tvBox: a small computer plugged into a TV. It plays photos, videos and web pages on a schedule.',
   'A filter says what plays (by tag, or web pages) and when. Outside every schedule the TV is black, on purpose.',
   'Something can also be picked by hand for a while, which hides the schedule until it ends. The box\'s words call that an override.',
   'Look first with see_tv, change only what was asked, then check with see_tv: a change takes a few seconds to show.',
-  'Before you delete anything, tell the person exactly what would go and wait for a yes. Other people may be using the same box.',
+  ASK_FIRST + 'Other people may be using the same box.',
   'If the box refuses something, tell the person why in its words, and do not work around it.',
 ].join(' ');
 
@@ -395,10 +396,12 @@ const TOOLS = [
         return [words(now + ' ' + error + ' Go by the words here and read_log, and tell the person you haven\'t seen the picture.')];
       }
       const turned = Number(shot.headers['X-Turned']) || 0;
-      return [
+      const seen = [
         words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise.' : ' The picture is upright.')),
         { type: 'image', data: Buffer.from(shot.body).toString('base64'), mimeType: 'image/jpeg' },
       ];
+      seen.turned = turned; // for the chat's page: an agent isn't sent it
+      return seen;
     },
   },
   {
@@ -672,7 +675,8 @@ const failure = (status, id, code, message) => reply(status, { jsonrpc: '2.0', i
 // `options`: { handle (the website's), log, hostname (this computer's when
 // not given), pagesPort }. answer({ method, headers, body, tooLong }) ->
 // promise of { status, type, body, headers }, once startWebsite has checked
-// where the request came from.
+// where the request came from. The box's own chat (chat.js) uses the same
+// tools by tools, wrong(), call() and introduce().
 function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
   // What a tool's run() is given: the website, as this agent reached it.
   function boxFor(tool, host) {
@@ -769,7 +773,25 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
     return result(await call(tool, args, headers.host));
   }
 
-  return { answer };
+  // The rest is for the chat.
+
+  // What is wrong with a call, in words, or null.
+  function wrong(name, args) {
+    if (!BY_NAME.has(name)) return 'The box has no tool called ' + name + '.';
+    return isPlain(args) ? check(name, args) : 'A tool\'s arguments are an object.';
+  }
+  return {
+    answer,
+    tools: LISTED,
+    wrong,
+    call: async (name, args, host) => {
+      const why = wrong(name, args);
+      return why ? { content: [words(why)], isError: true } : call(BY_NAME.get(name), args, host);
+    },
+    // What initialize tells an agent, but for asking before a delete: the
+    // chat's page does that itself.
+    introduce: async () => introduction(await pagesNow()).replace(ASK_FIRST, ''),
+  };
 }
 
 module.exports = { createMcp, ADDRESSES, MAX_LENGTH };

@@ -1,0 +1,1345 @@
+// Tests for asking the box for things in plain words (scheduler/chat.js, its
+// Port, its adapters and its page), run with Node:
+//   node scheduler/tests/chat.test.js
+// Each asks a real website on a temporary folder over HTTP. The AI companies
+// are stand-ins (chat_companies.js): nothing leaves this computer.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const vm = require('vm');
+const { withBox } = require('./hosted_page.js');
+const { standIn } = require('./chat_companies.js');
+const { chatAdapters } = require('../website.js');
+const { createChat, FIRST } = require('../chat.js');
+const { createMcp } = require('../mcp.js');
+const port = require('../chat-port.js');
+
+let passed = 0;
+const tests = [];
+function test(name, fn) { tests.push([name, fn]); }
+
+// ---- A box with a chat ----
+
+const PROVIDERS = chatAdapters(() => {});
+const [ANTHROPIC, OPENAI] = PROVIDERS;
+const KEY = 'sk-ant-test-1234';
+const PIN = '482913';
+const REPLY = 120000;
+const ADDRESS = { anthropic: 'https://api.anthropic.com/', openai: 'https://api.openai.com/' };
+const evening = [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
+const FAMILY = { name: 'Family', anyOf: ['family'], except: [], schedule: evening };
+const FILES = {
+  'christmas/tree.mp4': 'x', 'photos/00001-beach.jpg': 'x', 'photos/00002-cake.jpg': 'x', status: 'Christmas\n',
+  'filters.json': JSON.stringify({ filters: [FAMILY] }),
+  'github-filters.json': JSON.stringify({ filters: [{ name: 'Christmas', anyOf: ['christmas'], except: [], schedule: evening }] }),
+};
+const MONDAY = '2026-12-21';
+const PLAY = ['play', { filters: ['Christmas'], until: 60 }];
+const BEACH = ['remove_uploads', { names: ['photos/00001-beach.jpg'] }];
+const SEE = ['see_tv', {}];
+const BEACH_ASK = 'Delete photos/00001-beach.jpg? This can\'t be undone.';
+
+// Runs `use(chat)` on a box. `steps`: what the AI answers, one after the
+// other (then `Done.`), or a function that gives each. `more`: `files` and
+// options for withBox, `check` (trouble for a key that is checked), `chat`
+// (options for the chat itself).
+async function withChat(steps, use, { files = {}, check = null, chat: forChat = {}, spent, ...more } = {}) {
+  const lines = [];
+  const list = Array.isArray(steps) ? [...steps] : null;
+  const ai = standIn((read, one) => (list ? list.shift() || { words: 'Done.' } : steps(read, one)), { check });
+  const clock = { ms: 0, day: new Date(2026, 11, 21, 18, 0) };
+  const waits = []; // what was waited for: { ms, over() }
+  const wait = (ms, signal) => new Promise((resolve, reject) => {
+    const w = { ms, over: resolve };
+    waits.push(w);
+    if (signal) signal.addEventListener('abort', () => { w.stopped = true; reject(new Error('stopped')); });
+    if (ms < 30000) resolve();
+  });
+  const given = Object.assign({}, FILES, spent === undefined ? {} : { 'chat-spent.json': JSON.stringify({ [MONDAY]: spent }) }, files);
+  await withBox(async (box) => {
+    const chat = {
+      box, ai, lines, waits, clock,
+      on: (file) => fs.existsSync(path.join(box.root, file)),
+      text: (file) => fs.readFileSync(path.join(box.root, file), 'utf8'),
+      picked: () => { try { return JSON.parse(fs.readFileSync(path.join(box.root, 'override.json'), 'utf8')); } catch (e) { return null; } },
+      spentToday: (day = MONDAY) => { try { return JSON.parse(fs.readFileSync(path.join(box.root, 'chat-spent.json'), 'utf8'))[day] || 0; } catch (e) { return 0; } },
+      // One request: { status, json, headers, bytes }.
+      call: (at, body, pass, headers = {}) => new Promise((resolve, reject) => {
+        const req = http.request(box.site + at, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, pass ? { 'X-Chat-Pass': pass } : {}, headers),
+        }, (res) => {
+          const parts = [];
+          res.on('data', (d) => parts.push(d));
+          res.on('end', () => {
+            const bytes = Buffer.concat(parts);
+            let json = null;
+            try { json = JSON.parse(bytes); } catch (e) { /* not JSON */ }
+            resolve({ status: res.statusCode, headers: res.headers, bytes, json });
+          });
+        });
+        req.on('error', reject);
+        if (body !== undefined) req.write(JSON.stringify(body));
+        req.end();
+      }),
+      setup: (body = {}, pass) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', model: ANTHROPIC.models[0].id, key: KEY, pin: PIN, limit: 2 }, body), pass),
+      // Sets it up, and gives the phone's pass.
+      ready: async (body) => {
+        const r = await chat.setup(body);
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        return r.json.pass;
+      },
+      phone: async () => (await chat.call('/api/chat/pin', { pin: PIN })).json.pass,
+      ask: (pass, text = 'Do it') => chat.call('/api/chat/ask', { text }, pass),
+      talk: async (pass) => {
+        const r = await chat.call('/api/chat/talk', undefined, pass);
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        return r.json;
+      },
+      // The conversation, once the box is done with it or waits for a Yes.
+      rest: async (pass) => {
+        const { doing, ...talk } = await until('the box is done', async () => { const t = await chat.talk(pass); return !t.doing && t; });
+        return Object.assign(talk, { doing });
+      },
+      said: async (pass, text) => {
+        const r = await chat.ask(pass, text);
+        assert.equal(r.status, 202, JSON.stringify(r.json));
+        return chat.rest(pass);
+      },
+      // Yes or No to what the page asks, and what came of it.
+      answer: async (pass, yes) => {
+        const { asking } = await chat.talk(pass);
+        assert.ok(asking, 'the page asks');
+        const r = await chat.call('/api/chat/answer', { id: asking.id, yes }, pass);
+        assert.equal(r.status, 202, JSON.stringify(r.json));
+        return chat.rest(pass);
+      },
+      results: (n = ai.sent.length - 1) => ai.sent[n].read.turns.at(-1).results,
+    };
+    await use(chat);
+    assert.deepEqual(ai.refused, [], 'everything sent was as the company takes it');
+    assert.ok([...ai.sent, ...ai.checked].every((s) => s.options.redirect === 'manual'), 'no redirect is followed');
+  }, Object.assign({
+    files: given, now: () => clock.day, log: (l) => lines.push(l), clockIsSet: () => true,
+    snapshot: async () => ({ jpeg: Buffer.from('the TV'), turned: 90 }),
+    smallPicture: async (file) => Buffer.from('small ' + path.basename(file)),
+    chat: Object.assign({ fetch: ai.fetch, wait, tick: () => clock.ms }, forChat),
+  }, more));
+}
+async function until(what, ready) {
+  for (let i = 0; i < 400; i++) {
+    const got = await ready();
+    if (got) return got;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error('waited too long until ' + what);
+}
+const words = (talk) => talk.messages.map((m) => m.text);
+const last = (talk) => words(talk).at(-1);
+const refusal = (r, status, error) => assert.deepEqual([r.status, r.json], [status, { error }]);
+// Something the test lets go of by hand.
+function held() {
+  let go;
+  const promise = new Promise((r) => { go = r; });
+  return { promise, go };
+}
+// The same with each provider the box has.
+async function everyProvider(steps, use, more = {}) {
+  for (const p of PROVIDERS) {
+    const key = 'key-for-' + p.id;
+    await withChat(steps.map((s) => Object.assign({}, s)), async (chat) => {
+      const pass = await chat.ready({ provider: p.id, model: p.models[0].id, key });
+      await use(chat, pass, p);
+      assert.ok(chat.ai.sent.every((s) => s.url.startsWith(ADDRESS[p.id]) && s.key === key), p.name + ' only, with its own key');
+    }, more);
+  }
+}
+
+// ---- The page ----
+
+test('a box with no key shows how to set the chat up', () => withChat([], async (chat) => {
+  const { json } = await chat.call('/api/chat');
+  assert.deepEqual([json.ready, json.allowed], [false, false]);
+  assert.deepEqual(json.providers.map((p) => p.name), ['Anthropic', 'OpenAI']);
+  for (const p of json.providers) {
+    assert.match(p.keysPage, /^https:\/\//);
+    assert.ok(p.models.length > 0 && p.models.every((m) => m.id && m.name), p.name + ' has models');
+  }
+  const r = await chat.call('/chat');
+  assert.equal(r.status, 200);
+  assert.match(r.headers['content-type'], /^text\/html/);
+  const page = r.bytes.toString();
+  for (const id of ['provider', 'model', 'keyspage', 'key', 'pin', 'limit']) assert.ok(page.includes('id="' + id + '"'), id);
+  assert.match(page, /id="limit"[^>]*value="2"/);
+}));
+
+test('a phone without the PIN is asked for it', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready(), 'Play Christmas');
+  const { json } = await chat.call('/api/chat');
+  assert.deepEqual([json.ready, json.allowed], [true, false]);
+  assert.deepEqual(Object.keys(json).sort(), ['allowed', 'providers', 'ready']);
+  assert.ok(!JSON.stringify(json).includes('1234'));
+}));
+
+test('the chat can\'t be shown in a frame', () => withChat([], async (chat) => {
+  const { headers, bytes } = await chat.call('/chat');
+  assert.equal(headers['x-frame-options'], 'DENY');
+  const policy = headers['content-security-policy'];
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.match(policy, /default-src 'none'/);
+  const [, nonce] = /script-src 'nonce-([^']+)'/.exec(policy);
+  assert.ok(bytes.toString().includes('<script nonce="' + nonce + '">'));
+  assert.notEqual((await chat.call('/chat')).headers['content-security-policy'], policy, 'a new nonce each time');
+  // The policy would stop these, and nothing may be put in as HTML.
+  assert.ok(!/ style="| on[a-z]+="|innerHTML/.test(bytes.toString()));
+}));
+
+test('the setup page says what is sent and who pays', () => withChat([], async (chat) => {
+  const page = (await chat.call('/chat')).bytes.toString();
+  const setup = page.slice(page.indexOf('<section id="setup"'), page.indexOf('<section id="enter"'));
+  assert.match(setup, /pictures of the TV and of the photos on the box can be sent to this company/);
+  assert.match(setup, /company charges your account/);
+  assert.match(setup, /key should have a limit of its own there/);
+  assert.match(setup, /without the encryption/);
+  assert.ok(setup.indexOf('can be sent') < setup.indexOf('id="key"'), 'before the key');
+}));
+
+// The page's own script, on stand-in elements, with this box behind it.
+function openPage(html, box, { storage = new Map(), fetch_ = fetch } = {}) {
+  const held = []; // what waits for the time a new question can't be answered
+  let wake;
+  const element = () => ({
+    textContent: '', value: '', hidden: false, disabled: false, children: [], className: '',
+    setAttribute() {}, scrollIntoView() {}, remove() {}, getContext: () => ({ translate() {}, rotate() {}, drawImage() {} }),
+    append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; },
+  });
+  const byId = new Map();
+  const $ = (id) => { if (!byId.has(id)) byId.set(id, Object.assign(element(), { hidden: true })); return byId.get(id); };
+  vm.runInNewContext(/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)[1], {
+    document: { getElementById: $, createElement: element, addEventListener: (what, fn) => { wake = fn; }, hidden: false },
+    localStorage: { getItem: (k) => storage.get(k) || null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) },
+    fetch: (at, options) => fetch_(box.site + at, options), createImageBitmap: async () => ({ width: 2, height: 1 }),
+    setTimeout: (fn, ms) => (ms === 1200 ? held.push(fn) : setTimeout(fn, 5)), clearTimeout, console,
+  });
+  // As a finger does: nothing happens on a button that is off.
+  const tap = async (id) => { if (!$(id).disabled) await $(id).onclick(); };
+  return { $, tap, storage, wake: () => wake(), read: () => held.splice(0).forEach((fn) => fn()), on: () => ['setup', 'enter', 'talk'].filter((s) => !$(s).hidden).join() };
+}
+
+test('the page sets the chat up, asks, and waits for Yes', () => withChat([
+  { words: 'I see it.', calls: [SEE, BEACH] }, { words: 'It\'s gone.' },
+], async (chat) => {
+  const html = (await chat.call('/chat')).bytes.toString();
+  const page = openPage(html, chat.box);
+  await until('the page shows the setup', () => page.on() === 'setup');
+  assert.equal(page.$('limit').value, 2);
+  assert.equal(page.$('keyspage').href, ANTHROPIC.keysPage);
+  page.$('key').value = KEY;
+  page.$('pin').value = '12';
+  await page.$('save').onclick();
+  assert.equal(page.$('said').textContent, 'Choose a PIN of 6 to 12 digits.');
+  page.$('pin').value = PIN;
+  await page.$('save').onclick();
+  assert.deepEqual([page.on(), page.$('said').textContent, page.$('key').value], ['talk', 'The chat is set up.', '']);
+  page.$('text').value = 'Delete the beach photo';
+  await page.$('ask').onclick();
+  await until('the page asks', () => !page.$('asking').hidden);
+  assert.equal(page.$('question').textContent, BEACH_ASK);
+  assert.equal(page.$('shown').children.length, 1, 'with the photo');
+  page.read();
+  await page.tap('yes');
+  await until('the answer shows', () => page.$('messages').children.at(-1).textContent === 'It\'s gone.');
+  assert.ok(page.$('asking').hidden);
+  assert.deepEqual(page.$('messages').children.map((m) => m.className), ['m you', 'm box', 'm box', 'm you', 'm ai']);
+  assert.match(page.$('spent').textContent, /^About \$0\.\d\d of \$2\.00 today · key …1234$/);
+  // Another phone is asked for the PIN.
+  const other = openPage(html, chat.box);
+  await until('the other phone is asked', () => other.on() === 'enter');
+  other.$('given').value = PIN;
+  await other.$('open').onclick();
+  assert.equal(other.on(), 'talk');
+  assert.equal(other.$('messages').children.length, 0);
+}));
+
+const CAKE = ['remove_uploads', { names: ['photos/00002-cake.jpg'] }];
+// The page of a phone that has set the chat up.
+async function pageOf(chat, more = {}) {
+  const pass = await chat.ready(more.setup);
+  const page = openPage((await chat.call('/chat')).bytes.toString(), chat.box, Object.assign({ storage: new Map([['tvbox-chat-pass', pass]]) }, more));
+  await until('the page shows the conversation', () => page.on() === 'talk');
+  return { pass, page };
+}
+
+test('a double tap on Yes answers only one question', () => withChat([{ calls: [BEACH, CAKE] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the page asks', () => page.$('question').textContent === BEACH_ASK);
+  assert.ok(page.$('yes').disabled && page.$('no').disabled, 'not before it can be read');
+  page.read();
+  assert.ok(!page.$('yes').disabled);
+  const first = page.tap('yes');
+  await page.tap('yes');
+  await first;
+  await until('the page asks about the next', () => page.$('question').textContent.includes('00002-cake'));
+  await page.tap('yes');
+  await chat.rest(pass);
+  assert.ok(!chat.on('photos/00001-beach.jpg'));
+  assert.ok(chat.on('photos/00002-cake.jpg'), 'the second question was not answered');
+  page.read();
+  await page.tap('no');
+  assert.ok(chat.on('photos/00002-cake.jpg'));
+}));
+
+test('a tap answers only the question on the page', () => withChat([{ calls: [BEACH, CAKE] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the page asks', () => page.$('question').textContent === BEACH_ASK);
+  page.read();
+  await chat.answer(pass, false); // on the same phone's other tab
+  await page.tap('yes');
+  assert.equal(page.$('said').textContent, 'That was already answered.');
+  assert.ok(chat.on('photos/00001-beach.jpg') && chat.on('photos/00002-cake.jpg'));
+}));
+
+test('the page shows the conversation the box has', () => withChat([{ words: 'Old.' }, { words: 'New.' }], async (chat) => {
+  let hold = null;
+  const { pass, page } = await pageOf(chat, { fetch_: async (at, options) => {
+    const r = await fetch(at, options);
+    const held_ = hold;
+    if (held_ && at.endsWith('/talk')) { hold = null; held_.got(); await held_.promise; }
+    return r;
+  } });
+  const shown = () => page.$('messages').children.map((m) => m.textContent);
+  await chat.said(pass, 'First');
+  page.wake();
+  await until('the first shows', () => shown().join() === 'First,Old.');
+  // An hour later it is gone, and the next has as many messages.
+  chat.clock.ms += 60 * 60000 + 1;
+  const late = held();
+  await new Promise((got) => { hold = Object.assign(late, { got }); page.wake(); }); // a read that takes long
+  await chat.said(pass, 'Second');
+  page.wake();
+  await until('the second shows', () => shown().join() === 'Second,New.');
+  late.go();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(shown().join(), 'Second,New.', 'an older read that comes late is dropped');
+}));
+
+test('Ask is off while the box works and when a conversation is over', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    const { page } = await pageOf(chat);
+    page.$('text').value = 'Hello';
+    await page.tap('ask');
+    assert.ok(page.$('ask').disabled, 'while it works');
+    gate.go({ trouble: 'conversation' });
+    await until('it is on again', () => !page.$('ask').disabled);
+  });
+  await withChat([{ words: 'Hi.', used: { in: 60001, kept: 0, reused: 0, out: 1 } }], async (chat) => {
+    const { page } = await pageOf(chat, { setup: { limit: 50 } });
+    page.$('text').value = 'Hello';
+    await page.tap('ask');
+    await until('the answer shows', () => page.$('messages').children.length === 2);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(page.$('ask').disabled, 'a full conversation');
+    await page.tap('again');
+    assert.ok(!page.$('ask').disabled);
+  });
+});
+
+// ---- Setting it up ----
+
+test('a key Anthropic accepts is saved', () => withChat([], async (chat) => {
+  const r = await chat.setup();
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(chat.ai.checked.map((s) => [s.url, s.key]), [['https://api.anthropic.com/v1/models/claude-opus-5-6', KEY]]);
+  assert.deepEqual((({ ready, allowed }) => [ready, allowed])((await chat.call('/api/chat', undefined, r.json.pass)).json), [true, true]);
+  assert.equal(last(await chat.said(r.json.pass)), 'Done.');
+  assert.ok(chat.lines.includes('The chat was set up.'));
+  // Nobody can set it up again without a pass.
+  refusal(await chat.setup({ was: PIN }), 403, 'Give the PIN first.');
+}));
+
+test('a key Anthropic refuses isn\'t saved', () => withChat([], async (chat) => {
+  refusal(await chat.setup(), 400, 'Anthropic didn\'t accept that key. Copy it again, all of it.');
+  assert.equal((await chat.call('/api/chat')).json.ready, false);
+  assert.ok(!chat.on('chat.json'));
+}, { check: 'key' }));
+
+test('a key can\'t be checked without the internet', () => withChat([], async (chat) => {
+  refusal(await chat.setup(), 502, 'The box can\'t reach Anthropic right now. Check its internet and try again.');
+  assert.ok(!chat.on('chat.json'));
+}, { check: 'offline' }));
+
+test('a key that can\'t use the model is refused', () => withChat([], async (chat) => {
+  refusal(await chat.setup(), 400, 'That key can\'t use Claude Opus 5.6. Pick another, or look at the key at Anthropic.');
+  assert.ok(!chat.on('chat.json'));
+}, { check: 'gone' }));
+
+test('a key pasted wrong isn\'t sent or logged', () => withChat([], async (chat) => {
+  refusal(await chat.setup({ key: 'sk-ant-SECRET\n1234' }), 400, 'Anthropic didn\'t accept that key. Copy it again, all of it.');
+  assert.equal(chat.ai.checked.length, 0);
+  assert.ok(!chat.lines.join('\n').includes('SECRET'));
+  // Spaces and a line's end around it are only from the copying.
+  await chat.ready({ key: '  ' + KEY + '\n' });
+  assert.equal(chat.ai.checked[0].key, KEY);
+}));
+
+test('an error\'s own words never come out of the Port', async () => {
+  const fetch = async () => { throw new TypeError('invalid header value: sk-ant-SECRET'); };
+  for (const a of chatAdapters(fetch)) {
+    const asked = port.buildAsk({ key: 'k', model: a.models[0], instructions: '', tools: [], turns: [{ said: 'x', results: [] }] });
+    for (const got of [await a.check({ key: 'k', model: 'm' }), await a.ask(asked)]) {
+      assert.equal(got.trouble, 'unreachable');
+      assert.equal(got.used, undefined, 'nobody knows what it cost');
+      assert.ok(!JSON.stringify(got).includes('SECRET'));
+    }
+  }
+});
+
+test('a connection that never got to the company costs nothing', async () => {
+  for (const [code, free] of [['DEPTH_ZERO_SELF_SIGNED_CERT', true], ['ERR_TLS_CERT_ALTNAME_INVALID', true], ['ECONNREFUSED', true], ['ECONNRESET', false], [undefined, false]]) {
+    const got = await port.reach(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code } }); }, 'https://x/', {});
+    assert.deepEqual(got.used, free ? port.FREE : undefined, code);
+  }
+});
+
+test('a PIN or a limit the box can\'t use is refused', () => withChat([], async (chat) => {
+  for (const pin of ['1234', '48291a', 482913, null, '1234567890123']) refusal(await chat.setup({ pin }), 400, 'Choose a PIN of 6 to 12 digits.');
+  for (const limit of [0.1, 51, '2', null, -1]) refusal(await chat.setup({ limit }), 400, 'Choose a daily limit from $0.50 to $50.');
+  assert.equal(chat.ai.checked.length, 0);
+  assert.ok(!chat.on('chat.json'));
+}));
+
+test('a provider or model that isn\'t in the list is refused', () => withChat([], async (chat) => {
+  for (const odd of [{ provider: 'other' }, { model: 'claude-9' }, { model: OPENAI.models[0].id }, { url: 'http://10.0.0.9/' }, { provider: 'constructor' }]) {
+    refusal(await chat.setup(odd), 400, 'The box doesn\'t know that AI. Pick one from the list.');
+  }
+  assert.equal(chat.ai.checked.length, 0);
+}));
+
+// ---- The key ----
+
+test('nobody can read the key back', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const talk = await chat.talk(pass);
+  assert.equal(talk.key, '1234');
+  const answers = [JSON.stringify(talk), JSON.stringify((await chat.call('/api/chat', undefined, pass)).json)];
+  const mcp = (method, params) => chat.call('/mcp', { jsonrpc: '2.0', id: 1, method, params });
+  const { tools } = (await mcp('tools/list')).json.result;
+  for (const t of tools.filter((x) => x.annotations.readOnlyHint)) {
+    answers.push(JSON.stringify((await mcp('tools/call', { name: t.name, arguments: { see_uploads: { names: ['photos/00001-beach.jpg'] }, read_page: { name: 'x' } }[t.name] || {} })).json));
+  }
+  for (const at of ['/chat.json', '/photos/..%2fchat.json', '/api/log', '/api/status', '/api/chat/../chat.json']) answers.push((await chat.call(at)).bytes.toString());
+  assert.ok(answers.length > 10);
+  for (const text of [...answers, ...chat.lines]) assert.ok(!text.includes('sk-ant-test'), text.slice(0, 200));
+  assert.ok(!chat.text('chat.json').includes(PIN), 'nor is the PIN kept');
+}));
+
+test('only the box\'s own user can read the key\'s file', () => withChat([], async (chat) => {
+  await chat.ready();
+  assert.equal(fs.statSync(path.join(chat.box.root, 'chat.json')).mode & 0o777, 0o600);
+  assert.ok(chat.text('chat.json').includes(KEY), 'this is the file');
+}));
+
+// ---- The PIN ----
+
+test('the right PIN lets a phone ask', () => withChat([], async (chat) => {
+  await chat.ready();
+  const pass = await chat.phone();
+  assert.match(pass, /^[0-9a-f]{64}$/);
+  assert.equal(last(await chat.said(pass)), 'Done.');
+}));
+
+test('a phone without a pass is refused', () => withChat([], async (chat) => {
+  await chat.ready();
+  for (const pass of [undefined, 'made-up', '0'.repeat(64)]) {
+    for (const [at, body] of [['ask', { text: 'x' }], ['answer', { id: 'x', yes: true }], ['setup', { key: 'x', was: PIN }], ['again', {}], ['off', { pin: PIN }], ['talk'], ['picture/0123456789abcdef']]) {
+      refusal(await chat.call('/api/chat/' + at, body, pass), 403, 'Give the PIN first.');
+    }
+  }
+  assert.equal(chat.ai.sent.length, 0);
+}));
+
+test('guessing the PIN is stopped', () => withChat([], async (chat) => {
+  await chat.ready();
+  for (let i = 0; i < 5; i++) refusal(await chat.call('/api/chat/pin', { pin: '00000' + i }), 403, 'That isn\'t the PIN.');
+  refusal(await chat.call('/api/chat/pin', { pin: PIN }), 429, 'Too many wrong PINs. Try again in 10 minutes.');
+  chat.clock.ms += 10 * 60000 - 1;
+  assert.equal((await chat.call('/api/chat/pin', { pin: PIN })).status, 429);
+  chat.clock.ms += 1;
+  assert.ok(await chat.phone());
+  // A right one starts the count again.
+  for (let i = 0; i < 4; i++) await chat.call('/api/chat/pin', { pin: '000000' });
+  assert.ok(await chat.phone());
+  assert.equal((await chat.call('/api/chat/pin', { pin: '000000' })).status, 403);
+}));
+
+test('many guesses at once count one by one', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  const tries = Array.from({ length: 50 }, (_, i) => (i % 5 === 1
+    ? chat.setup({ was: '000000', key: undefined, pin: undefined }, pass) : chat.call('/api/chat/pin', { pin: '000000' })));
+  const got = (await Promise.all(tries)).map((r) => r.status);
+  assert.equal(got.filter((s) => s === 403).length, 5, got.join());
+  assert.equal(got.filter((s) => s === 429 || s === 409).length, 45, got.join());
+  assert.equal((await chat.call('/api/chat/pin', { pin: PIN })).status, 429);
+}));
+
+test('a page the box hosts can\'t ask', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  for (const Origin of ['http://127.0.0.1:8090', 'http://example.com', 'null']) {
+    assert.equal((await chat.call('/api/chat/ask', { text: 'x' }, pass, { Origin })).status, 403, Origin);
+  }
+  assert.equal(chat.ai.sent.length, 0);
+}));
+
+test('the 20 phones used last keep their passes', () => withChat([], async (chat) => {
+  const first = await chat.ready();
+  const second = await chat.phone();
+  for (let i = 0; i < 18; i++) await chat.phone();
+  await chat.talk(first); // used again
+  await chat.phone();
+  await chat.talk(first);
+  assert.equal((await chat.call('/api/chat/talk', undefined, second)).status, 403);
+}));
+
+test('two phones can\'t both set it up', () => withChat([], async (chat) => {
+  const both = await Promise.all([chat.setup(), chat.setup({ pin: '111111' })]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+}));
+
+// ---- Changing it ----
+
+test('only the limit is changed', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  const before = JSON.parse(chat.text('chat.json'));
+  refusal(await chat.call('/api/chat/setup', { was: '000000', limit: 5 }, pass), 403, 'That isn\'t the PIN.');
+  const r = await chat.call('/api/chat/setup', { was: PIN, limit: 5 }, pass);
+  assert.deepEqual([r.status, r.json], [200, { message: 'Saved.' }]);
+  assert.deepEqual(JSON.parse(chat.text('chat.json')), Object.assign(before, { limit: 5 }));
+  assert.equal(chat.ai.checked.length, 1, 'only when it was set up');
+  assert.equal((await chat.talk(pass)).limit, 5);
+}));
+
+test('a new provider without a key is refused', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  refusal(await chat.call('/api/chat/setup', { was: PIN, provider: 'openai', model: OPENAI.models[0].id }, pass), 400, 'Put in a key from OpenAI.');
+  assert.equal(chat.ai.checked.length + chat.ai.sent.length, 1, 'only when it was set up');
+}));
+
+test('a new PIN ends the other phones\' passes', () => withChat([], async (chat) => {
+  const first = await chat.ready();
+  const second = await chat.phone();
+  assert.equal((await chat.call('/api/chat/setup', { was: PIN, pin: '777777' }, first)).status, 200);
+  assert.equal(last(await chat.said(first)), 'Done.');
+  assert.equal((await chat.ask(second)).status, 403);
+  assert.equal((await chat.call('/api/chat', undefined, second)).json.allowed, false);
+  assert.equal((await chat.call('/api/chat/pin', { pin: PIN })).status, 403, 'the old PIN is no good');
+  assert.equal((await chat.call('/api/chat/pin', { pin: '777777' })).status, 200);
+}));
+
+test('a new PIN stops what the other phones were doing', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    const first = await chat.ready();
+    await chat.ask(await chat.phone(), 'Play Christmas');
+    await until('Anthropic is asked', () => chat.ai.sent.length);
+    assert.equal((await chat.call('/api/chat/setup', { was: PIN, pin: '777777' }, first)).status, 200);
+    gate.go({ calls: [PLAY] });
+    await until('it is logged', () => chat.lines.some((l) => l.startsWith('Chat: 1 answer,')));
+    assert.equal(chat.picked(), null);
+    assert.equal(chat.ai.sent.length, 1);
+  });
+});
+
+test('a phone that loses its pass deletes nothing more', () => withChat([{ calls: [BEACH] }], async (chat) => {
+  const first = await chat.ready();
+  const second = await chat.phone();
+  const { asking } = await chat.said(second, 'Delete the beach photo');
+  await chat.call('/api/chat/setup', { was: PIN, pin: '777777' }, first);
+  assert.equal((await chat.call('/api/chat/answer', { id: asking.id, yes: true }, second)).status, 403);
+  // Nor can the first, whose question it wasn't.
+  assert.equal((await chat.call('/api/chat/answer', { id: asking.id, yes: true }, first)).status, 409);
+  assert.ok(chat.on('photos/00001-beach.jpg'));
+}));
+
+test('taking the chat off deletes the key', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  refusal(await chat.call('/api/chat/off', { pin: '000000' }, pass), 403, 'That isn\'t the PIN.');
+  const r = await chat.call('/api/chat/off', { pin: PIN }, pass);
+  assert.equal(r.status, 200);
+  assert.match(r.json.message, /Delete the key at Anthropic too/);
+  assert.ok(!chat.on('chat.json'));
+  assert.equal((await chat.call('/api/chat', undefined, pass)).json.ready, false);
+  assert.equal((await chat.ask(pass)).status, 403);
+}));
+
+test('a chat taken off while a key is checked stays off', async () => {
+  const gate = held();
+  let checks = 0;
+  const slow = Object.assign({}, ANTHROPIC, { check: async () => { checks += 1; if (checks > 1) await gate.promise; return { ok: true }; } });
+  await withChat([], async (chat) => {
+    const pass = await chat.ready();
+    const change = chat.call('/api/chat/setup', { was: PIN, key: 'another-key' }, pass);
+    await until('the key is being checked', () => checks === 2);
+    assert.equal((await chat.call('/api/chat/off', { pin: PIN }, pass)).status, 200);
+    gate.go();
+    assert.equal((await change).status, 403);
+    assert.ok(!chat.on('chat.json'));
+  }, { chat: { adapters: [slow] } });
+});
+
+test('changing the provider starts conversations again', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'What\'s on?');
+  const spent = chat.spentToday();
+  assert.ok(spent > 0);
+  const r = await chat.call('/api/chat/setup', { was: PIN, provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, pass);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.match(r.json.message, /Delete the old key at Anthropic too/);
+  assert.ok(!chat.text('chat.json').includes(KEY));
+  assert.deepEqual((await chat.talk(pass)).messages, []);
+  assert.equal(chat.spentToday(), spent);
+  await chat.said(pass, 'And now?');
+  assert.deepEqual(chat.ai.sent.map((s) => new URL(s.url).host), ['api.anthropic.com', 'api.openai.com']);
+  assert.equal(chat.ai.sent[1].read.turns.length, 1);
+}));
+
+test('a request running when the provider changes stops', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    const first = await chat.ready();
+    const second = await chat.phone();
+    await chat.ask(first, 'Play Christmas');
+    await until('Anthropic is asked', () => chat.ai.sent.length);
+    const aside = chat.spentToday();
+    await chat.call('/api/chat/setup', { was: PIN, provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, second);
+    gate.go({ calls: [PLAY] });
+    await until('its cost is counted', () => chat.spentToday() !== aside);
+    assert.equal(Math.round(chat.spentToday() * 1e6), 6000);
+    await until('it is logged', () => chat.lines.some((l) => l.startsWith('Chat: 1 answer,')));
+    assert.equal(chat.picked(), null);
+    assert.equal(chat.ai.sent.length, 1);
+    for (const pass of [first, second]) assert.deepEqual((await chat.talk(pass)).messages, []);
+  });
+});
+
+// ---- Asking ----
+
+test('a question is answered by using a tool', () => withChat([{ calls: [PLAY] }, { words: 'Christmas is on until 7:00 PM.' }], async (chat) => {
+  const pass = await chat.ready();
+  const talk = await chat.said(pass, 'Play Christmas for an hour');
+  assert.deepEqual(talk.messages, [{ who: 'you', text: 'Play Christmas for an hour' }, { who: 'ai', text: 'Christmas is on until 7:00 PM.' }]);
+  const picked = chat.picked();
+  assert.deepEqual(picked.filters, ['Christmas']);
+  assert.equal(picked.expires, new Date(2026, 11, 21, 19, 0).getTime());
+  assert.ok(chat.lines.includes('Agent: play {"filters":["Christmas"],"until":60}'), chat.lines.join('\n'));
+  assert.match(chat.ai.sent[0].read.turns[0].said, /^\[Monday, December 21, 2026.*6:00 PM, .+\]\nPlay Christmas for an hour$/);
+}));
+
+test('the AI is given the box\'s own tools', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready());
+  const { tools } = (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json.result;
+  assert.ok(tools.length >= 23);
+  assert.deepEqual(chat.ai.sent[0].read.tools, tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
+}));
+
+test('the AI is told the box\'s own words, but for asking first', () => withChat([], async (chat) => {
+  await chat.box.page('menu', { 'index.html': '<meta name="description" content="Soups.">' });
+  await chat.said(await chat.ready());
+  const { instructions } = (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).json.result;
+  const told = chat.ai.sent[0].read.instructions;
+  const left = 'Before you delete anything, tell the person exactly what would go and wait for a yes. ';
+  assert.ok(instructions.includes(left));
+  assert.ok(told.startsWith(instructions.replace(left, '')), told);
+  assert.ok(told.includes('menu: "Soups."') && told.includes('The page itself asks the person'));
+}));
+
+test('a refusal by the box goes back to the AI', () => withChat([{ calls: [['play', { filters: ['Easter'], until: 60 }]] }], async (chat) => {
+  await chat.said(await chat.ready());
+  assert.deepEqual(chat.results(), [{ parts: ['No filter called Easter on the box.'], error: true }]);
+  assert.equal(chat.picked(), null);
+}));
+
+test('the picture of the TV shows in the chat', () => withChat([{ calls: [SEE] }, { words: 'A tree.' }], async (chat) => {
+  const pass = await chat.ready();
+  const talk = await chat.said(pass, 'What\'s on the TV?');
+  const { parts } = chat.results()[0];
+  assert.deepEqual(parts[1], { picture: 'the TV', type: 'image/jpeg' });
+  assert.match(parts[0], /Christmas.*turned 90 degrees clockwise/);
+  const { pictures: [{ id, turned }] } = talk.messages.find((m) => m.pictures);
+  assert.equal(turned, 90);
+  const r = await chat.call('/api/chat/picture/' + id, undefined, pass);
+  assert.deepEqual([r.status, r.headers['content-type'], r.bytes.toString()], [200, 'image/jpeg', 'the TV']);
+  assert.equal((await chat.call('/api/chat/picture/' + id)).status, 403);
+  assert.equal((await chat.call('/api/chat/picture/' + id, undefined, await chat.phone())).status, 404, 'nor another phone\'s');
+}));
+
+test('a follow-up question remembers the one before', () => withChat([{ calls: [PLAY] }, { words: 'It\'s on.' }, { words: 'Two, then.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Play Christmas for an hour');
+  await chat.said(pass, 'Make it two');
+  const [, second, third] = chat.ai.sent.map((s) => s.body.messages);
+  assert.deepEqual(third.slice(0, 3), second);
+  assert.equal(third.length, 5);
+  assert.match(third[4].content[0].text, /\]\nMake it two$/);
+  assert.deepEqual(chat.ai.sent[2].body.system, chat.ai.sent[0].body.system);
+}));
+
+// ---- Asking first ----
+
+const beach = (chat) => chat.on('photos/00001-beach.jpg');
+
+test('a delete waits for Yes', () => withChat([{ calls: [BEACH] }, { words: 'Gone.' }], async (chat) => {
+  const pass = await chat.ready();
+  const { asking } = await chat.said(pass, 'Delete the beach photo');
+  assert.equal(asking.words, BEACH_ASK);
+  assert.equal((await chat.call('/api/chat/picture/' + asking.pictures[0].id, undefined, pass)).bytes.toString(), 'small 00001-beach.jpg');
+  assert.ok(beach(chat));
+  assert.equal(chat.ai.sent.length, 1);
+  const talk = await chat.answer(pass, true);
+  assert.ok(!beach(chat));
+  assert.ok(chat.on('photos/00002-cake.jpg'));
+  assert.deepEqual(words(talk), ['Delete the beach photo', BEACH_ASK, 'Yes', 'Gone.']);
+  assert.equal(chat.results()[0].error, false);
+}));
+
+test('No deletes nothing', () => withChat([{ calls: [BEACH] }, { words: 'Kept.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  assert.equal(last(await chat.answer(pass, false)), 'Kept.');
+  assert.ok(beach(chat));
+  assert.deepEqual(chat.results(), [{ parts: ['The person said no, so this wasn\'t done.'], error: true }]);
+}));
+
+test('a question left unanswered deletes nothing', () => withChat([{ calls: [BEACH] }, { calls: [BEACH] }, { words: 'Hello.' }], async (chat) => {
+  const pass = await chat.ready();
+  const { asking } = await chat.said(pass);
+  chat.clock.ms += 10 * 60000 + 1;
+  refusal(await chat.call('/api/chat/answer', { id: asking.id, yes: true }, pass), 409, 'That was already answered.');
+  assert.equal(chat.ai.sent.length, 1);
+  // Another question first.
+  const again = (await chat.said(pass, 'Delete it now')).asking;
+  assert.deepEqual(chat.results(1), [{ parts: ['The person didn\'t say yes, so this wasn\'t done.'], error: true }]);
+  assert.equal(last(await chat.said(pass, 'Never mind')), 'Hello.');
+  refusal(await chat.call('/api/chat/answer', { id: again.id, yes: true }, pass), 409, 'That was already answered.');
+  assert.ok(beach(chat));
+}));
+
+test('each delete in one answer is asked about', () => withChat([
+  { calls: [BEACH, ['remove_filter', { name: 'Family', version: 'x' }], SEE] }, { words: 'Only the photo.' },
+], async (chat) => {
+  const pass = await chat.ready();
+  assert.equal((await chat.said(pass)).asking.words, BEACH_ASK);
+  assert.equal((await chat.answer(pass, true)).asking.words, 'Delete the filter Family? This can\'t be undone.');
+  assert.ok(!beach(chat));
+  assert.equal(chat.ai.sent.length, 1);
+  assert.equal(last(await chat.answer(pass, false)), 'Only the photo.');
+  assert.ok(chat.text('filters.json').includes('Family'));
+  const got = chat.results();
+  assert.deepEqual(got.map((r) => r.error), [false, true, false]);
+  assert.equal(got[1].parts[0], 'The person said no, so this wasn\'t done.');
+  assert.equal(got[2].parts[1].picture, 'the TV');
+}));
+
+test('Yes tapped twice counts once', () => withChat([{ calls: [BEACH] }], async (chat) => {
+  const pass = await chat.ready();
+  const { asking } = await chat.said(pass);
+  const yes = () => chat.call('/api/chat/answer', { id: asking.id, yes: true }, pass);
+  const both = (await Promise.all([yes(), yes()])).sort((a, b) => a.status - b.status);
+  assert.equal(both[0].status, 202);
+  refusal(both[1], 409, 'That was already answered.');
+  await chat.rest(pass);
+  assert.equal(chat.lines.filter((l) => l.startsWith('Agent: remove_uploads')).length, 1);
+}));
+
+test('nobody is asked about something that isn\'t there', () => withChat([
+  { calls: [['remove_uploads', { names: ['photos/00009-gone.jpg'] }], ['remove_filter', { name: 'Easter', version: 'x' }], ['remove_filter', { name: 'Christmas', version: 'x' }], ['remove_page', { name: 'menu' }]] },
+], async (chat) => {
+  const pass = await chat.ready();
+  assert.equal((await chat.said(pass)).asking, null);
+  assert.deepEqual(chat.results().map((r) => [r.parts[0], r.error]), [
+    ['Not an upload on the box: photos/00009-gone.jpg. Nothing was removed.', true], ['No filter called Easter on the box.', true],
+    ['Christmas comes from GitHub. Turn it off on this box with switch_filter.', true], ['No page called menu on the box.', true],
+  ]);
+  assert.ok(!chat.lines.some((l) => l.startsWith('Agent: remove')));
+}));
+
+// Asks for save_filter with a version that is right.
+const saving = (filter) => (read, one) => {
+  const got = read.turns.at(-1).results[0];
+  if (!got) return { calls: [['get_filters', {}]] };
+  if (read.turns.length > 3) return { words: 'Saved.' };
+  return { calls: [['save_filter', { filter, version: JSON.parse(got.parts[0]).version }]] };
+};
+const LATER = [{ from: '12-01', to: '12-31', times: [{ start: '18:00', stop: '22:00' }] }];
+const filterNamed = (chat, name) => JSON.parse(chat.text('filters.json')).filters.find((f) => f.name === name);
+
+test('replacing a filter waits for Yes', async () => {
+  await withChat(saving(Object.assign({}, FAMILY, { schedule: LATER })), async (chat) => {
+    const pass = await chat.ready();
+    assert.equal((await chat.said(pass)).asking.words, 'Change the filter Family? What it plays and when would be replaced.');
+    assert.equal(filterNamed(chat, 'Family').schedule[0].times[0].start, '17:00');
+    await chat.answer(pass, true);
+    assert.equal(filterNamed(chat, 'Family').schedule[0].times[0].start, '18:00');
+  });
+  await withChat(saving(Object.assign({}, FAMILY, { name: 'Cake' })), async (chat) => {
+    const talk = await chat.said(await chat.ready());
+    assert.deepEqual([talk.asking, last(talk)], [null, 'Saved.']);
+    assert.ok(filterNamed(chat, 'Cake'));
+  });
+});
+
+test('renaming a filter waits for Yes', () => withChat((read) => {
+  const got = read.turns.at(-1).results[0];
+  if (!got) return { calls: [['get_filters', {}]] };
+  return { calls: [['save_filter', { filter: Object.assign({}, FAMILY, { name: 'Kin' }), replaces: 'Family', version: JSON.parse(got.parts[0]).version }]] };
+}, async (chat) => {
+  assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the filter Family? What it plays and when would be replaced.');
+  assert.ok(filterNamed(chat, 'Family') && !filterNamed(chat, 'Kin'));
+}));
+
+test('a new website waits for Yes', async () => {
+  const site = 'https://example.com/?q=hello';
+  for (const shown of [{ websites: [{ url: site }] }, { website: { url: site } }]) {
+    await withChat(saving(Object.assign({ name: 'Web', schedule: evening }, shown)), async (chat) => {
+      const pass = await chat.ready();
+      assert.equal((await chat.said(pass)).asking.words, 'Show this website on the TV? ' + site);
+      assert.equal(filterNamed(chat, 'Web'), undefined);
+      await chat.answer(pass, true);
+      assert.ok(filterNamed(chat, 'Web'));
+    });
+  }
+  // One the filter shows already isn't new.
+  const web = { name: 'Web', schedule: evening, websites: [{ url: site }] };
+  await withChat(saving(Object.assign({}, web, { schedule: LATER })), async (chat) => {
+    assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the filter Web? What it plays and when would be replaced.');
+  }, { files: { 'filters.json': JSON.stringify({ filters: [web] }) } });
+  // A page the box hosts is its own.
+  let at;
+  await withChat((read, one) => saving({ name: 'Sign', schedule: evening, websites: [{ url: at }] })(read, one), async (chat) => {
+    await chat.box.page('menu', { 'index.html': 'x' });
+    at = (await (await fetch(chat.box.site + '/api/pages')).json())[0].address;
+    assert.equal(last(await chat.said(await chat.ready())), 'Saved.');
+  });
+});
+
+test('a page taken off is said to be kept a while', () => withChat([{ calls: [['remove_page', { name: 'menu' }]] }], async (chat) => {
+  await chat.box.page('menu', { 'index.html': 'x' });
+  const { asking } = await chat.said(await chat.ready());
+  assert.equal(asking.words, 'Take the page menu off the box? It can be put back for 30 days.');
+}));
+
+test('Yes works at the daily limit', () => withChat([
+  { calls: [BEACH] }, { words: 'Hi.', used: { in: 50000, kept: 0, reused: 0, out: 1 } },
+], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  await chat.said(await chat.phone()); // another phone spends the rest
+  const talk = await chat.answer(pass, true);
+  assert.ok(!beach(chat));
+  assert.equal(last(talk), 'Done. Not enough is left of today\'s $2.00 to say more.');
+  assert.equal(chat.ai.sent.length, 2);
+  // The AI is told of it with the next question.
+  chat.clock.day = new Date(2026, 11, 22, 9, 0);
+  assert.equal(last(await chat.said(pass)), 'Done.');
+  assert.deepEqual(chat.results().map((r) => r.error), [false]);
+}, { spent: 1.75 }));
+
+test('a tool that deletes and has no words to ask with is refused', async () => {
+  const tools = [{ name: 'format_card', description: 'Clears the card.', inputSchema: { type: 'object' }, annotations: { destructiveHint: true } }];
+  let ran = 0;
+  const agents = { tools, wrong: () => null, call: async () => { ran += 1; return { content: [] }; }, introduce: async () => '' };
+  await withChat([{ calls: [['format_card', {}]] }], async (chat) => {
+    await chat.said(await chat.ready());
+    assert.deepEqual(chat.results(), [{ parts: ['The chat can\'t do that.'], error: true }]);
+    assert.equal(ran, 0);
+  }, { chat: { agents } });
+  const real = createMcp({ handle: async () => {}, log() {}, pagesPort: 80 }).tools;
+  for (const t of real.filter((x) => x.annotations.destructiveHint)) assert.ok(FIRST[t.name], t.name + ' is asked about');
+});
+
+// ---- The daily limit ----
+
+test('the day\'s cost is added up', () => withChat([{ words: 'Hi.', used: { in: 1000, kept: 6000, reused: 10000, out: 500 } }], async (chat) => {
+  const pass = await chat.ready();
+  assert.deepEqual(ANTHROPIC.models[0].prices, { in: 4, keep: 5, reuse: 0.2, out: 20 });
+  await chat.said(pass);
+  assert.equal(chat.spentToday().toFixed(6), '0.046000');
+  assert.equal((await chat.talk(pass)).today, 0.05);
+}));
+
+const LEFT = 'Not enough is left of today\'s $2.00. It starts again at midnight.';
+
+test('the chat stops at the daily limit', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  refusal(await chat.ask(pass), 429, LEFT);
+  assert.equal(chat.ai.sent.length, 0);
+  chat.clock.day = new Date(2026, 11, 22, 0, 1);
+  assert.equal(last(await chat.said(pass)), 'Done.');
+  assert.ok(chat.spentToday('2026-12-22') > 0);
+  assert.equal(chat.spentToday(), 2.01);
+}, { spent: 2.01 }));
+
+test('a restart doesn\'t forget what was spent', async () => {
+  let files;
+  let pass;
+  await withChat([], async (chat) => {
+    pass = await chat.ready();
+    files = { 'chat.json': chat.text('chat.json'), 'chat-spent.json': chat.text('chat-spent.json') };
+  }, { spent: 2.01 });
+  await withChat([], async (chat) => {
+    refusal(await chat.ask(pass), 429, LEFT);
+    assert.equal(chat.ai.sent.length, 0);
+  }, { files });
+  // A sum that can't be read counts as the limit reached.
+  for (const odd of ['{', '[]', '{"2026-12-21":"x"}', '{"2026-12-21":-5}']) {
+    await withChat([], async (chat) => { refusal(await chat.ask(pass), 429, LEFT); }, { files: Object.assign({}, files, { 'chat-spent.json': odd }) });
+  }
+});
+
+test('a request that might pass the limit isn\'t sent', () => withChat([], async (chat) => {
+  refusal(await chat.ask(await chat.ready()), 429, LEFT);
+  assert.equal(chat.ai.sent.length, 0);
+  assert.equal(chat.spentToday(), 1.99);
+}, { spent: 1.99 }));
+
+test('a first question counts the tools it sends', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    const pass = await chat.ready();
+    await chat.ask(pass, 'Hi');
+    await until('Anthropic is asked', () => chat.ai.sent.length);
+    const { body } = chat.ai.sent[0];
+    const most = ((JSON.stringify(body.tools).length + body.system.length) / 2 * 5 + 4000 * 20) / 1e6;
+    assert.ok(chat.spentToday() > most * 0.98, chat.spentToday() + ' set aside, for ' + most);
+    assert.ok(most > 0.1);
+    gate.go({ words: 'Hi.' });
+    await chat.rest(pass);
+    assert.equal(chat.spentToday().toFixed(6), '0.006000');
+  });
+});
+
+test('a cost counts for the day it was asked on', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    chat.clock.day = new Date(2026, 11, 21, 23, 59);
+    const pass = await chat.ready();
+    await chat.ask(pass);
+    await until('Anthropic is asked', () => chat.ai.sent.length);
+    chat.clock.day = new Date(2026, 11, 22, 0, 1);
+    gate.go({ words: 'Hi.' });
+    await chat.rest(pass);
+    assert.equal(chat.spentToday().toFixed(6), '0.006000');
+    assert.equal(chat.spentToday('2026-12-22'), 0);
+  });
+});
+
+test('a request with no answer counts in full', () => withChat(['never'], async (chat) => {
+  const pass = await chat.ready();
+  await chat.ask(pass);
+  await until('Anthropic is asked', () => chat.ai.sent.length);
+  const aside = chat.spentToday();
+  assert.ok(aside > 0.08);
+  chat.waits.find((w) => w.ms === REPLY && !w.stopped).over();
+  assert.equal(last(await chat.rest(pass)), 'The box can\'t reach Anthropic right now. The TV keeps playing.');
+  assert.equal(chat.spentToday(), aside);
+}));
+
+test('an answer that doesn\'t say what it used counts in full', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    const pass = await chat.ready();
+    await chat.ask(pass);
+    await until('Anthropic is asked', () => chat.ai.sent.length);
+    const aside = chat.spentToday();
+    assert.ok(aside > 0.08);
+    gate.go({ words: 'Hi.', used: null });
+    assert.equal(last(await chat.rest(pass)), 'Hi.');
+    assert.equal(chat.spentToday(), aside);
+  });
+});
+
+test('nothing is spent when the sum can\'t be saved', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  fs.mkdirSync(path.join(chat.box.root, 'chat-spent.json.part')); // so it can't be written
+  refusal(await chat.ask(pass), 500, 'Something went wrong on the box.');
+  assert.equal(chat.ai.sent.length, 0);
+  fs.rmdirSync(path.join(chat.box.root, 'chat-spent.json.part'));
+  assert.equal(last(await chat.said(pass)), 'Done.');
+}));
+
+test('nothing is spent before the box knows the date', () => withChat([], async (chat) => {
+  refusal(await chat.ask(await chat.ready()), 409, 'The box doesn\'t know the date yet. Try again in a minute.');
+  assert.equal(chat.ai.sent.length, 0);
+}, { clockIsSet: () => false }));
+
+const TOO_MANY = 'That took too many steps, so I stopped. Try asking for less at once.';
+
+test('an AI that goes round and round is stopped', () => withChat(() => ({ calls: [['read_log', {}]] }), async (chat) => {
+  assert.equal(last(await chat.said(await chat.ready())), TOO_MANY);
+  assert.equal(chat.ai.sent.length, 15);
+}));
+
+// ---- When it goes wrong ----
+
+const SAYS = {
+  offline: 'The box can\'t reach Anthropic right now. The TV keeps playing.',
+  key: 'Anthropic no longer accepts the key. Put in a new one.',
+  credit: 'The Anthropic account is out of credit, or at its own limit. Look there.',
+  'own limit': 'The Anthropic account is out of credit, or at its own limit. Look there.',
+  slow: 'Anthropic is asking the box to slow down. Try again in a minute.',
+  busy: 'Anthropic is too busy right now. Try again in a minute.',
+  broken: 'Something went wrong at Anthropic. Try again in a minute.',
+  gone: 'The chat needs an update: Anthropic didn\'t take the request.',
+};
+const troubled = (kind) => (kind === 'offline' ? 'offline' : { trouble: kind });
+const TWICE = ['slow', 'busy', 'broken'];
+async function saysOf(kind) {
+  await withChat(() => troubled(kind), async (chat) => {
+    assert.equal(last(await chat.said(await chat.ready())), SAYS[kind]);
+    assert.equal(chat.ai.sent.length, TWICE.includes(kind) ? 2 : 1, kind);
+    assert.equal(chat.spentToday(), 0, kind + ' costs nothing');
+    const word = { offline: 'unreachable', broken: 'other', gone: 'request', 'own limit': 'credit' }[kind] || kind;
+    assert.ok(chat.lines.some((l) => l.startsWith('Chat: Anthropic: ' + word)), chat.lines.join('\n'));
+    assert.equal((await chat.call('/')).status, 200);
+  });
+}
+
+test('the chat says why it can\'t answer', async () => {
+  for (const kind of ['offline', 'key', 'credit', 'own limit', 'slow', 'busy']) await saysOf(kind);
+});
+
+test('any other trouble is said too', async () => {
+  for (const kind of ['broken', 'gone']) await saysOf(kind);
+});
+
+test('an answer the AI declines to give is said so', () => withChat([{ calls: [PLAY], end: 'declined' }], async (chat) => {
+  assert.equal(last(await chat.said(await chat.ready())), 'The AI wouldn\'t answer that one.');
+  assert.equal(chat.picked(), null);
+}));
+
+test('the conversation goes on after trouble', async () => {
+  const after = async (steps, says, sent) => withChat(steps, async (chat) => {
+    const pass = await chat.ready();
+    await chat.said(pass, 'Before');
+    assert.equal(last(await chat.said(pass, 'Trouble')), says);
+    const kept = chat.ai.sent[sent - 1].body.messages;
+    assert.equal(last(await chat.said(pass, 'After')), 'Still here.');
+    const { messages } = chat.ai.sent.at(-1).body;
+    assert.deepEqual(messages.slice(0, 2), kept.slice(0, 2), 'what came before is unchanged');
+    assert.ok(JSON.stringify(messages.at(-1)).includes('After') && !JSON.stringify(messages).includes('Trouble') === (sent === 2));
+  });
+  const first = { words: 'Hi.' };
+  const still = { words: 'Still here.' };
+  await after([first, { end: 'declined' }, still], 'The AI wouldn\'t answer that one.', 2);
+  await after([first, { end: 'cut', words: 'And th' }, still], 'That answer was cut short. Try asking for less at once.', 2);
+  await after([first, { calls: [SEE] }, 'offline', still], SAYS.offline, 3);
+  await after([first, ...Array(15).fill({ calls: [['read_log', {}]] }), still], TOO_MANY, 16);
+});
+
+const OVER = 'This conversation can\'t go on. Tap Start again.';
+
+test('a conversation the provider won\'t take is started again', () => withChat([{ words: 'Hi.' }, { trouble: 'conversation' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const talk = await chat.said(pass);
+  assert.deepEqual([last(talk), talk.full], [OVER, true]);
+  refusal(await chat.ask(pass), 409, OVER);
+  await chat.call('/api/chat/again', {}, pass);
+  assert.deepEqual(words(await chat.said(pass, 'Hello')), ['Hello', 'Done.']);
+  assert.equal(chat.ai.sent.at(-1).read.turns.length, 1);
+}));
+
+test('a long conversation takes no more questions', () => withChat([{ words: 'Hi.', used: { in: 60000, kept: 0, reused: 0, out: 1 } }], async (chat) => {
+  const pass = await chat.ready({ limit: 50 });
+  assert.equal((await chat.said(pass)).full, true);
+  refusal(await chat.ask(pass), 409, OVER);
+}));
+
+test('a conversation ends before a request gets too long', () => {
+  const names = Array.from({ length: 8 }, (_, i) => 'photos/0001' + i + '-p.jpg');
+  return withChat([{ calls: [['see_uploads', { names }]], used: { in: 55000, kept: 0, reused: 0, out: 1 } }], async (chat) => {
+    const talk = await chat.said(await chat.ready({ limit: 50 }));
+    assert.deepEqual([last(talk), talk.full, chat.ai.sent.length], [OVER, true, 1]);
+  }, { files: Object.fromEntries(names.map((n) => [n, 'x'])) });
+});
+
+test('a conversation has at most 40 questions', () => withChat([], async (chat) => {
+  const pass = await chat.ready({ limit: 50 });
+  for (let i = 0; i < 40; i++) await chat.said(pass);
+  refusal(await chat.ask(pass), 409, OVER);
+}));
+
+test('a failure on the box ends the conversation, not the chat', async () => {
+  let part;
+  await withChat((read) => {
+    if (read.turns.length > 1 || fs.existsSync(part)) return { words: 'Hi.' };
+    fs.mkdirSync(part); // the card can't be written from here on
+    return { calls: [SEE] };
+  }, async (chat) => {
+    part = path.join(chat.box.root, 'chat-spent.json.part');
+    const pass = await chat.ready();
+    const talk = await chat.said(pass);
+    assert.deepEqual([last(talk), talk.full], ['Something went wrong on the box. ' + OVER, true]);
+    fs.rmdirSync(part);
+    await chat.call('/api/chat/again', {}, pass);
+    assert.equal((await chat.ask(pass)).status, 202);
+  });
+});
+
+test('a tool that never ends doesn\'t hold up the chat', () => withChat([{ calls: [SEE] }, { words: 'I can\'t see it.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.ask(pass);
+  const limit = await until('the tool runs', () => chat.waits.find((w) => w.ms === 90000 && !w.stopped));
+  limit.over();
+  assert.equal(last(await chat.rest(pass)), 'I can\'t see it.');
+  assert.deepEqual(chat.results(), [{ parts: ['The box took too long with this. It may still happen, so look before trying again.'], error: true }]);
+  assert.equal(last(await chat.said(await chat.phone())), 'Done.');
+}, { snapshot: () => new Promise(() => {}) }));
+
+test('the TV keeps playing while the chat waits', () => withChat(['never'], async (chat) => {
+  const pass = await chat.ready();
+  await chat.ask(pass);
+  await until('Anthropic is asked', () => chat.ai.sent.length);
+  const r = await chat.call('/');
+  assert.equal(r.status, 200);
+  assert.ok(r.bytes.toString().includes('Put them on the TV'));
+  assert.equal((await chat.talk(pass)).doing, 'Thinking…');
+  chat.waits.find((w) => w.ms === REPLY && !w.stopped).over();
+  assert.equal(last(await chat.rest(pass)), SAYS.offline);
+  assert.equal(chat.ai.sent.length, 1);
+}));
+
+test('being told to wait costs nothing', async () => {
+  for (const kind of ['busy', 'offline']) {
+    await withChat(() => troubled(kind), async (chat) => {
+      await chat.said(await chat.ready());
+      assert.equal(chat.spentToday(), 0.5);
+      if (kind === 'busy') assert.ok(chat.waits.some((w) => w.ms === 2000), 'it waits before the second try');
+    }, { spent: 0.5 });
+  }
+});
+
+test('a long wait isn\'t cut short', async () => {
+  await withChat(() => ({ trouble: 'slow', after: 60 }), async (chat) => {
+    assert.equal(last(await chat.said(await chat.ready())), SAYS.slow);
+    assert.equal(chat.ai.sent.length, 1);
+  });
+  await withChat([{ trouble: 'slow', after: 20 }], async (chat) => {
+    assert.equal(last(await chat.said(await chat.ready())), 'Done.');
+    assert.ok(chat.waits.some((w) => w.ms === 20000));
+  });
+});
+
+test('an answer with no words is said so', () => withChat([{ calls: [PLAY] }, {}, { words: 'Yes?' }], async (chat) => {
+  const pass = await chat.ready();
+  assert.equal(last(await chat.said(pass)), 'The AI didn\'t say anything back. Look at the TV, or ask again.');
+  assert.ok(chat.picked());
+  assert.equal(last(await chat.said(pass)), 'Yes?');
+  assert.equal(chat.results().length, 1, 'the tool\'s result goes with the next question');
+}));
+
+test('the key isn\'t sent on to another address', async () => {
+  await everyProvider([{ redirect: 'https://elsewhere.example/v1/messages' }], async (chat, pass, p) => {
+    assert.equal(last(await chat.said(pass)), 'Something went wrong at ' + p.name + '. Try again in a minute.');
+    assert.equal(chat.ai.sent.length, 1);
+    assert.equal(chat.ai.sent[0].options.redirect, 'manual');
+    assert.equal(chat.spentToday(), 0);
+  });
+});
+
+// ---- One at a time ----
+
+const BUSY = 'The box is busy with another request. Try again in a moment.';
+
+test('a second request waits its turn', async () => {
+  const gate = held();
+  await withChat([gate.promise], async (chat) => {
+    const first = await chat.ready();
+    const second = await chat.phone();
+    await chat.ask(first);
+    for (const pass of [second, first]) refusal(await chat.ask(pass), 409, BUSY);
+    gate.go({ words: 'Hi.' });
+    await chat.rest(first);
+    assert.equal(last(await chat.said(second)), 'Done.');
+  });
+  // Nor do two that come at the same moment both go, before either is sent.
+  const second = held();
+  await withChat([second.promise], async (chat) => {
+    const pass = await chat.ready();
+    const both = await Promise.all([chat.ask(pass), chat.ask(pass)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [202, 409]);
+    second.go({ words: 'Hi.' });
+    await chat.rest(pass);
+    assert.equal(chat.ai.sent.length, 1);
+  });
+});
+
+test('a question waiting for Yes doesn\'t hold up other phones', async () => {
+  const gate = held();
+  await withChat([{ calls: [BEACH] }, gate.promise], async (chat) => {
+    const first = await chat.ready();
+    const second = await chat.phone();
+    const { asking } = await chat.said(first);
+    assert.equal((await chat.ask(second)).status, 202);
+    refusal(await chat.call('/api/chat/answer', { id: asking.id, yes: true }, first), 409, BUSY);
+    assert.ok(beach(chat));
+    gate.go({ words: 'Hi.' });
+    await chat.rest(second);
+    await chat.answer(first, true);
+    assert.ok(!beach(chat));
+  });
+});
+
+test('phones don\'t see each other\'s conversations', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready(), 'A secret');
+  assert.deepEqual((await chat.talk(await chat.phone())).messages, []);
+}));
+
+test('a phone that was locked finds its answer', () => withChat([{ words: 'Here.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.ask(pass);
+  await until('it is done', () => chat.lines.some((l) => l.startsWith('Chat: 1 answer')));
+  assert.equal(last(await chat.talk(pass)), 'Here.');
+  chat.clock.ms += 60 * 60000 + 1;
+  assert.deepEqual((await chat.talk(pass)).messages, [], 'an hour later it is gone');
+}));
+
+test('a question that is empty or too long is refused', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  for (const text of ['   ', '', undefined, 7]) refusal(await chat.call('/api/chat/ask', { text }, pass), 400, 'Type what you\'d like first.');
+  refusal(await chat.ask(pass, 'a'.repeat(2001)), 400, 'That\'s too long. Ask in fewer words.');
+  assert.equal(chat.ai.sent.length, 0);
+  assert.equal(last(await chat.said(pass, 'a'.repeat(2000))), 'Done.');
+}));
+
+test('a request\'s cost is logged', () => withChat([
+  { calls: [PLAY], used: { in: 1000, kept: 2000, reused: 0, out: 300 } }, { words: 'It is on.', used: { in: 250, kept: 0, reused: 0, out: 500 } },
+], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Play Christmas for an hour');
+  assert.ok(chat.lines.includes('Chat: 2 answers, about $0.03 ($0.03 today)'), chat.lines.join('\n'));
+  for (const l of chat.lines) assert.ok(!l.includes('for an hour') && !l.includes('It is on'), l);
+}));
+
+// ---- More than one company ----
+
+test('every provider does the same request the same way', async () => {
+  const seen = [];
+  const names = ['photos/00001-beach.jpg', 'photos/00002-cake.jpg'];
+  await everyProvider([{ calls: [PLAY] }, { calls: [['see_uploads', { names }]] }, { words: 'Christmas is on.' }], async (chat, pass) => {
+    const talk = await chat.said(pass, 'Play Christmas and show me the photos');
+    assert.deepEqual(chat.picked().filters, ['Christmas']);
+    assert.deepEqual(chat.results()[0].parts, [names[0] + ':', { picture: 'small 00001-beach.jpg', type: 'image/jpeg' }, names[1] + ':', { picture: 'small 00002-cake.jpg', type: 'image/jpeg' }]);
+    assert.ok(chat.spentToday() > 0);
+    seen.push(talk.messages.map((m) => [m.who, m.text, (m.pictures || []).length]));
+  });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[0], [['you', 'Play Christmas and show me the photos', 0], ['box', '', 2], ['ai', 'Christmas is on.', 0]]);
+  assert.deepEqual(seen[1], seen[0]);
+});
+
+test('every provider is sent the same context and prompt', async () => {
+  const seen = [];
+  await everyProvider([], async (chat, pass) => {
+    await chat.said(pass, 'What\'s on the TV?');
+    const { model, ...rest } = chat.ai.sent[0].read;
+    seen.push(rest);
+  });
+  assert.ok(seen[0].instructions.length > 500 && seen[0].tools.length >= 23);
+  assert.match(seen[0].turns[0].said, /^\[Monday, December 21, 2026.*\]\nWhat's on the TV\?$/);
+  assert.deepEqual(seen[1], seen[0]);
+});
+
+test('every provider counts no token twice', async () => {
+  const used = { in: 1000, kept: 6000, reused: 10000, out: 500 };
+  await everyProvider([{ words: 'Hi.', used }], async (chat, pass, p) => {
+    await chat.said(pass);
+    assert.equal(chat.spentToday().toFixed(9), port.costOf(p.models[0].prices, used).toFixed(9), p.name);
+  });
+});
+
+test('the chat itself knows no provider', () => {
+  for (const f of ['chat.js', 'chat-port.js']) {
+    // The Port's comment names the adapters' files, which is where to look.
+    const text = fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/chat-[a-z]+\.js/g, '');
+    for (const p of PROVIDERS) {
+      for (const word of [p.id, new URL(ADDRESS[p.id]).host, ...p.models.map((m) => m.name), ...p.models.map((m) => m.id)]) {
+        assert.ok(!text.toLowerCase().includes(word.toLowerCase()), f + ' has ' + word);
+      }
+    }
+  }
+  assert.deepEqual(PROVIDERS.map((p) => p.id), Object.keys(ADDRESS), 'this list has each');
+});
+
+test('every provider\'s trouble is said in the same words', async () => {
+  const steps = {
+    key: { trouble: 'key' }, credit: { trouble: 'credit' }, 'own limit': { trouble: 'own limit' }, slow: { trouble: 'slow' }, busy: { trouble: 'busy' }, declined: { end: 'declined' }, cut: { end: 'cut', words: 'And th' },
+  };
+  for (const [kind, step] of Object.entries(steps)) {
+    const seen = [];
+    await everyProvider([step, step], async (chat, pass, p) => { seen.push(last(await chat.said(pass)).replace(p.name, 'IT')); });
+    assert.equal(seen[1], seen[0], kind);
+    if (SAYS[kind]) assert.equal(seen[0], SAYS[kind].replace('Anthropic', 'IT'));
+  }
+});
+
+test('every provider waits for the same tap', () => everyProvider([{ calls: [BEACH, SEE] }, { words: 'Kept.' }], async (chat, pass) => {
+  assert.equal((await chat.said(pass)).asking.words, BEACH_ASK);
+  assert.equal(last(await chat.answer(pass, false)), 'Kept.');
+  assert.ok(beach(chat));
+  const got = chat.results();
+  assert.deepEqual(got.map((r) => r.error), [true, false]);
+  assert.equal(got[1].parts[1].picture, 'the TV');
+}));
+
+test('a tool asked for with words the box can\'t read isn\'t run', async () => {
+  for (const odd of ['not an object', '["a"]']) {
+    await everyProvider([{ calls: [['back_to_schedule', odd], SEE] }, { words: 'Hm.' }], async (chat, pass) => {
+      assert.equal(last(await chat.said(pass)), 'Hm.');
+      assert.ok(!chat.lines.some((l) => l.includes('back_to_schedule')), chat.lines.join('\n'));
+      const got = chat.results();
+      assert.deepEqual(got.map((r) => r.error), [true, false]);
+      assert.match(got[0].parts[0], /can't be read/);
+      assert.equal(got[1].parts[1].picture, 'the TV');
+    });
+  }
+});
+
+test('an answer cut short does nothing', () => everyProvider([{ calls: [PLAY], end: 'cut' }], async (chat, pass) => {
+  assert.equal(last(await chat.said(pass)), 'That answer was cut short. Try asking for less at once.');
+  assert.equal(chat.picked(), null);
+}));
+
+test('what an adapter gives is checked', () => {
+  const fine = { calls: [], words: ' Hi. ', end: 'done', raw: [], used: { in: 1, kept: 0, reused: 0, out: 1 } };
+  assert.deepEqual(port.readBack(fine), Object.assign({}, fine, { words: 'Hi.' }));
+  const call = { id: 'a', name: 'play', args: {} };
+  for (const odd of [null, 'x', {}, { words: 3 }, { end: 'maybe' }, { raw: undefined }, { end: 'tools' }, { calls: [call] }, { calls: [{ id: 1 }], end: 'tools' }, { calls: [Object.assign({}, call, { args: [] })], end: 'tools' }]) {
+    assert.equal(port.readBack(odd && typeof odd === 'object' && Object.keys(odd).length ? Object.assign({}, fine, odd) : odd).trouble, 'other', JSON.stringify(odd));
+  }
+  for (const used of [undefined, {}, { in: 1, kept: 0, reused: 0 }, { in: -1, kept: 0, reused: 0, out: 1 }, { in: NaN, kept: 0, reused: 0, out: 1 }]) assert.equal(port.readBack(Object.assign({}, fine, { used })).used, undefined);
+  assert.deepEqual(port.readBack({ trouble: 'declined', again: 'yes', after: -1 }), { trouble: 'other', again: false, after: undefined, status: undefined, used: undefined });
+});
+
+test('an adapter that fails is trouble, and its words aren\'t logged', async () => {
+  const broken = Object.assign({}, ANTHROPIC, { check: async () => ({ ok: true }), ask: async () => { throw new Error('SECRET'); } });
+  await withChat([], async (chat) => {
+    assert.equal(last(await chat.said(await chat.ready())), SAYS.broken);
+    assert.ok(!chat.lines.join().includes('SECRET') && chat.lines.join().includes('adapter failed'));
+  }, { chat: { adapters: [broken] } });
+});
+
+(async () => {
+  const only = process.argv[2];
+  for (const [name, fn] of tests.filter(([n]) => !only || n.includes(only))) {
+    try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + (e.stack || e.message).split('\n').slice(0, 12).join('\n  ')); process.exitCode = 1; }
+  }
+  console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''));
+})();

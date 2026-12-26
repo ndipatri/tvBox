@@ -87,6 +87,7 @@
 <button id="save" type="button" disabled>Save</button>
 <p id="said" role="status"></p>
 <p class="was">Anyone on this Wi‑Fi can see the photos. The place a photo was taken is removed before it's saved.</p>
+<p><a id="askbox">Ask the box</a></p>
 
 <script src="store.js"></script>
 <script>
@@ -95,6 +96,10 @@
   const SLOTS = ['regular', 'decaf'];
   const STEP = 0.5, MOST = 50, LONGEST = 1600, GIF_MOST = 8e6;
   const $ = (id) => document.getElementById(id);
+  // The box's chat: the same box, on its website's own port.
+  const chat = new URL('/chat', location.href);
+  chat.port = '';
+  $('askbox').href = chat.href;
   const saved = {};  // what beans.json says: { name, roaster, notes, photo, grind }, grind null when not set
   const want = {};   // what the page shows; photo is a file name, or a new picture: { canvas, body, file }
   const fresh = {};  // a picture just saved, to go on showing

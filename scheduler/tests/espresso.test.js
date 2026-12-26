@@ -175,6 +175,13 @@ test('the phone app names no other host', () => {
   assert.ok(app.includes('<script src="store.js"></script>'));
 });
 
+test('the phone app opens the chat on its own box', () => {
+  for (const [at, chat] of [['http://10.0.0.25:8090/mochi-cafe/', 'http://10.0.0.25/chat'], ['http://tvbox.local:8090/bakery/', 'http://tvbox.local/chat']]) {
+    assert.equal(open('grind.html', at).el('askbox').href, chat);
+  }
+  assert.ok(template('grind.html').includes('<a id="askbox">Ask the box</a>'));
+});
+
 test('the phone app forgets the key it kept', async () => {
   const storage = phone();
   for (const page of ['mochi-cafe', 'bakery']) storage.setItem('tvbox-page-key:' + page, 'the ' + page + ' key');

@@ -330,6 +330,14 @@ test('every change the box takes has a tool', () => {
   assert.deepEqual([...taken].filter((at) => !ADDRESSES.includes(at)).sort(), ['/api/uploads/check', '/api/visitor/play']);
 });
 
+test('the chat can\'t be used as a tool', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'chat.js'), 'utf8');
+  const taken = new Set([...code.matchAll(/'POST (\/api\/chat\/[a-z/-]+)'/g)].map((m) => m[1]));
+  assert.ok(taken.size >= 5, taken.size + ' found: ' + [...taken].join(', '));
+  const { ADDRESSES } = require('../mcp.js');
+  assert.deepEqual(ADDRESSES.filter((at) => at.startsWith('/api/chat')), []);
+});
+
 test('tools that delete are marked', () => withBox(async (box) => {
   const tools = await toolList(box);
   const marked = (key, value) => tools.filter((t) => t.annotations && t.annotations[key] === value).map((t) => t.name).sort();

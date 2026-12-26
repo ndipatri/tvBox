@@ -1175,6 +1175,7 @@ async function main() {
     mediaSize: readMediaSize, // to say each upload's measured shape
     readAddress: () => boxAddress(), // for the address code switch
     now: () => new Date(),
+    clockIsSet: () => fs.existsSync(box.clockFile), // the chat's daily limit needs the date
     beforeRemove: player.dropFile,
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV, for GET /api/tv

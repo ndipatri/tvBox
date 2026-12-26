@@ -75,7 +75,8 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 - **Keeps itself up to date.** New videos and shared filters come from this repo; every box picks them up within the hour.
 - **Is easy to set up, many times over.** One command on a Mac writes ready-to-go SD cards, one per box; each box sets itself up the first time it's plugged in.
 - **Does what you ask.** An AI assistant on your Wi‑Fi has the box's own tools: it can look at the TV, play something, change the schedule, look after your photos and change a sign.
-- **No passwords on the home Wi‑Fi.** The box is open to anyone on your Wi‑Fi, and only to them.
+- **Takes requests from your phone, if you like.** With a key from Anthropic or OpenAI, the box has a chat page of its own: type "Play Christmas for an hour", with no computer needed.
+- **No passwords on the home Wi‑Fi.** The box is open to anyone on your Wi‑Fi, and only to them. (The chat has a PIN, since its requests cost its owner money.)
 
 ## How it works
 
@@ -86,7 +87,7 @@ A Raspberry Pi box, plugged into the TV's HDMI, shows videos, photos and web pag
 - **Tags:** every video has a tag from its folder in this repo (`halloween`, `halloween-grownup`, `thanksgiving`, …). Photos and videos you add are tagged `upload`, and you can give them your own tags, like `favorites` or `family`. A visitor's pictures are tagged with their name.
 - **Filters:** a filter plays everything with its tags, and any web pages you give it, on the days and at the times you give it. Where two overlap, the higher one wins. When no filter is on, the screen is black.
 
-The box has one web page, **http://tvbox.local/**, where anyone can add pictures from their phone. Everything else is done by asking an assistant that's connected to the box. The videos are kept in this repo, and the box picks up the latest by itself every hour.
+The box has a web page, **http://tvbox.local/**, where anyone can add pictures from their phone. Everything else is done by asking: an assistant that's connected to the box, or the box itself on [its chat page](#ask-the-box-from-your-phone). The videos are kept in this repo, and the box picks up the latest by itself every hour.
 
 ## What's playing
 
@@ -242,7 +243,7 @@ You ask an AI assistant for what you want, and it uses the box's own tools. Visi
 
 ### Ask an AI assistant
 
-It has to run on a computer on the same Wi‑Fi as the box, as Claude Code does. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home. Connect Claude Code to the box once:
+It has to run on a computer on the same Wi‑Fi as the box, as Claude Code does. Assistants on a phone, and those that run on a company's own computers, can't reach a box in your home (for a phone, see [Ask the box from your phone](#ask-the-box-from-your-phone)). Connect Claude Code to the box once:
 
 1. If the computer doesn't have [Claude Code](https://claude.com/claude-code) yet, install it and sign in. It needs a Claude account.
 2. Find the box's address: open http://tvbox.local/ on the computer. If the page opens, the address is `http://tvbox.local`. If it doesn't, scan the QR code in the corner of the TV: the address is what the phone opens, such as `http://10.0.0.25`. (No code on a black TV? Your router's list of devices has the number, next to `tvbox`.)
@@ -270,6 +271,27 @@ It asks you before it deletes anything. Something you pick stays on for as long 
 If you have two boxes, connect the other with another name in place of `tvbox`. If the box's address changes, run `claude mcp remove --scope user tvbox` and add it again. No keys or passwords are needed, so anyone on your Wi‑Fi can connect one: in a cafe or shop, keep the box off the customers' Wi‑Fi.
 
 An assistant that can run commands but can't be connected can still do it. Point it at this repo: "Read `github.com/ndipatri/tvBox`, then put our beach photos on the TV until 9". The repo tells it how to talk to a box, what to ask you first, and how to undo a change.
+
+### Ask the box from your phone
+
+The box can take requests in your own words by itself, at **http://tvbox.local/chat**, with no computer switched on. It passes what you type to an AI from Anthropic or OpenAI, and does what the AI asks for with the same tools an assistant has. You need an account with one of them, with some credit on it. This is separate from a Claude or ChatGPT subscription.
+
+To set it up, on your phone at home:
+
+1. Type the box's address, then `/chat`: `http://tvbox.local/chat`, or its number, such as `http://10.0.0.25/chat`.
+2. Pick the company and the model.
+3. Follow the link to that company's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
+4. Back on the box's page, paste the key, choose a PIN of 6 to 12 digits, and say the most it may spend a day. Tap **Set up the chat**.
+
+Then add the page to your Home Screen, and ask. On an iPhone it asks for the PIN once more there. Any other phone needs the PIN too.
+
+- **It asks before it deletes anything**, changes a filter you have, or shows a new website: nothing happens until you tap **Yes**.
+- **What it costs:** from under a cent to about 15 cents a request, depending on the model; these are estimates. The page shows about how much went today, and the box stops at your daily limit. The company's own bill is the true one.
+- **What is sent:** what you type, what the box answers, and, when a request needs them, pictures of the TV and of the photos on the box. They go to the company you picked. The setup page links to what it keeps.
+- **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
+- **Changing it:** tap **Settings** for another model, company, key, PIN or limit, or to take the chat off. Then delete the old key on the company's page too.
+- **Forgot the PIN?** On a computer: `ssh tvbox.local`, `rm ~/video-scheduler/chat.json`, then `sudo systemctl restart tvbox`, and set it up again.
+- **Only from the address you typed.** Any page on the box can be changed by anyone on your Wi‑Fi, so don't type the PIN or a key after following a link from one: open the chat from your Home Screen.
 
 ### When tvbox.local doesn't open
 
@@ -439,6 +461,8 @@ Ask your assistant "What's on the TV, and why?" first. It can see the screen and
 | Favorites shows black, or won't start | Nothing is tagged `favorites` yet: ask for something to be |
 | A website shows a note: the site won't let the box show it | That site refuses automated browsers. Ask for another site in its place (for news, ABC News or CBS News work) |
 | A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
+| The chat says the account is out of credit | Add credit on the company's page, or raise the limit you gave the key there |
+| The chat says not enough is left of today's limit | It starts again at midnight, or raise it under **Settings** |
 | A filter won't start: `Nothing in … yet` | Nothing has its tags yet: have something tagged, or the filter changed |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.
