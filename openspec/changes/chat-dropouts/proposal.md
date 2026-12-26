@@ -7,7 +7,7 @@ On December 26 the chat failed four times in half a minute with `The box can't r
 ## What Changes
 
 - **A request that never left the box is tried for up to a minute**, 5 times at most, after 2, 4, 8 and 15 seconds. The page says that it is trying again. The same goes for a key being checked.
-- **A question that got no answer is kept**, and goes with the next one, so "try again" works. The AI is told to do it only if the person still wants it.
+- **A question that got no answer is kept**, and goes with the next one, so "try again" works. The AI is told not to do it unless the new message asks for it.
 - **The README says what Android's Chrome does**: it makes a shortcut that opens in Chrome, and refuses to install an app.
 
 A request that may have reached the company is still never sent twice: it could cost twice. Slow or busy companies still get one more try.

@@ -1138,10 +1138,10 @@ test('a question that failed goes with the next one', () => withChat([...Array(1
   assert.equal(last(await chat.said(pass, 'And now?')), 'It\'s on.');
   const [turn, ...more] = saidTo(chat);
   assert.equal(more.length, 0);
-  const NOTE = '[This got no answer. Do it only if the person still wants it.]';
-  const parts = turn.split(NOTE);
-  assert.equal(parts.length, 3, turn);
-  assert.ok(parts[0].endsWith('\nShow the Mochi video\n') && parts[1].endsWith('\nTry again\n') && parts[2].endsWith('\nAnd now?'), turn);
+  const [before, now] = turn.split('\n\n[The message to answer now.]\n');
+  assert.ok(before.startsWith('[Asked before, with no answer, and nothing was done.') && before.includes('Don\'t do it unless the message after it asks for it.]\n'), turn);
+  assert.ok(/\nShow the Mochi video\n\n\[.*\]\nTry again$/.test(before), turn);
+  assert.ok(/^\[.*\]\nAnd now\?$/.test(now), turn);
   await chat.said(pass, 'Thanks');
   assert.equal(saidTo(chat)[0], turn, 'what was sent stays as it was');
   assert.ok(!saidTo(chat)[1].includes('Mochi'));

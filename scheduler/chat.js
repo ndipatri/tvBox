@@ -48,7 +48,10 @@ const SILENT = 'The AI didn\'t say anything back. Look at the TV, or ask again.'
 const TOO_SLOW = 'The box took too long with this. It may still happen, so look before trying again.';
 const DID_SOME = ' What you asked for may already be done, so look at the TV before asking again.';
 const NOT_DONE = 'This wasn\'t done.';
-const NO_ANSWER = '[This got no answer. Do it only if the person still wants it.]';
+// Put around questions that got no answer, when the next one is sent. Tried with
+// Haiku: a weaker note after each let it do an old request by itself.
+const BEFORE = '[Asked before, with no answer, and nothing was done. It is here only so that you know what words like "try again" mean. Don\'t do it unless the message after it asks for it.]';
+const NOW = '[The message to answer now.]';
 const NO_YES = 'The person didn\'t say yes, so this wasn\'t done.';
 const TROUBLE = {
   unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
@@ -507,7 +510,8 @@ function createChat({
     const when = now();
     const day = when.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + said;
-    const turn = { said: [...talk.unanswered.map((q) => q + '\n' + NO_ANSWER), asked].join('\n\n'), results: talk.owed };
+    const before = talk.unanswered.length ? BEFORE + '\n' + talk.unanswered.join('\n\n') + '\n\n' + NOW + '\n' : '';
+    const turn = { said: before + asked, results: talk.owed };
     try {
       if (talk.instructions === null) talk.instructions = await agents.introduce() + ' ' + RULES;
       aside = talk.over ? { why: 'over' } : setAside(talk, turn);

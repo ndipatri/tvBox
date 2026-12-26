@@ -65,7 +65,7 @@ When the provider can't be reached or refuses, the conversation SHALL say why in
 #### Scenario: a question that failed goes with the next one
 - **GIVEN** `Show the Mochi video`, and then `Try again`, that both got no answer
 - **WHEN** `And now?` is asked
-- **THEN** the AI gets all three in order as one turn, told of the first two that they got no answer and are to be done only if the person still wants them
+- **THEN** the AI gets all three in order as one turn, told that the first two got no answer, and aren't to be done unless the last one asks for it
 - **AND** once it has answered, they aren't sent a second time
 
 #### Scenario: a question the AI won't answer isn't kept
