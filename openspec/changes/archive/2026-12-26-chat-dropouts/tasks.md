@@ -10,7 +10,7 @@
 ## 2. Verification
 
 - [x] 2.1 Every test file, `openspec validate chat-dropouts --strict`, and `node openspec/check-scenarios.js chat-dropouts`.
-- [ ] 2.2 The rehearsal.
+- [x] 2.2 The rehearsal.
 
 ## Workflow follow-up
 

@@ -46,7 +46,7 @@ The box SHALL save a provider and model from its own list, a key, a PIN of 6 to 
 #### Scenario: a key can't be checked without the internet
 - **GIVEN** a box that can't reach Anthropic
 - **WHEN** a phone sends a key, a PIN and $2
-- **THEN** it is refused with `The box can't reach Anthropic right now. Check its internet and try again.`, after one more try, and nothing is saved
+- **THEN** it is refused with `The box can't reach Anthropic right now. Check its internet and try again.`, after 5 tries, and nothing is saved
 
 #### Scenario: a key pasted wrong isn't sent or logged
 - **WHEN** the key `sk-ant-SECRET`, a line break and `1234` are sent as one key, with a PIN and $2
@@ -258,7 +258,7 @@ The box SHALL add up what each answer cost, at the prices in its list, by its ow
 - **THEN** after 15 answers from the AI the box stops, and the conversation says `That took too many steps, so I stopped. Try asking for less at once.`
 
 ### Requirement: The chat says plainly what went wrong
-When the provider can't be reached or refuses, the conversation SHALL say why in plain words, the same for every provider but for its name, and the log SHALL have the kind of error. The TV and the rest of the website SHALL go on as before, and what the tools already did SHALL stay done.
+When the provider can't be reached or refuses, the conversation SHALL say why in plain words, the same for every provider but for its name, and the log SHALL have the kind of error. The TV and the rest of the website SHALL go on as before, and what the tools already did SHALL stay done. A request that never left the box SHALL be tried 5 times at most, and not again once a minute has passed. A question that got no answer SHALL go with the next one.
 
 #### Scenario: the chat says why it can't answer
 - **WHEN** something is asked and Anthropic can't be reached, or answers 401, 402, 429 or 529
@@ -275,8 +275,34 @@ When the provider can't be reached or refuses, the conversation SHALL say why in
 
 #### Scenario: only a request that was never sent is tried again
 - **WHEN** the provider's name can't be looked up, or no connection opens, and then it answers
-- **THEN** the request is sent once more after 2 seconds, and answered
+- **THEN** the request is sent again after 2 seconds, and answered
 - **AND** there is no second try when the connection was lost after it opened, or the other end couldn't show it is the provider
+
+#### Scenario: a short dropout is waited out
+- **GIVEN** a name lookup that fails 4 times
+- **WHEN** something is asked
+- **THEN** the box tries again after 2, 4, 8 and 15 seconds, the page says `Can't reach Anthropic. Trying again…` meanwhile, and the question is answered
+
+#### Scenario: a long dropout is given up after a minute
+- **GIVEN** a name lookup that takes 25 seconds to fail each time
+- **WHEN** something is asked
+- **THEN** it is tried 3 times, and the conversation says that the box can't reach Anthropic
+
+#### Scenario: Start again stops the tries
+- **GIVEN** a question that is being tried again
+- **WHEN** the person taps **Start again**
+- **THEN** nothing more is sent for it
+
+#### Scenario: a question that failed goes with the next one
+- **GIVEN** `Show the Mochi video`, and then `Try again`, that both got no answer
+- **WHEN** `And now?` is asked
+- **THEN** the AI gets all three in order as one turn, told that the first two got no answer, and aren't to be done unless the last one asks for it
+- **AND** once it has answered, they aren't sent a second time
+
+#### Scenario: a question the AI won't answer isn't kept
+- **GIVEN** a question that the AI declined, or whose answer was cut short
+- **WHEN** another question is asked
+- **THEN** the first one isn't sent with it
 
 #### Scenario: trouble after a change says it may be done
 - **GIVEN** an AI that has played something, and then can't be reached
@@ -425,3 +451,16 @@ The box SHALL have a list of providers and, for each, the models that passed the
 - **GIVEN** a request that could cost $0.12, and an answer that doesn't say what it used
 - **WHEN** it comes
 - **THEN** the day's sum has gone up by $0.12
+
+### Requirement: The chat can be kept as an app
+The chat page SHALL link to a web app manifest and icons that the box serves, so a phone can keep it on its Home Screen and open it without the browser's bars. Its name SHALL have the box's own name. Opened when the box can't be reached, it SHALL try again when it is next opened.
+
+#### Scenario: a phone can keep the chat as an app
+- **GIVEN** a box named `tvbox2`
+- **WHEN** a phone opens `/chat`, and reads the manifest and icons it links to
+- **THEN** the app is named `Ask tvbox2`, opens `/chat` as `standalone`, and each icon is a PNG of the size it says
+
+#### Scenario: the chat opened out of reach tries again when it is opened next
+- **GIVEN** the page, open where the box can't be reached, saying `Can't reach the box. Is this phone on the home Wi-Fi?`
+- **WHEN** the phone is back at home and the page is opened again
+- **THEN** it asks the box how things stand, and goes on as usual
