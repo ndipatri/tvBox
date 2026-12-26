@@ -14,4 +14,4 @@
 ## 3. Verification
 
 - [ ] 3.1 All tests, `openspec validate --strict`, and the rehearsal.
-- [ ] 3.2 On a practice box, "the Mochi Christmas video" is found by its description and plays by itself.
+- [x] 3.2 On a practice box, "the Mochi Christmas video" is found by its description and plays by itself.
