@@ -41,7 +41,7 @@ The box SHALL save a provider and model from its own list, a key, a PIN of 6 to 
 #### Scenario: a key can't be checked without the internet
 - **GIVEN** a box that can't reach Anthropic
 - **WHEN** a phone sends a key, a PIN and $2
-- **THEN** it is refused with `The box can't reach Anthropic right now. Check its internet and try again.`, and nothing is saved
+- **THEN** it is refused with `The box can't reach Anthropic right now. Check its internet and try again.`, after one more try, and nothing is saved
 
 #### Scenario: a key pasted wrong isn't sent or logged
 - **WHEN** the key `sk-ant-SECRET`, a line break and `1234` are sent as one key, with a PIN and $2
@@ -262,6 +262,16 @@ When the provider can't be reached or refuses, the conversation SHALL say why in
 #### Scenario: any other trouble is said too
 - **WHEN** something is asked and Anthropic answers 500, or 404
 - **THEN** the conversation says `Something went wrong at Anthropic. Try again in a minute.`, or `The chat needs an update: Anthropic didn't take the request.`
+
+#### Scenario: a kept connection the company has closed isn't used
+- **GIVEN** a server that closes each connection the moment it is used a second time
+- **WHEN** six requests are sent to it, one after another
+- **THEN** all six are answered
+
+#### Scenario: only a request that was never sent is tried again
+- **WHEN** the provider's name can't be looked up, or no connection opens, and then it answers
+- **THEN** the request is sent once more after 2 seconds, and answered
+- **AND** there is no second try when the connection was lost after it opened, or the other end couldn't show it is the provider
 
 #### Scenario: trouble after a change says it may be done
 - **GIVEN** an AI that has played something, and then can't be reached

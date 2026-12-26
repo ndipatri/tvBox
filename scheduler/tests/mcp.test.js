@@ -434,7 +434,7 @@ test('an agent\'s change is logged', async () => {
 test('an agent sees what is on the TV', () => withBox(async (box) => {
   const r = await done(box, 'see_tv');
   assert.ok(r.text.includes('Christmas'), r.text);
-  assert.ok(r.text.includes('turned 90 degrees clockwise'), r.text);
+  assert.ok(r.text.includes('turned 90 degrees clockwise, because of how the TV hangs. People see it upright, so there is nothing to fix.'), r.text);
   const image = r.content.find((c) => c.type === 'image');
   assert.equal(image.mimeType, 'image/jpeg');
   assert.equal(Buffer.from(image.data, 'base64').toString(), 'a picture');

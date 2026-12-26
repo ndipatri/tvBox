@@ -93,17 +93,20 @@ const NEVER_SENT = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EH
 const NOT_THEM = /^(CERT_|ERR_TLS_CERT_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_)/;
 
 // Gives { status, headers, json (null when it isn't) }, or trouble. A redirect
-// isn't followed: the key would go with it. An error's own words are never
+// isn't followed: the key would go with it. Each request has a connection of
+// its own: one kept from before may be closed just as it is used again, and
+// nobody would know whether the request was taken. An error's own words are never
 // passed on: Node puts a badly pasted key in them.
 async function reach(fetch, url, { method = 'GET', headers, body, signal }) {
   let r;
   let text;
   try {
-    r = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal, redirect: 'manual' });
+    r = await fetch(url, { method, headers: Object.assign({ connection: 'close' }, headers), body: body === undefined ? undefined : JSON.stringify(body), signal, redirect: 'manual' });
     text = await r.text();
   } catch (e) {
     const code = e && e.cause && e.cause.code;
-    return { trouble: 'unreachable', again: false, used: !r && (NEVER_SENT.includes(code) || NOT_THEM.test(code)) ? FREE : undefined };
+    const unsent = !r && NEVER_SENT.includes(code);
+    return { trouble: 'unreachable', again: unsent, used: unsent || (!r && NOT_THEM.test(code)) ? FREE : undefined };
   }
   if (r.status < 200 || (r.status >= 300 && r.status < 400)) return { trouble: 'other', again: false, used: FREE, status: r.status };
   let json = null;

@@ -373,6 +373,7 @@ test('a key Anthropic refuses isn\'t saved', () => withChat([], async (chat) => 
 test('a key can\'t be checked without the internet', () => withChat([], async (chat) => {
   refusal(await chat.setup(), 502, 'The box can\'t reach Anthropic right now. Check its internet and try again.');
   assert.ok(!chat.on('chat.json'));
+  assert.equal(chat.ai.checked.length, 2, 'tried once more');
 }, { check: 'offline' }));
 
 test('a key that can\'t use the model is refused', () => withChat([], async (chat) => {
@@ -399,6 +400,35 @@ test('an error\'s own words never come out of the Port', async () => {
       assert.ok(!JSON.stringify(got).includes('SECRET'));
     }
   }
+});
+
+test('a kept connection the company has closed isn\'t used', async () => {
+  // Closes each connection the moment it is used again, as a company may.
+  const server = http.createServer((req, res) => {
+    req.resume().on('end', () => {
+      if (req.socket.used) return req.socket.destroy();
+      req.socket.used = true;
+      return res.end('{}');
+    });
+  });
+  await new Promise((go) => server.listen(0, '127.0.0.1', go));
+  try {
+    for (let i = 0; i < 6; i += 1) {
+      const got = await port.reach(fetch, 'http://127.0.0.1:' + server.address().port, { method: 'POST', headers: { a: 'b' }, body: {} });
+      assert.equal(got.status, 200, 'request ' + (i + 1));
+    }
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('only a request that was never sent is tried again', async () => {
+  for (const [code, again] of [['ENOTFOUND', true], ['EAI_AGAIN', true], ['UND_ERR_CONNECT_TIMEOUT', true], ['DEPTH_ZERO_SELF_SIGNED_CERT', false], ['UND_ERR_SOCKET', false], ['ECONNRESET', false], [undefined, false]]) {
+    const got = await port.reach(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code } }); }, 'https://x/', {});
+    assert.equal(got.again, again, code);
+  }
+  await withChat(['offline', { words: 'Hi.' }], async (chat) => {
+    assert.equal(last(await chat.said(await chat.ready())), 'Hi.');
+    assert.equal(chat.ai.sent.length, 2);
+  });
 });
 
 test('a connection that never got to the company costs nothing', async () => {
@@ -999,7 +1029,7 @@ const SAYS = {
   gone: 'The chat needs an update: Anthropic didn\'t take the request.',
 };
 const troubled = (kind) => (kind === 'offline' ? 'offline' : { trouble: kind });
-const TWICE = ['slow', 'busy', 'broken'];
+const TWICE = ['offline', 'slow', 'busy', 'broken'];
 async function saysOf(kind) {
   await withChat(() => troubled(kind), async (chat) => {
     assert.equal(last(await chat.said(await chat.ready())), SAYS[kind]);
@@ -1020,7 +1050,7 @@ test('any other trouble is said too', async () => {
 });
 
 test('trouble after a change says it may be done', async () => {
-  const says = async (first, ending) => withChat([{ calls: [first] }, 'offline', 'offline'], async (chat) => {
+  const says = async (first, ending) => withChat([{ calls: [first] }, 'offline', 'offline', 'offline', 'offline'], async (chat) => {
     const pass = await chat.ready();
     assert.equal(last(await chat.said(pass)), SAYS.offline + ending);
     // The next question starts afresh.
@@ -1051,7 +1081,7 @@ test('the conversation goes on after trouble', async () => {
   const still = { words: 'Still here.' };
   await after([first, { end: 'declined' }, still], 'The AI wouldn\'t answer that one.', 2);
   await after([first, { end: 'cut', words: 'And th' }, still], 'That answer was cut short. Try asking for less at once.', 2);
-  await after([first, { calls: [SEE] }, 'offline', still], SAYS.offline, 3);
+  await after([first, { calls: [SEE] }, 'offline', 'offline', still], SAYS.offline, 4);
   await after([first, ...Array(15).fill({ calls: [['read_log', {}]] }), still], TOO_MANY, 16);
 });
 

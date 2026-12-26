@@ -602,7 +602,7 @@ function createChat({
     return json(200, Object.assign({ message: (old ? 'Saved.' : 'The chat is set up.') + left }, pass ? { pass } : {}));
   }
   // Null when the key can use the model, 'key', or a refusal.
-  async function checkKey(adapter, model, key) {
+  async function checkKey(adapter, model, key, again = true) {
     const stop = new AbortController();
     const done = new AbortController();
     let got;
@@ -615,8 +615,12 @@ function createChat({
     stop.abort();
     done.abort();
     if (got && got.ok === true) return null;
-    const { trouble } = port.readBack(got);
+    const { trouble, again: unsent } = port.readBack(got);
     if (trouble === 'key') return 'key';
+    if (trouble === 'unreachable' && unsent && again) {
+      await wait(2000);
+      return checkKey(adapter, model, key, false);
+    }
     if (trouble === 'unreachable') return fail(502, 'The box can\'t reach ' + adapter.name + ' right now. Check its internet and try again.');
     if (trouble === 'request') return fail(400, 'That key can\'t use ' + model.name + '. Pick another, or look at the key at ' + adapter.name + '.');
     return fail(502, TROUBLE[trouble === 'conversation' ? 'request' : trouble](adapter.name));

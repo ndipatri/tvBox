@@ -92,7 +92,7 @@ A key may be left out only when the provider stays the same: the saved key is th
 Each request keeps the provider, model, key and conversation it began with. After every wait it checks that they are still the ones in use. If not (a change, **Start again**, the chat taken off), its cost is counted and it stops: nothing more is sent or run, and nothing is put in the new conversation.
 
 ### Plain HTTP requests, not a package
-Anthropic and OpenAI each recommend their own package. The box has no packages at all, and setup copies files rather than installing any. Few kinds of request are needed, so the adapters use Node's `fetch`, and the core gives each request 120 seconds. What the packages would have done is done in the core: one second try when the adapter says so. There is none after a timeout or a dropped connection, which may have been charged for. If the chat grows to need streaming or more, that is the time to change.
+Anthropic and OpenAI each recommend their own package. The box has no packages at all, and setup copies files rather than installing any. Few kinds of request are needed, so the adapters use Node's `fetch`, and the core gives each request 120 seconds. What the packages would have done is done in the core: one second try when the adapter says so. There is one after a connection that never opened, which can't have been charged for, and none after a timeout or a dropped connection, which may have been. Each request has a connection of its own (`connection: close`): the trial had one kept from before closed just as it was used again, which cut an answer off. If the chat grows to need streaming or more, that is the time to change.
 
 The version header, field names and stop reasons are taken from each provider's documentation when this is built, and checked with one real request each, not from memory.
 
@@ -199,7 +199,7 @@ Anthropic's three, on the practice box, with the real key, tools and videos. Eac
 |---|---|---|---|
 | Claude Haiku 5.5 | 11 of 12 | 1 to 5 seconds | $0.02 |
 | Claude Sonnet 5.6 | 11 of 12 | 1 to 9 seconds | $0.41 |
-| Claude Opus 5.6 | 10 of 12, and one lost to a network dropout | 1 to 11 seconds | about $0.90, and up to $0.15 for the one lost |
+| Claude Opus 5.6 | 10 of 12, and one cut off | 1 to 11 seconds | about $0.90, and up to $0.15 for the one lost |
 
 None said it had done something it hadn't, and none deleted anything without a Yes. All three failed the same request, "Play the Christmas village for 10 minutes", because of the box:
 
@@ -208,7 +208,11 @@ None said it had done something it hadn't, and none deleted anything without a Y
 
 Also changed: after "Set the decaf grind to 7.5", Sonnet and Opus kept looking at a TV that hadn't caught up, and Opus said it could take an hour. The tool now says when the change shows. And when the AI can't be reached after a change was made, the chat now says that it may be done.
 
-Repeated on the changed box: Haiku got the play, the stop and the grind right, for $0.004. Sonnet got the play and the grind right, and Opus played the right thing; the network dropped before Sonnet's last words on the stop and Opus's on the play. **Still to do:** the end of those, Opus's "What will be on tomorrow at 6?", and OpenAI's two models.
+Repeated on the changed box: Haiku got all 12 right, for $0.02. Sonnet and Opus got the play, the stop and the grind right. Opus's "What will be on tomorrow at 6?" was cut off twice, once by the network and once by the limit agreed for the trial, after it had looked at the right things. **Still to do:** that one, and OpenAI's two models. The whole trial cost at most $2.28, counting each cut-off answer at the most it could have cost.
+
+Some answers were cut off while the network was fine. Node had kept a connection open, and the other end closed it just as it was used again. Each request now has its own. The Mac's own network also dropped for about a minute at a time, so a request that was never sent is now tried once more.
+
+Haiku also took the turned picture in `see_tv` for a fault, and offered to put it right. `see_tv` now says that it isn't one.
 
 **A call whose arguments can't be read:** Anthropic takes it back as an empty object with an error for its result, and the model calls again properly (Haiku and Sonnet, one real request each). There was no thinking in those answers, so that part is untried. OpenAI's is still to do.
 

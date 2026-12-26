@@ -416,7 +416,7 @@ const TOOLS = [
       }
       const turned = Number(shot.headers['X-Turned']) || 0;
       const seen = [
-        words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise.' : ' The picture is upright.')),
+        words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise, because of how the TV hangs. People see it upright, so there is nothing to fix.' : ' The picture is upright.')),
         { type: 'image', data: Buffer.from(shot.body).toString('base64'), mimeType: 'image/jpeg' },
       ];
       seen.turned = turned; // for the chat's page: an agent isn't sent it
