@@ -660,6 +660,12 @@ function createScheduler(io) {
     return currentOverride(filters, now, overrideState) ? whatToShow(filters, now, overrideState) : null;
   }
 
+  // Whether text can name an item in a pick: a path in the video folder. No
+  // tag or filter name has a '/', and ' + ' joins the parts of a pick's name.
+  function isItemPath(value) {
+    return typeof value === 'string' && value.includes('/') && !value.includes(' + ');
+  }
+
   // Reads the override file. Ends an override whose time is up, whose
   // filter is gone, or from before filters, by deleting the file. Returns
   // { filter, until } while one is in force, else null.
@@ -689,7 +695,13 @@ function createScheduler(io) {
     if (gone !== undefined && filtersCache.clean) {
       return end('Ending the override: there is no filter called ' + gone + ' any more.');
     }
-    const name = o.tags === null ? null : pickName(o.tags, o.filters);
+    if (o.items.length && !o.tags.length && !o.filters.length) {
+      const there = new Set(items().map((i) => i.path));
+      if (!o.items.some((p) => there.has(p))) {
+        return end('Ending the override: ' + o.items.join(', ') + (o.items.length === 1 ? " isn't" : " aren't") + ' on the box any more.');
+      }
+    }
+    const name = o.tags === null ? null : pickName(o.tags, o.filters, o.items);
 
     const decision = decideOverride(o, filters, now);
     if (!decision.active) {
@@ -704,10 +716,11 @@ function createScheduler(io) {
   }
 
   // Override file, as written by the website:
-  //   { "tags": ["favorites"] | null, "filters": ["Halloween kid"], "setAt": <ms>,
+  //   { "tags": ["favorites"] | null, "filters": ["Halloween kid"],
+  //     "items": ["christmas/tree.mp4"], "setAt": <ms>,
   //     "expires": <ms> | null, "untilCleared": true | false }
   // tags null means black. Otherwise it plays everything with any of the tags,
-  // plus everything each filter picks. With no `expires` and untilCleared
+  // plus everything each filter picks, plus the items themselves. With no `expires` and untilCleared
   // false, it lasts until the schedule next changes after `setAt`. A file
   // from before tags could be played ({ "filter": ... } or { "playlist": ... })
   // is { ok: false, old: <what it named> }.
@@ -725,6 +738,7 @@ function createScheduler(io) {
     }
     let tags = null;
     let filters = [];
+    let single = [];
     if (o.tags !== null) {
       if (!Array.isArray(o.tags) || !o.tags.every(isTagName)) return { ok: false, error: 'bad "tags"' };
       if (o.filters !== undefined && (!Array.isArray(o.filters) || !o.filters.every(isFilterName))) {
@@ -732,7 +746,9 @@ function createScheduler(io) {
       }
       tags = o.tags;
       filters = o.filters || [];
-      if (tags.length + filters.length === 0) return { ok: false, error: 'no tags or filters' };
+      if (o.items !== undefined && (!Array.isArray(o.items) || !o.items.every(isItemPath))) return { ok: false, error: 'bad "items"' };
+      single = o.items || [];
+      if (tags.length + filters.length + single.length === 0) return { ok: false, error: 'no tags, filters or items' };
     }
     if (typeof o.setAt !== 'number') return { ok: false, error: 'bad "setAt"' };
     if (o.expires !== null && o.expires !== undefined && typeof o.expires !== 'number') {
@@ -743,6 +759,7 @@ function createScheduler(io) {
       value: {
         tags,
         filters,
+        items: single,
         setAt: o.setAt,
         expires: typeof o.expires === 'number' ? o.expires : null,
         untilCleared: o.untilCleared === true,
@@ -750,10 +767,10 @@ function createScheduler(io) {
     };
   }
 
-  // What a pick of tags and filters is called on screen and in the log:
-  // '#favorites + Halloween kid'. Also the key of its playlist.
-  function pickName(tags, filters) {
-    return tags.map((t) => '#' + t).concat(filters).join(' + ');
+  // What a pick of tags, filters and items is called on screen and in the log:
+  // '#favorites + Halloween kid + christmas/tree.mp4'. Also the key of its playlist.
+  function pickName(tags, filters, single = []) {
+    return tags.map((t) => '#' + t).concat(filters, single).join(' + ');
   }
 
   // { active: true, endsAt: Date | null, atScheduleChange } or
@@ -958,21 +975,22 @@ function createScheduler(io) {
 
   // What a playlist plays, from its name: a filter's name (on its schedule),
   // or a pick by hand ('#favorites + Halloween kid': tags with
-  // '#', and filters). { known, items: [{ name, path (absolute) }], none }:
+  // '#', filters, and items by their path). { known, items: [{ name, path (absolute) }], none }:
   // known is false when it names nothing playable (a filter that's gone);
   // none is what to say when nothing has those tags yet.
   function playlistItems(playlist) {
     const filters = readFilters();
     const parts = playlist.name.split(' + ');
-    const tags = parts.filter((p) => p.startsWith('#')).map((p) => p.slice(1));
-    const names = parts.filter((p) => !p.startsWith('#'));
+    const single = parts.filter(isItemPath);
+    const tags = parts.filter((p) => p.startsWith('#') && !isItemPath(p)).map((p) => p.slice(1));
+    const names = parts.filter((p) => !p.startsWith('#') && !isItemPath(p));
     const picked = names.map((n) => findFilter(filters, n)).filter(Boolean);
-    if (!tags.length && !picked.length) return { known: false, items: [], none: '' };
+    if (!tags.length && !picked.length && !single.length) return { known: false, items: [], none: '' };
     const all = items();
     const chosen = new Set();
     for (const i of all) {
       const has = i.folderTags.concat(i.boxTags);
-      if (tags.some((t) => has.includes(t))) chosen.add(i);
+      if (single.includes(i.path) || tags.some((t) => has.includes(t))) chosen.add(i);
     }
     for (const f of picked) filterItems(f, all).forEach((i) => chosen.add(i));
     let list = Array.from(chosen)
@@ -1003,7 +1021,8 @@ function createScheduler(io) {
     }
     list = suiting;
     let none;
-    if (!names.length) none = 'Nothing tagged ' + tags.join(', ') + ' yet. Showing black until something is.';
+    if (single.length) none = 'Nothing in ' + playlist.name + ' is on the box. Showing black until something is.';
+    else if (!names.length) none = 'Nothing tagged ' + tags.join(', ') + ' yet. Showing black until something is.';
     else if (!tags.length && names.length === 1 && picked.length === 1) {
       none = 'Nothing in ' + picked[0].name + ' yet (any of ' + picked[0].anyOf.join(', ') + '). Showing black until something is tagged.';
     } else none = 'Nothing in ' + playlist.name + ' yet. Showing black until something is tagged.';
@@ -1267,7 +1286,7 @@ function createScheduler(io) {
     readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, hostedPage, findFilter, filterItems,
-    scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, pickName, parseDay, parseWeekdays, formatTime,
+    scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, pickName, isItemPath, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };
 }

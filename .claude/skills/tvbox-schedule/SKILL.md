@@ -226,6 +226,7 @@ The player serves it (`scheduler/website.js`): the owner's chat at `/chat` (belo
 
 - **A tool is a row in `TOOLS`:** its name, what it says to the agent, its arguments (JSON Schema, which `check()` enforces before the box is asked), a kind (`LOOK`, `CHANGE` or `DELETE`: the marks an agent goes by), the website addresses it may post to (`uses`; any other throws), and `run(box, args)`. It works by asking the website's own `handle()`, so put a rule there, not in the tool. `refuse('…')` gives the agent an error in words; anything else thrown is logged `ERROR: Agent: …` and answered `Something went wrong on the box.`
 - **A new change on the website needs a tool:** the test "every change the box takes has a tool" fails without one. The visitor page's own steps have none, nor does the chat, so an agent can't spend the owner's money.
+- **So does anything new the box answers:** the tools are the only way to see what the box knows. The test "everything the box answers has a tool" fails for a `GET` no tool asks. When the box or the repo starts keeping something, ask which tool gives it.
 - Each call that isn't `LOOK` is logged first: `Agent: play {"filters":["Christmas"],"until":60}`.
 - `save_filter`, `move_filter` and `remove_filter` change one filter and post the whole list with its `version`.
 - An agent keeps the list of tools from when it connected: start a new session after changing one.

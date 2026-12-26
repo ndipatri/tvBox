@@ -54,6 +54,16 @@ function machine() {
   return m;
 }
 
+test('setup notes which software it installed', () => {
+  const m = machine();
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  const noted = fs.readFileSync(path.join(m.root, 'opt', 'tvbox', 'version'), 'utf8').trim();
+  const repo = path.join(__dirname, '..', '..');
+  const log = spawnSync('git', ['-c', 'safe.directory=*', '-C', repo, 'log', '-1', '--format=%H', '--', 'scheduler', ':!scheduler/tests'], { encoding: 'utf8' });
+  assert.equal(noted, (log.stdout || '').trim());
+});
+
 // ---- Setup asks for no upload PIN ----
 
 test('setup asks for no upload PIN and removes an old one', () => {

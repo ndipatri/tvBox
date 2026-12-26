@@ -1,0 +1,57 @@
+{
+  "christmas/mochi_santa_helper.mp4": {
+    "title": "Mochi, Santa's helper",
+    "shows": "Mochi trots up through the Christmas lights in a little Santa hat with a present in his mouth, sets it down on the window ledge, grins out at the street as snow drifts past, then bounds off into the dark.",
+    "length": "0:20"
+  },
+  "christmas/snowy_window.mp4": {
+    "title": "Snowy window",
+    "shows": "Looking in from the street through a wet, misted window at a blurry, glowing room with a lamp and a lit Christmas tree, as big snowflakes fall, drips run down the glass and snow piles up deep against it.",
+    "length": "0:15"
+  },
+  "christmas/village/snowy_village.mp4": {
+    "title": "Snowy village",
+    "shows": "A little New England village on a snowy night, its cottages glowing with Christmas lights, a church steeple and a lit tree in the square, chimney smoke rising and big snowflakes falling under a full moon.",
+    "length": "0:20"
+  },
+  "halloween/fuzzy_creatures.mp4": {
+    "title": "Fuzzy creatures",
+    "shows": "A gang of shaggy, googly-eyed creatures runs around the room, then crowds the window, faces pressed to the glass.",
+    "length": "0:20"
+  },
+  "halloween/mochi_ghost_dog.mp4": {
+    "title": "Mochi the ghost-dog",
+    "shows": "Mochi, a real fluffy white dog, trots up to the window and turns into a friendly ghost-dog with glowing green eyes and little horns, then floats away.",
+    "length": "0:20"
+  },
+  "halloween/grownup/big_green_monster.mp4": {
+    "title": "Neon monster",
+    "shows": "A glowing neon monster comes right up to the glass and stares out.",
+    "length": "0:20"
+  },
+  "halloween/grownup/jump_scare.mp4": {
+    "title": "Jump scare",
+    "shows": "A pale, gaunt figure stands motionless far back in the dark for a long moment, then suddenly charges and slams against the glass, its screaming face filling the window. No blood.",
+    "length": "0:20"
+  },
+  "halloween/grownup/lady_silouette_long.mp4": {
+    "title": "The woman",
+    "shows": "A shadowy woman walks past, presses her hand to the glass, and keeps coming back.",
+    "length": "1:33"
+  },
+  "thanksgiving/fall_dusk.mp4": {
+    "title": "Fall sunset",
+    "shows": "The sun sinks into the hills behind red maples losing their leaves, wind blows leaves across the window, then the sky fades through purple to deep blue and a pale moon rises over the field.",
+    "length": "0:25"
+  },
+  "thanksgiving/mochi_pilgrim.mp4": {
+    "title": "Mochi the pilgrim",
+    "shows": "Mochi trots up in a little pilgrim hat, gazes out at the street, then spots a floating roast drumstick and chases it out of frame.",
+    "length": "0:20"
+  },
+  "thanksgiving/steady_fall_sun.mp4": {
+    "title": "Steady fall sun",
+    "shows": "The same sunset, but calm: the sun stays just above the hills, the light never changes, and red and orange leaves keep drifting past the window the whole time.",
+    "length": "0:23"
+  }
+}

@@ -27,7 +27,9 @@ const TRIED = ['anthropic'];
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
+const MOST_LOG_LINES = 200;
 const LOG_TAIL_BYTES = 16 * 1024;
+const LONG_LOG_TAIL_BYTES = 512 * 1024; // when more lines are asked for, or some words
 
 // Uploads: what each kind of file is sent as.
 const CONTENT_TYPES = {
@@ -114,6 +116,62 @@ function createWebsite(options) {
         path: i.path, group: i.group, folderTags: i.folderTags, boxTags: i.boxTags, kind: i.kind, shape: logic.shapeOf(i.file),
       })),
       tags: logic.tagsInUse(list),
+    };
+  }
+
+  // GET /api/everything: every photo and video on the box, GitHub's first, by
+  // the names a pick takes: { items: [{ name, from, kind, tags, shape,
+  // suits_the_tv, and from GitHub's playlists/videos.json title, shows, length }] }.
+  function listEverything() {
+    const said = readObject(videoRoot + '/github-videos.json');
+    const facing = logic.readScreen();
+    const all = logic.items().map((i) => {
+      const tags = i.folderTags.concat(i.boxTags);
+      const { title, shows, length } = (!isUpload(i) && said[i.path]) || {};
+      return { name: i.path, from: isUpload(i) ? 'upload' : 'GitHub', kind: i.kind, tags, shape: logic.itemShape(i.file, tags),
+        suits_the_tv: logic.suitsScreen(i.file, facing, tags), title, shows, length };
+    });
+    return { items: all.filter((i) => i.from === 'GitHub').concat(all.filter((i) => i.from !== 'GitHub')) };
+  }
+
+  // A JSON object from a file, or {} when it isn't there or isn't one.
+  function readObject(file) {
+    try {
+      const o = JSON.parse(readText(file));
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  // GET /api/box: the box itself. What isn't known is null. Nothing of the
+  // chat's key, PIN or spending: anyone on the Wi-Fi can ask for this.
+  function aboutBox() {
+    const at = now();
+    const host = options.hostname || require('os').hostname();
+    const address = options.readAddress ? options.readAddress() : null;
+    const url = (name) => addressUrl(name, config.box.webPort);
+    const main = address ? url(address) : url(host + '.local');
+    const note = readObject(videoRoot + '/github.json');
+    const known = (v) => (v === undefined ? null : v);
+    const installed = ((options.softwareVersion && options.softwareVersion()) || '').trim();
+    const free = options.freeBytes ? options.freeBytes() : null;
+    const aside = (dir) => (listFolder(videoRoot + '/.removed/' + dir) || []).sort(logic.compareNames).flatMap((n) => {
+      const rel = dir ? dir + '/' + n : n;
+      return listFolder(videoRoot + '/.removed/' + rel) ? aside(rel) : logic.isVideoFile(n) ? [rel] : [];
+    });
+    return {
+      name: host,
+      addresses: { visitors: main, chat: main + 'chat', tools: main + 'mcp', by_name: url(host + '.local') },
+      now: at.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      seconds_a_photo_stays: config.photoSeconds,
+      free_space: free === null ? null : (free / 1024 ** 3).toFixed(1) + ' GB',
+      github: {
+        last_checked: known(note.checked), worked: known(note.worked), why_not: known(note.why), commit: known(note.commit), committed: known(note.committed),
+        needs_setup: note.software && installed ? note.software !== installed : null,
+      },
+      set_aside: aside(''),
     };
   }
 
@@ -261,6 +319,14 @@ function createWebsite(options) {
     return out;
   }
 
+  // The items each filter plays now, by name: those that suit the way the TV faces.
+  function playsNow() {
+    const all = logic.items();
+    const facing = logic.readScreen();
+    return Object.fromEntries(logic.readFilters().map((f) => [f.name, logic.filterItems(f, all)
+      .filter((i) => logic.suitsScreen(i.file, facing, i.folderTags.concat(i.boxTags))).map((i) => i.path)]));
+  }
+
   // GET /api/filters: the box's filters, GitHub's as GitHub has them, the
   // names of those off here, and a version that changes with the first two,
   // but not when a filter is turned off or on. Each of the box's own has
@@ -271,7 +337,7 @@ function createWebsite(options) {
     const unswitched = filters.map(({ off, ...f }) => f);
     const version = crypto.createHash('sha256').update(JSON.stringify([unswitched, github])).digest('hex').slice(0, 16);
     const named = filters.map((f) => (f.github === undefined ? Object.assign({}, f, { was: f.name }) : f));
-    return { filters: named, github, off: logic.readGithubOff(), version };
+    return { filters: named, github, off: logic.readGithubOff(), version, plays_now: playsNow() };
   }
 
   // POST /api/filters { filters, version }: replaces the box's filters, in
@@ -550,7 +616,18 @@ function createWebsite(options) {
   }
 
   // GET /api/uploads/picture?name=…: a small picture of an upload, made now.
+  // With a video from GitHub's path as the name, of that.
   async function uploadPicture(name) {
+    const video = logic.items().find((i) => !isUpload(i) && i.path === name);
+    if (video) {
+      try {
+        return { status: 200, type: 'image/jpeg', body: await options.smallPicture(video.file) };
+      } catch (e) {
+        if (e.busy) return json(503, { error: 'The box is busy with other small pictures. Try again in a minute.' });
+        log("WARNING: Couldn't make a small picture of " + name + ': ' + e.message);
+        return json(500, { error: "The box couldn't make a small picture of " + name + '.' });
+      }
+    }
     if (!uploadNames().includes(name)) return json(404, { error: 'No upload named ' + (name || '') + '.' });
     try {
       return { status: 200, type: 'image/jpeg', body: await options.smallPicture(PHOTOS_DIR + '/' + name) };
@@ -630,25 +707,31 @@ function createWebsite(options) {
     };
   }
 
-  // POST /api/show: { tags: [...], filters: [...], until } plays everything
-  // with any of the tags plus everything the filters pick; { target: 'black' }.
+  // POST /api/show: { tags: [...], filters: [...], items: [...], until } plays
+  // everything with any of the tags, everything the filters pick, and the items; { target: 'black' }.
   function show(body) {
     const black = body.target === 'black';
     let tags = [];
     let picked = [];
+    let single = [];
     if (!black) {
       tags = body.tags === undefined ? [] : body.tags;
       picked = body.filters === undefined ? [] : body.filters;
-      if (!Array.isArray(tags) || !Array.isArray(picked)) return fail('Bad request.');
+      single = body.items === undefined ? [] : body.items;
+      if (![tags, picked, single].every(Array.isArray)) return fail('Bad request.');
       tags = Array.from(new Set(tags));
       picked = Array.from(new Set(picked));
-      if (!tags.length && !picked.length) return fail('Pick one or more tags or filters to play.');
-      const inUse = logic.tagsInUse(logic.items());
+      single = Array.from(new Set(single));
+      if (!tags.length && !picked.length && !single.length) return fail('Pick one or more tags or filters to play.');
+      const all = logic.items();
+      const inUse = logic.tagsInUse(all);
       const unknownTag = tags.find((t) => !inUse.includes(t));
       if (unknownTag !== undefined) return fail('No tag called ' + String(unknownTag) + ' on the box.');
       const filters = logic.readFilters();
       const unknownFilter = picked.find((n) => !logic.findFilter(filters, n));
       if (unknownFilter !== undefined) return fail('No filter called ' + String(unknownFilter) + ' on the box.');
+      const wrong = single.map((p) => whyNotPlay(p, all)).find(Boolean);
+      if (wrong) return fail(wrong);
     }
 
     const until = body.until === undefined ? 'schedule' : body.until;
@@ -662,6 +745,7 @@ function createWebsite(options) {
     const override = {
       tags: black ? null : tags,
       filters: black ? [] : picked,
+      items: single.length ? single : undefined,
       setAt: at.getTime(),
       expires: until === 'schedule' || until === 'cleared' ? null : at.getTime() + minutes * 60 * 1000,
       untilCleared: until === 'cleared',
@@ -670,11 +754,24 @@ function createWebsite(options) {
     if (!logic.parseOverride(text).ok) return fail('Bad request.');
     writeText(logic.OVERRIDE_PATH, text);
 
-    const label = black ? 'black' : logic.pickName(tags, picked);
+    const label = black ? 'black' : logic.pickName(tags, picked, single);
     if (until === 'schedule') return ok('Showing ' + label + ' until the schedule next changes.');
     if (until === 'cleared') return ok('Showing ' + label + ' until someone goes back to the schedule.');
     return ok('Showing ' + label + ' until ' + logic.formatTime(new Date(override.expires), at) +
       ', then back to the schedule.');
+  }
+
+  // Why an item can't be played by itself, in words, or null.
+  function whyNotPlay(name, all) {
+    const item = all.find((i) => i.path === name);
+    if (!item) return 'Nothing called ' + String(name) + ' on the box.';
+    if (!logic.isItemPath(name)) return name + " can't be played by itself, because of the + in its name. Play one of its tags.";
+    const tags = item.folderTags.concat(item.boxTags);
+    const facing = logic.readScreen();
+    if (logic.suitsScreen(item.file, facing, tags)) return null;
+    const shape = logic.itemShape(item.file, tags);
+    if (shape) return name + ' is ' + shape + ' and the TV is ' + facing + ", so it wouldn't show.";
+    return "The box can't tell the shape of " + name + ", so it wouldn't show." + (isUpload(item) ? ' Tag it portrait or landscape first.' : '');
   }
 
   // POST /api/screen { orientation }: the TV was turned on its mount. No PIN,
@@ -862,6 +959,9 @@ function createWebsite(options) {
     if (route === 'GET /api/uploads') return json(200, listUploads());
     if (route === 'GET /api/uploads/picture') return uploadPicture(new URL(path, 'http://box').searchParams.get('name'));
     if (route === 'GET /api/items') return json(200, listItems());
+    if (route === 'GET /api/everything') return json(200, listEverything());
+    if (route === 'GET /api/box') return json(200, aboutBox());
+    if (route === 'GET /api/guide') return json(200, { text: readText(videoRoot + '/github-guide.md') });
     if (route === 'GET /api/filters') return json(200, filtersGiven());
     if (route === 'GET /api/screen') return json(200, { orientation: logic.readScreen() });
     if (route === 'GET /api/tv') {
@@ -923,12 +1023,18 @@ function createWebsite(options) {
       return route === 'POST /api/uploads/check' ? checkBatch(parsed) : removeUpload(parsed);
     }
     if (route === 'GET /api/log') {
-      const text = readTail(videoRoot + '/scheduler.log', LOG_TAIL_BYTES);
+      // ?lines=<how many>&containing=<words, in any case>: both can be left out.
+      const asked = new URL(path, 'http://box').searchParams;
+      const count = asked.has('lines') ? Number(asked.get('lines')) : LOG_LINES;
+      if (!Number.isInteger(count) || count < 1 || count > MOST_LOG_LINES) return fail('Ask for 1 to ' + MOST_LOG_LINES + ' lines.');
+      const words = (asked.get('containing') || '').toLowerCase();
+      const most = count > LOG_LINES || words ? LONG_LOG_TAIL_BYTES : LOG_TAIL_BYTES;
+      const text = readTail(videoRoot + '/scheduler.log', most);
       const lines = text === null ? [] : text.split('\n').filter((l) => l.trim() !== '');
       // The first line may be cut off where the read started, unless the
       // whole log fit.
-      if (text !== null && text.length >= LOG_TAIL_BYTES) lines.shift();
-      return json(200, { lines: lines.slice(-LOG_LINES) });
+      if (text !== null && text.length >= most) lines.shift();
+      return json(200, { lines: lines.filter((l) => l.toLowerCase().includes(words)).slice(-count) });
     }
     if (route === 'POST /api/sync') {
       return startSync()

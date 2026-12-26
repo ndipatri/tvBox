@@ -431,6 +431,39 @@ test('override file validation for tags', () => {
     !ok({ tags: [], filters: ['Kid (old)'] }));
 });
 
+test('an override plays one video by itself', async () => {
+  const { T: t, files } = startingBox({ dirs: { christmas: ['mochi.mp4', 'snow.mp4'] } });
+  files[t.OVERRIDE_PATH] = JSON.stringify({ tags: [], items: ['christmas/mochi.mp4'], setAt: 1, untilCleared: true });
+  const r = show(t, at(1, 15, 18));
+  assert.equal(r.status, 'christmas/mochi.mp4 (override until cleared)');
+  assert.deepEqual(await play(t, r.filter, 2), ['christmas/mochi.mp4', 'christmas/mochi.mp4']);
+});
+
+test('an override plays an item along with a tag', async () => {
+  const { T: t, files } = startingBox({ dirs: { christmas: ['mochi.mp4', 'snow.mp4'], halloween: ['fuzzy.mp4'] } });
+  files[t.OVERRIDE_PATH] = JSON.stringify({ tags: ['halloween'], items: ['christmas/snow.mp4'], setAt: 1, untilCleared: true });
+  const r = show(t, at(1, 15, 18));
+  assert.equal(r.status, '#halloween + christmas/snow.mp4 (override until cleared)');
+  assert.deepEqual(await play(t, r.filter, 3), ['halloween/fuzzy.mp4', 'christmas/snow.mp4', 'halloween/fuzzy.mp4']);
+});
+
+test('an override whose only item is gone is ended and logged', () => {
+  const box = withOverride({ tags: [], items: ['christmas/gone.mp4'], untilCleared: true }, at(10, 20, 18));
+  assert.equal(box.r.filter, 'Halloween kid');
+  assert.ok(!(box.T.OVERRIDE_PATH in box.files), 'the override file is gone');
+  assert.ok(box.logs.includes("Ending the override: christmas/gone.mp4 isn't on the box any more."), box.logs.join('\n'));
+  // With something else picked too, the rest still plays.
+  assert.equal(withOverride({ tags: ['halloween'], items: ['christmas/gone.mp4'], untilCleared: true }, at(10, 20, 18)).r.filter, '#halloween + christmas/gone.mp4');
+});
+
+test('override file validation for items', () => {
+  const { T: t } = load();
+  const said = (items) => t.parseOverride(JSON.stringify({ tags: [], items, setAt: 1 }));
+  assert.ok(said(['christmas/mochi.mp4', 'halloween/grownup/a.mp4']).ok);
+  for (const bad of ['christmas/mochi.mp4', ['mochi.mp4'], ['christmas/a + b.mp4'], [7]]) assert.equal(said(bad).error, 'bad "items"', JSON.stringify(bad));
+  assert.equal(said([]).ok, false);
+});
+
 // ---- More schedule cases (from the implementation review) ----
 
 test('an extra day with an offset into the year before still counts', () => {

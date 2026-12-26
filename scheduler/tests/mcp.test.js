@@ -305,7 +305,8 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 // ---- The tools ----
 
-const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page', 'read_log'];
+const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
+  'about_box', 'read_guide', 'read_log'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
 const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
   'make_page', 'change_page_data', 'restore_page', 'get_new_videos'];
@@ -328,6 +329,17 @@ test('every change the box takes has a tool', () => {
   assert.ok(taken.has('/api/uploads') && taken.has('/api/filters'), 'uploads and filters among them');
   const { ADDRESSES } = require('../mcp.js');
   assert.deepEqual([...taken].filter((at) => !ADDRESSES.includes(at)).sort(), ['/api/uploads/check', '/api/visitor/play']);
+});
+
+test('everything the box answers has a tool', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'website.js'), 'utf8');
+  // Only what they ask for: not where they send a change, or tell an agent to.
+  const tools = fs.readFileSync(path.join(__dirname, '..', 'mcp.js'), 'utf8')
+    .replace(/(uses|gives): \[[^\]]*\]/g, '').replace(/(post|say|change)\('[^']*'/g, '').replace(/ask\('POST', '[^']*'/g, '');
+  const given = new Set([...code.matchAll(/'GET (\/api\/[a-z/-]+)'/g)].map((m) => m[1]));
+  assert.ok(given.size >= 18, given.size + ' found: ' + [...given].join(', '));
+  // The visitor page's own list of the uploads: list_uploads gives more.
+  assert.deepEqual([...given].filter((at) => !new RegExp("(?<!\\+ )'" + at + "['?]").test(tools)), ['/api/uploads']);
 });
 
 test('the chat can\'t be used as a tool', () => {
@@ -503,12 +515,61 @@ test('an agent reads the filters with every tag in use', () => withBox(async (bo
 
 test('an agent can play part of a GitHub filter', () => withBox(async (box) => {
   const { data } = await done(box, 'what_can_play');
-  assert.deepEqual(data, { tags: ['family', 'upload'], filters: ['Christmas'], github_tags: ['christmas', 'christmas-village'] });
+  assert.deepEqual([data.tags, data.filters, data.github_tags], [['family', 'upload'], ['Christmas'], ['christmas', 'christmas-village']]);
   assert.match((await done(box, 'play', { tags: ['christmas-village'], until: 10 })).text, /christmas-village/);
 }, {
   files: Object.assign({ 'christmas/santa.mp4': 'x', 'christmas/village/snow.mp4': 'x', 'photos/00001-us.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us.jpg":["family"]}}' },
     filterFiles([], [filter('Christmas', { anyOf: ['christmas', 'christmas-village'] })])),
 }));
+
+// Sizes by what is in the test's file name; one with "odd" can't be measured.
+const shaped = { mediaSize: (p) => (/odd/.test(p) ? null : /wide/.test(p) ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 }) };
+
+test('an agent finds a video from GitHub by what it shows', () => withBox(async (box) => {
+  const { data } = await done(box, 'what_can_play');
+  assert.deepEqual(data.items, [
+    { name: 'christmas/new.mp4', from: 'GitHub', kind: 'video', tags: ['christmas'], shape: 'portrait', suits_the_tv: true },
+    { name: 'christmas/santa.mp4', from: 'GitHub', kind: 'video', tags: ['christmas'], shape: 'portrait', suits_the_tv: true,
+      title: "Mochi, Santa's helper", shows: 'A small white dog in a Santa hat.', length: '0:20' },
+    { name: 'photos/00001-us-wide.jpg', from: 'upload', kind: 'photo', tags: ['upload', 'family'], shape: 'landscape', suits_the_tv: false },
+  ]);
+}, Object.assign({
+  files: {
+    'christmas/santa.mp4': 'x', 'christmas/new.mp4': 'x', 'photos/00001-us-wide.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us-wide.jpg":["family"]}}',
+    'github-videos.json': JSON.stringify({ 'christmas/santa.mp4': { title: "Mochi, Santa's helper", shows: 'A small white dog in a Santa hat.', length: '0:20' } }),
+  },
+}, shaped)));
+
+test('an agent plays one video by itself', () => withBox(async (box) => {
+  assert.match((await done(box, 'play', { items: ['christmas/santa.mp4'], until: 10 })).text, /^Showing christmas\/santa\.mp4 until 6:10 PM/);
+  const { tags, filters, items } = picked(box);
+  assert.deepEqual([tags, filters, items], [[], [], ['christmas/santa.mp4']]);
+  // An upload, with or without its folder.
+  await done(box, 'play', { items: ['00001-us.jpg'], until: 10 });
+  assert.deepEqual(picked(box).items, ['photos/00001-us.jpg']);
+  assert.match(await refused(box, 'play', { items: ['christmas/santa.mp4'], black: true, until: 10 }), /on its own/);
+}, Object.assign({ files: { 'christmas/santa.mp4': 'x', 'christmas/snow.mp4': 'x', 'photos/00001-us.jpg': 'x' } }, shaped)));
+
+test('an item that wouldn\'t show is refused', () => withBox(async (box) => {
+  const no = (item) => refused(box, 'play', { items: [item], until: 10 });
+  assert.equal(await no('christmas/wide.mp4'), "christmas/wide.mp4 is landscape and the TV is portrait, so it wouldn't show.");
+  assert.equal(await no('photos/00001-odd.jpg'), "The box can't tell the shape of photos/00001-odd.jpg, so it wouldn't show. Tag it portrait or landscape first.");
+  assert.equal(await no('christmas/none.mp4'), 'Nothing called christmas/none.mp4 on the box.');
+  assert.equal(picked(box), null);
+}, Object.assign({ files: { 'christmas/wide.mp4': 'x', 'photos/00001-odd.jpg': 'x' } }, shaped)));
+
+test('an agent looks before it says something isn\'t there', () => withBox(async (box) => {
+  assert.match(await told(box), /video or photo.*what_can_play.*before you say it isn't there/);
+}));
+
+test('an agent reads what each filter plays', () => withBox(async (box) => {
+  const { data } = await done(box, 'get_filters');
+  assert.deepEqual(data.plays_now, { Christmas: ['christmas/santa.mp4'], Sign: [] });
+  await done(box, 'save_filter', { filter: data.filters.find((f) => f.name === 'Christmas'), version: data.version });
+}, Object.assign({
+  files: Object.assign({ 'christmas/santa.mp4': 'x', 'christmas/wide.mp4': 'x' },
+    filterFiles([filter('Christmas'), { name: 'Sign', websites: [{ url: 'http://example.com/' }], schedule: evening }])),
+}, shaped)));
 
 test('an agent\'s new filter goes to the top', () => withBox(async (box) => {
   const { data } = await done(box, 'save_filter', { filter: filter('Family'), version: await versionOf(box) });
@@ -708,6 +769,12 @@ test('an agent sees the uploads it names', () => withBox(async (box) => {
     { type: 'text', text: "photos/00003-bad.jpg: The box couldn't make a small picture of 00003-bad.jpg." },
   ]);
 }, small()));
+
+test('an agent sees a video from GitHub', () => withBox(async (box) => {
+  const { content } = await done(box, 'see_uploads', { names: ['christmas/santa.mp4'] });
+  assert.deepEqual(content, [{ type: 'text', text: 'christmas/santa.mp4, one frame of it:' },
+    { type: 'image', data: Buffer.from('small santa.mp4').toString('base64'), mimeType: 'image/jpeg' }]);
+}, small({ files: { 'christmas/santa.mp4': 'x' } })));
 
 test('an agent gets the pictures made in time', async () => {
   let clock = 0;
@@ -934,6 +1001,71 @@ test('an agent is told when a shared filter that shows the page is off', () => w
 test('an agent reads the log', () => withBox(async (box) => {
   assert.ok((await done(box, 'read_log')).text.includes('Now showing: Christmas'));
 }, { readTail: () => 'Website: http://tvbox.local/\nNow showing: Christmas\n' }));
+
+test('an agent looks for something in the log', () => {
+  const lines = Array.from({ length: 300 }, (_, i) => 'line ' + i + (i % 100 ? '' : ' sync: Done'));
+  return withBox(async (box) => {
+    assert.deepEqual((await done(box, 'read_log', { containing: 'SYNC:' })).text.split('\n'), ['line 0 sync: Done', 'line 100 sync: Done', 'line 200 sync: Done']);
+    assert.deepEqual((await done(box, 'read_log', { lines: 200 })).text.split('\n'), lines.slice(-200));
+    assert.equal((await done(box, 'read_log')).text.split('\n').length, 20);
+    assert.match((await done(box, 'read_log', { containing: 'nonsense' })).text, /No line/);
+    for (const n of [0, 201]) assert.match(await refused(box, 'read_log', { lines: n }), /1 to 200/);
+  }, { readTail: () => lines.join('\n') + '\n' });
+});
+
+// ---- The box itself, and its guide ----
+
+const CHECKED = { checked: '2026-12-21T22:30:00Z', worked: true, why: null, commit: 'abc1234', committed: '2026-12-20T10:00:00-05:00', software: 'newer' };
+
+test('an agent reads about the box', () => withBox(async (box) => {
+  const { data } = await done(box, 'about_box');
+  assert.equal(data.name, 'tvbox');
+  assert.deepEqual(data.addresses, { visitors: 'http://10.0.0.25/', chat: 'http://10.0.0.25/chat', tools: 'http://10.0.0.25/mcp', by_name: 'http://tvbox.local/' });
+  assert.match(data.now, /Monday, December 21, 2026.*6:00/);
+  assert.ok(data.time_zone);
+  assert.equal(data.seconds_a_photo_stays, 10);
+  assert.equal(data.free_space, '12.0 GB');
+  assert.deepEqual(data.github, { last_checked: CHECKED.checked, worked: true, why_not: null, commit: 'abc1234', committed: CHECKED.committed, needs_setup: true });
+  assert.deepEqual(data.set_aside, ['christmas/old.mp4']);
+}, { files: { 'github.json': JSON.stringify(CHECKED), '.removed/christmas/old.mp4': 'x' }, softwareVersion: () => 'older\n', freeBytes: () => 12 * 1024 ** 3 }));
+
+test('a box that never checked GitHub says so', () => withBox(async (box) => {
+  const { data } = await done(box, 'about_box');
+  assert.deepEqual(data.github, { last_checked: null, worked: null, why_not: null, commit: null, committed: null, needs_setup: null });
+  assert.equal(data.name, 'tvbox');
+  assert.deepEqual(data.set_aside, []);
+}));
+
+test('the chat\'s secrets are in no tool', () => withBox(async (box) => {
+  await box.page('menu', { 'index.html': 'x' });
+  const said = [];
+  for (const name of LOOK) said.push((await use(box, name, { see_uploads: { names: ['chat.json'] }, read_page: { name: 'menu', file: '../../chat.json' } }[name] || {})).text);
+  said.push(await refused(box, 'see_uploads', { names: ['./chat.json'] }), await refused(box, 'play', { items: ['../chat.json'], until: 5 }));
+  assert.ok(said.length === LOOK.length + 2 && !/SECRET/.test(said.join('\n')), said.join('\n'));
+}, { files: { 'chat.json': '{"key":"SECRET1","pin":"SECRET2"}', 'chat-spent.json': '{"SECRET3":1}' } }));
+
+test('an agent reads a section of the guide', () => withBox(async (box) => {
+  assert.deepEqual((await done(box, 'read_guide')).data.sections, ['tvBox', 'Set it up', 'What you need']);
+  const { text } = await done(box, 'read_guide', { section: 'what you need' });
+  assert.ok(text.includes('A Pi.\n```bash\n# not a heading') && !text.includes('Do this.'), text);
+  assert.match(await refused(box, 'read_guide', { section: 'Nonsense' }), /Set it up, What you need/);
+}, { files: { 'github-guide.md': '# tvBox\nHello.\n## Set it up\nDo this.\n### What you need\nA Pi.\n```bash\n# not a heading\n```\n' } }));
+
+// ---- The descriptions of the videos ----
+
+test('every video in the repo is described, as in the README', () => {
+  const repo = path.join(__dirname, '..', '..');
+  const said = JSON.parse(fs.readFileSync(path.join(repo, 'playlists', 'videos.json'), 'utf8'));
+  const readme = fs.readFileSync(path.join(repo, 'README.md'), 'utf8');
+  const walk = (dir) => fs.readdirSync(path.join(repo, 'playlists', dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(mp4|m4v|mov)$/i.test(e.name) ? [path.join(dir, e.name)] : []));
+  assert.deepEqual(Object.keys(said).sort(), walk('').sort());
+  for (const [name, v] of Object.entries(said)) {
+    assert.ok(v.title && v.shows && v.length, name);
+    const row = readme.split('\n').find((l) => l.startsWith('| **' + v.title + ':**'));
+    assert.ok(row && row.trim().endsWith('| ' + v.length + ' |'), name + ' in the README: ' + row);
+  }
+});
 
 test('an agent checks for new videos', async () => {
   let syncs = 0;
