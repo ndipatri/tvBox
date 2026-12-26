@@ -232,7 +232,7 @@ The player serves it (`scheduler/website.js`): the owner's chat at `/chat` (belo
 
 ### The chat, and an adapter for another AI
 
-`/chat` lets the owner ask in plain words from a phone. `chat.js` is the core: setup, PIN, daily limit, the loop that runs tools (`agents.call`, the same as an agent's), and `FIRST`, what waits for a **Yes**. A new tool that deletes needs a row in `FIRST`, or the chat refuses it. `chat-port.js` is the Port: the box's own words for what an AI is sent (`buildAsk`) and what comes back (`readBack`). `chat-page.js` is the page. Tests: `chat.test.js`.
+`/chat` lets the owner ask in plain words from a phone. `chat.js` is the core: setup, PIN, daily limit, the loop that runs tools (`agents.call`, the same as an agent's), and `FIRST`, what waits for a **Yes**. A new tool that deletes needs a row in `FIRST`, or the chat refuses it. `chat-port.js` is the Port: the box's own words for what an AI is sent (`buildAsk`) and what comes back (`readBack`). `chat-page.js` is the page, with its web app manifest (`/chat.webmanifest`) and icons (`scheduler/icons/`). Tests: `chat.test.js`.
 
 Kept in `~/video-scheduler/chat.json` (mode 0600: the key, the PIN's hash, the phones' passes) and `chat-spent.json` (dollars by date). Never print the first one.
 

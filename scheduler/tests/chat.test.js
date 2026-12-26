@@ -205,6 +205,40 @@ test('the chat can\'t be shown in a frame', () => withChat([], async (chat) => {
   assert.ok(!/ style="| on[a-z]+="|innerHTML/.test(bytes.toString()));
 }));
 
+test('a phone can keep the chat as an app', () => withChat([], async (chat) => {
+  const { headers, bytes } = await chat.call('/chat');
+  const page = bytes.toString();
+  assert.match(headers['content-security-policy'], /manifest-src 'self'/);
+  const link = (rel) => new RegExp('<link rel="' + rel + '" href="([^"]+)">').exec(page)[1];
+  const m = await chat.call(link('manifest'));
+  assert.equal(m.headers['content-type'], 'application/manifest+json');
+  assert.deepEqual([m.json.name, m.json.short_name, m.json.display, m.json.start_url, m.json.scope],
+    ['Ask tvbox2', 'Ask tvbox2', 'standalone', '/chat', '/chat']);
+  assert.ok(page.includes('<meta name="apple-mobile-web-app-title" content="Ask tvbox2">'));
+  assert.ok(page.includes('<meta name="apple-mobile-web-app-capable" content="yes">'));
+  // Each icon is a PNG of the size it says: the width and height are in its first bytes.
+  const icons = [...m.json.icons.map((i) => [i.src, Number(i.sizes.split('x')[0])]), [link('apple-touch-icon'), 180]];
+  assert.ok(m.json.icons.some((i) => i.purpose === 'maskable'));
+  for (const [src, size] of icons) {
+    const i = await chat.call(src);
+    assert.deepEqual([i.status, i.headers['content-type'], i.bytes.readUInt32BE(16), i.bytes.readUInt32BE(20)], [200, 'image/png', size, size], src);
+  }
+  assert.equal((await chat.call('/chat-64.png')).status, 404);
+}, { hostname: 'tvbox2' }));
+
+test('the chat opened out of reach tries again when it is opened next', () => withChat([], async (chat) => {
+  let away = true;
+  const page = openPage((await chat.call('/chat')).bytes.toString(), chat.box, {
+    fetch_: (at, options) => (away ? Promise.reject(new TypeError('Load failed')) : fetch(at, options)),
+  });
+  await until('it says so', () => page.$('said').textContent === 'Can\'t reach the box. Is this phone on the home Wi-Fi?');
+  assert.equal(page.on(), '');
+  away = false;
+  page.wake();
+  await until('the page shows the setup', () => page.on() === 'setup');
+  assert.equal(page.$('said').textContent, '');
+}));
+
 test('the setup page says what is sent and who pays', () => withChat([], async (chat) => {
   const page = (await chat.call('/chat')).bytes.toString();
   const setup = page.slice(page.indexOf('<section id="setup"'), page.indexOf('<section id="enter"'));
