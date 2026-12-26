@@ -47,5 +47,6 @@
 ## Workflow follow-up
 
 - OpenAI, when the owner wants it: its key made on their phone, the unreadable call (5.2) and the trial (7.5) with its two models; then `openai` goes in `TRIED` in `website.js`, and in the README.
-- After the merge, setup on each box; then, on the phone: set the chat up, ask what's on the TV, play something for a while, and say **No** to a delete.
-- The new phone app on the cafe's page, with the owner's yes, keeping their coffees and pictures.
+- Done December 26, 2026: setup on both boxes; the owner set the chat up on the cafe's box and says it works on their phone. Its log shows four requests: showing only the cafe's page, going back to the schedule, and two grind changes.
+- Done December 26, 2026: the new phone app on the cafe's page, with the owner's yes. Their coffees and pictures are as they were.
+- Not seen yet on a real box: saying **No** to a delete. The other box's chat has no key yet.

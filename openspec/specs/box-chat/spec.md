@@ -1,0 +1,427 @@
+# box-chat Specification
+
+## Purpose
+Lets the owner ask the box for things in plain words from a phone on the same Wi‑Fi, with no computer: the box passes the words to an AI, does what it asks for with the box's own tools, keeps to a daily spending limit, and deletes and replaces nothing without a tap from the person.
+
+## Requirements
+
+### Requirement: The chat has its own page
+The website SHALL serve the chat at `/chat`. With no key saved it SHALL show how to set it up, with the providers whose models have been tried with a real key; with a key, a phone that hasn't given the PIN SHALL be asked for it; otherwise it SHALL show the conversation, a box to type in, **Ask** and **Start again**.
+
+#### Scenario: a box with no key shows how to set the chat up
+- **GIVEN** a box with no key saved
+- **WHEN** a phone opens `/chat` and asks how things stand
+- **THEN** it is told that the chat isn't set up, and the page has the companies and models to pick from, a link to each company's page for keys, a field for a key, one for the PIN, and one for the most to spend a day, holding 2
+
+#### Scenario: a company that hasn't been tried isn't offered
+- **GIVEN** a box with adapters for Anthropic and OpenAI, of which only Anthropic's models have been tried with a real key
+- **WHEN** a phone asks how things stand, and then sends a setup for OpenAI
+- **THEN** only Anthropic is offered, starting on Claude Haiku 5.5, and the setup is refused with `The box doesn't know that AI. Pick one from the list.`, with nothing sent to OpenAI
+
+#### Scenario: a phone without the PIN is asked for it
+- **GIVEN** a box with a key saved and the PIN 482913
+- **WHEN** a phone that never gave the PIN asks how things stand
+- **THEN** it is told that the PIN is needed, and nothing of any conversation or of the key
+
+### Requirement: No other page can show the chat inside itself
+The chat page SHALL refuse to be shown in a frame, by a page the box hosts too, so nobody can be led to tap **Yes** or **Ask** without seeing it.
+
+#### Scenario: the chat can't be shown in a frame
+- **WHEN** `/chat` is opened
+- **THEN** its headers are `X-Frame-Options: DENY` and a content security policy with `frame-ancestors 'none'`
+
+### Requirement: The chat is set up from the phone
+The box SHALL save a provider and model from its own list, a key, a PIN of 6 to 12 digits, and a daily limit from $0.50 to $50, only once the provider has accepted the key. The phone that sends them SHALL need no PIN afterwards. A refusal SHALL say why, and save nothing.
+
+#### Scenario: a key Anthropic accepts is saved
+- **GIVEN** a box with no key, and an Anthropic that accepts `sk-ant-test-1234`
+- **WHEN** a phone sends Anthropic, Claude Opus 5.6, that key, the PIN 482913 and $2
+- **THEN** the chat is set up, that phone can ask at once, and the log says `The chat was set up.`
+
+#### Scenario: a key Anthropic refuses isn't saved
+- **GIVEN** an Anthropic that answers 401
+- **WHEN** a phone sends a key, a PIN and $2
+- **THEN** it is refused with `Anthropic didn't accept that key. Copy it again, all of it.`, and the chat still isn't set up
+
+#### Scenario: a key can't be checked without the internet
+- **GIVEN** a box that can't reach Anthropic
+- **WHEN** a phone sends a key, a PIN and $2
+- **THEN** it is refused with `The box can't reach Anthropic right now. Check its internet and try again.`, after one more try, and nothing is saved
+
+#### Scenario: a key pasted wrong isn't sent or logged
+- **WHEN** the key `sk-ant-SECRET`, a line break and `1234` are sent as one key, with a PIN and $2
+- **THEN** it is refused with `Anthropic didn't accept that key. Copy it again, all of it.`, nothing is sent to Anthropic, and no log line has `SECRET`
+
+#### Scenario: a PIN or a limit the box can't use is refused
+- **WHEN** a key is sent with the PIN `1234`, or with the PIN `48291a`, or with a limit of $0.10 or $51
+- **THEN** each is refused with `Choose a PIN of 6 to 12 digits.` or `Choose a daily limit from $0.50 to $50.`, and no provider is asked
+
+### Requirement: The key never leaves the box but to its provider
+The box SHALL send the key only to the address its own list has for that provider, and SHALL follow no redirect with it. No answer of the website, the pages it hosts or its tools SHALL hold the key, nor SHALL the log. Its file SHALL be readable by the box's own user only. The page SHALL show at most the key's last 4 characters, and only to a phone that gave the PIN.
+
+#### Scenario: nobody can read the key back
+- **GIVEN** the key `sk-ant-test-1234` saved
+- **WHEN** a phone that gave the PIN asks how things stand, and every tool that only looks is called
+- **THEN** no answer and no log line has `sk-ant-test`, and the first gives only `1234`
+
+#### Scenario: only the box's own user can read the key's file
+- **WHEN** the chat is set up
+- **THEN** the file that holds the key can be read and written by its owner, and by nobody else
+
+### Requirement: Only a phone that gave the PIN can ask
+Asking, reading a conversation, answering **Yes** or **No**, and changing the setup SHALL need a pass, which the box gives a phone for the right PIN. After 5 wrong PINs in a row, from any phones, the box SHALL take no PIN for 10 minutes.
+
+#### Scenario: the right PIN lets a phone ask
+- **GIVEN** the PIN 482913
+- **WHEN** a second phone sends 482913
+- **THEN** it gets a pass, and can ask
+
+#### Scenario: a phone without a pass is refused
+- **WHEN** a question, a **Yes**, a new key or a request for the conversation is sent with no pass, or with one the box didn't give
+- **THEN** each is refused with 403, and the provider isn't asked
+
+#### Scenario: guessing the PIN is stopped
+- **GIVEN** 5 wrong PINs in a row
+- **WHEN** the right one is sent, and again 10 minutes later
+- **THEN** the first is refused with `Too many wrong PINs. Try again in 10 minutes.`, and the second gets a pass
+
+#### Scenario: many guesses at once count one by one
+- **WHEN** 50 wrong PINs are sent at the same moment, some to change the setup
+- **THEN** 5 are found wrong, and the other 45 are refused without being looked at
+
+#### Scenario: a page the box hosts can't ask
+- **WHEN** a question is sent with a good pass and the origin of a page the box hosts, or of another site
+- **THEN** it is refused with 403
+
+### Requirement: The setup can be changed or taken off
+A phone with a pass that sends the PIN again SHALL be able to change the provider, the model, the key, the PIN or the daily limit, or take the chat off. The key may be left out if the provider stays the same. Changing the PIN SHALL end every other phone's pass and what it was doing. A new provider, model or key SHALL start every conversation again. Taking it off SHALL delete the key, the PIN and every pass, and say that the key is good until deleted at the provider.
+
+#### Scenario: only the limit is changed
+- **GIVEN** the chat set up with Anthropic
+- **WHEN** a phone with a pass sends the right PIN and a limit of $5, and no key
+- **THEN** the limit is $5, and the key is as it was
+
+#### Scenario: a new provider without a key is refused
+- **GIVEN** the chat set up with Anthropic
+- **WHEN** a phone with a pass changes to OpenAI with the right PIN and no key
+- **THEN** it is refused with `Put in a key from OpenAI.`, and nothing is sent anywhere
+
+#### Scenario: a new PIN ends the other phones' passes
+- **GIVEN** two phones with passes
+- **WHEN** the first changes the PIN
+- **THEN** the first can still ask, and the second is asked for the PIN
+
+#### Scenario: a phone that loses its pass deletes nothing more
+- **GIVEN** the second phone's page asking about `photos/00001-beach.jpg`
+- **WHEN** the first changes the PIN, and the second taps **Yes**
+- **THEN** it is refused with 403, and the photo is still there
+
+#### Scenario: taking the chat off deletes the key
+- **GIVEN** the chat set up
+- **WHEN** a phone with a pass takes it off with the right PIN
+- **THEN** the key's file is gone, the chat isn't set up, and the answer has `Delete the key at Anthropic too`
+
+### Requirement: The box does what is asked with its own tools
+The box SHALL give the AI the same tools as any agent, run those it asks for under the same rules and refusals, give back what they answer, pictures included, and show the AI's last words. While it works the page SHALL say what it is doing.
+
+#### Scenario: a question is answered by using a tool
+- **GIVEN** Christmas on the box, and an AI that asks for `play` with Christmas for 60 minutes, then says `Christmas is on until 7:00 PM.`
+- **WHEN** `Play Christmas for an hour` is asked
+- **THEN** Christmas is picked until 7:00 PM, and the conversation has the question and `Christmas is on until 7:00 PM.`
+- **AND** the log has `Agent: play {"filters":["Christmas"],"until":60}`
+
+#### Scenario: the AI is given the box's own tools
+- **WHEN** something is asked
+- **THEN** what is sent to the provider has every tool `/mcp` lists, with the same names, words and arguments
+
+#### Scenario: a refusal by the box goes back to the AI
+- **GIVEN** an AI that asks for `play` with Easter, which the box doesn't have
+- **WHEN** something is asked
+- **THEN** the AI is given `No filter called Easter on the box.`, marked as an error, and nothing is picked
+
+#### Scenario: the picture of the TV shows in the chat
+- **GIVEN** an AI that asks for `see_tv`
+- **WHEN** `What's on the TV?` is asked
+- **THEN** the AI is given the picture, and the conversation names a picture that the phone's pass opens, with how far to turn it, and that nobody without the pass can open
+
+#### Scenario: a follow-up question remembers the one before
+- **GIVEN** `Play Christmas for an hour` asked and answered
+- **WHEN** `Make it two` is asked
+- **THEN** what is sent to the provider has everything sent and answered before, unchanged, and then the new question
+
+### Requirement: Nothing is deleted or replaced without a tap
+When the AI asks to delete something, to replace a filter the box has, or to put a website that isn't the box's own in a filter, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
+
+#### Scenario: a delete waits for Yes
+- **GIVEN** `photos/00001-beach.jpg`, and an AI that asks for `remove_uploads` with it
+- **WHEN** `Delete the beach photo` is asked
+- **THEN** the page shows `Delete photos/00001-beach.jpg? This can't be undone.` with the photo, **Yes** and **No**, and it is still there
+- **AND** after **Yes** it is gone
+
+#### Scenario: No deletes nothing
+- **GIVEN** the page asking about `photos/00001-beach.jpg`
+- **WHEN** **No** is tapped
+- **THEN** the photo is still there, and the AI is told that the person said no
+
+#### Scenario: a question left unanswered deletes nothing
+- **GIVEN** the page asking about `photos/00001-beach.jpg`
+- **WHEN** 10 minutes pass and **Yes** is tapped, or another question is asked first
+- **THEN** the photo is still there, and the late **Yes** sends nothing to the provider
+
+#### Scenario: each delete in one answer is asked about
+- **GIVEN** an AI that asks in one answer to delete `photos/00001-beach.jpg`, then the filter `Family`, then for `see_tv`
+- **WHEN** the first is answered **Yes** and the second **No**
+- **THEN** they are asked about one after the other, only the photo goes, and the AI is then given the three results together, in order
+
+#### Scenario: Yes tapped twice counts once
+- **GIVEN** the page asking about `photos/00001-beach.jpg`
+- **WHEN** **Yes** is sent twice at the same moment
+- **THEN** the photo is deleted once, and the second is refused with `That was already answered.`
+
+#### Scenario: a double tap on Yes answers only one question
+- **GIVEN** an AI that asks in one answer to delete two photos, and the page showing the first
+- **WHEN** **Yes** is tapped twice quickly
+- **THEN** only the first photo goes, and the page's buttons take no tap for the second until it has shown for about a second
+
+#### Scenario: nobody is asked about something that isn't there
+- **GIVEN** an AI that asks to delete `photos/00009-gone.jpg`, which the box doesn't have
+- **WHEN** something is asked
+- **THEN** the page asks nothing, the AI is told that it isn't there, and the tool isn't run
+
+#### Scenario: replacing a filter waits for Yes
+- **GIVEN** the filter `Family`, and an AI that asks for `save_filter` with other times for it
+- **WHEN** something is asked
+- **THEN** the page shows `Change the filter Family? What it plays and when would be replaced.`, and it is as it was until **Yes**
+- **AND** a filter the box doesn't have yet is saved without asking
+
+#### Scenario: a new website waits for Yes
+- **GIVEN** an AI that asks for `save_filter` with a new filter showing `https://example.com/?q=hello`
+- **WHEN** something is asked
+- **THEN** the page shows `Show this website on the TV? https://example.com/?q=hello`, and no filter is saved until **Yes**
+
+#### Scenario: a page taken off is said to be kept a while
+- **GIVEN** the page `menu` on the box, and an AI that asks for `remove_page` with it
+- **WHEN** something is asked
+- **THEN** the page shows `Take the page menu off the box? It can be put back for 30 days.`
+
+#### Scenario: Yes works at the daily limit
+- **GIVEN** the page asking about `photos/00001-beach.jpg`, and nothing left of the day's limit
+- **WHEN** **Yes** is tapped
+- **THEN** the photo is deleted, and the conversation says `Done. Not enough is left of today's $2.00 to say more.`
+
+### Requirement: The chat keeps to a daily limit
+The box SHALL add up what each answer cost, at the prices in its list, by its own date, and keep the sum through a restart. Before each request it SHALL set aside the most it could cost, and SHALL NOT send one that might pass the day's limit. A request whose cost never came back SHALL count in full. The page SHALL show the sum and the limit.
+
+#### Scenario: the day's cost is added up
+- **GIVEN** a model at $4 a million tokens in, $5 a million kept for reuse, $0.20 a million reused and $20 a million out
+- **WHEN** an answer used 1,000 in, 6,000 kept, 10,000 reused and 500 out
+- **THEN** the day's sum is $0.046
+
+#### Scenario: the chat stops at the daily limit
+- **GIVEN** a limit of $2, and $2.01 spent on Monday, December 21, 2026
+- **WHEN** something is asked that evening, and again on Tuesday
+- **THEN** the first is refused with `Not enough is left of today's $2.00. It starts again at midnight.` and the provider isn't asked, and the second is asked
+
+#### Scenario: a restart doesn't forget what was spent
+- **GIVEN** a limit of $2, and $2.01 spent today
+- **WHEN** the box restarts and something is asked
+- **THEN** it is refused as at the limit
+
+#### Scenario: a request that might pass the limit isn't sent
+- **GIVEN** a limit of $2, $1.99 spent today, and a request that could cost $0.12
+- **WHEN** it is asked
+- **THEN** it is refused as at the limit
+
+#### Scenario: a first question counts the tools it sends
+- **GIVEN** a conversation with nothing in it yet
+- **WHEN** the most its first request could cost is worked out
+- **THEN** the tools and the box's instructions are in it, not only the question
+
+#### Scenario: a request with no answer counts in full
+- **GIVEN** a request that could cost $0.12, and a provider that never answers
+- **WHEN** it is given up
+- **THEN** the day's sum has gone up by $0.12
+
+#### Scenario: nothing is spent when the sum can't be saved
+- **GIVEN** a box whose card can't be written
+- **WHEN** something is asked
+- **THEN** it is refused with `Something went wrong on the box.`, and the provider isn't asked
+
+#### Scenario: nothing is spent before the box knows the date
+- **GIVEN** a box just started, whose clock isn't set yet
+- **WHEN** something is asked
+- **THEN** it is refused with `The box doesn't know the date yet. Try again in a minute.`
+
+#### Scenario: an AI that goes round and round is stopped
+- **GIVEN** an AI that asks for `read_log` every time
+- **WHEN** something is asked
+- **THEN** after 15 answers from the AI the box stops, and the conversation says `That took too many steps, so I stopped. Try asking for less at once.`
+
+### Requirement: The chat says plainly what went wrong
+When the provider can't be reached or refuses, the conversation SHALL say why in plain words, the same for every provider but for its name, and the log SHALL have the kind of error. The TV and the rest of the website SHALL go on as before, and what the tools already did SHALL stay done.
+
+#### Scenario: the chat says why it can't answer
+- **WHEN** something is asked and Anthropic can't be reached, or answers 401, 402, 429 or 529
+- **THEN** the conversation says `The box can't reach Anthropic right now. The TV keeps playing.`, `Anthropic no longer accepts the key. Put in a new one.`, `The Anthropic account is out of credit, or at its own limit. Look there.`, `Anthropic is asking the box to slow down. Try again in a minute.` or `Anthropic is too busy right now. Try again in a minute.`
+
+#### Scenario: any other trouble is said too
+- **WHEN** something is asked and Anthropic answers 500, or 404
+- **THEN** the conversation says `Something went wrong at Anthropic. Try again in a minute.`, or `The chat needs an update: Anthropic didn't take the request.`
+
+#### Scenario: a kept connection the company has closed isn't used
+- **GIVEN** a server that closes each connection the moment it is used a second time
+- **WHEN** six requests are sent to it, one after another
+- **THEN** all six are answered
+
+#### Scenario: only a request that was never sent is tried again
+- **WHEN** the provider's name can't be looked up, or no connection opens, and then it answers
+- **THEN** the request is sent once more after 2 seconds, and answered
+- **AND** there is no second try when the connection was lost after it opened, or the other end couldn't show it is the provider
+
+#### Scenario: trouble after a change says it may be done
+- **GIVEN** an AI that has played something, and then can't be reached
+- **WHEN** the conversation says so
+- **THEN** it goes on with `What you asked for may already be done, so look at the TV before asking again.`, but not when the box had only looked, or refused the change
+
+#### Scenario: an answer the AI declines to give is said so
+- **GIVEN** an AI that declines to answer
+- **WHEN** something is asked
+- **THEN** the conversation says `The AI wouldn't answer that one.`, and none of the tools it asked for in that answer is run
+
+#### Scenario: the conversation goes on after trouble
+- **GIVEN** a question that ended in a refusal, in an answer cut short, at 15 answers, or with no internet after a tool had run
+- **WHEN** another question is asked
+- **THEN** what is sent has no empty answer, a result for every tool asked for, and everything before the trouble unchanged, and it is answered
+
+#### Scenario: a conversation the provider won't take is started again
+- **GIVEN** a provider that answers 400 or 413 to a conversation
+- **WHEN** the phone reads it
+- **THEN** it says `This conversation can't go on. Tap Start again.`
+
+#### Scenario: the TV keeps playing while the chat waits
+- **GIVEN** Anthropic as the provider, never answering
+- **WHEN** something is asked, and the visitor page is opened
+- **THEN** the visitor page is answered at once, and after 2 minutes, with no second try, the conversation says the box can't reach Anthropic
+
+#### Scenario: a tool that never ends doesn't hold up the chat
+- **GIVEN** a box whose `see_tv` never ends
+- **WHEN** something is asked that needs it
+- **THEN** after 90 seconds the AI is told that it took too long, and other phones can ask
+
+### Requirement: One request at a time
+The box SHALL work on one request at a time, and refuse another until it is done or waits for a **Yes**. Each phone SHALL have its own conversation, which goes when **Start again** is tapped, after an hour without a message, or when the box restarts. A question SHALL be 1 to 2,000 characters.
+
+#### Scenario: a second request waits its turn
+- **GIVEN** a request being worked on
+- **WHEN** another phone with a pass asks something
+- **THEN** it is refused with `The box is busy with another request. Try again in a moment.`
+
+#### Scenario: a question waiting for Yes doesn't hold up other phones
+- **GIVEN** one phone's page asking about a delete, and another phone's request being worked on
+- **WHEN** **Yes** is tapped, and again once the other is done
+- **THEN** the first is refused as busy with nothing deleted, and the second deletes it
+
+#### Scenario: phones don't see each other's conversations
+- **GIVEN** two phones with passes, and the first having asked something
+- **WHEN** the second reads its conversation
+- **THEN** it is empty
+
+#### Scenario: a phone that was locked finds its answer
+- **GIVEN** a phone that asked something and went to sleep before the answer
+- **WHEN** it reads its conversation afterwards
+- **THEN** the answer is there
+
+#### Scenario: a question that is empty or too long is refused
+- **WHEN** a question of spaces, or of 2,001 characters, is sent
+- **THEN** it is refused with `Type what you'd like first.` or `That's too long. Ask in fewer words.`, and the provider isn't asked
+
+### Requirement: The page says what is sent
+The setup page SHALL say, before the key is typed, that what is typed, what the box answers and pictures of the TV or of the box's photos can be sent to the provider, that the account's owner pays for use, and that a pasted key crosses the home Wi‑Fi once without the web's encryption.
+
+#### Scenario: the setup page says what is sent and who pays
+- **WHEN** `/chat` is read
+- **THEN** its setup part says that pictures of the TV and photos can be sent to the provider, that the provider charges for use, and that the key should have a limit of its own there
+
+### Requirement: What the chat spends is in the log
+After each request the log SHALL say how many answers it took and about what it cost, and SHALL NOT have the question or the AI's words. What its tools change is logged with its arguments, as for any agent.
+
+#### Scenario: a request's cost is logged
+- **GIVEN** `Play Christmas for an hour` asked, answered in 2 answers that cost $0.031
+- **WHEN** it is done
+- **THEN** the log has `Chat: 2 answers, about $0.03 ($0.03 today)`, and no line has `for an hour`
+
+### Requirement: The AI can come from more than one provider
+The box SHALL have a list of providers and, for each, the models that passed the box's trial, with their prices. The owner SHALL pick from it on the page. The same request SHALL do the same thing whichever is picked: the same tools, taps, limit and words. What the AI is sent SHALL be the box's own words, put into each provider's by an adapter, and adding one SHALL change nothing else about the chat.
+
+#### Scenario: every provider does the same request the same way
+- **GIVEN** in turn each provider in the list, with an AI that asks for `play` with Christmas, then for `see_uploads` with two photos, then says `Christmas is on.`
+- **WHEN** `Play Christmas and show me the photos` is asked
+- **THEN** each time Christmas is picked, the AI is given both photos, each after its name, the conversation is the same, and the day's sum goes up
+
+#### Scenario: every provider is sent the same context and prompt
+- **GIVEN** in turn each provider in the list
+- **WHEN** `What's on the TV?` is asked
+- **THEN** what is sent has the same instructions, the same tools with the same arguments, and the same words with the date and time
+
+#### Scenario: the chat itself knows no provider
+- **WHEN** `chat.js` and `chat-port.js` are read
+- **THEN** neither has the name or address of any provider in the list
+
+#### Scenario: every provider's trouble is said in the same words
+- **GIVEN** in turn each provider in the list
+- **WHEN** it answers, in its own way, that the key is bad, the credit is gone, the box should slow down, it is too busy, it declined, or the answer was cut short
+- **THEN** the conversation says the same sentence for each, but for the provider's name
+
+#### Scenario: every provider waits for the same tap
+- **GIVEN** in turn each provider in the list, with an AI that asks for `remove_uploads` with `photos/00001-beach.jpg` and for `see_tv` in one answer
+- **WHEN** **No** is tapped
+- **THEN** each time the photo is still there, and the AI is given both results, in order
+
+#### Scenario: a provider or model that isn't in the list is refused
+- **WHEN** a setup is sent with a provider or a model the box doesn't list, or with an address of its own
+- **THEN** it is refused with `The box doesn't know that AI. Pick one from the list.`, and nothing is sent anywhere
+
+#### Scenario: changing the provider starts conversations again
+- **GIVEN** a conversation with Anthropic
+- **WHEN** a phone with a pass changes to OpenAI with the right PIN
+- **THEN** the old key is gone from the box, the conversation is empty, today's sum is as it was, and the next question goes to OpenAI only
+
+#### Scenario: a request running when the provider changes stops
+- **GIVEN** a request waiting for Anthropic's answer
+- **WHEN** another phone changes to OpenAI, and then the answer comes, asking for `play`
+- **THEN** its cost is counted, nothing is played, nothing of it is sent to OpenAI, and the conversations are empty
+
+#### Scenario: a tool asked for with words the box can't read isn't run
+- **GIVEN** in turn each provider in the list, with an AI that asks in one answer for `back_to_schedule` with arguments that aren't an object, and for `see_tv`
+- **WHEN** something is asked
+- **THEN** the first isn't run and its result is an error, the second is run, and the AI is given both, in order
+
+#### Scenario: an answer cut short does nothing
+- **GIVEN** an AI whose answer is cut short while asking for `play`
+- **WHEN** something is asked
+- **THEN** nothing is played, and the conversation says `That answer was cut short. Try asking for less at once.`
+
+#### Scenario: being told to wait costs nothing
+- **GIVEN** a provider that says twice that it is too busy, or a box with no internet
+- **WHEN** something is asked
+- **THEN** the day's sum is as it was
+
+#### Scenario: a long wait isn't cut short
+- **GIVEN** a provider that says to slow down for 60 seconds
+- **WHEN** something is asked
+- **THEN** it is asked once only, and the conversation says to try again in a minute
+
+#### Scenario: an answer with no words is said so
+- **GIVEN** an AI that answers with nothing after a tool has run
+- **WHEN** something is asked, and then something else
+- **THEN** the conversation says `The AI didn't say anything back. Look at the TV, or ask again.`, and the second question is answered
+
+#### Scenario: the key isn't sent on to another address
+- **GIVEN** a provider's address that answers with a redirect
+- **WHEN** something is asked
+- **THEN** every request sent had `redirect: 'manual'`, nothing goes to the other address, and the conversation says that something went wrong at the provider
+
+#### Scenario: an answer that doesn't say what it used counts in full
+- **GIVEN** a request that could cost $0.12, and an answer that doesn't say what it used
+- **WHEN** it comes
+- **THEN** the day's sum has gone up by $0.12
