@@ -90,7 +90,7 @@ The page came with a filter named after it, like **Harbor Coffee**: all day, eve
 
 They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the phone app.
 
-1. To keep it like an app: on an iPhone, **Share → Add to Home Screen**; on Android, Chrome's menu, **Add to Home screen**.
+1. To keep it like an app: on an iPhone, **Share → Add to Home Screen**; on Android, Chrome's menu, **Add to Home screen → Create shortcut** (it opens in Chrome; **Install** refuses, as the box has no encrypted address).
 2. For each coffee: **New photo**, **Change words** (name, roaster, tasting notes), − or + for the grind, or **Not dialed in yet**.
 3. **The cafe's name and picture**, closed at the bottom, changes the top of the sign.
 4. **Save.** The TV shows it within about a minute.

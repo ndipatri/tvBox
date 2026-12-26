@@ -288,7 +288,7 @@ To set it up, on your phone at home:
 To keep it as an app, with its own icon and named after the box (such as **Ask tvbox**):
 
 - **iPhone:** in Safari, tap **Share**, then **Add to Home Screen**. Opened from there, it asks for the PIN once more.
-- **Android:** in Chrome's menu, tap **Add to Home screen**. It may open in the browser, as the box has no encrypted address.
+- **Android:** in Chrome's menu, tap **Add to Home screen**, then **Create shortcut**. **Install** says the app can't be installed, as the box has no encrypted address. The shortcut opens the chat in Chrome.
 
 The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
@@ -469,6 +469,7 @@ Ask your assistant "What's on the TV, and why?" first. It can see the screen and
 | Favorites shows black, or won't start | Nothing is tagged `favorites` yet: ask for something to be |
 | A website shows a note: the site won't let the box show it | That site refuses automated browsers. Ask for another site in its place (for news, ABC News or CBS News work) |
 | A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
+| The chat says it can't reach Anthropic | The internet dropped out for more than a few seconds. It has already tried again for up to a minute: say "Try again" when it's back |
 | The chat says the account is out of credit | Add credit on the company's page, or raise the limit you gave the key there |
 | The chat says not enough is left of today's limit | It starts again at midnight, or raise it under **Settings** |
 | A filter won't start: `Nothing in … yet` | Nothing has its tags yet: have something tagged, or the filter changed |
