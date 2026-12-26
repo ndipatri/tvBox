@@ -416,7 +416,7 @@ test('a key Anthropic refuses isn\'t saved', () => withChat([], async (chat) => 
 test('a key can\'t be checked without the internet', () => withChat([], async (chat) => {
   refusal(await chat.setup(), 502, 'The box can\'t reach Anthropic right now. Check its internet and try again.');
   assert.ok(!chat.on('chat.json'));
-  assert.equal(chat.ai.checked.length, 2, 'tried once more');
+  assert.equal(chat.ai.checked.length, 5);
 }, { check: 'offline' }));
 
 test('a key that can\'t use the model is refused', () => withChat([], async (chat) => {
@@ -1072,11 +1072,11 @@ const SAYS = {
   gone: 'The chat needs an update: Anthropic didn\'t take the request.',
 };
 const troubled = (kind) => (kind === 'offline' ? 'offline' : { trouble: kind });
-const TWICE = ['offline', 'slow', 'busy', 'broken'];
+const TRIES = { offline: 5, slow: 2, busy: 2, broken: 2 };
 async function saysOf(kind) {
   await withChat(() => troubled(kind), async (chat) => {
     assert.equal(last(await chat.said(await chat.ready())), SAYS[kind]);
-    assert.equal(chat.ai.sent.length, TWICE.includes(kind) ? 2 : 1, kind);
+    assert.equal(chat.ai.sent.length, TRIES[kind] || 1, kind);
     assert.equal(chat.spentToday(), 0, kind + ' costs nothing');
     const word = { offline: 'unreachable', broken: 'other', gone: 'request', 'own limit': 'credit' }[kind] || kind;
     assert.ok(chat.lines.some((l) => l.startsWith('Chat: Anthropic: ' + word)), chat.lines.join('\n'));
@@ -1092,8 +1092,74 @@ test('any other trouble is said too', async () => {
   for (const kind of ['broken', 'gone']) await saysOf(kind);
 });
 
+test('a short dropout is waited out', async () => {
+  const doing = [];
+  let look = null;
+  await withChat(async () => {
+    doing.push((await look()).doing);
+    return doing.length < 5 ? 'offline' : { words: 'Here.' };
+  }, async (chat) => {
+    const pass = await chat.ready();
+    look = () => chat.talk(pass);
+    assert.equal(last(await chat.said(pass)), 'Here.');
+    assert.deepEqual(chat.waits.map((w) => w.ms).filter((ms) => ms < REPLY / 4), [2000, 4000, 8000, 15000]);
+    assert.deepEqual(doing, ['Thinking…', ...Array(4).fill('Can\'t reach Anthropic. Trying again…')]);
+  });
+});
+
+test('a long dropout is given up after a minute', async () => {
+  let late = null;
+  await withChat(() => { late(); return 'offline'; }, async (chat) => {
+    late = () => { chat.clock.ms += 25000; };
+    assert.equal(last(await chat.said(await chat.ready())), SAYS.offline);
+    assert.equal(chat.ai.sent.length, 3);
+  });
+});
+
+test('Start again stops the tries', async () => {
+  let again = null;
+  await withChat(async () => { await again(); return 'offline'; }, async (chat) => {
+    const pass = await chat.ready();
+    again = () => chat.call('/api/chat/again', {}, pass);
+    await chat.ask(pass);
+    await until('the box tried', () => chat.lines.some((l) => l.includes('unreachable')));
+    await new Promise((r) => { setTimeout(r, 50); });
+    assert.equal(chat.ai.sent.length, 1);
+    assert.deepEqual((await chat.talk(pass)).messages, []);
+  });
+});
+
+const saidTo = (chat, n = chat.ai.sent.length - 1) => chat.ai.sent[n].read.turns.map((t) => t.said).filter(Boolean);
+
+test('a question that failed goes with the next one', () => withChat([...Array(10).fill('offline'), { words: 'It\'s on.' }, { words: 'Bye.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Show the Mochi video');
+  await chat.said(pass, 'Try again');
+  assert.equal(last(await chat.said(pass, 'And now?')), 'It\'s on.');
+  const [turn, ...more] = saidTo(chat);
+  assert.equal(more.length, 0);
+  const NOTE = '[This got no answer. Do it only if the person still wants it.]';
+  const parts = turn.split(NOTE);
+  assert.equal(parts.length, 3, turn);
+  assert.ok(parts[0].endsWith('\nShow the Mochi video\n') && parts[1].endsWith('\nTry again\n') && parts[2].endsWith('\nAnd now?'), turn);
+  await chat.said(pass, 'Thanks');
+  assert.equal(saidTo(chat)[0], turn, 'what was sent stays as it was');
+  assert.ok(!saidTo(chat)[1].includes('Mochi'));
+}));
+
+test('a question the AI won\'t answer isn\'t kept', async () => {
+  for (const end of ['declined', 'cut']) {
+    await withChat([{ end }, { words: 'Hi.' }], async (chat) => {
+      const pass = await chat.ready();
+      await chat.said(pass, 'Trouble');
+      await chat.said(pass, 'Hello');
+      assert.ok(!saidTo(chat)[0].includes('Trouble'));
+    });
+  }
+});
+
 test('trouble after a change says it may be done', async () => {
-  const says = async (first, ending) => withChat([{ calls: [first] }, 'offline', 'offline', 'offline', 'offline'], async (chat) => {
+  const says = async (first, ending) => withChat([{ calls: [first] }, ...Array(10).fill('offline')], async (chat) => {
     const pass = await chat.ready();
     assert.equal(last(await chat.said(pass)), SAYS.offline + ending);
     // The next question starts afresh.
@@ -1124,7 +1190,7 @@ test('the conversation goes on after trouble', async () => {
   const still = { words: 'Still here.' };
   await after([first, { end: 'declined' }, still], 'The AI wouldn\'t answer that one.', 2);
   await after([first, { end: 'cut', words: 'And th' }, still], 'That answer was cut short. Try asking for less at once.', 2);
-  await after([first, { calls: [SEE] }, 'offline', 'offline', still], SAYS.offline, 4);
+  await after([first, { calls: [SEE] }, ...Array(5).fill('offline'), still], SAYS.offline, 4);
   await after([first, ...Array(15).fill({ calls: [['read_log', {}]] }), still], TOO_MANY, 16);
 });
 

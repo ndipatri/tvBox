@@ -22,6 +22,10 @@ const IDLE = 60 * MINUTE; // a conversation without a message goes
 const REPLY = 2 * MINUTE; // how long an AI has to answer
 const TOOL = 1.5 * MINUTE; // and a tool to be done: see_uploads may take 45 seconds
 const LONGEST_WAIT = 20; // seconds before a second try: longer, and there is none
+// Before each new try of a request that never left the box: the home internet
+// drops for some seconds at a time. None starts after GIVE_UP.
+const DROPOUT = [2, 4, 8, 15];
+const GIVE_UP = MINUTE;
 const MOST_PHONES = 20;
 const MOST_LETTERS = 2000; // in a question
 const MOST_ANSWERS = 15; // from the AI, for one question
@@ -44,6 +48,7 @@ const SILENT = 'The AI didn\'t say anything back. Look at the TV, or ask again.'
 const TOO_SLOW = 'The box took too long with this. It may still happen, so look before trying again.';
 const DID_SOME = ' What you asked for may already be done, so look at the TV before asking again.';
 const NOT_DONE = 'This wasn\'t done.';
+const NO_ANSWER = '[This got no answer. Do it only if the person still wants it.]';
 const NO_YES = 'The person didn\'t say yes, so this wasn\'t done.';
 const TROUBLE = {
   unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
@@ -230,7 +235,7 @@ function createChat({
   function newTalk() {
     return {
       id: crypto.randomBytes(8).toString('hex'), // so the page knows a new one
-      host: '', instructions: null, turns: [], owed: [], messages: [], pictures: new Map(), asking: null, doing: null,
+      host: '', instructions: null, turns: [], owed: [], unanswered: [], messages: [], pictures: new Map(), asking: null, doing: null,
       asked: 0, changed: false, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
     };
   }
@@ -294,11 +299,17 @@ function createChat({
     return settle ? { settle, most } : { why: 'limit' };
   }
 
-  // Sends one turn, twice at most. Gives what came back, or { why } when a
-  // second try would pass the limit.
+  // Seconds until a request that never left the box is tried again, or
+  // undefined: no more of them. `tried`: how often it was, since `first`.
+  const dropout = (tried, first) => (tick() - first < GIVE_UP ? DROPOUT[tried - 1] : undefined);
+
+  // Sends one turn, and again when that is right: twice at most, but for one
+  // that never left the box (dropout). Gives what came back.
   async function send(talk, turn, aside, spent) {
     const adapter = adapterOf(talk.provider);
     const model = modelOf(adapter, talk.model);
+    const first = tick();
+    let dropped = 0; // tries that never left the box
     for (let tries = 1; ; tries += 1) {
       const stop = new AbortController();
       const done = new AbortController();
@@ -327,8 +338,12 @@ function createChat({
         return got;
       }
       log('Chat: ' + adapter.name + ': ' + got.trouble + (got.status ? ' (' + Number(got.status) + ')' : ''));
-      const after = got.after === undefined ? 2 : got.after;
-      if (!got.again || tries > 1 || after > LONGEST_WAIT || talk.over) return got;
+      if (!got.again || talk.over) return got;
+      const unsent = got.trouble === 'unreachable';
+      if (unsent) dropped += 1;
+      const after = unsent ? dropout(dropped, first) : got.after === undefined ? 2 : got.after;
+      if (after === undefined || after > LONGEST_WAIT || (!unsent && tries - dropped > 1)) return got;
+      if (unsent) talk.doing = 'Can\'t reach ' + adapter.name + '. Trying again…';
       await wait(after * 1000);
       if (talk.over) return got;
       const next = setAside(talk, turn);
@@ -422,18 +437,21 @@ function createChat({
       if (talk.over) return;
       // An answer that isn't whole is never kept: the results it was given
       // go with the next question.
-      const stop = (words) => { talk.owed = next.results; say(talk, words + (talk.changed && words !== SILENT ? DID_SOME : '')); };
+      // So do the words of a question that got no answer, but not of one that
+      // may itself be why.
+      const stop = (words, keep) => { talk.owed = next.results; if (!keep) talk.unanswered = []; say(talk, words + (talk.changed && words !== SILENT ? DID_SOME : '')); };
       if (got.trouble) {
         // A first question that isn't taken says nothing about the conversation.
         const kind = got.trouble === 'conversation' && !talk.turns.length ? 'request' : got.trouble;
         if (kind === 'conversation') talk.full = true;
-        return void stop(TROUBLE[kind](name));
+        return void stop(TROUBLE[kind](name), kind !== 'conversation' && kind !== 'request');
       }
       if (got.end === 'declined') return void stop('The AI wouldn\'t answer that one.');
       if (got.end === 'cut') return void stop('That answer was cut short. Try asking for less at once.');
       if (got.end === 'done' && !got.words) return void stop(SILENT);
       talk.turns.push(next, { answered: got.raw });
       talk.owed = [];
+      talk.unanswered = [];
       if (talk.tokens > LONG) talk.full = true;
       if (got.end === 'done') return void talk.messages.push({ who: 'ai', text: got.words });
       if (spent.answers >= MOST_ANSWERS) {
@@ -488,7 +506,8 @@ function createChat({
     let aside;
     const when = now();
     const day = when.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const turn = { said: '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + said, results: talk.owed };
+    const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + said;
+    const turn = { said: [...talk.unanswered.map((q) => q + '\n' + NO_ANSWER), asked].join('\n\n'), results: talk.owed };
     try {
       if (talk.instructions === null) talk.instructions = await agents.introduce() + ' ' + RULES;
       aside = talk.over ? { why: 'over' } : setAside(talk, turn);
@@ -504,6 +523,7 @@ function createChat({
         : fail(409, OVER);
     }
     talk.host = host;
+    talk.unanswered.push(asked); // until it is answered
     talk.asked += 1;
     talk.changed = false; // by this question
     talk.messages.push({ who: 'you', text: said });
@@ -602,7 +622,7 @@ function createChat({
     return json(200, Object.assign({ message: (old ? 'Saved.' : 'The chat is set up.') + left }, pass ? { pass } : {}));
   }
   // Null when the key can use the model, 'key', or a refusal.
-  async function checkKey(adapter, model, key, again = true) {
+  async function checkKey(adapter, model, key, tries = 1, first = tick()) {
     const stop = new AbortController();
     const done = new AbortController();
     let got;
@@ -617,9 +637,10 @@ function createChat({
     if (got && got.ok === true) return null;
     const { trouble, again: unsent } = port.readBack(got);
     if (trouble === 'key') return 'key';
-    if (trouble === 'unreachable' && unsent && again) {
-      await wait(2000);
-      return checkKey(adapter, model, key, false);
+    const after = trouble === 'unreachable' && unsent ? dropout(tries, first) : undefined;
+    if (after !== undefined) {
+      await wait(after * 1000);
+      return checkKey(adapter, model, key, tries + 1, first);
     }
     if (trouble === 'unreachable') return fail(502, 'The box can\'t reach ' + adapter.name + ' right now. Check its internet and try again.');
     if (trouble === 'request') return fail(400, 'That key can\'t use ' + model.name + '. Pick another, or look at the key at ' + adapter.name + '.');
