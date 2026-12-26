@@ -10,7 +10,7 @@
 
 - [x] 2.1 Every test file, `openspec validate chat-app --strict`, and `node openspec/check-scenarios.js chat-app`.
 - [x] 2.2 The page at phone size in a real browser, with its manifest and icons loaded and nothing stopped by its security policy.
-- [ ] 2.3 The rehearsal.
+- [x] 2.3 The rehearsal.
 
 ## Workflow follow-up
 

@@ -68,7 +68,7 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 #### Scenario: tools that delete are marked
 - **WHEN** `tools/list` is posted to `/mcp`
 - **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_filter` and `save_filter` have `Ask the person first`
-- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `see_uploads`, `get_tv_settings`, `list_pages`, `read_page` and `read_log` are marked read-only
+- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `see_uploads`, `get_tv_settings`, `list_pages`, `read_page`, `about_box`, `read_guide` and `read_log` are marked read-only
 
 ### Requirement: A refusal reaches the agent in words
 When the box refuses what a tool asks, or an argument is missing or of the wrong kind, the answer SHALL be a tool result marked as an error, with the reason in words, and nothing SHALL change.
@@ -116,7 +116,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result has the status line, `The TV is black: nothing is on now.` and that nothing is wrong with the box, and no picture
 
 ### Requirement: An agent plays something for a while
-`play` SHALL take tags, filters or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the filters, the tags, and apart from those the tags of the videos shared from GitHub, so that part of a filter can be played. How long SHALL be required. `back_to_schedule` SHALL end any pick.
+`play` SHALL take tags, filters, single items, or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the filters, the tags, and apart from those the tags of the videos shared from GitHub, so that part of a filter can be played, and every video and photo on the box: its name, tags, kind and shape, whether it suits the way the TV faces, and for a video from GitHub what it shows and its length. `play` SHALL refuse an item that isn't on the box or wouldn't show, and say why. How long SHALL be required. `back_to_schedule` SHALL end any pick.
 
 #### Scenario: an agent plays a filter for an hour
 - **GIVEN** it is Monday, December 21, 2026 at 6:00 PM
@@ -146,13 +146,38 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **WHEN** `back_to_schedule` is called
 - **THEN** nothing is picked
 
+#### Scenario: an agent finds a video from GitHub by what it shows
+- **GIVEN** the video `christmas/santa.mp4`, which GitHub describes as `Mochi, Santa's helper`, and the upload `photos/00001-us.jpg` tagged `family`
+- **WHEN** `what_can_play` is called
+- **THEN** it has both, the first with that description, its length and the tag `christmas`, the second with the tags `upload` and `family`, each with its shape and whether it suits the TV
+
+#### Scenario: an agent plays one video by itself
+- **GIVEN** the videos `christmas/santa.mp4` and `christmas/snow.mp4`
+- **WHEN** `play` is called with the item `christmas/santa.mp4` for 10 minutes
+- **THEN** only that is picked, and the result says `Showing christmas/santa.mp4 until 6:10 PM`
+
+#### Scenario: an item that wouldn't show is refused
+- **GIVEN** a portrait TV, the landscape video `christmas/wide.mp4`, and the upload `photos/00001-odd.jpg`, which can't be measured
+- **WHEN** `play` is called with each, and with `christmas/none.mp4`
+- **THEN** each is refused with why, and nothing is picked
+
+#### Scenario: an agent looks before it says something isn't there
+- **WHEN** an agent connects
+- **THEN** its instructions say to look for a video or photo in `what_can_play`, by what it shows, before saying it isn't there
+
 ### Requirement: An agent reads the filters and every tag
-`get_filters` SHALL give the box's filters in order, GitHub's own, those off on this box, every tag in use, and a version.
+`get_filters` SHALL give the box's filters in order, GitHub's own, those off on this box, every tag in use, what each filter plays now by name, and a version. An item that doesn't suit the way the TV faces SHALL be left out of what a filter plays.
 
 #### Scenario: an agent reads the filters with every tag in use
 - **GIVEN** a video tagged `halloween-kid`, named by a GitHub filter, and an upload tagged `family`
 - **WHEN** `get_filters` is called
 - **THEN** the result has the filters, the version, and both tags
+
+#### Scenario: an agent reads what each filter plays
+- **GIVEN** the filter Christmas with a portrait and a landscape video, on a portrait TV, and the filter Sign with only a web page
+- **WHEN** `get_filters` is called
+- **THEN** Christmas plays the portrait one, and Sign no items
+- **AND** a filter sent back to `save_filter` as `get_filters` gave it is taken
 
 ### Requirement: An agent changes one filter at a time
 `save_filter` SHALL add or replace the one filter it is given and leave the others and their order alone. A new one SHALL go to the top, or just above the filter named in `above`. With `replaces`, it SHALL take the place of the filter named there, which is how one is renamed. It, `move_filter` and `remove_filter` SHALL need the `version` that `get_filters` gave, and answer with the new one.
@@ -322,7 +347,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the answer to the first says the filter Menu was made and is off, and Menu is then what is scheduled
 
 ### Requirement: An agent reads the log and gets new videos
-`read_log` SHALL give the last lines of the box's log. `get_new_videos` SHALL start a check of GitHub.
+`read_log` SHALL give the last 20 lines of the box's log, or as many as asked, up to 200, and with some words given, only the lines that have them. `get_new_videos` SHALL start a check of GitHub.
 
 #### Scenario: an agent reads the log
 - **GIVEN** a log ending `Now showing: Christmas`
@@ -332,6 +357,11 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 #### Scenario: an agent checks for new videos
 - **WHEN** `get_new_videos` is called
 - **THEN** a sync starts, and the result says `Checking GitHub for new videos. New ones play within a minute or two.`
+
+#### Scenario: an agent looks for something in the log
+- **GIVEN** a log of 300 lines, three of them with `sync:`
+- **WHEN** `read_log` is called for lines with `SYNC:`, then for 200 lines
+- **THEN** the first gives those three, and the second the last 200
 
 ### Requirement: An agent adds and renames filters without losing the switch
 `save_filter` SHALL take `off` in a filter. A new filter with it SHALL be off. A filter the box has SHALL stay off or on, renamed or not, whatever is sent, and only `switch_filter` SHALL change it.
@@ -466,3 +496,44 @@ The answers of `change_page_data` and `restore_page`, when done, SHALL say that 
 - **GIVEN** the page `menu` with a price in `menu.json`
 - **WHEN** `change_page_data` changes the price, and `restore_page` brings the page back after it was removed
 - **THEN** each result ends with `in about 20 seconds, by itself.`
+
+### Requirement: Everything the box can be asked has a tool
+Every address the website answers with `GET` SHALL be asked by some tool, unless it gives only what another one does or what only the chat's owner may see.
+
+#### Scenario: everything the box answers has a tool
+- **WHEN** the website's addresses are compared with the ones the tools ask
+- **THEN** only the visitor page's own, `/api/uploads`, is left over
+
+### Requirement: An agent sees a frame of any video
+`see_uploads` SHALL also take the videos from GitHub, by the names `what_can_play` gives.
+
+#### Scenario: an agent sees a video from GitHub
+- **GIVEN** the video `christmas/santa.mp4`
+- **WHEN** `see_uploads` is called with it
+- **THEN** the result has one frame of it
+
+### Requirement: An agent reads about the box itself
+`about_box` SHALL give the box's name and addresses, its date, time and time zone, how long a photo stays on, the free space, when GitHub was last checked and how that went, the commit the box has, whether its software is older than that and so needs setup, and the videos set aside because GitHub no longer has them. It SHALL give nothing of the chat's key, PIN or spending. What isn't known SHALL be `null`.
+
+#### Scenario: an agent reads about the box
+- **GIVEN** a box whose last check of GitHub worked, whose software is from an older commit, and with `christmas/old.mp4` set aside
+- **WHEN** `about_box` is called
+- **THEN** the result has all of that, with `needs_setup` true
+
+#### Scenario: a box that never checked GitHub says so
+- **GIVEN** a box with no note of a check
+- **WHEN** `about_box` is called
+- **THEN** the check and `needs_setup` are `null`, and the rest is there
+
+#### Scenario: the chat's secrets are in no tool
+- **GIVEN** a box with a chat key and PIN saved
+- **WHEN** every tool that only looks is called
+- **THEN** none of the results has any of what is saved with them
+
+### Requirement: An agent reads the guide
+`read_guide` SHALL give the names of the sections of the box's guide, the repo's README, and with one named its text.
+
+#### Scenario: an agent reads a section of the guide
+- **GIVEN** a guide with the sections `Set it up` and `What you need`
+- **WHEN** `read_guide` is called with nothing, then with `what you need`, then with `Nonsense`
+- **THEN** the first gives both names, the second only that section's text, and the third is refused with the names
