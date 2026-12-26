@@ -14,7 +14,7 @@ const overlay = require('./overlay.js');
 const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
 const mcp = require('./mcp.js');
 const { createChat } = require('./chat.js');
-const { chatPage } = require('./chat-page.js');
+const { chatFile } = require('./chat-page.js');
 const { createAnthropic } = require('./chat-anthropic.js');
 const { createOpenAI } = require('./chat-openai.js');
 
@@ -1087,7 +1087,8 @@ function startWebsite(options, port) {
         return send(json(413, { error: urlPath === '/api/filters' ? 'That list of filters is too long.' : 'That request is too long.' }));
       }
       // The owner's chat: not among the website's own, so an agent can't use it.
-      if (req.method === 'GET' && urlPath === '/chat') return send(chatPage());
+      const file = req.method === 'GET' && chatFile(urlPath, options.hostname || require('os').hostname());
+      if (file) return send(file);
       if (urlPath === '/api/chat' || urlPath.startsWith('/api/chat/')) {
         return chat.route({ method: req.method, path: urlPath, headers: req.headers, body }).then(send, failed);
       }

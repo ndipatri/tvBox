@@ -153,6 +153,7 @@ test('setup installs Chromium', () => {
   for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js']) {
     assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), 'and ' + f);
   }
+  for (const n of [180, 192, 512]) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'icons', 'chat-' + n + '.png')), 'and the chat\'s icons');
 });
 
 test('setup adds no filters of its own', () => {

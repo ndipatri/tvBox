@@ -283,7 +283,12 @@ To set it up, on your phone at home:
 3. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
 4. Back on the box's page, paste the key, choose a PIN of 6 to 12 digits, and say the most it may spend a day. Tap **Set up the chat**.
 
-Then add the page to your Home Screen, and ask. On an iPhone it asks for the PIN once more there. Any other phone needs the PIN too.
+To keep it as an app, with its own icon and named after the box (such as **Ask tvbox**):
+
+- **iPhone:** in Safari, tap **Share**, then **Add to Home Screen**. Opened from there, it asks for the PIN once more.
+- **Android:** in Chrome's menu, tap **Add to Home screen**. It may open in the browser, as the box has no encrypted address.
+
+The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
 - **It asks before it deletes anything**, changes a filter you have, or shows a new website: nothing happens until you tap **Yes**.
 - **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. The page shows about how much went today, and the box stops at your daily limit. Anthropic's own bill is the true one.

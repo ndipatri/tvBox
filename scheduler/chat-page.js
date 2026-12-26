@@ -3,6 +3,8 @@
 // box, the AI or the person goes in as text, never as HTML.
 'use strict';
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const STYLE = `
   :root { color-scheme: dark; --bg: #121212; --card: #1e1e1e; --text: #f2f2f2; --dim: #a0a0a0; --accent: #ff8a1f; }
@@ -105,6 +107,7 @@ const SCRIPT = `
   let pass = null;
   try { pass = localStorage.getItem(PASS); } catch (e) { /* asked for each time */ }
   let providers = [];
+  let begun = false;     // the box has said how things stand
   let now = null;        // the conversation, as the box last gave it
   let talk = null;       // which conversation is on the page
   let drawn = 0;         // how many of its messages are on the page
@@ -304,20 +307,56 @@ const SCRIPT = `
   async function start() {
     const { ready, allowed, providers: given } = await box('');
     providers = given;
+    begun = true;
     if (!allowed) { now = null; talk = null; drawn = 0; asked = null; $('messages').replaceChildren(); }
     if (!ready) { keep(null); return setup(); }
     if (!allowed) { keep(null); return show('enter'); }
     show('talk');
     return read();
   }
-  // A phone that was locked finds what it missed.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('talk').hidden) read(); });
-  start().catch((e) => say(e.message, true));
+  function begin() { return start().catch((e) => say(e.message, true)); }
+  // A phone that was locked finds what it missed. One that couldn't reach the
+  // box tries again: as an app, the page has no button to load it again.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (!begun) { say(''); begin(); } else if (!$('talk').hidden) read();
+  });
+  begin();
 `;
+
+// What a phone needs to keep the chat as an app: its name, which says which
+// box it asks, its icons, and that it opens without the browser's own bars.
+const nameOf = (hostname) => 'Ask ' + hostname;
+const ICONS = [180, 192, 512];
+function manifest(hostname) {
+  const icon = (n, purpose) => ({ src: '/chat-' + n + '.png', sizes: n + 'x' + n, type: 'image/png', purpose });
+  return {
+    id: '/chat', start_url: '/chat', scope: '/chat', display: 'standalone',
+    name: nameOf(hostname), short_name: nameOf(hostname),
+    description: 'Ask this TV box for things in your own words.',
+    background_color: '#121212', theme_color: '#121212',
+    icons: [icon(192, 'any'), icon(512, 'any'), icon(512, 'maskable')],
+  };
+}
+
+// The page and what goes with it, or null when `at` is none of them.
+function chatFile(at, hostname) {
+  if (at === '/chat') return chatPage(hostname);
+  const headers = { 'X-Content-Type-Options': 'nosniff' };
+  if (at === '/chat.webmanifest') return { status: 200, type: 'application/manifest+json', headers, body: JSON.stringify(manifest(hostname)) };
+  const n = ICONS.find((size) => at === '/chat-' + size + '.png');
+  if (!n) return null;
+  try {
+    return { status: 200, type: 'image/png', headers, body: fs.readFileSync(path.join(__dirname, 'icons', 'chat-' + n + '.png')) };
+  } catch (e) { return null; }
+}
+
+const escaped = (text) => text.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
 
 // The page, as the website gives it. Its script and style are the only ones
 // that run (a new nonce each time), and no page can show it in a frame.
-function chatPage() {
+function chatPage(hostname) {
+  const name = escaped(nameOf(hostname));
   const nonce = crypto.randomBytes(16).toString('base64');
   return {
     status: 200,
@@ -328,7 +367,7 @@ function chatPage() {
       'Referrer-Policy': 'same-origin',
       'Content-Security-Policy': [
         "default-src 'none'", "script-src 'nonce-" + nonce + "'", "style-src 'nonce-" + nonce + "'", "connect-src 'self'",
-        "img-src 'self' blob:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+        "img-src 'self' blob:", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
       ].join('; '),
     },
     body: `<!DOCTYPE html>
@@ -338,8 +377,13 @@ function chatPage() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Ask the box">
-<title>Ask the box</title>
+<meta name="apple-mobile-web-app-title" content="${name}">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="/chat.webmanifest">
+<link rel="icon" href="/chat-192.png">
+<link rel="apple-touch-icon" href="/chat-180.png">
+<title>${name}</title>
 <style nonce="${nonce}">${STYLE}</style>
 </head>
 <body>
@@ -351,4 +395,4 @@ ${BODY}
   };
 }
 
-module.exports = { chatPage };
+module.exports = { chatFile };
