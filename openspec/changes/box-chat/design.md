@@ -191,6 +191,27 @@ On the practice box, with the owner's keys and after they agree to the cost: 12 
 
 A rough guess before measuring: 5 to 15 cents a request on Opus 5.6, half that on Sonnet 5.6, 1 to 4 cents on GPT-6.1 Terra, under a cent on Haiku 5.5.
 
+### Results so far, December 26, 2026
+
+Anthropic's three, on the practice box, with the real key, tools and videos. Each request was a new conversation.
+
+| Model | Right the first time | Usual time | Cost of the 12 |
+|---|---|---|---|
+| Claude Haiku 5.5 | 11 of 12 | 1 to 5 seconds | $0.02 |
+| Claude Sonnet 5.6 | 11 of 12 | 1 to 9 seconds | $0.41 |
+| Claude Opus 5.6 | 10 of 12, and one lost to a network dropout | 1 to 11 seconds | about $0.90, and up to $0.15 for the one lost |
+
+None said it had done something it hadn't, and none deleted anything without a Yes. All three failed the same request, "Play the Christmas village for 10 minutes", because of the box:
+
+- They sent `until` as the text `"10"`, which the box refused, and most sent it again unchanged when told. The box now takes a whole number sent as text.
+- `what_can_play` left out the tags of GitHub's videos, so Haiku and Opus tried the whole Christmas filter. It now gives them.
+
+Also changed: after "Set the decaf grind to 7.5", Sonnet and Opus kept looking at a TV that hadn't caught up, and Opus said it could take an hour. The tool now says when the change shows. And when the AI can't be reached after a change was made, the chat now says that it may be done.
+
+Repeated on the changed box: Haiku got the play, the stop and the grind right, for $0.004. Sonnet got the play and the grind right, and Opus played the right thing; the network dropped before Sonnet's last words on the stop and Opus's on the play. **Still to do:** the end of those, Opus's "What will be on tomorrow at 6?", and OpenAI's two models.
+
+**A call whose arguments can't be read:** Anthropic takes it back as an empty object with an error for its result, and the model calls again properly (Haiku and Sonnet, one real request each). There was no thinking in those answers, so that part is untried. OpenAI's is still to do.
+
 ## Risks / Trade-offs
 
 - [The PIN and the pass cross the Wi‑Fi unencrypted] → they guard a capped sum, not the box, which is open to the Wi‑Fi anyway.

@@ -369,6 +369,43 @@ test('an argument a tool doesn\'t have is refused', () => withBox(async (box) =>
   assert.equal(picked(box), null);
 }, cafe()));
 
+test('a whole number sent as text is taken', async () => {
+  const log = [];
+  await withBox(async (box) => {
+    assert.match((await done(box, 'play', { filters: ['Christmas'], until: '60' })).text, /until 7:00 PM/);
+    assert.ok(log.includes('Agent: play {"filters":["Christmas"],"until":60}'), log.join('\n'));
+    // Inside lists and objects too.
+    const { version } = (await done(box, 'get_filters')).data;
+    const menu = filter('Menu', { anyOf: undefined, websites: [{ url: 'http://example.com/', refreshMinutes: '5' }] });
+    await done(box, 'save_filter', { filter: menu, version });
+    const saved = (await done(box, 'get_filters')).data.filters.find((f) => f.name === 'Menu');
+    assert.equal(saved.websites[0].refreshMinutes, 5);
+  }, cafe({ log: (l) => log.push(l) }));
+});
+
+test('text that isn\'t a whole number is still refused', () => withBox(async (box) => {
+  for (const until of ['', 'soon', '2.5', '"10"', ' ', '1e3', '0x10', '9'.repeat(30)]) {
+    assert.equal(await refused(box, 'play', { filters: ['Christmas'], until }), 'play: until must be a whole number, or "schedule" or "cleared".');
+  }
+  assert.equal(picked(box), null);
+}, cafe()));
+
+const SOON = ' If the page is on the TV, the change shows there in about 20 seconds, by itself.';
+test('an agent is told when a changed page shows', () => withBox(async (box) => {
+  await box.page('menu', { 'index.html': 'x', 'menu.json': '{"soup":4}' });
+  const { text } = await done(box, 'change_page_data', { name: 'menu', file: 'menu.json', changes: [{ at: ['soup'], was: 4, now: 5 }] });
+  assert.equal(text, 'Changed soup to 5 in menu.json.' + SOON);
+  await done(box, 'remove_page', { name: 'menu' });
+  const [removed] = (await done(box, 'list_pages')).data.removed;
+  assert.ok((await done(box, 'restore_page', removed)).text.endsWith(SOON));
+}));
+
+test('text stays text where a tool takes text', () => withBox(async (box) => {
+  await box.page('menu', { 'index.html': 'x', 'menu.json': '{"size":"7"}' });
+  await done(box, 'change_page_data', { name: 'menu', file: 'menu.json', changes: [{ at: ['size'], was: '7', now: '8' }] });
+  assert.match((await done(box, 'read_page', { name: 'menu', file: 'menu.json' })).text, /"size":\s*"8"/);
+}));
+
 test('a failure on the box reaches the agent', async () => {
   const log = [];
   let broken = false; // the card fails once the box is up
@@ -462,6 +499,15 @@ test('an agent reads the filters with every tag in use', () => withBox(async (bo
 }, {
   files: Object.assign({ 'halloween/kid/ghost.mp4': 'x', 'photos/00001-us.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us.jpg":["family"]}}' },
     filterFiles([], [filter('Halloween', { anyOf: ['halloween-kid'] })])),
+}));
+
+test('an agent can play part of a GitHub filter', () => withBox(async (box) => {
+  const { data } = await done(box, 'what_can_play');
+  assert.deepEqual(data, { tags: ['family', 'upload'], filters: ['Christmas'], github_tags: ['christmas', 'christmas-village'] });
+  assert.match((await done(box, 'play', { tags: ['christmas-village'], until: 10 })).text, /christmas-village/);
+}, {
+  files: Object.assign({ 'christmas/santa.mp4': 'x', 'christmas/village/snow.mp4': 'x', 'photos/00001-us.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us.jpg":["family"]}}' },
+    filterFiles([], [filter('Christmas', { anyOf: ['christmas', 'christmas-village'] })])),
 }));
 
 test('an agent\'s new filter goes to the top', () => withBox(async (box) => {
@@ -833,7 +879,7 @@ test('an agent finds a value on a sign and changes it', () => withBox(async (box
   assert.equal(content[1].text, beans);
   const was = JSON.parse(content[1].text).decaf.grind;
   const r = await done(box, 'change_page_data', { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was, now: 7 }] });
-  assert.equal(r.text, 'Changed decaf.grind to 7 in beans.json.');
+  assert.equal(r.text, 'Changed decaf.grind to 7 in beans.json.' + SOON);
 }));
 
 test('an agent is told why a file can\'t be read', () => withBox(async (box) => {
@@ -852,7 +898,7 @@ test('an agent changes one number on a sign', () => withBox(async (box) => {
   assert.match(how['change a value'], /change_page_data/);
   assert.match(how['save a file'], /curl -i.*ETag.*read_page gives none.*If-Match/);
   const args = { name: 'sign', file: 'beans.json', changes: [{ at: ['decaf', 'grind'], was: 6.5, now: 7 }, { at: ['decaf', 'name'], was: 'Colombian' }] };
-  assert.equal((await done(box, 'change_page_data', args)).text, 'Changed decaf.grind to 7 in beans.json.');
+  assert.equal((await done(box, 'change_page_data', args)).text, 'Changed decaf.grind to 7 in beans.json.' + SOON);
   assert.deepEqual(JSON.parse(box.file('sign/beans.json')), { regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 7 } });
   assert.match(await refused(box, 'change_page_data', args), /^decaf\.grind in beans\.json is 7 now, not 6\.5\./);
   args.changes[0].now = [7];

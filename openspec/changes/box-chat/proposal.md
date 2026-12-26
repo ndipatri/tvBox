@@ -36,7 +36,7 @@ If a company offers a sign-in that suits a device like this, its adapter can tak
 ### Modified Capabilities
 
 - `visitor-page`: no longer the only page. It gets no link to the chat: visitors don't need it.
-- `agent-tools`: the chat's own steps need no tool.
+- `agent-tools`: the chat's own steps need no tool. A whole number sent as text is taken, and `what_can_play` names the tags of GitHub's videos: the trial of the models showed the need for both.
 - `espresso-sign`: the phone app links to the chat.
 
 ## Impact

@@ -286,7 +286,7 @@ To set it up, on your phone at home:
 Then add the page to your Home Screen, and ask. On an iPhone it asks for the PIN once more there. Any other phone needs the PIN too.
 
 - **It asks before it deletes anything**, changes a filter you have, or shows a new website: nothing happens until you tap **Yes**.
-- **What it costs:** from under a cent to about 15 cents a request, depending on the model; these are estimates. The page shows about how much went today, and the box stops at your daily limit. The company's own bill is the true one.
+- **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. GPT's haven't been measured. The page shows about how much went today, and the box stops at your daily limit. The company's own bill is the true one.
 - **What is sent:** what you type, what the box answers, and, when a request needs them, pictures of the TV and of the photos on the box. They go to the company you picked. The setup page links to what it keeps.
 - **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
 - **Changing it:** tap **Settings** for another model, company, key, PIN or limit, or to take the chat off. Then delete the old key on the company's page too.

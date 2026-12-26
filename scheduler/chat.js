@@ -42,6 +42,7 @@ const BUSY = 'The box is busy with another request. Try again in a moment.';
 const OVER = 'This conversation can\'t go on. Tap Start again.';
 const SILENT = 'The AI didn\'t say anything back. Look at the TV, or ask again.';
 const TOO_SLOW = 'The box took too long with this. It may still happen, so look before trying again.';
+const DID_SOME = ' What you asked for may already be done, so look at the TV before asking again.';
 const NOT_DONE = 'This wasn\'t done.';
 const NO_YES = 'The person didn\'t say yes, so this wasn\'t done.';
 const TROUBLE = {
@@ -230,7 +231,7 @@ function createChat({
     return {
       id: crypto.randomBytes(8).toString('hex'), // so the page knows a new one
       host: '', instructions: null, turns: [], owed: [], messages: [], pictures: new Map(), asking: null, doing: null,
-      asked: 0, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
+      asked: 0, changed: false, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
     };
   }
   // Ends a conversation: whatever is running for it sends and does nothing more.
@@ -366,6 +367,7 @@ function createChat({
     talk.doing = DOING[call.name] || (looksOnly(call.name) ? 'Looking…' : 'Making the change…');
     const r = await use(talk, call.name, call.args);
     if (!r.isError) {
+      if (!looksOnly(call.name)) talk.changed = true;
       const pictures = keepPictures(talk, { content: r.content, turned: r.content.turned });
       if (pictures.length) talk.messages.push({ who: 'box', text: '', pictures });
     }
@@ -420,7 +422,7 @@ function createChat({
       if (talk.over) return;
       // An answer that isn't whole is never kept: the results it was given
       // go with the next question.
-      const stop = (words) => { talk.owed = next.results; say(talk, words); };
+      const stop = (words) => { talk.owed = next.results; say(talk, words + (talk.changed && words !== SILENT ? DID_SOME : '')); };
       if (got.trouble) {
         // A first question that isn't taken says nothing about the conversation.
         const kind = got.trouble === 'conversation' && !talk.turns.length ? 'request' : got.trouble;
@@ -503,6 +505,7 @@ function createChat({
     }
     talk.host = host;
     talk.asked += 1;
+    talk.changed = false; // by this question
     talk.messages.push({ who: 'you', text: said });
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, aside, spent));

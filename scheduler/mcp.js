@@ -97,12 +97,28 @@ function isKind(value, type) {
   return typeof value === type;
 }
 
+const fitting = (schema, value) => (schema.anyOf || [schema]).find((k) => isKind(value, k.type) && (!k.enum || k.enum.includes(value)));
+
+// The arguments, with a whole number sent as text ("10") made a number where
+// the tool takes one and not that text. Several AIs send `until` so, and
+// don't put it right when told.
+function readNumbers(schema, value) {
+  const fits = fitting(schema, value);
+  if (!fits) {
+    const wanted = (schema.anyOf || [schema]).some((k) => k.type === 'integer');
+    return wanted && typeof value === 'string' && /^-?\d{1,15}$/.test(value) ? Number(value) : value;
+  }
+  if (fits.type === 'array') return value.map((v) => readNumbers(fits.items, v));
+  if (fits.type !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, has(fits.properties, k) ? readNumbers(fits.properties[k], v) : v]));
+}
+
 // What is wrong with a tool's arguments, in words, or null. Goes down into
 // lists and objects, naming the part: `save_filter: filter.schedule[0] has no days.`
 function check(tool, args) {
   const walk = (schema, value, at) => {
     const kinds = schema.anyOf || [schema];
-    const fits = kinds.find((k) => isKind(value, k.type) && (!k.enum || k.enum.includes(value)));
+    const fits = fitting(schema, value);
     if (!fits) {
       const words = kinds.map((k) => (k.enum ? k.enum.map((v) => '"' + v + '"').join(' or ') : KINDS[k.type]));
       return tool + ': ' + at + ' must be ' + words.join(', or ') + '.';
@@ -137,6 +153,9 @@ class Refusal extends Error {}
 const refuse = (why) => { throw new Refusal(why); };
 
 const words = (t) => ({ type: 'text', text: t });
+// The box shows a changed page without being asked, whatever its refresh. An
+// agent that isn't told keeps looking, or says it takes until the next refresh.
+const SHOWS_SOON = ' If the page is on the TV, the change shows there in about 20 seconds, by itself.';
 const facts = (value) => [words(JSON.stringify(value, null, 1))];
 
 // ---- Filters ----
@@ -407,8 +426,11 @@ const TOOLS = [
   {
     name: 'what_can_play',
     kind: LOOK,
-    says: 'The filters and tags that play can put on the TV, named as play takes them. The tags of videos shared from GitHub aren\'t here: those play with their filters.',
-    run: async (box) => facts(await box.get('/api/choices')),
+    says: 'The filters and tags that play can put on the TV, named as play takes them. github_tags are those of the videos shared from GitHub: play one to show only that part of a filter, such as christmas-village.',
+    async run(box) {
+      const { tags, filters } = await box.get('/api/choices');
+      return facts({ tags, filters, github_tags: (await box.get('/api/items')).tags.filter((t) => !tags.includes(t)) });
+    },
   },
   {
     name: 'play',
@@ -624,7 +646,7 @@ const TOOLS = [
     },
     needs: ['name', 'file', 'changes'],
     uses: ['/api/pages/change'],
-    run: (box, args) => box.say('/api/pages/change', args),
+    run: async (box, args) => [words(await box.post('/api/pages/change', args) + SHOWS_SOON)],
   },
   {
     name: 'remove_page',
@@ -642,7 +664,7 @@ const TOOLS = [
     takes: { name: text('The page, as list_pages gives it.'), version: text('The version, as list_pages gives it.') },
     needs: ['name', 'version'],
     uses: ['/api/pages/restore'],
-    run: (box, { name, version }) => box.say('/api/pages/restore', { name, version }),
+    run: async (box, { name, version }) => [words(await box.post('/api/pages/restore', { name, version }) + SHOWS_SOON)],
   },
   {
     name: 'read_log',
@@ -706,8 +728,9 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
     };
   }
 
-  async function call(tool, args, host) {
+  async function call(tool, given, host) {
     const refused = (why) => ({ content: [words(why)], isError: true });
+    const args = readNumbers(schemaOf(tool.name), given);
     const wrong = check(tool.name, args);
     if (wrong) return refused(wrong);
     if (tool.kind !== LOOK) log('Agent: ' + tool.name + ' ' + JSON.stringify(args).slice(0, LOGGED));
@@ -778,7 +801,7 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
   // What is wrong with a call, in words, or null.
   function wrong(name, args) {
     if (!BY_NAME.has(name)) return 'The box has no tool called ' + name + '.';
-    return isPlain(args) ? check(name, args) : 'A tool\'s arguments are an object.';
+    return isPlain(args) ? check(name, readNumbers(schemaOf(name), args)) : 'A tool\'s arguments are an object.';
   }
   return {
     answer,

@@ -18,3 +18,61 @@
 - **GIVEN** every address the chat takes a `POST` at, at least 5 of them
 - **WHEN** each is looked for among those the tools use, and those given for sending files
 - **THEN** none is there
+
+### Requirement: An agent plays something for a while
+`play` SHALL take tags, filters or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the filters, the tags, and apart from those the tags of the videos shared from GitHub, so that part of a filter can be played. How long SHALL be required. `back_to_schedule` SHALL end any pick.
+
+#### Scenario: an agent plays a filter for an hour
+- **GIVEN** it is Monday, December 21, 2026 at 6:00 PM
+- **WHEN** `play` is called with the filter `Christmas` for 60 minutes
+- **THEN** Christmas is picked until 7:00 PM, and the result says so
+
+#### Scenario: an agent can play part of a GitHub filter
+- **GIVEN** the GitHub filter Christmas with the tags `christmas` and `christmas-village`, each with a video, and an upload tagged `family`
+- **WHEN** `what_can_play` is called, then `play` with the tag `christmas-village` for 10 minutes
+- **THEN** the first gives `family` and `upload` as tags, and `christmas` and `christmas-village` as those from GitHub
+- **AND** only `christmas-village` is picked
+
+#### Scenario: an agent must say how long to play
+- **WHEN** `play` is called with the filter `Christmas` and nothing else
+- **THEN** the result is marked an error and says `play needs until.`, and nothing is picked
+
+#### Scenario: an agent can't pick black and a filter together
+- **WHEN** `play` is called with black and the filter `Christmas` for 60 minutes
+- **THEN** the result is marked an error and says `Play black on its own.`, and nothing is picked
+
+#### Scenario: an agent isn't told of buttons it doesn't have
+- **WHEN** `play` is called with `Christmas` until `cleared`, `get_new_videos` is called, Christmas is switched off with `switch_filter`, and the tilt switch is turned off
+- **THEN** none of the results has `Back to schedule`, `Recent activity`, `under Play` or `Tap`
+
+#### Scenario: an agent goes back to the schedule
+- **GIVEN** black picked until cleared
+- **WHEN** `back_to_schedule` is called
+- **THEN** nothing is picked
+
+## ADDED Requirements
+
+### Requirement: A whole number may come as text
+Where a tool takes a whole number and not that text, the box SHALL take text that is only digits, with or without a minus sign, as that number, in lists and objects too. Any other text there SHALL be refused, saying what is taken. Where a tool takes text, text SHALL stay text.
+
+#### Scenario: a whole number sent as text is taken
+- **GIVEN** it is 6:00 PM
+- **WHEN** `play` is called with `Christmas` until `"60"`, then `save_filter` with a website's `refreshMinutes` as `"5"`
+- **THEN** Christmas is picked until 7:00 PM, the log has `"until":60`, and the filter is saved with 5
+
+#### Scenario: text that isn't a whole number is still refused
+- **WHEN** `play` is called until an empty text, `soon`, `2.5`, `"10"` with its quotes, a space, `1e3`, `0x10`, or 30 digits
+- **THEN** each is refused with `play: until must be a whole number, or "schedule" or "cleared".`, and nothing is picked
+
+#### Scenario: text stays text where a tool takes text
+- **GIVEN** a page's file with the text `"7"` in it
+- **WHEN** `change_page_data` changes it from `"7"` to `"8"`
+- **THEN** the file has the text `"8"`
+
+### Requirement: An agent is told when a changed page shows
+The answers of `change_page_data` and `restore_page`, when done, SHALL say that a page on the TV shows the change by itself in about 20 seconds.
+
+#### Scenario: an agent is told when a changed page shows
+- **GIVEN** the page `menu` with a price in `menu.json`
+- **WHEN** `change_page_data` changes the price, and `restore_page` brings the page back after it was removed
+- **THEN** each result ends with `in about 20 seconds, by itself.`

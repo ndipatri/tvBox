@@ -1019,6 +1019,18 @@ test('any other trouble is said too', async () => {
   for (const kind of ['broken', 'gone']) await saysOf(kind);
 });
 
+test('trouble after a change says it may be done', async () => {
+  const says = async (first, ending) => withChat([{ calls: [first] }, 'offline', 'offline'], async (chat) => {
+    const pass = await chat.ready();
+    assert.equal(last(await chat.said(pass)), SAYS.offline + ending);
+    // The next question starts afresh.
+    assert.equal(last(await chat.said(pass)), SAYS.offline);
+  });
+  await says(PLAY, ' What you asked for may already be done, so look at the TV before asking again.');
+  await says(['read_log', {}], '');
+  await says(['play', { filters: ['Easter'], until: 60 }], '');
+});
+
 test('an answer the AI declines to give is said so', () => withChat([{ calls: [PLAY], end: 'declined' }], async (chat) => {
   assert.equal(last(await chat.said(await chat.ready())), 'The AI wouldn\'t answer that one.');
   assert.equal(chat.picked(), null);

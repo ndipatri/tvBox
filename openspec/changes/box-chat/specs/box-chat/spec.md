@@ -263,6 +263,11 @@ When the provider can't be reached or refuses, the conversation SHALL say why in
 - **WHEN** something is asked and Anthropic answers 500, or 404
 - **THEN** the conversation says `Something went wrong at Anthropic. Try again in a minute.`, or `The chat needs an update: Anthropic didn't take the request.`
 
+#### Scenario: trouble after a change says it may be done
+- **GIVEN** an AI that has played something, and then can't be reached
+- **WHEN** the conversation says so
+- **THEN** it goes on with `What you asked for may already be done, so look at the TV before asking again.`, but not when the box had only looked, or refused the change
+
 #### Scenario: an answer the AI declines to give is said so
 - **GIVEN** an AI that declines to answer
 - **WHEN** something is asked
