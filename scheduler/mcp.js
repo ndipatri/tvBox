@@ -12,12 +12,13 @@ const VERSIONS = ['2025-11-25', '2025-06-18']; // the newest first: offered to a
 const MAX_LENGTH = 200000; // characters in one message
 const LOGGED = 200; // characters of a call's arguments in the log
 
+const ASK_FIRST = 'Before you delete anything, tell the person exactly what would go and wait for a yes. ';
 const INSTRUCTIONS = [
   'This is a tvBox: a small computer plugged into a TV. It plays photos, videos and web pages on a schedule.',
   'A filter says what plays (by tag, or web pages) and when. Outside every schedule the TV is black, on purpose.',
   'Something can also be picked by hand for a while, which hides the schedule until it ends. The box\'s words call that an override.',
   'Look first with see_tv, change only what was asked, then check with see_tv: a change takes a few seconds to show.',
-  'Before you delete anything, tell the person exactly what would go and wait for a yes. Other people may be using the same box.',
+  ASK_FIRST + 'Other people may be using the same box.',
   'If the box refuses something, tell the person why in its words, and do not work around it.',
 ].join(' ');
 
@@ -96,12 +97,28 @@ function isKind(value, type) {
   return typeof value === type;
 }
 
+const fitting = (schema, value) => (schema.anyOf || [schema]).find((k) => isKind(value, k.type) && (!k.enum || k.enum.includes(value)));
+
+// The arguments, with a whole number sent as text ("10") made a number where
+// the tool takes one and not that text. Several AIs send `until` so, and
+// don't put it right when told.
+function readNumbers(schema, value) {
+  const fits = fitting(schema, value);
+  if (!fits) {
+    const wanted = (schema.anyOf || [schema]).some((k) => k.type === 'integer');
+    return wanted && typeof value === 'string' && /^-?\d{1,15}$/.test(value) ? Number(value) : value;
+  }
+  if (fits.type === 'array') return value.map((v) => readNumbers(fits.items, v));
+  if (fits.type !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, has(fits.properties, k) ? readNumbers(fits.properties[k], v) : v]));
+}
+
 // What is wrong with a tool's arguments, in words, or null. Goes down into
 // lists and objects, naming the part: `save_filter: filter.schedule[0] has no days.`
 function check(tool, args) {
   const walk = (schema, value, at) => {
     const kinds = schema.anyOf || [schema];
-    const fits = kinds.find((k) => isKind(value, k.type) && (!k.enum || k.enum.includes(value)));
+    const fits = fitting(schema, value);
     if (!fits) {
       const words = kinds.map((k) => (k.enum ? k.enum.map((v) => '"' + v + '"').join(' or ') : KINDS[k.type]));
       return tool + ': ' + at + ' must be ' + words.join(', or ') + '.';
@@ -136,6 +153,9 @@ class Refusal extends Error {}
 const refuse = (why) => { throw new Refusal(why); };
 
 const words = (t) => ({ type: 'text', text: t });
+// The box shows a changed page without being asked, whatever its refresh. An
+// agent that isn't told keeps looking, or says it takes until the next refresh.
+const SHOWS_SOON = ' If the page is on the TV, the change shows there in about 20 seconds, by itself.';
 const facts = (value) => [words(JSON.stringify(value, null, 1))];
 
 // ---- Filters ----
@@ -395,17 +415,22 @@ const TOOLS = [
         return [words(now + ' ' + error + ' Go by the words here and read_log, and tell the person you haven\'t seen the picture.')];
       }
       const turned = Number(shot.headers['X-Turned']) || 0;
-      return [
-        words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise.' : ' The picture is upright.')),
+      const seen = [
+        words(now + (turned ? ' The picture is turned ' + turned + ' degrees clockwise, because of how the TV hangs. People see it upright, so there is nothing to fix.' : ' The picture is upright.')),
         { type: 'image', data: Buffer.from(shot.body).toString('base64'), mimeType: 'image/jpeg' },
       ];
+      seen.turned = turned; // for the chat's page: an agent isn't sent it
+      return seen;
     },
   },
   {
     name: 'what_can_play',
     kind: LOOK,
-    says: 'The filters and tags that play can put on the TV, named as play takes them. The tags of videos shared from GitHub aren\'t here: those play with their filters.',
-    run: async (box) => facts(await box.get('/api/choices')),
+    says: 'The filters and tags that play can put on the TV, named as play takes them. github_tags are those of the videos shared from GitHub: play one to show only that part of a filter, such as christmas-village.',
+    async run(box) {
+      const { tags, filters } = await box.get('/api/choices');
+      return facts({ tags, filters, github_tags: (await box.get('/api/items')).tags.filter((t) => !tags.includes(t)) });
+    },
   },
   {
     name: 'play',
@@ -621,7 +646,7 @@ const TOOLS = [
     },
     needs: ['name', 'file', 'changes'],
     uses: ['/api/pages/change'],
-    run: (box, args) => box.say('/api/pages/change', args),
+    run: async (box, args) => [words(await box.post('/api/pages/change', args) + SHOWS_SOON)],
   },
   {
     name: 'remove_page',
@@ -639,7 +664,7 @@ const TOOLS = [
     takes: { name: text('The page, as list_pages gives it.'), version: text('The version, as list_pages gives it.') },
     needs: ['name', 'version'],
     uses: ['/api/pages/restore'],
-    run: (box, { name, version }) => box.say('/api/pages/restore', { name, version }),
+    run: async (box, { name, version }) => [words(await box.post('/api/pages/restore', { name, version }) + SHOWS_SOON)],
   },
   {
     name: 'read_log',
@@ -672,7 +697,8 @@ const failure = (status, id, code, message) => reply(status, { jsonrpc: '2.0', i
 // `options`: { handle (the website's), log, hostname (this computer's when
 // not given), pagesPort }. answer({ method, headers, body, tooLong }) ->
 // promise of { status, type, body, headers }, once startWebsite has checked
-// where the request came from.
+// where the request came from. The box's own chat (chat.js) uses the same
+// tools by tools, wrong(), call() and introduce().
 function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
   // What a tool's run() is given: the website, as this agent reached it.
   function boxFor(tool, host) {
@@ -702,8 +728,9 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
     };
   }
 
-  async function call(tool, args, host) {
+  async function call(tool, given, host) {
     const refused = (why) => ({ content: [words(why)], isError: true });
+    const args = readNumbers(schemaOf(tool.name), given);
     const wrong = check(tool.name, args);
     if (wrong) return refused(wrong);
     if (tool.kind !== LOOK) log('Agent: ' + tool.name + ' ' + JSON.stringify(args).slice(0, LOGGED));
@@ -769,7 +796,25 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
     return result(await call(tool, args, headers.host));
   }
 
-  return { answer };
+  // The rest is for the chat.
+
+  // What is wrong with a call, in words, or null.
+  function wrong(name, args) {
+    if (!BY_NAME.has(name)) return 'The box has no tool called ' + name + '.';
+    return isPlain(args) ? check(name, readNumbers(schemaOf(name), args)) : 'A tool\'s arguments are an object.';
+  }
+  return {
+    answer,
+    tools: LISTED,
+    wrong,
+    call: async (name, args, host) => {
+      const why = wrong(name, args);
+      return why ? { content: [words(why)], isError: true } : call(BY_NAME.get(name), args, host);
+    },
+    // What initialize tells an agent, but for asking before a delete: the
+    // chat's page does that itself.
+    introduce: async () => introduction(await pagesNow()).replace(ASK_FIRST, ''),
+  };
 }
 
 module.exports = { createMcp, ADDRESSES, MAX_LENGTH };

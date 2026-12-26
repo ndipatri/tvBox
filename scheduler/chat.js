@@ -1,0 +1,703 @@
+// Asking the box for things in plain words from a phone, at http://<box>/chat.
+// The box sends the words to an AI, runs the tools it asks for (the same as an
+// agent's, mcp.js), and says what came of it. It keeps to a daily limit, and
+// deletes or replaces nothing until the person taps Yes on the page.
+//
+// This knows no AI company: it speaks the Port (chat-port.js), and an adapter
+// for each company does the rest. website.js names the adapters.
+'use strict';
+const crypto = require('crypto');
+const fs = require('fs');
+const { promisify } = require('util');
+const { setTimeout: pause } = require('timers/promises');
+const port = require('./chat-port.js');
+
+const LIMIT = { start: 2, least: 0.5, most: 50 }; // dollars a day
+const PIN = /^\d{6,12}$/;
+const MOST_WRONG = 5; // wrong PINs in a row, from any phones
+const MINUTE = 60 * 1000;
+const LOCKED = 10 * MINUTE; // and then none is taken for this long
+const ASKING = 10 * MINUTE; // how long Yes is waited for
+const IDLE = 60 * MINUTE; // a conversation without a message goes
+const REPLY = 2 * MINUTE; // how long an AI has to answer
+const TOOL = 1.5 * MINUTE; // and a tool to be done: see_uploads may take 45 seconds
+const LONGEST_WAIT = 20; // seconds before a second try: longer, and there is none
+const MOST_PHONES = 20;
+const MOST_LETTERS = 2000; // in a question
+const MOST_ANSWERS = 15; // from the AI, for one question
+const MOST_QUESTIONS = 40; // in a conversation
+const LONG = 60000; // tokens: a conversation this long takes no more questions
+const TOO_LONG = 90000; // and no request that could be this long is sent
+const PICTURE_TOKENS = 5000; // the most one picture counts as
+const MOST_PICTURES = 20; // kept for the page to show, in a conversation
+
+const RULES = [
+  'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
+  'The page itself asks the person before anything is deleted, a filter is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
+  'If they say no, leave it. Say only what the tools\' answers show was done.',
+  'You can\'t take or send files here. To add photos, the person opens the box\'s own address in their browser.',
+].join(' ');
+
+const BUSY = 'The box is busy with another request. Try again in a moment.';
+const OVER = 'This conversation can\'t go on. Tap Start again.';
+const SILENT = 'The AI didn\'t say anything back. Look at the TV, or ask again.';
+const TOO_SLOW = 'The box took too long with this. It may still happen, so look before trying again.';
+const DID_SOME = ' What you asked for may already be done, so look at the TV before asking again.';
+const NOT_DONE = 'This wasn\'t done.';
+const NO_YES = 'The person didn\'t say yes, so this wasn\'t done.';
+const TROUBLE = {
+  unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
+  key: (n) => n + ' no longer accepts the key. Put in a new one.',
+  credit: (n) => 'The ' + n + ' account is out of credit, or at its own limit. Look there.',
+  slow: (n) => n + ' is asking the box to slow down. Try again in a minute.',
+  busy: (n) => n + ' is too busy right now. Try again in a minute.',
+  conversation: () => OVER,
+  request: (n) => 'The chat needs an update: ' + n + ' didn\'t take the request.',
+  other: (n) => 'Something went wrong at ' + n + '. Try again in a minute.',
+};
+
+const json = (status, value) => ({ status, type: 'application/json', body: JSON.stringify(value) });
+const fail = (status, error) => json(status, { error });
+const dollars = (n) => '$' + n.toFixed(2);
+const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const scrypt = promisify(crypto.scrypt);
+const hashOf = async (pin, salt) => (await scrypt(pin, salt, 32)).toString('hex');
+
+// Written whole or not at all, and only the box's own user can read it.
+function writePrivate(file, value) {
+  const part = file + '.part';
+  fs.rmSync(part, { force: true });
+  fs.writeFileSync(part, JSON.stringify(value), { mode: 0o600 });
+  fs.renameSync(part, file);
+}
+// Its value, null when there is no file, or undefined when it can't be read.
+function readPrivate(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? null : undefined; }
+  try { const v = JSON.parse(text); return port.isPlain(v) ? v : undefined; } catch (e) { return undefined; }
+}
+
+// ---- What was spent ----
+
+// The sum for each of the last 7 dates. Money is set aside before a request,
+// and put right after it, so the limit holds even when no answer comes.
+function createSpending({ file, now, log }) {
+  let sums = readPrivate(file);
+  if (sums === null) sums = {};
+  if (sums === undefined || !Object.values(sums).every((v) => Number.isFinite(v) && v >= 0)) {
+    log('ERROR: Chat: what was spent can\'t be read, so nothing more is: ' + file);
+    sums = null;
+  }
+  const date = () => {
+    const d = now();
+    return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  };
+  const today = () => (sums ? sums[date()] || 0 : Infinity);
+  function change(day, by) {
+    const next = Object.assign({}, sums, { [day]: Math.max(0, (sums[day] || 0) + by) });
+    for (const old of Object.keys(next).sort().slice(0, -7)) delete next[old];
+    writePrivate(file, next);
+    sums = next;
+  }
+  return {
+    today,
+    // Gives settle(cost), or null when it might pass the limit. Throws when
+    // it can't be written down.
+    setAside(most, limit) {
+      if (!(today() + most <= limit)) return null;
+      const day = date();
+      change(day, most);
+      return (cost) => {
+        // What can't be put right stays as set aside, which is never too little.
+        try { change(day, cost - most); } catch (e) { log('ERROR: Chat: what was spent couldn\'t be saved: ' + e.message); }
+      };
+    },
+  };
+}
+
+// ---- Asking first ----
+
+const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+const uploadPath = (name) => (name.startsWith('photos/') ? name : 'photos/' + name);
+
+// For each tool that needs a Yes: what the box has of what it names, and the
+// words. `look(name, args)` runs a tool that only looks. Each gives { ask } to
+// ask, { no } to tell the AI why not, or null to go ahead. A tool that deletes
+// and isn't here is refused, and one that is here is never run without a Yes.
+const FIRST = {
+  async remove_uploads({ names }, look) {
+    if (!names.length) return { no: 'Name at least one upload to remove.' };
+    const paths = [...new Set(names.map(uploadPath))];
+    const { uploads } = await look('list_uploads');
+    const missing = paths.filter((p) => !uploads.some((u) => u.name === p));
+    if (missing.length) return { no: 'Not an upload on the box: ' + missing.join(', ') + '. Nothing was removed.' };
+    return { ask: 'Delete ' + paths.join(', ') + '? This can\'t be undone.', show: paths };
+  },
+  async remove_filter({ name }, look) {
+    const { filters } = await look('get_filters');
+    const found = filters.find((f) => sameName(f.name, name) && f.github === undefined) || filters.find((f) => sameName(f.name, name));
+    if (!found) return { no: 'No filter called ' + name + ' on the box.' };
+    if (found.github !== undefined) return { no: found.name + ' comes from GitHub. Turn it off on this box with switch_filter.' };
+    return { ask: 'Delete the filter ' + found.name + '? This can\'t be undone.' };
+  },
+  async remove_page({ name }, look) {
+    const { pages } = await look('list_pages');
+    if (!pages.some((p) => p.name === name)) return { no: 'No page called ' + name + ' on the box.' };
+    return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
+  },
+  async save_filter({ filter, replaces }, look) {
+    const { filters } = await look('get_filters');
+    const there = filters.filter((f) => sameName(f.name, filter.name) || sameName(f.name, replaces));
+    const sites = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])].map((w) => w.url);
+    const known = there.flatMap(sites);
+    let strange = sites(filter).filter((url) => !known.includes(url));
+    if (strange.length) {
+      const hosts = (await look('list_pages')).pages.flatMap((p) => [p.address, p.address_for_a_filter]).map((a) => new URL(a).host);
+      const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return null; } };
+      strange = strange.filter((url) => !hosts.includes(hostOf(url)));
+    }
+    const asks = there.map((f) => 'Change the filter ' + f.name + '? What it plays and when would be replaced.');
+    if (strange.length) asks.push('Show ' + (strange.length > 1 ? 'these websites' : 'this website') + ' on the TV? ' + strange.join(' '));
+    return asks.length ? { ask: asks.join(' ') } : null;
+  },
+};
+
+// `options`: { agents (mcp.js's), adapters, log, now() -> Date, tick() -> ms on
+//   a clock that only goes forward, clockIsSet(), file and spentFile (where
+//   the setup and the sums are kept), wait(ms, signal) -> promise }
+// route({ method, path, headers, body }) -> promise of an answer. website.js
+// has checked where the request came from.
+function createChat({
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile,
+  wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
+}) {
+  // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
+  let saved = readPrivate(file);
+  if (saved === undefined) {
+    log('ERROR: Chat: its setup can\'t be read, so it has to be set up again: ' + file);
+    saved = null;
+  }
+  const spending = createSpending({ file: spentFile, now, log });
+  const adapterOf = (id) => adapters.find((a) => a.id === id);
+  const modelOf = (adapter, id) => adapter && adapter.models.find((m) => m.id === id && priced(m));
+  const priced = (m) => m.prices && ['in', 'keep', 'reuse', 'out'].every((k) => Number.isFinite(m.prices[k]) && m.prices[k] >= 0);
+  for (const a of adapters) for (const m of a.models) if (!priced(m)) log('ERROR: Chat: ' + m.name + ' has no price, so it isn\'t offered.');
+  if (saved && !modelOf(adapterOf(saved.provider), saved.model)) {
+    log('WARNING: Chat: the box no longer has ' + saved.model + ', so the chat has to be set up again.');
+    saved = null;
+  }
+
+  // ---- The PIN and the passes ----
+
+  let wrongPins = 0;
+  let lockedAt = null;
+  // Null when right, or a refusal. Counted as wrong before it is looked at, so
+  // many at once don't get more tries.
+  async function checkPin(pin) {
+    if (lockedAt !== null && tick() - lockedAt >= LOCKED) { lockedAt = null; wrongPins = 0; }
+    if (lockedAt !== null) return fail(429, 'Too many wrong PINs. Try again in 10 minutes.');
+    wrongPins += 1;
+    if (wrongPins >= MOST_WRONG) lockedAt = tick();
+    const against = saved;
+    const right = typeof pin === 'string' && PIN.test(pin) && same(await hashOf(pin, against.pin.salt), against.pin.hash);
+    if (!right || saved !== against) return fail(403, 'That isn\'t the PIN.');
+    wrongPins = 0;
+    lockedAt = null;
+    return null;
+  }
+
+  function save(next) {
+    if (next) writePrivate(file, next); else fs.rmSync(file, { force: true });
+    saved = next;
+  }
+  // The hash of the pass a request came with, when it is a good one.
+  function passOf(headers) {
+    const given = headers['x-chat-pass'];
+    if (!saved || typeof given !== 'string' || !given) return null;
+    const hash = sha(given);
+    const at = saved.passes.findIndex((p) => same(p, hash));
+    if (at < 0) return null;
+    saved.passes.push(saved.passes.splice(at, 1)[0]);
+    return hash;
+  }
+
+  // ---- Conversations ----
+
+  const talks = new Map(); // by the pass's hash
+  let working = null; // the conversation being worked on
+
+  function newTalk() {
+    return {
+      id: crypto.randomBytes(8).toString('hex'), // so the page knows a new one
+      host: '', instructions: null, turns: [], owed: [], messages: [], pictures: new Map(), asking: null, doing: null,
+      asked: 0, changed: false, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
+    };
+  }
+  // Ends a conversation: whatever is running for it sends and does nothing more.
+  function drop(hash) {
+    const talk = talks.get(hash);
+    if (!talk) return;
+    talk.over = true;
+    if (working === talk) working = null;
+    talks.delete(hash);
+  }
+  const dropAll = (but) => { for (const hash of [...talks.keys()]) if (hash !== but) drop(hash); };
+  function talkOf(hash) {
+    for (const [h, t] of talks) if (t !== working && tick() - t.last > IDLE) drop(h);
+    if (!talks.has(hash)) talks.set(hash, newTalk());
+    const talk = talks.get(hash);
+    if (talk.asking && tick() - talk.asking.since > ASKING) leave(talk, 'Nobody tapped Yes, so nothing was done.');
+    return talk;
+  }
+
+  const say = (talk, text, more) => talk.messages.push(Object.assign({ who: 'box', text }, more));
+  // What was asked about, and everything after it, isn't done.
+  function leave(talk, why) {
+    const { results, calls } = talk.asking;
+    talk.asking = null;
+    talk.owed = [...results, ...calls.map((c) => port.wordsResult(c.id, NO_YES))];
+    if (why) say(talk, why);
+  }
+
+  function keepPictures(talk, { content, turned }) {
+    const made = [];
+    for (const p of content) {
+      if (p.type !== 'image') continue;
+      const id = crypto.randomBytes(8).toString('hex');
+      talk.pictures.set(id, { type: p.mimeType, data: Buffer.from(p.data, 'base64') });
+      made.push({ id, turned: turned || 0 });
+    }
+    for (const id of [...talk.pictures.keys()].slice(0, -MOST_PICTURES)) talk.pictures.delete(id);
+    return made;
+  }
+
+  // ---- One request to the AI ----
+
+  // The most tokens a request could have. What the last answer counted is
+  // known; the rest is one token for every 2 characters.
+  function mostTokens(talk, turn) {
+    // A picture's bytes aren't words: it counts as PICTURE_TOKENS.
+    const letters = (v) => JSON.stringify(v, function bytesOut(k, x) { return k === 'data' && this.type === 'image' ? '' : x; }).length;
+    const pictures = (turns) => turns.flatMap((t) => t.results || []).flatMap((r) => r.parts).filter((p) => p.type === 'image').length;
+    if (talk.tokens) return talk.tokens + Math.ceil(letters(turn) / 2) + PICTURE_TOKENS * pictures([turn]);
+    const turns = [...talk.turns, turn];
+    return Math.ceil((letters(turns) + talk.instructions.length + letters(agents.tools)) / 2) + PICTURE_TOKENS * pictures(turns);
+  }
+  // { settle }, or why it can't be sent.
+  function setAside(talk, turn) {
+    const model = modelOf(adapterOf(talk.provider), talk.model);
+    const tokens = mostTokens(talk, turn);
+    if (tokens > TOO_LONG) return { why: 'long' };
+    const most = (tokens * Math.max(model.prices.in, model.prices.keep) + model.maxTokens * model.prices.out) / 1e6;
+    const settle = spending.setAside(most, saved.limit);
+    return settle ? { settle, most } : { why: 'limit' };
+  }
+
+  // Sends one turn, twice at most. Gives what came back, or { why } when a
+  // second try would pass the limit.
+  async function send(talk, turn, aside, spent) {
+    const adapter = adapterOf(talk.provider);
+    const model = modelOf(adapter, talk.model);
+    for (let tries = 1; ; tries += 1) {
+      const stop = new AbortController();
+      const done = new AbortController();
+      let given;
+      try {
+        given = await Promise.race([
+          adapter.ask(port.buildAsk({
+            key: talk.key, model, instructions: talk.instructions, tools: agents.tools, turns: [...talk.turns, turn], signal: stop.signal,
+          })),
+          wait(REPLY, done.signal).then(() => ({ trouble: 'unreachable' })),
+        ]);
+      } catch (e) {
+        // Only its kind: its words could have the key in them.
+        log('ERROR: Chat: the ' + adapter.name + ' adapter failed: ' + (e && e.name));
+        given = null;
+      }
+      stop.abort();
+      done.abort();
+      const got = port.readBack(given);
+      const cost = got.used ? port.costOf(model.prices, got.used) : aside.most;
+      aside.settle(cost);
+      spent.cost += cost;
+      if (!got.trouble) {
+        spent.answers += 1;
+        talk.tokens = got.used ? got.used.in + got.used.kept + got.used.reused + got.used.out : 0;
+        return got;
+      }
+      log('Chat: ' + adapter.name + ': ' + got.trouble + (got.status ? ' (' + Number(got.status) + ')' : ''));
+      const after = got.after === undefined ? 2 : got.after;
+      if (!got.again || tries > 1 || after > LONGEST_WAIT || talk.over) return got;
+      await wait(after * 1000);
+      if (talk.over) return got;
+      const next = setAside(talk, turn);
+      if (next.why) return got;
+      Object.assign(aside, next);
+    }
+  }
+
+  // ---- The loop ----
+
+  const DOING = { see_tv: 'Looking at the TV…', see_uploads: 'Looking at the photos…', play: 'Putting it on the TV…' };
+  const looksOnly = (name) => agents.tools.some((t) => t.name === name && t.annotations.readOnlyHint);
+  const destroys = (name) => agents.tools.some((t) => t.name === name && t.annotations.destructiveHint);
+
+  // Runs a tool, but waits only so long: one that hangs mustn't keep the chat
+  // busy for everyone.
+  async function use(talk, name, args) {
+    const done = new AbortController();
+    try {
+      return await Promise.race([
+        agents.call(name, args, talk.host),
+        wait(TOOL, done.signal).then(() => {
+          log('WARNING: Chat: ' + name + ' took too long.');
+          return { content: [{ type: 'text', text: TOO_SLOW }], isError: true };
+        }),
+      ]);
+    } finally { done.abort(); }
+  }
+  async function look(talk, name, args = {}) {
+    const r = await use(talk, name, args);
+    if (r.isError) throw new Error(name + ' failed');
+    return JSON.parse(r.content[0].text);
+  }
+
+  async function runTool(talk, call) {
+    talk.doing = DOING[call.name] || (looksOnly(call.name) ? 'Looking…' : 'Making the change…');
+    const r = await use(talk, call.name, call.args);
+    if (!r.isError) {
+      if (!looksOnly(call.name)) talk.changed = true;
+      const pictures = keepPictures(talk, { content: r.content, turned: r.content.turned });
+      if (pictures.length) talk.messages.push({ who: 'box', text: '', pictures });
+    }
+    return port.resultOf(call.id, r);
+  }
+
+  // Does an answer's calls in order. Gives their results, or null when one
+  // waits for a Yes or the conversation is over.
+  async function runCalls(talk, calls, results) {
+    for (const [i, call] of calls.entries()) {
+      if (talk.over) return null;
+      const why = call.bad ? 'Those arguments can\'t be read. Send them again, as an object.' : agents.wrong(call.name, call.args);
+      if (why) { results.push(port.wordsResult(call.id, why)); continue; }
+      const first = Object.prototype.hasOwnProperty.call(FIRST, call.name) ? FIRST[call.name] : null;
+      if (!first && destroys(call.name)) {
+        results.push(port.wordsResult(call.id, 'The chat can\'t do that.'));
+        continue;
+      }
+      let found = null;
+      try {
+        if (first) found = await first(call.args, (name, args) => look(talk, name, args));
+      } catch (e) {
+        log('ERROR: Chat: couldn\'t check ' + call.name + ': ' + e.message);
+        found = { no: 'The box couldn\'t check this, so it wasn\'t done.' };
+      }
+      if (talk.over) return null;
+      if (found && found.no) { results.push(port.wordsResult(call.id, found.no)); continue; }
+      if (found) {
+        let pictures = [];
+        if (found.show) {
+          const seen = await use(talk, 'see_uploads', { names: found.show.slice(0, 8) });
+          if (talk.over) return null;
+          if (!seen.isError) pictures = keepPictures(talk, seen);
+        }
+        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i) };
+        return null;
+      }
+      results.push(await runTool(talk, call));
+    }
+    return talk.over ? null : results;
+  }
+
+  // Sends a turn and does what the answers ask, until one asks for nothing.
+  // `spent` counts this request's answers and cost, for the log.
+  async function loop(talk, turn, aside, spent) {
+    const { name } = adapterOf(talk.provider);
+    let next = turn;
+    let money = aside;
+    for (;;) {
+      talk.doing = 'Thinking…';
+      const got = await send(talk, next, money, spent);
+      if (talk.over) return;
+      // An answer that isn't whole is never kept: the results it was given
+      // go with the next question.
+      const stop = (words) => { talk.owed = next.results; say(talk, words + (talk.changed && words !== SILENT ? DID_SOME : '')); };
+      if (got.trouble) {
+        // A first question that isn't taken says nothing about the conversation.
+        const kind = got.trouble === 'conversation' && !talk.turns.length ? 'request' : got.trouble;
+        if (kind === 'conversation') talk.full = true;
+        return void stop(TROUBLE[kind](name));
+      }
+      if (got.end === 'declined') return void stop('The AI wouldn\'t answer that one.');
+      if (got.end === 'cut') return void stop('That answer was cut short. Try asking for less at once.');
+      if (got.end === 'done' && !got.words) return void stop(SILENT);
+      talk.turns.push(next, { answered: got.raw });
+      talk.owed = [];
+      if (talk.tokens > LONG) talk.full = true;
+      if (got.end === 'done') return void talk.messages.push({ who: 'ai', text: got.words });
+      if (spent.answers >= MOST_ANSWERS) {
+        talk.owed = got.calls.map((c) => port.wordsResult(c.id, NOT_DONE));
+        return void say(talk, 'That took too many steps, so I stopped. Try asking for less at once.');
+      }
+      const results = await runCalls(talk, got.calls, []);
+      if (!results) return;
+      next = { said: null, results };
+      money = setAside(talk, next);
+      if (money.why) return void stopShort(talk, results, money.why);
+    }
+  }
+  function stopShort(talk, results, why) {
+    talk.owed = results;
+    if (why === 'long') talk.full = true;
+    say(talk, why === 'long' ? OVER : 'I stopped there: not enough is left of today\'s ' + dollars(saved.limit) + '.');
+  }
+
+  // Runs `work(spent)` as the one request being worked on.
+  function begin(talk, spent, work) {
+    talk.last = tick();
+    work().catch((e) => {
+      log('ERROR: Chat: ' + (e && e.message));
+      if (talk.over) return;
+      // Whatever was asked for and has no result yet gets one.
+      const last = talk.turns[talk.turns.length - 1];
+      if (last && last.answered) talk.full = true;
+      say(talk, 'Something went wrong on the box.' + (talk.full ? ' ' + OVER : ''));
+    }).then(() => {
+      talk.doing = null;
+      talk.last = tick();
+      if (working === talk) working = null;
+      if (spent.answers || spent.cost) {
+        log('Chat: ' + spent.answers + (spent.answers === 1 ? ' answer' : ' answers') + ', about ' + dollars(spent.cost) +
+          ' (' + dollars(spending.today()) + ' today)');
+      }
+    });
+    return json(202, { message: 'Working on it.' });
+  }
+
+  async function ask(talk, { text }, host) {
+    const said = typeof text === 'string' ? text.trim() : '';
+    if (!said) return fail(400, 'Type what you\'d like first.');
+    if (said.length > MOST_LETTERS) return fail(400, 'That\'s too long. Ask in fewer words.');
+    if (!clockIsSet()) return fail(409, 'The box doesn\'t know the date yet. Try again in a minute.');
+    if (working) return fail(409, BUSY);
+    if (talk.asking) leave(talk);
+    if (talk.asked >= MOST_QUESTIONS) talk.full = true;
+    if (talk.full) return fail(409, OVER);
+    working = talk; // before anything is waited for
+    let aside;
+    const when = now();
+    const day = when.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const turn = { said: '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + said, results: talk.owed };
+    try {
+      if (talk.instructions === null) talk.instructions = await agents.introduce() + ' ' + RULES;
+      aside = talk.over ? { why: 'over' } : setAside(talk, turn);
+    } catch (e) {
+      if (working === talk) working = null;
+      throw e;
+    }
+    if (aside.why) {
+      if (working === talk) working = null;
+      if (aside.why === 'long') talk.full = true;
+      return aside.why === 'limit'
+        ? fail(429, 'Not enough is left of today\'s ' + dollars(saved.limit) + '. It starts again at midnight.')
+        : fail(409, OVER);
+    }
+    talk.host = host;
+    talk.asked += 1;
+    talk.changed = false; // by this question
+    talk.messages.push({ who: 'you', text: said });
+    const spent = { answers: 0, cost: 0 };
+    return begin(talk, spent, () => loop(talk, turn, aside, spent));
+  }
+
+  // Yes or No to what the page asked about.
+  function answer(talk, { id, yes }) {
+    const { asking } = talk;
+    if (!asking || typeof id !== 'string' || !same(sha(id), sha(asking.id))) return fail(409, 'That was already answered.');
+    if (typeof yes !== 'boolean') return fail(400, 'Bad request.');
+    if (working) return fail(409, BUSY);
+    talk.asking = null; // so a second tap finds nothing
+    working = talk;
+    say(talk, asking.words, { pictures: asking.pictures });
+    talk.messages.push({ who: 'you', text: yes ? 'Yes' : 'No' });
+    const spent = { answers: 0, cost: 0 };
+    return begin(talk, spent, async () => {
+      const [call, ...rest] = asking.calls;
+      const result = yes ? await runTool(talk, call) : port.wordsResult(call.id, 'The person said no, so this wasn\'t done.');
+      const results = await runCalls(talk, rest, [...asking.results, result]);
+      if (!results) return;
+      const next = { said: null, results };
+      const money = setAside(talk, next);
+      if (money.why === 'limit') {
+        talk.owed = results;
+        const went = result.error && yes ? result.parts[0].text : yes ? 'Done.' : 'Nothing was changed.';
+        say(talk, went + ' Not enough is left of today\'s ' + dollars(saved.limit) + ' to say more.');
+        return;
+      }
+      if (money.why) return void stopShort(talk, results, money.why);
+      await loop(talk, next, money, spent);
+    });
+  }
+
+  // ---- The setup ----
+
+  const providers = () => adapters.map((a) => ({
+    id: a.id, name: a.name, keysPage: a.keysPage, limitHint: a.limitHint, dataPage: a.dataPage,
+    models: a.models.filter(priced).map(({ id, name, about }) => ({ id, name, about })),
+  }));
+
+  let settingUp = false;
+  async function setup(given, hash) {
+    if (settingUp) return fail(409, BUSY); // one at a time, so a second first setup finds the first's
+    settingUp = true;
+    try { return await changeSetup(given, hash); } finally { settingUp = false; }
+  }
+  async function changeSetup(given, hash) {
+    const { provider = saved && saved.provider, model: modelId = saved && saved.model, key: pasted, pin, limit = saved ? saved.limit : LIMIT.start, was, ...strange } = given;
+    const had = Boolean(saved);
+    if (had) {
+      const no = await checkPin(was);
+      if (no) return no;
+    }
+    const adapter = adapterOf(provider);
+    const model = modelOf(adapter, modelId);
+    if (!model || Object.keys(strange).length) return fail(400, 'The box doesn\'t know that AI. Pick one from the list.');
+    if (pin === undefined ? !saved : typeof pin !== 'string' || !PIN.test(pin)) return fail(400, 'Choose a PIN of 6 to 12 digits.');
+    if (typeof limit !== 'number' || !(limit >= LIMIT.least && limit <= LIMIT.most)) {
+      return fail(400, 'Choose a daily limit from ' + dollars(LIMIT.least) + ' to $' + LIMIT.most + '.');
+    }
+    const key = typeof pasted === 'string' ? pasted.trim() : '';
+    const stays = saved && saved.provider === provider;
+    if (!key && !stays) return fail(400, 'Put in a key from ' + adapter.name + '.');
+    const badKey = () => fail(400, adapter.name + ' didn\'t accept that key. Copy it again, all of it.');
+    if (key && !/^[\x21-\x7e]{1,500}$/.test(key)) return badKey();
+    const next = {
+      provider, model: modelId, key: key || saved.key, limit, pin: saved && saved.pin, passes: saved ? saved.passes : [],
+    };
+    const changed = !saved || ['provider', 'model', 'key'].some((k) => next[k] !== saved[k]);
+    if (changed) {
+      const no = await checkKey(adapter, model, next.key);
+      if (no) return no === 'key' ? badKey() : no;
+    }
+    let pass = null;
+    if (pin !== undefined) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      next.pin = { salt, hash: await hashOf(pin, salt) };
+      next.passes = had ? [hash] : [];
+    }
+    // Taken off, or this phone's pass ended, while the key was checked.
+    if (had && (!saved || !saved.passes.includes(hash))) return fail(403, 'Give the PIN first.');
+    if (had && pin === undefined) next.passes = saved.passes;
+    if (!had) {
+      pass = crypto.randomBytes(32).toString('hex');
+      next.passes = [sha(pass)];
+    }
+    const old = saved;
+    save(next);
+    if (changed) dropAll();
+    else if (pin !== undefined) dropAll(hash);
+    log(old ? 'The chat\'s setup was changed.' : 'The chat was set up.');
+    const left = old && old.key !== next.key ? ' Delete the old key at ' + adapterOf(old.provider).name + ' too: it works until you do.' : '';
+    return json(200, Object.assign({ message: (old ? 'Saved.' : 'The chat is set up.') + left }, pass ? { pass } : {}));
+  }
+  // Null when the key can use the model, 'key', or a refusal.
+  async function checkKey(adapter, model, key, again = true) {
+    const stop = new AbortController();
+    const done = new AbortController();
+    let got;
+    try {
+      got = await Promise.race([
+        adapter.check({ key, model: model.id, signal: stop.signal }),
+        wait(REPLY / 4, done.signal).then(() => ({ trouble: 'unreachable' })),
+      ]);
+    } catch (e) { got = { trouble: 'other' }; }
+    stop.abort();
+    done.abort();
+    if (got && got.ok === true) return null;
+    const { trouble, again: unsent } = port.readBack(got);
+    if (trouble === 'key') return 'key';
+    if (trouble === 'unreachable' && unsent && again) {
+      await wait(2000);
+      return checkKey(adapter, model, key, false);
+    }
+    if (trouble === 'unreachable') return fail(502, 'The box can\'t reach ' + adapter.name + ' right now. Check its internet and try again.');
+    if (trouble === 'request') return fail(400, 'That key can\'t use ' + model.name + '. Pick another, or look at the key at ' + adapter.name + '.');
+    return fail(502, TROUBLE[trouble === 'conversation' ? 'request' : trouble](adapter.name));
+  }
+
+  async function off({ pin }) {
+    const no = await checkPin(pin);
+    if (no) return no;
+    const { name } = adapterOf(saved.provider);
+    save(null);
+    dropAll();
+    log('The chat was taken off.');
+    return json(200, { message: 'The chat is off. Delete the key at ' + name + ' too: it works until you do.' });
+  }
+
+  async function givePin({ pin }) {
+    if (!saved) return fail(409, 'The chat isn\'t set up yet.');
+    const no = await checkPin(pin);
+    if (no) return no;
+    const pass = crypto.randomBytes(32).toString('hex');
+    const passes = [...saved.passes, sha(pass)];
+    for (const old of passes.slice(0, -MOST_PHONES)) drop(old);
+    save(Object.assign({}, saved, { passes: passes.slice(-MOST_PHONES) }));
+    return json(200, { pass });
+  }
+
+  // ---- The addresses ----
+
+  function talkNow(talk) {
+    return json(200, {
+      id: talk.id,
+      messages: talk.messages,
+      doing: working === talk ? talk.doing || 'Thinking…' : null,
+      asking: talk.asking && { id: talk.asking.id, words: talk.asking.words, pictures: talk.asking.pictures },
+      full: talk.full,
+      today: Number.isFinite(spending.today()) ? Math.round(spending.today() * 100) / 100 : null,
+      limit: saved.limit,
+      provider: saved.provider,
+      model: saved.model,
+      key: saved.key.slice(-4),
+    });
+  }
+
+  async function route({ method, path, headers, body }) {
+    const at = path.split('?')[0].slice('/api/chat'.length);
+    const hash = passOf(headers);
+    if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(hash), providers: providers() });
+    const noPass = () => fail(403, 'Give the PIN first.');
+    if (method === 'GET') {
+      if (at === '/talk') return hash ? talkNow(talkOf(hash)) : noPass();
+      const m = /^\/picture\/([0-9a-f]{16})$/.exec(at);
+      if (!m) return fail(404, 'Not found.');
+      if (!hash) return noPass();
+      const picture = talkOf(hash).pictures.get(m[1]);
+      return picture ? { status: 200, type: picture.type, body: picture.data } : fail(404, 'Not found.');
+    }
+    const steps = {
+      'POST /api/chat/setup': (given) => (saved && !hash ? noPass() : setup(given, hash)),
+      'POST /api/chat/pin': givePin,
+      'POST /api/chat/ask': (given) => (hash ? ask(talkOf(hash), given, headers.host) : noPass()),
+      'POST /api/chat/answer': (given) => (hash ? answer(talkOf(hash), given) : noPass()),
+      'POST /api/chat/again': () => {
+        if (!hash) return noPass();
+        drop(hash);
+        return json(200, { message: 'Started again.' });
+      },
+      'POST /api/chat/off': (given) => (hash ? off(given) : noPass()),
+    };
+    const name = method + ' /api/chat' + at;
+    if (!Object.prototype.hasOwnProperty.call(steps, name)) return fail(404, 'Not found.');
+    let given;
+    try { given = JSON.parse(body); } catch (e) { given = null; }
+    if (!port.isPlain(given)) return fail(400, 'Bad request.');
+    return steps[name](given);
+  }
+
+  return { route };
+}
+
+module.exports = { createChat, FIRST };

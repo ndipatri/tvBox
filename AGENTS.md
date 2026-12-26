@@ -1,6 +1,6 @@
 # tvBox, for an AI agent
 
-tvBox is a Raspberry Pi plugged into a TV. It plays photos, videos and web pages on a schedule, and it is run by agents: over MCP at `http://<the box>/mcp` (the tvbox-use guide says how to connect), or with plain HTTP. Its one web page is for adding pictures from a phone; there is no settings page. There are no passwords or keys, only the same Wi‑Fi.
+tvBox is a Raspberry Pi plugged into a TV. It plays photos, videos and web pages on a schedule, and it is run by agents: over MCP at `http://<the box>/mcp` (the tvbox-use guide says how to connect), or with plain HTTP. It has a web page for adding pictures from a phone, and its owner may have set up a chat at `/chat`, with a PIN and an AI key of their own: that is for them, not for you. There is no settings page. The rest has no passwords or keys, only the same Wi‑Fi.
 
 Someone pointed you here to do one of these. Read that guide before you act:
 
@@ -18,5 +18,5 @@ Always:
 - **Only on the person's own Wi‑Fi, and only their own box.** You must run on a computer that's on it.
 - **Look first, then change, then check** the TV or the page before you say it's done.
 - **Ask before you remove anything.** Other people may be using the same box.
-- **Never type or ask for a password.** The person types their own.
+- **Never type or ask for a password, the chat's PIN or its key.** The person types their own.
 - **This repo is public:** never put anyone's photos, home town, or box address in it.

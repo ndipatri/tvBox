@@ -95,7 +95,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -198,6 +198,18 @@ refused="$(agent tools/call '{"name":"back_to_schedule","arguments":{}}' -o /dev
 check "another website can't use the tools" test "$refused" = 403 -a -e "$VIDEOS/override.json"
 echo "   $(agent tools/call '{"name":"back_to_schedule","arguments":{}}')"
 check "its back_to_schedule ends the pick" within 20 bash -c '! status | grep -q override'
+
+echo "== The owner's chat"
+check "its page opens" bash -c "curl -fsS $SITE/chat | grep -qF 'Set up the chat'"
+check "and isn't set up" bash -c "curl -fsS $SITE/api/chat | grep -qF '\"ready\":false'"
+# Anthropic's address is this computer here, where nothing answers: the made-up
+# key goes nowhere, and it is as if the internet were down.
+echo "127.0.0.1 api.anthropic.com" >> /etc/hosts
+chat="$(curl -sS -X POST -d '{"provider":"anthropic","model":"claude-opus-5-6","key":"made-up","pin":"482913","limit":2}' "$SITE/api/chat/setup")"
+echo "   $chat"
+check "a key that can't be checked is refused in words" test "$chat" = "{\"error\":\"The box can't reach Anthropic right now. Check its internet and try again.\"}"
+check "and isn't kept" test ! -e "$VIDEOS/chat.json"
+check "and the TV goes on" bash -c '[ -n "$(status)" ]'
 
 echo "== Photos and videos added from a phone"
 upload() { # file name -> the website's answer

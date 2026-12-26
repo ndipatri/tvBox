@@ -13,6 +13,17 @@ const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
 const mcp = require('./mcp.js');
+const { createChat } = require('./chat.js');
+const { chatPage } = require('./chat-page.js');
+const { createAnthropic } = require('./chat-anthropic.js');
+const { createOpenAI } = require('./chat-openai.js');
+
+// The AI companies the chat has an adapter for, first to last. One more is an
+// adapter (see chat-port.js), a line here and one in setup.sh.
+const chatAdapters = (fetch) => [createAnthropic({ fetch }), createOpenAI({ fetch })];
+// Those the owner can pick: only once its models have been tried with a real
+// key, on real requests.
+const TRIED = ['anthropic'];
 
 // How much of the log to show, and how much of its end to read for that.
 const LOG_LINES = 20;
@@ -1006,6 +1017,17 @@ function startWebsite(options, port) {
     freeBytes,
   }, options, { pages }));
   const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick });
+  // What `options.chat` has goes first (the tests' adapters, fetch, wait and tick).
+  const { fetch: chatFetch = fetch, ...forChat } = options.chat || {};
+  const chat = createChat(Object.assign({
+    agents,
+    adapters: chatAdapters(chatFetch).filter((a) => TRIED.includes(a.id)),
+    log: options.log,
+    now: options.now,
+    clockIsSet: options.clockIsSet,
+    file: options.videoRoot + '/chat.json',
+    spentFile: options.videoRoot + '/chat-spent.json',
+  }, forChat));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
     const send = (r) => sendAnswer(res, r);
@@ -1063,6 +1085,11 @@ function startWebsite(options, port) {
       if (forAgents) return agents.answer({ method: req.method, headers: req.headers, body, tooLong }).then(send, failed);
       if (tooLong) {
         return send(json(413, { error: urlPath === '/api/filters' ? 'That list of filters is too long.' : 'That request is too long.' }));
+      }
+      // The owner's chat: not among the website's own, so an agent can't use it.
+      if (req.method === 'GET' && urlPath === '/chat') return send(chatPage());
+      if (urlPath === '/api/chat' || urlPath.startsWith('/api/chat/')) {
+        return chat.route({ method: req.method, path: urlPath, headers: req.headers, body }).then(send, failed);
       }
       site.handle({ method: req.method, path: req.url, headers: req.headers, body }).then(send, failed);
     });
@@ -1137,7 +1164,7 @@ function syncStarter(options) {
   };
 }
 
-// The only page, at /: for someone who scanned the code on the TV and wants
+// The visitor's page, at /: for someone who scanned the code on the TV and wants
 // to put a few of their own pictures on it. Their name becomes a tag on
 // everything they add, and that tag then plays until someone changes it.
 const PAGE = `<!DOCTYPE html>
@@ -1407,4 +1434,4 @@ const PAGE = `<!DOCTYPE html>
 </html>
 `;
 
-module.exports = { createWebsite, startWebsite, refusedOrigin };
+module.exports = { createWebsite, startWebsite, refusedOrigin, chatAdapters };
