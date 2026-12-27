@@ -150,7 +150,7 @@ The box SHALL give the AI the same tools as any agent, and one more to show a fo
 - **THEN** what is sent to the provider has everything sent and answered before, unchanged, and then the new question
 
 ### Requirement: Nothing is deleted or replaced without a tap
-When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
+When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. For a playlist, that is what would change: its name, what it plays, or when; one saved as it is SHALL ask nothing. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
 
 #### Scenario: a delete waits for Yes
 - **GIVEN** `photos/00001-beach.jpg`, and an AI that asks for `remove_uploads` with it
@@ -191,8 +191,29 @@ When the AI asks to delete something, to replace a playlist the box has, or to p
 #### Scenario: replacing a playlist waits for Yes
 - **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
 - **WHEN** something is asked
-- **THEN** the page shows `Change the playlist Family? What it plays and when would be replaced.`, and it is as it was until **Yes**
+- **THEN** the page shows `Change when the playlist Family plays?`, and it is as it was until **Yes**
 - **AND** a playlist the box doesn't have yet is saved without asking
+
+#### Scenario: renaming a playlist waits for Yes
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with it named `Kin`
+- **WHEN** something is asked
+- **THEN** the page shows `Rename the playlist Family to Kin?`, and it is `Family` until **Yes**
+
+#### Scenario: the question says what would change
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other tags and other times for it
+- **WHEN** something is asked
+- **THEN** the page shows `Change what the playlist Family plays, and when?`
+- **AND** with a new name `Kin` and other times, it shows `Rename the playlist Family to Kin, and change when it plays?`
+
+#### Scenario: saving a playlist as it is asks nothing
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with the same name, tags and times
+- **WHEN** something is asked
+- **THEN** the page asks nothing, and the playlist is as it was
+
+#### Scenario: putting GitHub's version back waits for Yes
+- **GIVEN** the GitHub playlist `Christmas`, changed on this box, and an AI that asks for `save_playlist` with `use_github`
+- **WHEN** something is asked
+- **THEN** the page shows `Put the playlist Christmas back as GitHub has it? This box's own changes to it would go.`, and it is as it was until **Yes**
 
 #### Scenario: a new website waits for Yes
 - **GIVEN** an AI that asks for `save_playlist` with a new playlist showing `https://example.com/?q=hello`

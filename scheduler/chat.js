@@ -149,6 +149,22 @@ function createSpending({ file, now, log }) {
 const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 const uploadPath = (name) => (name.startsWith('photos/') ? name : 'photos/' + name);
 
+// What saving `next` over the playlist `old` would change, as a question, or
+// null when nothing would.
+function changeInWords(old, next) {
+  const sorted = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+  const what = (f) => sorted([[...new Set(f.anyOf)].sort(), [...new Set(f.except)].sort(), sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true])]);
+  const parts = [what(old) !== what(next) && 'what', sorted(old.schedule || []) !== sorted(next.schedule || []) && 'when'].filter(Boolean);
+  // One from GitHub keeps GitHub's capitals.
+  if (old.name !== next.name && !(old.github !== undefined && sameName(old.name, next.name))) {
+    const more = { what: ', and change what it plays', when: ', and change when it plays', 'what,when': ', and change what it plays and when' }[parts] || '';
+    return 'Rename the playlist ' + old.name + ' to ' + next.name + more + '?';
+  }
+  if (!parts.length) return null;
+  return 'Change ' + parts[0] + ' the playlist ' + old.name + ' plays' + (parts.length > 1 ? ', and when?' : '?');
+}
+const sitesIn = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])];
+
 // For each tool that needs a Yes: what the box has of what it names, and the
 // words. `look(name, args)` runs a tool that only looks. Each gives { ask } to
 // ask, { no } to tell the AI why not, or null to go ahead. A tool that deletes
@@ -174,18 +190,21 @@ const FIRST = {
     if (!pages.some((p) => p.name === name)) return { no: 'No page called ' + name + ' on the box.' };
     return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
   },
-  async save_playlist({ playlist: filter, replaces }, look) {
+  async save_playlist({ playlist: filter, replaces, use_github: useGithub }, look) {
     const { playlists: filters } = await look('get_playlists');
-    const there = filters.filter((f) => sameName(f.name, filter.name) || sameName(f.name, replaces));
-    const sites = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])].map((w) => w.url);
-    const known = there.flatMap(sites);
+    // The one this takes the place of. With none, the box adds it, or says why not.
+    const old = filters.find((f) => sameName(f.name, replaces === undefined ? filter.name : replaces));
+    if (useGithub) return old && old.edited ? { ask: 'Put the playlist ' + old.name + ' back as GitHub has it? This box\'s own changes to it would go.' } : null;
+    const sites = (f) => sitesIn(f).map((w) => w.url);
+    const known = old ? sites(old) : [];
     let strange = sites(filter).filter((url) => !known.includes(url));
     if (strange.length) {
       const hosts = (await look('list_pages')).pages.flatMap((p) => [p.address, p.address_for_a_playlist]).map((a) => new URL(a).host);
       const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return null; } };
       strange = strange.filter((url) => !hosts.includes(hostOf(url)));
     }
-    const asks = there.map((f) => 'Change the playlist ' + f.name + '? What it plays and when would be replaced.');
+    const change = old && changeInWords(old, filter);
+    const asks = change ? [change] : [];
     if (strange.length) asks.push('Show ' + (strange.length > 1 ? 'these websites' : 'this website') + ' on the TV? ' + strange.join(' '));
     return asks.length ? { ask: asks.join(' ') } : null;
   },
