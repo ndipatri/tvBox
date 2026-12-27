@@ -674,3 +674,10 @@ A picked file SHALL be kept where nothing serves it, and SHALL be deleted when i
 #### Scenario: a long video doesn't end its conversation
 - **WHEN** a video takes over an hour to arrive, and another phone uses the chat meanwhile
 - **THEN** the form is still open when it has arrived
+
+### Requirement: The chat knows the old word
+The chat's AI SHALL be told that a person who says filter means a playlist, and to say playlist itself.
+
+#### Scenario: a person says filter in the chat
+- **WHEN** a person asks the chat for a filter
+- **THEN** the AI has been told that filter is the old word for a playlist
