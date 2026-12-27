@@ -9,4 +9,4 @@
 
 - [x] 2.1 Every test file, `openspec validate decline-cookies --strict`, and `node openspec/check-scenarios.js decline-cookies`.
 - [x] 2.2 The Times Square page, and other sites with notices, with and without it.
-- [ ] 2.3 The rehearsal.
+- [x] 2.3 The rehearsal.
