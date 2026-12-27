@@ -27,7 +27,7 @@
 - [x] 4.1 Every test file, and `node --check` on every changed file.
 - [x] 4.2 `node openspec/check-scenarios.js chat-forms`.
 - [x] 4.3 Take the code back out, not the tests, and see each new test fail. Then add the table of scenarios and their tests here.
-- [ ] 4.4 New checks in the rehearsal (see the design), and run it. Record its result.
+- [x] 4.4 New checks in the rehearsal (see the design), and run it. Record its result. (2026-12-27, at 007ef15: 221 passed, 0 failed.)
 - [x] 4.5 `openspec validate chat-forms --strict`.
 - [ ] 4.6 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost. The owner puts in the key. Record what each request did and cost, and put the cost on the setup page and in the README.
 - [x] 4.7 The implementation review, until nothing is blocking.
