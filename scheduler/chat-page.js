@@ -73,7 +73,7 @@ const BODY = `<main>
       <select id="model"></select>
       <p class="hint" id="modelabout"></p>
       <p class="hint">What you type, what the box answers, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company. <a id="datapage" target="_blank" rel="noopener noreferrer">What it keeps</a></p>
-      <p class="hint">The company charges your account there for use: from under a cent to about 15 cents a request, by model.</p>
+      <p class="hint">The company charges your account there for use: from under a cent to about 20 cents a request, by model.</p>
       <h2>2. Get a key</h2>
       <p class="hint"><a id="keyspage" target="_blank" rel="noopener noreferrer"></a>. <span id="limithint"></span> The key should have a limit of its own there, so it can never cost more than that.</p>
       <label for="key">The key</label>

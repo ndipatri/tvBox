@@ -22,6 +22,7 @@ const SAYS = {
 const SHOW_FORM = {
   name: 'show_form',
   description: 'Shows the person a form in the chat, for several details at once, or for a photo from their phone. You get back what they filled in, once they tap a button, or that they closed it. ' +
+    'Make or change nothing for it before it is filled in, not even an empty page: they may close it, and then nothing should be different. ' +
     'Ask for this last in an answer: nothing asked for after it is done. A tap on its button is not a Yes: the page still asks before anything is deleted or replaced. ' +
     'The page adds Not now by itself. Never ask for a password, a key or a PIN. ' +
     'components is a list of at most ' + MOST_PARTS + ' parts, each { id, component, ... }. One has the id root, usually a Column, and every other part is in exactly one other. The parts: ' +
