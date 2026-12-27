@@ -910,12 +910,12 @@ test('nobody is asked about something that isn\'t there', () => withChat([
   assert.ok(!chat.lines.some((l) => l.startsWith('Agent: remove')));
 }));
 
-// Asks for save_filter with a version that is right.
-const saving = (filter) => (read, one) => {
+// Asks for save_playlist with a version that is right.
+const saving = (filter, more = {}) => (read, one) => {
   const got = read.turns.at(-1).results[0];
   if (!got) return { calls: [['get_playlists', {}]] };
   if (read.turns.length > 3) return { words: 'Saved.' };
-  return { calls: [['save_playlist', { playlist: filter, version: JSON.parse(got.parts[0]).version }]] };
+  return { calls: [['save_playlist', { playlist: filter, version: JSON.parse(got.parts[0]).version, ...more }]] };
 };
 const LATER = [{ from: '12-01', to: '12-31', times: [{ start: '18:00', stop: '22:00' }] }];
 const filterNamed = (chat, name) => JSON.parse(chat.text('filters.json')).filters.find((f) => f.name === name);
@@ -923,7 +923,7 @@ const filterNamed = (chat, name) => JSON.parse(chat.text('filters.json')).filter
 test('replacing a playlist waits for Yes', async () => {
   await withChat(saving(Object.assign({}, FAMILY, { schedule: LATER })), async (chat) => {
     const pass = await chat.ready();
-    assert.equal((await chat.said(pass)).asking.words, 'Change the playlist Family? What it plays and when would be replaced.');
+    assert.equal((await chat.said(pass)).asking.words, 'Change when the playlist Family plays?');
     assert.equal(filterNamed(chat, 'Family').schedule[0].times[0].start, '17:00');
     await chat.answer(pass, true);
     assert.equal(filterNamed(chat, 'Family').schedule[0].times[0].start, '18:00');
@@ -935,14 +935,62 @@ test('replacing a playlist waits for Yes', async () => {
   });
 });
 
-test('renaming a playlist waits for Yes', () => withChat((read) => {
-  const got = read.turns.at(-1).results[0];
-  if (!got) return { calls: [['get_playlists', {}]] };
-  return { calls: [['save_playlist', { playlist: Object.assign({}, FAMILY, { name: 'Kin' }), replaces: 'Family', version: JSON.parse(got.parts[0]).version }]] };
-}, async (chat) => {
-  assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the playlist Family? What it plays and when would be replaced.');
+test('renaming a playlist waits for Yes', () => withChat(saving(Object.assign({}, FAMILY, { name: 'Kin' }), { replaces: 'Family' }), async (chat) => {
+  const pass = await chat.ready();
+  assert.equal((await chat.said(pass)).asking.words, 'Rename the playlist Family to Kin?');
   assert.ok(filterNamed(chat, 'Family') && !filterNamed(chat, 'Kin'));
+  await chat.answer(pass, true);
+  assert.ok(!filterNamed(chat, 'Family') && filterNamed(chat, 'Kin'));
 }));
+
+test('the question says what would change', async () => {
+  const asked = async (next, more, files = {}) => {
+    let words;
+    await withChat(saving(next, more), async (chat) => {
+      const { asking } = await chat.said(await chat.ready());
+      words = asking && asking.words;
+    }, { files });
+    return words;
+  };
+  const as = (more) => Object.assign({}, FAMILY, more);
+  const cake = { anyOf: ['cake'] };
+  const web = (site) => ({ 'filters.json': JSON.stringify({ filters: [as({ websites: [Object.assign({ url: 'https://example.com/' }, site)] })] }) });
+  assert.equal(await asked(as(cake)), 'Change what the playlist Family plays?');
+  assert.equal(await asked(as({ except: ['cake'] })), 'Change what the playlist Family plays?');
+  assert.equal(await asked({ name: 'Family', schedule: evening, websites: [{ url: 'https://example.com/', refreshMinutes: 5 }] }, {}, web({ refreshMinutes: 60 })), 'Change what the playlist Family plays?');
+  assert.equal(await asked(as({ anyOf: ['cake'], schedule: LATER })), 'Change what the playlist Family plays, and when?');
+  assert.equal(await asked(as({ name: 'Kin', schedule: LATER }), { replaces: 'Family' }), 'Rename the playlist Family to Kin, and change when it plays?');
+  assert.equal(await asked(as({ name: 'Kin', ...cake }), { replaces: 'Family' }), 'Rename the playlist Family to Kin, and change what it plays?');
+  assert.equal(await asked(as({ name: 'Kin', ...cake, schedule: LATER }), { replaces: 'Family' }), 'Rename the playlist Family to Kin, and change what it plays and when?');
+  // Left out is taken off.
+  assert.equal(await asked({ name: 'Family', anyOf: ['family'] }), 'Change when the playlist Family plays?');
+  // Christmas is from GitHub, and keeps its capitals.
+  assert.equal(await asked({ name: 'christmas', anyOf: ['christmas'], schedule: LATER }), 'Change when the playlist Christmas plays?');
+});
+
+test('saving a playlist as it is asks nothing', () => withChat(
+  // The same, written another way.
+  saving({ schedule: [{ times: [{ stop: '23:00', start: '17:00' }], to: '12-31', from: '12-01' }], anyOf: ['family'], name: 'Family' }),
+  async (chat) => {
+    const talk = await chat.said(await chat.ready());
+    assert.deepEqual([talk.asking, last(talk)], [null, 'Saved.']);
+    assert.deepEqual(filterNamed(chat, 'Family'), FAMILY);
+  },
+));
+
+test('putting GitHub\'s version back waits for Yes', async () => {
+  const github = { use_github: true };
+  const mine = { name: 'Christmas', github: 'Christmas', anyOf: ['christmas'], except: [], schedule: LATER };
+  await withChat(saving({ name: 'Christmas' }, github), async (chat) => {
+    const pass = await chat.ready();
+    assert.equal((await chat.said(pass)).asking.words, 'Put the playlist Christmas back as GitHub has it? This box\'s own changes to it would go.');
+    assert.ok(chat.text('filters.json').includes('18:00'));
+    await chat.answer(pass, true);
+    assert.ok(!chat.text('filters.json').includes('18:00'));
+  }, { files: { 'filters.json': JSON.stringify({ filters: [mine] }) } });
+  // It is GitHub's already.
+  await withChat(saving({ name: 'Christmas' }, github), async (chat) => assert.equal((await chat.said(await chat.ready())).asking, null));
+});
 
 test('a new website waits for Yes', async () => {
   const site = 'https://example.com/?q=hello';
@@ -958,7 +1006,7 @@ test('a new website waits for Yes', async () => {
   // One the filter shows already isn't new.
   const web = { name: 'Web', schedule: evening, websites: [{ url: site }] };
   await withChat(saving(Object.assign({}, web, { schedule: LATER })), async (chat) => {
-    assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the playlist Web? What it plays and when would be replaced.');
+    assert.equal((await chat.said(await chat.ready())).asking.words, 'Change when the playlist Web plays?');
   }, { files: { 'filters.json': JSON.stringify({ filters: [web] }) } });
   // A page the box hosts is its own.
   let at;

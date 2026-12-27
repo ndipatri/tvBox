@@ -188,12 +188,6 @@ When the AI asks to delete something, to replace a playlist the box has, or to p
 - **WHEN** something is asked
 - **THEN** the page asks nothing, the AI is told that it isn't there, and the tool isn't run
 
-#### Scenario: replacing a playlist waits for Yes
-- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
-- **WHEN** something is asked
-- **THEN** the page shows `Change the playlist Family? What it plays and when would be replaced.`, and it is as it was until **Yes**
-- **AND** a playlist the box doesn't have yet is saved without asking
-
 #### Scenario: a new website waits for Yes
 - **GIVEN** an AI that asks for `save_playlist` with a new playlist showing `https://example.com/?q=hello`
 - **WHEN** something is asked
@@ -208,6 +202,36 @@ When the AI asks to delete something, to replace a playlist the box has, or to p
 - **GIVEN** the page asking about `photos/00001-beach.jpg`, and nothing left of the day's limit
 - **WHEN** **Yes** is tapped
 - **THEN** the photo is deleted, and the conversation says `Done. Not enough is left of today's $2.00 to say more.`
+
+### Requirement: The question about a playlist says what would change
+Before a playlist the box has is replaced, the question SHALL say what would change: its name, what it plays, or when. A playlist saved as it is SHALL ask nothing.
+
+#### Scenario: replacing a playlist waits for Yes
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
+- **WHEN** something is asked
+- **THEN** the page shows `Change when the playlist Family plays?`, and it is as it was until **Yes**
+- **AND** a playlist the box doesn't have yet is saved without asking
+
+#### Scenario: renaming a playlist waits for Yes
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with it named `Kin`
+- **WHEN** something is asked
+- **THEN** the page shows `Rename the playlist Family to Kin?`, and it is `Family` until **Yes**
+
+#### Scenario: the question says what would change
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other tags and other times for it
+- **WHEN** something is asked
+- **THEN** the page shows `Change what the playlist Family plays, and when?`
+- **AND** with a new name `Kin` and other times, it shows `Rename the playlist Family to Kin, and change when it plays?`
+
+#### Scenario: saving a playlist as it is asks nothing
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with the same name, tags and times
+- **WHEN** something is asked
+- **THEN** the page asks nothing, and the playlist is as it was
+
+#### Scenario: putting GitHub's version back waits for Yes
+- **GIVEN** the GitHub playlist `Christmas`, changed on this box, and an AI that asks for `save_playlist` with `use_github`
+- **WHEN** something is asked
+- **THEN** the page shows `Put the playlist Christmas back as GitHub has it? This box's own changes to it would go.`, and it is as it was until **Yes**
 
 ### Requirement: The chat keeps to a daily limit
 The box SHALL add up what each answer cost, at the prices in its list, by its own date, and keep the sum through a restart. Before each request it SHALL set aside the most it could cost, and SHALL NOT send one that might pass the day's limit. A request whose cost never came back SHALL count in full. The page SHALL show the sum and the limit.
