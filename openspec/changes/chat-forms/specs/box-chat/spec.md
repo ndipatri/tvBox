@@ -110,6 +110,11 @@ The phone SHALL draw a picked photo afresh at 1600 pixels at most before it is s
 - **WHEN** another is picked in place of one of them
 - **THEN** it is taken, and the one before is forgotten
 
+#### Scenario: photos picked while one is being sent all go
+- **GIVEN** a form with places for two photos
+- **WHEN** the second is picked while the first is still on its way to the box, and **Save** is tapped at once and again when both have arrived
+- **THEN** the first tap sends nothing, and the second sends the form with both photos
+
 ### Requirement: The box keeps what was filled in out of its log
 The log SHALL say that a form was shown and whether it was sent, and SHALL NOT have the form's words or what was filled in. What the tools then change is logged as for any agent.
 

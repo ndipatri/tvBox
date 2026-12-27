@@ -1851,6 +1851,22 @@ const wrongPhoto = async (chat, name) => {
   assert.match(r.content[0].text, /No photo called/);
 };
 
+const TWO_PHOTOS = formOf(['Regular', 'Decaf'].map((label) => ({ id: label, component: 'PhotoPicker', label, path: '/' + label })));
+test('photos picked while one is being sent all go', () => withChat([{ calls: [TWO_PHOTOS] }, { words: 'Done.' }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  const picked = ['Regular', 'Decaf'].map((label) => page.field(label).pick());
+  await page.press('Save');
+  assert.equal(chat.ai.sent.length, 1, 'not before the photos are there');
+  await Promise.all(picked);
+  assert.deepEqual(['Regular', 'Decaf'].map((label) => page.field(label).wrong), ['', '']);
+  await page.press('Save');
+  await chat.rest(pass);
+  assert.match(JSON.stringify(chat.ai.sent.at(-1).read.turns.at(-1)), /Regular[^}]*chat-[0-9a-f]{32}[^}]*Decaf[^}]*chat-[0-9a-f]{32}/);
+}));
+
 test('a photo the box can\'t take is refused', () => withChat([{ calls: [EIGHT] }], async (chat) => {
   await withCafe(chat);
   const pass = await chat.ready();

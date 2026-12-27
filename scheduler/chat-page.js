@@ -447,7 +447,7 @@ const SCRIPT = `
       return false;
     }
     const { components, dataModel } = message.createSurface;
-    form = { id, components, fields: {}, values: {}, buttons: [], busy: 0 };
+    form = { id, components, fields: {}, values: {}, buttons: [], busy: 0, going: false };
     const held = heldValues(id);
     for (const p of components) {
       const path = tvboxForm.pathOf(p);
@@ -470,7 +470,9 @@ const SCRIPT = `
   async function pick(part, input, shows) {
     const file = input.files[0];
     const on = form;
-    if (!file || on.busy) return;
+    if (!file) return;
+    // It goes with what was filled in at the tap, so nothing is added after.
+    if (on.going) return void (input.value = '');
     const wrong = on.fields[part.id].wrong;
     const had = on.values[part.id];
     wrong.textContent = '';
@@ -527,6 +529,7 @@ const SCRIPT = `
     }
     if (first) return void first.scrollIntoView({ block: 'center' });
     on.busy += 1;
+    on.going = true;
     formButtons();
     say('');
     let why = null;
@@ -534,6 +537,7 @@ const SCRIPT = `
       await box('/form', { id: on.id, message: tvboxForm.tapped(on.id, on.components, button.id, values, new Date()) });
     } catch (e) { why = e.message; }
     on.busy -= 1;
+    on.going = false;
     formButtons();
     await read();
     // Beside the form while it is there, and below when it has gone.

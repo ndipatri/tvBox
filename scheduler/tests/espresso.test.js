@@ -541,6 +541,7 @@ test('a sign made from the design looks like a new one', () => withBox(async (bo
   const r = await fetch(box.site + '/api/pages', { method: 'POST', body: JSON.stringify({ name: 'harbor', design: 'espresso-station' }) });
   assert.equal(r.status, 201);
   const address = box.pagesAt + 'harbor/';
+  for (const f of ['index.html', 'beans.json', 'cafe.json']) assert.equal((await fetch(address + f)).status, 200, f);
   const sign = open('index.html', address);
   sign.doc.title = '';
   await until('the sign has read cafe.json', () => sign.doc.title);

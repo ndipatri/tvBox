@@ -1184,7 +1184,10 @@ test('a page is pictured without the TV', () => {
 test('only the box\'s own pages are pictured', () => {
   const cam = camera();
   return withBox(async (box) => {
-    for (const name of ['https://example.com/', 'gone', '..', '']) assert.equal((await look(box, name)).status, 404, name);
+    for (const name of ['https://example.com/', 'gone', '..', '']) {
+      const r = await look(box, name);
+      assert.deepEqual([r.status, r.error], [404, "There's no page called " + name + '.']);
+    }
     assert.deepEqual(cam.asked, []);
   }, { pageShot: cam.pageShot, pagePicture: afresh });
 });
