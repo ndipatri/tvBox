@@ -150,7 +150,7 @@ The box SHALL give the AI the same tools as any agent, and one more to show a fo
 - **THEN** what is sent to the provider has everything sent and answered before, unchanged, and then the new question
 
 ### Requirement: Nothing is deleted or replaced without a tap
-When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. For a playlist, that is what would change: its name, what it plays, or when; one saved as it is SHALL ask nothing. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
+When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
 
 #### Scenario: a delete waits for Yes
 - **GIVEN** `photos/00001-beach.jpg`, and an AI that asks for `remove_uploads` with it
@@ -188,6 +188,24 @@ When the AI asks to delete something, to replace a playlist the box has, or to p
 - **WHEN** something is asked
 - **THEN** the page asks nothing, the AI is told that it isn't there, and the tool isn't run
 
+#### Scenario: a new website waits for Yes
+- **GIVEN** an AI that asks for `save_playlist` with a new playlist showing `https://example.com/?q=hello`
+- **WHEN** something is asked
+- **THEN** the page shows `Show this website on the TV? https://example.com/?q=hello`, and no playlist is saved until **Yes**
+
+#### Scenario: a page taken off is said to be kept a while
+- **GIVEN** the page `menu` on the box, and an AI that asks for `remove_page` with it
+- **WHEN** something is asked
+- **THEN** the page shows `Take the page menu off the box? It can be put back for 30 days.`
+
+#### Scenario: Yes works at the daily limit
+- **GIVEN** the page asking about `photos/00001-beach.jpg`, and nothing left of the day's limit
+- **WHEN** **Yes** is tapped
+- **THEN** the photo is deleted, and the conversation says `Done. Not enough is left of today's $2.00 to say more.`
+
+### Requirement: The question about a playlist says what would change
+Before a playlist the box has is replaced, the question SHALL say what would change: its name, what it plays, or when. A playlist saved as it is SHALL ask nothing.
+
 #### Scenario: replacing a playlist waits for Yes
 - **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
 - **WHEN** something is asked
@@ -214,21 +232,6 @@ When the AI asks to delete something, to replace a playlist the box has, or to p
 - **GIVEN** the GitHub playlist `Christmas`, changed on this box, and an AI that asks for `save_playlist` with `use_github`
 - **WHEN** something is asked
 - **THEN** the page shows `Put the playlist Christmas back as GitHub has it? This box's own changes to it would go.`, and it is as it was until **Yes**
-
-#### Scenario: a new website waits for Yes
-- **GIVEN** an AI that asks for `save_playlist` with a new playlist showing `https://example.com/?q=hello`
-- **WHEN** something is asked
-- **THEN** the page shows `Show this website on the TV? https://example.com/?q=hello`, and no playlist is saved until **Yes**
-
-#### Scenario: a page taken off is said to be kept a while
-- **GIVEN** the page `menu` on the box, and an AI that asks for `remove_page` with it
-- **WHEN** something is asked
-- **THEN** the page shows `Take the page menu off the box? It can be put back for 30 days.`
-
-#### Scenario: Yes works at the daily limit
-- **GIVEN** the page asking about `photos/00001-beach.jpg`, and nothing left of the day's limit
-- **WHEN** **Yes** is tapped
-- **THEN** the photo is deleted, and the conversation says `Done. Not enough is left of today's $2.00 to say more.`
 
 ### Requirement: The chat keeps to a daily limit
 The box SHALL add up what each answer cost, at the prices in its list, by its own date, and keep the sum through a restart. Before each request it SHALL set aside the most it could cost, and SHALL NOT send one that might pass the day's limit. A request whose cost never came back SHALL count in full. The page SHALL show the sum and the limit.
