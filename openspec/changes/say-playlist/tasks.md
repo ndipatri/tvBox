@@ -15,5 +15,5 @@
 - [ ] 3.1 All tests on Linux, every scenario has its test, and the rehearsal
 - [x] 3.2 On a practice box with playlists saved by the old version, start the new one: the same plays, and the files are the same
 - [x] 3.3 Try the chat there with the stand-in AI
-- [ ] 3.4 Implementation review
+- [x] 3.4 Implementation review
 - [ ] 3.5 After setup on the boxes, check read-only that each has the playlists it had

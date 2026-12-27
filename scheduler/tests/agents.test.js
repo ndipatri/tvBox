@@ -51,6 +51,12 @@ test('nothing people read says filter', () => {
   for (const file of ['README.md', 'AGENTS.md', 'playlists/README.md', GUIDE, ...['espresso-station', 'mochi-cafe'].map((s) => '.claude/skills/' + s + '/SKILL.md')]) {
     look(file, read(file).replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]*`/g, '').replace(/filters\.json/g, ''));
   }
+  // The tools' old names, which the box refuses, in code samples too.
+  const guides = fs.readdirSync(path.join(REPO, '.claude', 'skills')).map((s) => '.claude/skills/' + s + '/SKILL.md');
+  const code = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => 'scheduler/' + f);
+  for (const file of ['README.md', 'AGENTS.md', 'playlists/README.md', ...guides, ...code]) {
+    for (const [old] of read(file).matchAll(/\b(?:get|save|move|remove|switch)_filters?\b|\baddress_for_a_filter\b/g)) said.push(file + ': ' + old);
+  }
   assert.deepEqual(said, []);
 });
 

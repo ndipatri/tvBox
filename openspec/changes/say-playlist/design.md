@@ -16,7 +16,7 @@ In `logic.js` and `player.js`, a "playlist" is the queue of what plays now, and 
 
 ## Old names
 
-The five old tool names are in a small table in `mcp.js`. A call to one is refused: `save_filter is called save_playlist now. List the tools again.` The same goes for `filters` given to `play`: `filters is called playlists now.` Nothing is done. They aren't in the list of tools.
+`mcp.js` puts playlist for filter in a name it doesn't know, and looks again. A call to one of the five old tools is refused: `save_filter is called save_playlist now. List the tools again.` The same goes for `filters` given to `play`: `filters is called playlists now.` Nothing is done. They aren't in the list of tools.
 
 The log's `Agent:` lines show the names that were used, so an old log still reads as it did.
 
@@ -31,7 +31,7 @@ The 99 scenarios with the word in their name are renamed along with their tests.
 
 ## Risks
 
-- **A sentence is missed.** A test looks through every tool's name, description and answer, the chat's rules and pages, and the box's messages for the word filter.
+- **A sentence is missed.** A test looks through every sentence in the box's code (the tools' descriptions and answers, the chat's rules and pages, the messages), the README and the guides for people's use for the word filter, and through all the code and guides for the old tool names.
 - **"Playlist" sounds hand-picked.** `get_playlists` and the README say it fills itself from tags.
 - **The README's links** to a heading that is renamed, `#change-what-plays-when-filters`, are changed with it.
 - **A connected agent keeps the old list** until it connects again. The refusal tells it the new name.
