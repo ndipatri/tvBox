@@ -137,7 +137,7 @@ The box SHALL give the AI the same tools as any agent, and one more to show a fo
 #### Scenario: a refusal by the box goes back to the AI
 - **GIVEN** an AI that asks for `play` with Easter, which the box doesn't have
 - **WHEN** something is asked
-- **THEN** the AI is given `No filter called Easter on the box.`, marked as an error, and nothing is picked
+- **THEN** the AI is given `No playlist called Easter on the box.`, marked as an error, and nothing is picked
 
 #### Scenario: the picture of the TV shows in the chat
 - **GIVEN** an AI that asks for `see_tv`
@@ -150,7 +150,7 @@ The box SHALL give the AI the same tools as any agent, and one more to show a fo
 - **THEN** what is sent to the provider has everything sent and answered before, unchanged, and then the new question
 
 ### Requirement: Nothing is deleted or replaced without a tap
-When the AI asks to delete something, to replace a filter the box has, or to put a website that isn't the box's own in a filter, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
+When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
 
 #### Scenario: a delete waits for Yes
 - **GIVEN** `photos/00001-beach.jpg`, and an AI that asks for `remove_uploads` with it
@@ -169,7 +169,7 @@ When the AI asks to delete something, to replace a filter the box has, or to put
 - **THEN** the photo is still there, and the late **Yes** sends nothing to the provider
 
 #### Scenario: each delete in one answer is asked about
-- **GIVEN** an AI that asks in one answer to delete `photos/00001-beach.jpg`, then the filter `Family`, then for `see_tv`
+- **GIVEN** an AI that asks in one answer to delete `photos/00001-beach.jpg`, then the playlist `Family`, then for `see_tv`
 - **WHEN** the first is answered **Yes** and the second **No**
 - **THEN** they are asked about one after the other, only the photo goes, and the AI is then given the three results together, in order
 
@@ -188,16 +188,16 @@ When the AI asks to delete something, to replace a filter the box has, or to put
 - **WHEN** something is asked
 - **THEN** the page asks nothing, the AI is told that it isn't there, and the tool isn't run
 
-#### Scenario: replacing a filter waits for Yes
-- **GIVEN** the filter `Family`, and an AI that asks for `save_filter` with other times for it
+#### Scenario: replacing a playlist waits for Yes
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
 - **WHEN** something is asked
-- **THEN** the page shows `Change the filter Family? What it plays and when would be replaced.`, and it is as it was until **Yes**
-- **AND** a filter the box doesn't have yet is saved without asking
+- **THEN** the page shows `Change the playlist Family? What it plays and when would be replaced.`, and it is as it was until **Yes**
+- **AND** a playlist the box doesn't have yet is saved without asking
 
 #### Scenario: a new website waits for Yes
-- **GIVEN** an AI that asks for `save_filter` with a new filter showing `https://example.com/?q=hello`
+- **GIVEN** an AI that asks for `save_playlist` with a new playlist showing `https://example.com/?q=hello`
 - **WHEN** something is asked
-- **THEN** the page shows `Show this website on the TV? https://example.com/?q=hello`, and no filter is saved until **Yes**
+- **THEN** the page shows `Show this website on the TV? https://example.com/?q=hello`, and no playlist is saved until **Yes**
 
 #### Scenario: a page taken off is said to be kept a while
 - **GIVEN** the page `menu` on the box, and an AI that asks for `remove_page` with it

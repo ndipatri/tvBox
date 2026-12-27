@@ -43,7 +43,7 @@ The website SHALL show the box's current status line, and say when the box has n
 - **THEN** it answers with no status line
 
 ### Requirement: Shows tags for a while
-The website SHALL write an override for one or more tags in use and filters the box has, or black, lasting until the schedule changes, for a number of minutes, or until switched back (until the schedule changes when no duration is given), and SHALL say in plain words what it did, naming the tags with `#`, then the filters.
+The website SHALL write an override for one or more tags in use and playlists the box has, or black, lasting until the schedule changes, for a number of minutes, or until switched back (until the schedule changes when no duration is given), and SHALL say in plain words what it did, naming the tags with `#`, then the playlists.
 
 #### Scenario: the website shows tags until the schedule changes
 - **GIVEN** `halloween/grownup/jump.mp4`, at 6:00 PM on Oct 20, 2026
@@ -69,14 +69,14 @@ The website SHALL write an override for one or more tags in use and filters the 
 - **THEN** the override file asks for no tags
 - **AND** the website answers `Showing black until the schedule next changes.`
 
-#### Scenario: the website shows a tag and a filter together
-- **GIVEN** the starting filters, and `photos/00001-a.jpg` tagged `favorites`, at 6:00 PM on Oct 20, 2026
-- **WHEN** the website is asked to show the tag `favorites` and the filter Halloween kid until switched back
-- **THEN** the override file asks for the tag `favorites` and the filter Halloween kid until cleared
+#### Scenario: the website shows a tag and a playlist together
+- **GIVEN** the starting playlists, and `photos/00001-a.jpg` tagged `favorites`, at 6:00 PM on Oct 20, 2026
+- **WHEN** the website is asked to show the tag `favorites` and the playlist Halloween kid until switched back
+- **THEN** the override file asks for the tag `favorites` and the playlist Halloween kid until cleared
 - **AND** the website answers `Showing #favorites + Halloween kid until someone goes back to the schedule.`
 
 ### Requirement: Refuses bad choices of tags
-The website SHALL refuse, without writing an override, a tag no item has, a filter the box doesn't have, nothing picked at all, and a number of minutes that is not a whole number above zero.
+The website SHALL refuse, without writing an override, a tag no item has, a playlist the box doesn't have, nothing picked at all, and a number of minutes that is not a whole number above zero.
 
 #### Scenario: the website refuses a tag no item has
 - **GIVEN** `halloween/fuzzy.mp4` and no override file
@@ -84,16 +84,16 @@ The website SHALL refuse, without writing an override, a tag no item has, a filt
 - **THEN** each request is refused with `No tag called` and the tag
 - **AND** no override file is written
 
-#### Scenario: the website refuses a filter it doesn't have
-- **GIVEN** the starting filters and no override file
-- **WHEN** the website is asked to show the filter Easter
-- **THEN** it is refused with `No filter called Easter on the box.`
+#### Scenario: the website refuses a playlist it doesn't have
+- **GIVEN** the starting playlists and no override file
+- **WHEN** the website is asked to show the playlist Easter
+- **THEN** it is refused with `No playlist called Easter on the box.`
 - **AND** no override file is written
 
 #### Scenario: the website refuses to show no tags
 - **GIVEN** no override file
-- **WHEN** the website is asked to show no tags and no filters
-- **THEN** it is refused with `Pick one or more tags or filters to play.`
+- **WHEN** the website is asked to show no tags and no playlists
+- **THEN** it is refused with `Pick one or more tags or playlists to play.`
 - **AND** no override file is written
 
 #### Scenario: the website refuses minutes that aren't a whole number above zero
@@ -120,29 +120,29 @@ The website SHALL refuse any request other than `GET` or `HEAD`, uploads include
 - **WHEN** the website is sent `POST /api/schedule` with the `Host`, and an `Origin` to match, of `tvbox.local`, `10.0.0.25`, `tvbox`, `tvbox.lan` and `localhost`, and then with `Host: 10.0.0.25` and no `Origin`
 - **THEN** it answers 200 each time
 
-### Requirement: Turns filters off and on
-The website SHALL let anyone on the home network, without the PIN, turn any filter off on this box or back on (`POST /api/github-filters {name, on}`), save it (a GitHub filter's name in `github-filters-off.json`, `off` in one of the box's own), log it, and answer `GET /api/filters` with the names of the GitHub filters turned off (`off`). It SHALL refuse a name that isn't a filter on the box, or an `on` that isn't true or false.
+### Requirement: Turns playlists off and on
+The website SHALL let anyone on the home network, without the PIN, turn any playlist off on this box or back on (`POST /api/github-filters {name, on}`), save it (a GitHub playlist's name in `github-filters-off.json`, `off` in one of the box's own), log it, and answer `GET /api/filters` with the names of the GitHub playlists turned off (`off`). It SHALL refuse a name that isn't a playlist on the box, or an `on` that isn't true or false.
 
-#### Scenario: the website turns a GitHub filter off and on
-- **GIVEN** the starting filters, none turned off
+#### Scenario: the website turns a GitHub playlist off and on
+- **GIVEN** the starting playlists, none turned off
 - **WHEN** someone posts `{"name": "Christmas", "on": false}` to `/api/github-filters`
-- **THEN** the box saves `{"off": ["Christmas"]}`, logs `GitHub filter Christmas: off on this box.`, and answers `Christmas won't play on its schedule on this box. It can still be picked by hand.`
+- **THEN** the box saves `{"off": ["Christmas"]}`, logs `GitHub playlist Christmas: off on this box.`, and answers `Christmas won't play on its schedule on this box. It can still be picked by hand.`
 - **AND** `GET /api/filters` answers `off` as `["Christmas"]` (it was `[]` before)
-- **AND** posting `{"name": "Christmas", "on": true}` logs `GitHub filter Christmas: on.`, answers `Christmas plays on its schedule again.`, and `off` is `[]` again
+- **AND** posting `{"name": "Christmas", "on": true}` logs `GitHub playlist Christmas: on.`, answers `Christmas plays on its schedule again.`, and `off` is `[]` again
 
-#### Scenario: the website turns one of the box's own filters off and on
-- **GIVEN** the box's own filter Party, on, with days and times
+#### Scenario: the website turns one of the box's own playlists off and on
+- **GIVEN** the box's own playlist Party, on, with days and times
 - **WHEN** someone posts `{"name": "Party", "on": false}` to `/api/github-filters`
-- **THEN** Party has `off` true in `filters.json`, the log says `Filter Party: off on this box.`, and the answer is `Party won't play on its schedule on this box. It can still be picked by hand.`
-- **AND** posting it with `on` true takes `off` out, logs `Filter Party: on.`, and answers `Party plays on its schedule again.`
+- **THEN** Party has `off` true in `filters.json`, the log says `Playlist Party: off on this box.`, and the answer is `Party won't play on its schedule on this box. It can still be picked by hand.`
+- **AND** posting it with `on` true takes `off` out, logs `Playlist Party: on.`, and answers `Party plays on its schedule again.`
 
-#### Scenario: turning on a filter with no days and times says so
-- **GIVEN** the box's own filter Party, with no days and times
+#### Scenario: turning on a playlist with no days and times says so
+- **GIVEN** the box's own playlist Party, with no days and times
 - **WHEN** it is turned on
 - **THEN** the answer is `Party is on, but it has no days and times, so it only plays when picked by hand.`
 
-#### Scenario: the website refuses to turn off a filter it doesn't have
-- **GIVEN** the custom filter Party and the starting GitHub filters
+#### Scenario: the website refuses to turn off a playlist it doesn't have
+- **GIVEN** the custom playlist Party and the starting GitHub playlists
 - **WHEN** someone posts Easter, no name, or Christmas or Party with `on` as `"no"`
 - **THEN** each answer is 400 and nothing is saved
 
@@ -160,13 +160,13 @@ The website SHALL give the last 20 lines of the box's log, oldest first, and no 
 - **THEN** it answers with no lines
 
 ### Requirement: Lists what can be played
-The website SHALL list, as what can be picked, every tag in use that no GitHub filter names (in its any of or except), in name order, and every filter, custom then GitHub.
+The website SHALL list, as what can be picked, every tag in use that no GitHub playlist names (in its any of or except), in name order, and every playlist, custom then GitHub.
 
 #### Scenario: the website lists the tags as choices
-- **GIVEN** the starting GitHub filters, `halloween/fuzzy.mp4`, `halloween/grownup/jump.mp4`, `thanksgiving/dusk.mp4`, `christmas/tree.mp4`, and `photos/00001-a.jpg` tagged `favorites`
+- **GIVEN** the starting GitHub playlists, `halloween/fuzzy.mp4`, `halloween/grownup/jump.mp4`, `thanksgiving/dusk.mp4`, `christmas/tree.mp4`, and `photos/00001-a.jpg` tagged `favorites`
 - **WHEN** the website is asked for its choices
-- **THEN** the tags are `christmas`, `favorites` and `upload`, leaving out the tags the GitHub filters name
-- **AND** the filters are Halloween kid, Halloween grownup and Thanksgiving
+- **THEN** the tags are `christmas`, `favorites` and `upload`, leaving out the tags the GitHub playlists name
+- **AND** the playlists are Halloween kid, Halloween grownup and Thanksgiving
 
 ### Requirement: Is told which way the TV faces
 The website SHALL let anyone on the home network say, without the PIN, whether the TV is now portrait or landscape. It SHALL save the choice on the box, log it, and give the one saved (portrait when nothing is).

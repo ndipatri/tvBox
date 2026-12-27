@@ -48,7 +48,7 @@ The same box works in three quite different ways, and can switch between them wh
 1. Make your sign a page that fits the TV's shape. It can be any page on the web, or one the box keeps itself (see [Pages the box hosts](#pages-the-box-hosts)). Mochi Cafe's is on its box, and you can have your own like it: ask an AI assistant such as Claude Code to help you set up an espresso station from `github.com/ndipatri/tvBox`. This repo has a guide the assistant follows, from making the box to your first coffee.
 2. [Ask your assistant](#ask-an-ai-assistant) to put it on the TV: "Show example.com/menu on the TV every day from 7 to 5, and load it again every 10 minutes". For a page on the box, say its name; a change to it shows within about a minute, however often it's loaded.
 
-A filter with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
+A playlist with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
 The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture. ([The box's chat](#ask-the-box-from-your-phone) can do it too, and can make a new sign.)
 
@@ -65,14 +65,14 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 
 ## What it does
 
-- **Plays on a schedule.** Videos come in seasons (Halloween, Thanksgiving, …), and **filters** decide what plays on which days and at which times: gentle "kid" videos early in the evening, scarier ones later, a black screen the rest of the time. A filter is just a set of tags, days and times, and you can add your own.
-- **Plays what you pick, now.** Play any filter or tag right away, for as many minutes as you like, until the schedule changes, or until you say otherwise. Or show black.
+- **Plays on a schedule.** Videos come in seasons (Halloween, Thanksgiving, …), and **playlists** decide what plays on which days and at which times: gentle "kid" videos early in the evening, scarier ones later, a black screen the rest of the time. A playlist is just a set of tags, days and times, and you can add your own.
+- **Plays what you pick, now.** Play any playlist or tag right away, for as many minutes as you like, until the schedule changes, or until you say otherwise. Or show black.
 - **Shows web pages.** Put a menu, a sign, the news or any other page on the TV, on its own or taking turns with photos and videos. The box loads it again as often as you say.
 - **Shows your own photos and videos.** Add them from your phone's camera roll. Give them your own tags, like `favorites`, and play them whenever you like or put them on a schedule.
 - **Lets visitors add theirs.** A small QR code in the corner of the TV opens a simple page on their phone: they type their name, pick photos or videos, and tap **Put them on the TV**. Their pictures play straight away, under their own name. Each thumbnail shows whether it's portrait or landscape, with a warning if none fit the way the TV faces.
 - **Works portrait or landscape.** Turn the TV on its mount and tell your assistant (or fit a tiny tilt switch so the box notices by itself). The picture turns to match, and the box plays only what fits that shape.
 - **Shows the time and weather, if you like.** Ask for them, and say your town (e.g. *Portland, OR*, or a ZIP code). The time and today's weather show in the bottom corner of the TV over whatever plays, and go away when the screen is dark. Your town stays on the box.
-- **Keeps itself up to date.** New videos and shared filters come from this repo; every box picks them up within the hour.
+- **Keeps itself up to date.** New videos and shared playlists come from this repo; every box picks them up within the hour.
 - **Is easy to set up, many times over.** One command on a Mac writes ready-to-go SD cards, one per box; each box sets itself up the first time it's plugged in.
 - **Does what you ask.** An AI assistant on your Wi‑Fi has the box's own tools: it can look at the TV, play something, change the schedule, look after your photos and change a sign.
 - **Takes requests from your phone, if you like.** With a key from Anthropic, the box has a chat page of its own: type "Play Christmas for an hour", with no computer needed.
@@ -82,25 +82,25 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 
 ![Side view of the first tvBox: viewer on the street, window, sheer curtain, portrait TV, Raspberry Pi box](docs/images/physical-setup.svg)
 
-A Raspberry Pi box, plugged into the TV's HDMI, shows videos, photos and web pages full-screen. What's on screen is decided by **tags** and **filters**:
+A Raspberry Pi box, plugged into the TV's HDMI, shows videos, photos and web pages full-screen. What's on screen is decided by **tags** and **playlists**:
 
 - **Tags:** every video has a tag from its folder in this repo (`halloween`, `halloween-grownup`, `thanksgiving`, …). Photos and videos you add are tagged `upload`, and you can give them your own tags, like `favorites` or `family`. A visitor's pictures are tagged with their name.
-- **Filters:** a filter plays everything with its tags, and any web pages you give it, on the days and at the times you give it. Where two overlap, the higher one wins. When no filter is on, the screen is black.
+- **Playlists:** a playlist plays everything with its tags, and any web pages you give it, on the days and at the times you give it. Where two overlap, the higher one wins. When no playlist is on, the screen is black.
 
 The box has a web page, **http://tvbox.local/**, where anyone can add pictures from their phone. Everything else is done by asking: an assistant that's connected to the box, or the box itself on [its chat page](#ask-the-box-from-your-phone). The videos are kept in this repo, and the box picks up the latest by itself every hour.
 
 ## What's playing
 
-What plays is chosen by **filters**. These come from GitHub, so every box has them; a box can have its own too (see "Change what plays when" below):
+What plays is chosen by **playlists**. These come from GitHub, so every box has them; a box can have its own too (see "Change what plays when" below):
 
-| Filter | Plays | When |
+| Playlist | Plays | When |
 |---|---|---|
 | Halloween kid | The fuzzy creatures and Mochi the ghost-dog | Every day in October, 5–7 am and 5–7:30 pm |
 | Halloween grownup | Those two plus the monster, the jump scare and the woman | Every day in October, 7:30–11 pm |
 | Thanksgiving | The fall sunset, Mochi the pilgrim and the steady fall sun | Fridays and Saturdays in November until Thanksgiving, then the day before and Thanksgiving Day itself, 5–11 pm |
 | Christmas | Mochi, Santa's helper, the snowy window and the snowy village | Every day in December, 5–11 pm |
 
-At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the ones you've tagged so, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these filters use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags on the visitor page. When you ask, any of them can be played, and so can any one video by itself: "Play Mochi, Santa's helper for 10 minutes".
+At any other time the screen stays black. You can also play your own **tags** whenever you like (see "Using it"): `favorites` for the ones you've tagged so, `upload` for all your own photos and videos, a visitor's name for theirs, or one you've added. The tags these playlists use (`halloween`, `halloween-grownup`, `thanksgiving`, `christmas`, …) aren't offered as tags on the visitor page. When you ask, any of them can be played, and so can any one video by itself: "Play Mochi, Santa's helper for 10 minutes".
 
 ## The videos
 
@@ -130,7 +130,7 @@ At any other time the screen stays black. You can also play your own **tags** wh
 | **Snowy window:** looking in from the street through a wet, misted window at a blurry, glowing room with a lamp and a lit Christmas tree, as big snowflakes fall, drips run down the glass and snow piles up deep against it | All evening | 0:15 |
 | **Snowy village:** a little New England village on a snowy night, its cottages glowing with Christmas lights, a church steeple and a lit tree in the square, chimney smoke rising and big snowflakes falling under a full moon | All evening | 0:20 |
 
-The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, ask for a filter on that box, say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm, above Christmas. It then plays Mochi and the snowy window, but not the village.
+The snowy village is in its own folder, `christmas/village/`, so it has its own tag, `christmas-village`. To keep it off one box, ask for a playlist on that box, say "Christmas no village": any of `christmas`, except `christmas-village`, every day in December, 5–11 pm, above Christmas. It then plays Mochi and the snowy window, but not the village.
 
 The videos play one after another and start over, each fading in from black and back out, so there's no visible jump between them.
 
@@ -296,12 +296,12 @@ The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
 **It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
 
-**It can add photos and videos.** Ask "Add pictures of the party and play them on Saturday evening". The form has a button to pick them from your phone, several at once, up to 20. Keep the page open while they go. Beside each it says if the picture is the wrong shape for the way your TV faces, and **Take out** drops one. Tap **Save**, and the box adds them and makes the filter.
+**It can add photos and videos.** Ask "Add pictures of the party and play them on Saturday evening". The form has a button to pick them from your phone, several at once, up to 20. Keep the page open while they go. Beside each it says if the picture is the wrong shape for the way your TV faces, and **Take out** drops one. Tap **Save**, and the box adds them and makes the playlist.
 
 - A video here can be at most 200 MB, about one to three minutes from most phones. For a longer one, use the box's own page (see [Put photos and videos on the TV](#put-photos-and-videos-on-the-tv)), where the limit is 1 GB.
 - Where a photo was taken isn't kept. A video goes as it is, so it may still say where it was taken.
 
-- **It asks before it deletes anything**, changes a filter you have, or shows a new website: nothing happens until you tap **Yes**.
+- **It asks before it deletes anything**, changes a playlist you have, or shows a new website: nothing happens until you tap **Yes**.
 - **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. With forms and Claude Opus 5.6, a new cafe sign with three photos came to about 16 cents, and a change to one 8 to 13 cents. The page shows about how much went today, and the box stops at your daily limit. Anthropic's own bill is the true one.
 - **What is sent:** what you type, what the box answers, what you fill in on a form, and, when a request needs them, pictures of the TV, of the photos on the box and of the pages it hosts. They go to Anthropic. So a photo you put on a sign can be seen by the AI when it checks the sign. Photos and videos you add for the TV stay on the box, unless the AI needs to look at one to do what you ask. Where a photo was taken is removed before it leaves your phone. The setup page links to what it keeps.
 - **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
@@ -311,7 +311,7 @@ The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
 ### When tvbox.local doesn't open
 
-Some phones and computers (many Android phones among them) can't open names ending in `.local`. For those, the TV shows the box's number address as a small QR code in its bottom-right corner, the whole time something plays, and also when the screen is black only because there's nothing to play yet (say every photo was removed, or none fit the way the TV faces), so someone can still scan it and add some: point the phone's camera at it and tap the link. Your assistant can turn the code off and on, and can keep it up even when the TV is dark because nothing is scheduled or black was picked: leave that off for a window (so it goes fully dark at night), and have it on for a picture frame. A web page in a filter can also hide the code while it shows, for a page with its own QR code.
+Some phones and computers (many Android phones among them) can't open names ending in `.local`. For those, the TV shows the box's number address as a small QR code in its bottom-right corner, the whole time something plays, and also when the screen is black only because there's nothing to play yet (say every photo was removed, or none fit the way the TV faces), so someone can still scan it and add some: point the phone's camera at it and tap the link. Your assistant can turn the code off and on, and can keep it up even when the TV is dark because nothing is scheduled or black was picked: leave that off for a window (so it goes fully dark at night), and have it on for a picture frame. A web page in a playlist can also hide the code while it shows, for a page with its own QR code.
 
 The router can give the box a new number now and then (the code always shows the current one). To keep it the same, so a bookmark and your assistant keep working, reserve the box's address in your router's settings (often called a DHCP reservation or reserved IP).
 
@@ -329,30 +329,30 @@ Their name becomes a tag (`Sue Smith` → `sue-smith`) on everything they add, s
 Good to know:
 - They play in the order they were added, round and round: each photo for 10 seconds, each video all the way through. When there's only one photo to play, it just stays on screen.
 - A photo the same shape as the screen fills it: the box zooms it until there's no black around it, so whatever doesn't fit is cut off evenly at the edges (for a typical phone photo, about an eighth of its width on each side). To choose what's kept, crop it on the phone to the screen's shape (9:16) before adding it. Any other photo, and every video, is shown whole, with black around it if it isn't the screen's shape.
-- Every photo and video added is tagged `upload`, and can have your own tags too, like `family` or `favorites`. Ask for a tag to be played whenever you like, or for a filter that puts it on a schedule. The GitHub filters never show your photos by themselves.
+- Every photo and video added is tagged `upload`, and can have your own tags too, like `family` or `favorites`. Ask for a tag to be played whenever you like, or for a playlist that puts it on a schedule. The GitHub playlists never show your photos by themselves.
 - They live only on this box, with their tags. They aren't in the repo, aren't backed up, and other boxes don't have them. Removing one is for good.
 - Each file can be up to 1 GB, and the box keeps 2 GB of its card free, so it may say there isn't room.
 - There's no PIN: anyone on your Wi‑Fi can add photos.
 
-### Change what plays when: filters
+### Change what plays when: playlists
 
-A filter plays everything with **any of** its tags, leaving out anything with one of its **except** tags, and its web pages if it has any, on its days and times. Where two filters' times overlap, the higher one in the box's list plays. A filter with no days and times never plays by itself: it's for asking for whenever you like. Ask for a filter in your own words ("Fridays in December from 5 to 9, play the family photos, ahead of Christmas"), and ask to see the list if you want to check it.
+A playlist plays everything with **any of** its tags, leaving out anything with one of its **except** tags, and its web pages if it has any, on its days and times. Where two playlists' times overlap, the higher one in the box's list plays. A playlist with no days and times never plays by itself: it's for asking for whenever you like. Ask for a playlist in your own words ("Fridays in December from 5 to 9, play the family photos, ahead of Christmas"), and ask to see the list if you want to check it.
 
-Some filters are **from GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it's this box's from then on, and changes in GitHub no longer reach it, until you ask to go back to GitHub's version. A GitHub filter keeps its name and can't be deleted, but any filter's schedule can be turned off on one box. It can still be picked by hand. The videos from GitHub get their tags from their folders there, and those can't be changed on a box.
+Some playlists are **from GitHub**: the ones every box shares (in the table above). They come with the videos, and follow any change made in GitHub within the hour, until you change one here. Once you've changed one on this box, it's this box's from then on, and changes in GitHub no longer reach it, until you ask to go back to GitHub's version. A GitHub playlist keeps its name and can't be deleted, but any playlist's schedule can be turned off on one box. It can still be picked by hand. The videos from GitHub get their tags from their folders there, and those can't be changed on a box.
 
 Days can be a date (October 1), a rule like the 4th Thursday in November, only some weekdays, or extra days like the day before Thanksgiving.
 
-Your filters, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
+Your playlists, and your changes to GitHub's, are kept on this box only, and aren't backed up. A new box starts with just the GitHub ones.
 
-#### Web pages in a filter
+#### Web pages in a playlist
 
-A filter can have up to 10 web pages, alongside its tags or on their own, each loaded again as often as you say. Each takes its turn on the TV like a photo, for 10 seconds, spread evenly between the filter's photos and videos (with 6 photos and 2 pages: 3 photos, the first page, 3 photos, the second). A filter of just one page keeps it on screen. The TV shows a picture of the page, sized for the TV, taken again on each refresh and whenever the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the news, the weather or a clock.
+A playlist can have up to 10 web pages, alongside its tags or on their own, each loaded again as often as you say. Each takes its turn on the TV like a photo, for 10 seconds, spread evenly between the playlist's photos and videos (with 6 photos and 2 pages: 3 photos, the first page, 3 photos, the second). A playlist of just one page keeps it on screen. The TV shows a picture of the page, sized for the TV, taken again on each refresh and whenever the TV is turned. Nothing on it can be tapped or scrolled: it's for pages that show something by themselves, like the news, the weather or a clock.
 
 A page that can't be loaded, or only half loads, keeps its last good picture and is tried again; the box also keeps a copy for starting up with no internet, which may be up to an hour older. (With no good picture yet, a page that can't be loaded sits out.) Some sites refuse to show their pages to automated browsers like the box's (CNN does); for those, the TV shows a note saying so instead of the site's error page, and you can pick another site (ABC News and CBS News work).
 
 ### Pages the box hosts
 
-The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one and change it. Ask your assistant to make one, or to change one: "Make a page with tonight's menu and put it on the TV". A new page comes with a filter named after it, set for all day, every day, at the top of the list and turned off; your assistant turns it on to show the page. While it's on nothing below it plays, unless you give it hours. When the page changes, the TV follows within a minute.
+The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one and change it. Ask your assistant to make one, or to change one: "Make a page with tonight's menu and put it on the TV". A new page comes with a playlist named after it, set for all day, every day, at the top of the list and turned off; your assistant turns it on to show the page. While it's on nothing below it plays, unless you give it hours. When the page changes, the TV follows within a minute.
 
 Changes can be undone. The box keeps the last ten, and counts changes less than five minutes apart as one. A page that's removed can be brought back for 30 days. If the box's card gets nearly full, the oldest of these go first to make room. Pages are kept only on the box's SD card.
 
@@ -456,8 +456,8 @@ Ask your assistant "What's on the TV, and why?" first. It can see the screen and
 | It says `waiting for the clock to be set` | The box has just started and can't reach the internet to get the time. After 2 minutes it goes by its own clock, which is behind by as long as the power was out, so a show may start late until the Wi‑Fi is back. Something you picked until you say otherwise plays straight away |
 | The internet is down | Nothing to do: photos and videos play from the box, and websites keep their last good picture until they load properly again |
 | It says `Open the box by its own address to change it.` | Open the box's page by its number address (scan the QR code on the TV) or by `tvbox.local`, not by another name |
-| The wrong thing is playing | Ask why it's on, and to see the filters' days, times and order |
-| It says `nothing scheduled` | No filter is scheduled right now, so black is expected |
+| The wrong thing is playing | Ask why it's on, and to see the playlists' days, times and order |
+| It says `nothing scheduled` | No playlist is scheduled right now, so black is expected |
 | It's not following the schedule | Someone picked something: tap **Back to the schedule** at http://tvbox.local/, or ask for it |
 | A new video doesn't play | Ask "Check for new videos now", then whether the log says `Copied` |
 | The box has nothing to say about what's on | Unplug it and plug it back in. If that doesn't help, run setup again |
@@ -478,12 +478,12 @@ Ask your assistant "What's on the TV, and why?" first. It can see the screen and
 | Favorites shows black, or won't start | Nothing is tagged `favorites` yet: ask for something to be |
 | A website shows a note: the site won't let the box show it | That site refuses automated browsers. Ask for another site in its place (for news, ABC News or CBS News work) |
 | A website shows a notice over the page | The box turns down cookie notices by itself, and never accepts one. One with no **Deny** or **Reject** button stays, and so do other pop-ups: nobody can tap the TV. Ask for another page |
-| A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
+| A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <playlist>: <why>` |
 | The chat says it can't reach Anthropic | The internet dropped out for more than a few seconds. It has already tried again for up to a minute: say "Try again" when it's back |
 | The chat says the account is out of credit | Add credit on the company's page, or raise the limit you gave the key there |
 | The chat says not enough is left of today's limit | It starts again at midnight, or raise it under **Settings**. A form you were filling in stays |
 | The chat says a form is closed | An hour went by, or someone tapped **Start again**. Ask for the form again |
-| A filter won't start: `Nothing in … yet` | Nothing has its tags yet: have something tagged, or the filter changed |
+| A playlist won't start: `Nothing in … yet` | Nothing has its tags yet: have something tagged, or the playlist changed |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.
 

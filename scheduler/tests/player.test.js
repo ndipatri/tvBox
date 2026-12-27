@@ -80,7 +80,7 @@ function box(dirs = {}, extra = {}) {
 
 // ---- Plays the schedule through mpv ----
 
-test('the box plays the scheduled filter', async () => {
+test('the box plays the scheduled playlist', async () => {
   const b = box({ halloween: ['fuzzy.mp4', 'mochi.mp4'] });
   await b.tick();
   assert.deepEqual(b.rel(), ['halloween/fuzzy.mp4', 'halloween/mochi.mp4', 'halloween/fuzzy.mp4']);
@@ -89,7 +89,7 @@ test('the box plays the scheduled filter', async () => {
   assert.ok(b.logs.includes('Halloween kid: playing fuzzy.mp4'), b.logs.join('\n'));
 });
 
-test('the box switches filters when the schedule changes', async () => {
+test('the box switches playlists when the schedule changes', async () => {
   const b = box({ halloween: ['fuzzy.mp4', 'grownup'], 'halloween/grownup': ['jump.mp4'] });
   b.now = at(10, 20, 19, 29);
   await b.tick();
@@ -100,7 +100,7 @@ test('the box switches filters when the schedule changes', async () => {
   assert.equal(b.files[ROOT + '/status'], 'Halloween grownup (scheduled until 11:00 PM)\n');
 });
 
-test('a filter that comes back resumes at the item it was on', async () => {
+test('a playlist that comes back resumes at the item it was on', async () => {
   const b = box({ halloween: ['a.mp4', 'b.mp4', 'c.mp4'] });
   await b.tick();
   b.mpv.finish(); // a ends, b plays
@@ -190,7 +190,7 @@ test('the box asks the TV to show it when something starts playing', async () =>
   assert.equal(b.tv.asks, 1, 'not for black');
   delete b.files[ROOT + '/override.json'];
   await b.tick(); await b.settle();
-  assert.equal(b.tv.asks, 2, 'once more when a filter starts again');
+  assert.equal(b.tv.asks, 2, 'once more when a playlist starts again');
   // Nor later on, once the TV says it is on.
   const c = lookBox({ power: () => 'on' });
   await c.start();
@@ -1658,7 +1658,7 @@ async function favoritesPlaying(tagged) {
   return b;
 }
 
-test('tagging an item while its filter plays queues it in its place', async () => {
+test('tagging an item while its playlist plays queues it in its place', async () => {
   const b = await favoritesPlaying(['00001-a.jpg', '00003-c.jpg']);
   assert.deepEqual(b.rel(), ['photos/00001-a.jpg', 'photos/00003-c.jpg', 'photos/00001-a.jpg']);
   b.tag(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
@@ -1691,7 +1691,7 @@ test('untagging the last item on screen goes round to the first', async () => {
   assert.ok(!b.rel().includes('photos/00003-c.jpg'), b.rel().join(' '));
 });
 
-test('untagging everything while a filter plays shows black and says so once', async () => {
+test('untagging everything while a playlist plays shows black and says so once', async () => {
   const b = await favoritesPlaying(['00001-a.jpg', '00002-b.jpg']);
   b.tag([]);
   await b.refilter();
@@ -1702,7 +1702,7 @@ test('untagging everything while a filter plays shows black and says so once', a
   assert.equal(b.logs.filter((l) => l === none).length, 1, b.logs.join('\n'));
 });
 
-test('tagging while a filter shows black starts it at once', async () => {
+test('tagging while a playlist shows black starts it at once', async () => {
   const b = await favoritesPlaying([]);
   assert.equal(b.mpv.playing(), null);
   b.tag(['00002-b.jpg']);
@@ -1710,7 +1710,7 @@ test('tagging while a filter shows black starts it at once', async () => {
   assert.equal(b.mpv.playing(), ROOT + '/photos/00002-b.jpg');
 });
 
-test("changing tags that don't touch the playing filter leaves its queue as it was", async () => {
+test("changing tags that don't touch the playing playlist leaves its queue as it was", async () => {
   const b = box({ halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg'] });
   await b.tick(); // Halloween kid, scheduled
   const before = b.rel();
@@ -1936,7 +1936,7 @@ test("a page that doesn't hide the address code keeps it", async () => {
   assert.equal(b.adds, 1, 'drawn only once');
 });
 
-test('a page shown with another filter that hides it', async () => {
+test('a page shown with another playlist that hides it', async () => {
   const b = await pageCodeBox([
     { name: 'Morning', websites: [{ url: SIGN, refreshMinutes: 5 }] },
     { name: 'Cafe', websites: [{ url: SIGN, refreshMinutes: 5, hideAddressCode: true }] },
@@ -2032,7 +2032,7 @@ function webBox(refreshMinutes = 5) {
 }
 const HELD = 'panscan=0,image-display-duration=inf'; // a lone site's picture, held on screen
 
-test('a website filter shows its page', async () => {
+test('a website playlist shows its page', async () => {
   const b = webBox();
   await b.tick();
   await b.tick(); // the picture is put up once taken
@@ -2195,7 +2195,7 @@ test('a website whose picture fails after the TV is turned keeps its old picture
   assert.deepEqual(b.screen(), [['/run/tvbox/web/page-1.png', HELD]], 'the portrait picture stays');
 });
 
-test('a website filter that stops playing takes its picture down', async () => {
+test('a website playlist that stops playing takes its picture down', async () => {
   const b = webBox();
   await b.tick();
   await b.tick();
@@ -2205,7 +2205,7 @@ test('a website filter that stops playing takes its picture down', async () => {
   assert.ok(!('/run/tvbox/web/page-1.png' in b.files), 'its picture is deleted');
 });
 
-test('a picture that arrives after its filter stopped is deleted', async () => {
+test('a picture that arrives after its playlist stopped is deleted', async () => {
   let finish;
   let stopSignal;
   // A Chromium that finishes when told (even if told to stop, as a late one would).
@@ -2224,7 +2224,7 @@ test('a picture that arrives after its filter stopped is deleted', async () => {
   assert.ok(!slow.logs.some((l) => l.includes(': showing ')), slow.logs.join('\n'));
 });
 
-test('a new address for a website filter is loaded at once', async () => {
+test('a new address for a website playlist is loaded at once', async () => {
   const b = webBox(60);
   await b.tick();
   await b.tick();
@@ -2261,7 +2261,7 @@ test('only one Chromium runs at a time', async () => {
   assert.equal(b.mpv.playing(), null);
 });
 
-test('a tag filter changed to only a website stops playing its items', async () => {
+test('a tag playlist changed to only a website stops playing its items', async () => {
   const b = webBox(5);
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }] });
   b.folders[ROOT].push('halloween');
@@ -2513,7 +2513,7 @@ const S1 = 'https://s1.example/';
 const S2 = 'https://s2.example/';
 const S3 = 'https://s3.example/';
 
-test("a filter's websites take turns with its items", async () => {
+test("a playlist's websites take turns with its items", async () => {
   const photos = ['00001-a.jpg', '00002-b.jpg', '00003-c.jpg', '00004-d.jpg', '00005-e.jpg', '00006-f.jpg'];
   const b = mixBox(photos, [S1, S2]);
   for (let i = 0; i < 3; i++) await b.tick(); // both pictures taken, a, b and c queued meanwhile
@@ -2570,7 +2570,7 @@ test("a website's first picture isn't kept waiting behind repeats", async () => 
   assert.equal(c.logs.filter((m) => m.includes("won't let the box show it")).length, 1, c.logs.join('\n'));
 });
 
-test('a filter of only websites shows each in turn', async () => {
+test('a playlist of only websites shows each in turn', async () => {
   const b = mixBox([], [S1, S2, S3]);
   for (let i = 0; i < 4; i++) await b.tick(); // all three taken
   await b.played(3); // what was queued while they arrived
@@ -2610,7 +2610,7 @@ test("a refreshed website's next turn shows the new picture", async () => {
   assert.ok(!('/run/tvbox/web/s1.example-1.png' in b.files), 'deleted once mpv is past it');
 });
 
-test('a website taken out of a filter leaves the round, its pictures deleted', async () => {
+test('a website taken out of a playlist leaves the round, its pictures deleted', async () => {
   const b = mixBox(['00001-a.jpg', '00002-b.jpg'], [S1, S2]);
   for (let i = 0; i < 3; i++) await b.tick();
   await b.played(4);

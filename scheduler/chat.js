@@ -48,11 +48,11 @@ const MOST_ON_PAGE = 8 * MB; // a picture a form shows from a page
 
 const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
-  'The page itself asks the person before anything is deleted, a filter is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
+  'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
-  'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its filter on, unless they asked for that.',
-  'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a filter\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_filter for that tag. Tell the person of any that won\'t show.',
+  'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
+  'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
 ].join(' ');
 
 const BUSY = 'The box is busy with another request. Try again in a moment.';
@@ -162,11 +162,11 @@ const FIRST = {
     return { ask: 'Delete ' + paths.join(', ') + '? This can\'t be undone.', show: paths };
   },
   async remove_filter({ name }, look) {
-    const { filters } = await look('get_filters');
+    const { filters } = await look('get_playlists');
     const found = filters.find((f) => sameName(f.name, name) && f.github === undefined) || filters.find((f) => sameName(f.name, name));
-    if (!found) return { no: 'No filter called ' + name + ' on the box.' };
-    if (found.github !== undefined) return { no: found.name + ' comes from GitHub. Turn it off on this box with switch_filter.' };
-    return { ask: 'Delete the filter ' + found.name + '? This can\'t be undone.' };
+    if (!found) return { no: 'No playlist called ' + name + ' on the box.' };
+    if (found.github !== undefined) return { no: found.name + ' comes from GitHub. Turn it off on this box with switch_playlist.' };
+    return { ask: 'Delete the playlist ' + found.name + '? This can\'t be undone.' };
   },
   async remove_page({ name }, look) {
     const { pages } = await look('list_pages');
@@ -174,7 +174,7 @@ const FIRST = {
     return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
   },
   async save_filter({ filter, replaces }, look) {
-    const { filters } = await look('get_filters');
+    const { filters } = await look('get_playlists');
     const there = filters.filter((f) => sameName(f.name, filter.name) || sameName(f.name, replaces));
     const sites = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])].map((w) => w.url);
     const known = there.flatMap(sites);
@@ -184,7 +184,7 @@ const FIRST = {
       const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return null; } };
       strange = strange.filter((url) => !hosts.includes(hostOf(url)));
     }
-    const asks = there.map((f) => 'Change the filter ' + f.name + '? What it plays and when would be replaced.');
+    const asks = there.map((f) => 'Change the playlist ' + f.name + '? What it plays and when would be replaced.');
     if (strange.length) asks.push('Show ' + (strange.length > 1 ? 'these websites' : 'this website') + ' on the TV? ' + strange.join(' '));
     return asks.length ? { ask: asks.join(' ') } : null;
   },

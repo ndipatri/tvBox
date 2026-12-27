@@ -195,12 +195,12 @@ test('setup installs Chromium', () => {
   for (const f of ['manifest.json', 'decline.js']) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'decline_cookies', f)), 'and what declines cookie notices');
 });
 
-test('setup adds no filters of its own', () => {
+test('setup adds no playlists of its own', () => {
   const m = machine();
   const r = m.run();
   assert.equal(r.status, 0, r.out);
-  assert.ok(!fs.existsSync(path.join(m.videos, 'filters.json')), 'no custom filters are made');
-  assert.ok(!r.out.includes('Added the starting filters'), r.out);
+  assert.ok(!fs.existsSync(path.join(m.videos, 'filters.json')), 'no custom playlists are made');
+  assert.ok(!r.out.includes('Added the starting playlists'), r.out);
 });
 
 (async () => {

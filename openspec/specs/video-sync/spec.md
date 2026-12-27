@@ -115,26 +115,26 @@ Sync SHALL never copy into, move out of, or set aside anything in the box's `pho
 - **THEN** the box's `photos/` holds exactly `00001-a.jpg` and `old/x.mp4`, unchanged, and nothing is moved to `.removed/photos`
 - **AND** the log says `Skipping playlists/photos: that name is kept for uploads from the website.` once
 
-### Requirement: Brings the GitHub filters
-Sync SHALL copy the repo's `playlists/filters.json` to `~/video-scheduler/github-filters.json` when it differs, never leaving a half-written copy, and log it. When the repo has no `playlists/filters.json`, sync SHALL remove the box's copy and log it; but when the repo folder is missing or isn't a git checkout, it SHALL keep the box's copy and log that instead. It SHALL never touch `filters.json`, the box's custom filters.
+### Requirement: Brings the GitHub playlists
+Sync SHALL copy the repo's `playlists/filters.json` to `~/video-scheduler/github-filters.json` when it differs, never leaving a half-written copy, and log it. When the repo has no `playlists/filters.json`, sync SHALL remove the box's copy and log it; but when the repo folder is missing or isn't a git checkout, it SHALL keep the box's copy and log that instead. It SHALL never touch `filters.json`, the box's custom playlists.
 
-#### Scenario: sync copies the GitHub filters to the box
+#### Scenario: sync copies the GitHub playlists to the box
 - **GIVEN** a repo with `playlists/filters.json`, and a box with none and with its own `filters.json`
 - **WHEN** sync runs, then runs again
 - **THEN** `~/video-scheduler/github-filters.json` is the same as the repo's file, and `filters.json` is unchanged
-- **AND** the log says `Updated the GitHub filters.` once
+- **AND** the log says `Updated the GitHub playlists.` once
 
-#### Scenario: sync removes the GitHub filters when the repo has none
+#### Scenario: sync removes the GitHub playlists when the repo has none
 - **GIVEN** a box with `github-filters.json`, and a repo with no `playlists/filters.json`
 - **WHEN** sync runs
 - **THEN** `github-filters.json` is gone
-- **AND** the log says `Removed the GitHub filters (the repo has none).`
+- **AND** the log says `Removed the GitHub playlists (the repo has none).`
 
-#### Scenario: sync keeps the GitHub filters when the repo isn't there
+#### Scenario: sync keeps the GitHub playlists when the repo isn't there
 - **GIVEN** a box with `github-filters.json` and videos, and sync pointed at a repo folder that doesn't exist, or at a folder that isn't a git checkout
 - **WHEN** sync runs
 - **THEN** `github-filters.json` and the box's videos are unchanged
-- **AND** the log says `Keeping the GitHub filters: <repo> isn't a git checkout.`
+- **AND** the log says `Keeping the GitHub playlists: <repo> isn't a git checkout.`
 
 ### Requirement: Brings what describes the videos
 Sync SHALL copy `playlists/videos.json` and the repo's `README.md` to the box when they changed, whole or not at all, and SHALL remove the box's copy of one the repo no longer has.

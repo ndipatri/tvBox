@@ -11,7 +11,7 @@
 #                           second (a slideshow of frames, no sound)
 #   http://localhost:8090/<page>/  a page the box hosts
 # A phone on the same Wi-Fi can use the Mac's name or address instead of
-# localhost, e.g. http://<this-mac>.local:8080/, to try uploads, tags and filters.
+# localhost, e.g. http://<this-mac>.local:8080/, to try uploads, tags and playlists.
 #
 # It runs the code as it is in this folder, uncommitted changes included, and sync pulls
 # from this folder's current branch, never from GitHub. Nothing is kept:

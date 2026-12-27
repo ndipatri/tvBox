@@ -94,7 +94,7 @@ const VIDEOS = { 'christmas/tree.mp4': 'x' };
 const cafe = (more = {}) => Object.assign({ files: Object.assign({}, VIDEOS, CAFE) }, more);
 const own = (...names) => ({ files: filterFiles(names.map((n) => filter(n))) });
 const names = async (box) => (await site(box, '/api/filters')).filters.map((f) => f.name);
-const versionOf = async (box) => (await done(box, 'get_filters')).data.version;
+const versionOf = async (box) => (await done(box, 'get_playlists')).data.version;
 const photos = (...files) => ({ files: Object.fromEntries(files.map((f) => ['photos/' + f, 'x'])) });
 const uploads = async (box) => (await site(box, '/api/items')).items.map((i) => i.path);
 
@@ -305,10 +305,10 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 // ---- The tools ----
 
-const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
+const LOOK = ['see_tv', 'what_can_play', 'get_playlists', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
   'about_box', 'read_guide', 'read_log', 'see_page'];
-const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
-const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'add_uploads', 'tag_upload', 'set_tv_setting',
+const DELETE = ['remove_playlist', 'remove_uploads', 'remove_page'];
+const CHANGE = ['play', 'back_to_schedule', 'save_playlist', 'move_playlist', 'switch_playlist', 'add_uploads', 'tag_upload', 'set_tv_setting',
   'make_page', 'change_page_data', 'put_picture', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
@@ -326,7 +326,7 @@ test('every change the box takes has a tool', () => {
   const taken = new Set([...code.matchAll(/'POST (\/api\/[a-z/-]+)'/g)].map((m) => m[1]));
   if (/urlPath === '\/api\/uploads'/.test(code)) taken.add('/api/uploads');
   assert.ok(taken.size >= 18, taken.size + ' found: ' + [...taken].join(', '));
-  assert.ok(taken.has('/api/uploads') && taken.has('/api/filters'), 'uploads and filters among them');
+  assert.ok(taken.has('/api/uploads') && taken.has('/api/filters'), 'uploads and playlists among them');
   const { ADDRESSES } = require('../mcp.js');
   assert.deepEqual([...taken].filter((at) => !ADDRESSES.includes(at)).sort(), ['/api/uploads/check', '/api/visitor/play']);
 });
@@ -356,7 +356,7 @@ test('tools that delete are marked', () => withBox(async (box) => {
   assert.deepEqual(marked('destructiveHint', true), [...DELETE].sort());
   assert.deepEqual(marked('destructiveHint', false), [...CHANGE].sort());
   assert.deepEqual(marked('readOnlyHint', true), [...LOOK].sort());
-  for (const name of [...DELETE, 'switch_filter', 'save_filter']) {
+  for (const name of [...DELETE, 'switch_playlist', 'save_playlist']) {
     assert.ok(tools.find((t) => t.name === name).description.includes('Ask the person first'), name);
   }
 }));
@@ -364,7 +364,7 @@ test('tools that delete are marked', () => withBox(async (box) => {
 // ---- Refusals ----
 
 test('a tool\'s refusal says why', () => withBox(async (box) => {
-  assert.equal(await refused(box, 'play', { filters: ['Easter'], until: 60 }), 'No filter called Easter on the box.');
+  assert.equal(await refused(box, 'play', { filters: ['Easter'], until: 60 }), 'No playlist called Easter on the box.');
   assert.equal(picked(box), null);
 }, cafe()));
 
@@ -375,9 +375,9 @@ test('a tool called without what it needs says what is missing', () => withBox(a
 }));
 
 test('an argument a tool doesn\'t have is refused', () => withBox(async (box) => {
-  assert.equal(await refused(box, 'play', { filter: 'Christmas', until: 60 }), 'play has no filter.');
-  assert.equal(await refused(box, 'play', { filters: 'Christmas', until: 60 }), 'play: filters must be a list.');
-  assert.equal(await refused(box, 'play', { filters: [7], until: 60 }), 'play: filters[0] must be text.');
+  assert.equal(await refused(box, 'play', { filter: 'Christmas', until: 60 }), 'play has no playlist.');
+  assert.equal(await refused(box, 'play', { filters: 'Christmas', until: 60 }), 'play: playlists must be a list.');
+  assert.equal(await refused(box, 'play', { filters: [7], until: 60 }), 'play: playlists[0] must be text.');
   assert.equal(picked(box), null);
 }, cafe()));
 
@@ -387,10 +387,10 @@ test('a whole number sent as text is taken', async () => {
     assert.match((await done(box, 'play', { filters: ['Christmas'], until: '60' })).text, /until 7:00 PM/);
     assert.ok(log.includes('Agent: play {"filters":["Christmas"],"until":60}'), log.join('\n'));
     // Inside lists and objects too.
-    const { version } = (await done(box, 'get_filters')).data;
+    const { version } = (await done(box, 'get_playlists')).data;
     const menu = filter('Menu', { anyOf: undefined, websites: [{ url: 'http://example.com/', refreshMinutes: '5' }] });
-    await done(box, 'save_filter', { filter: menu, version });
-    const saved = (await done(box, 'get_filters')).data.filters.find((f) => f.name === 'Menu');
+    await done(box, 'save_playlist', { filter: menu, version });
+    const saved = (await done(box, 'get_playlists')).data.filters.find((f) => f.name === 'Menu');
     assert.equal(saved.websites[0].refreshMinutes, 5);
   }, cafe({ log: (l) => log.push(l) }));
 });
@@ -464,7 +464,7 @@ test('an agent is told when the TV is black', () => withBox(async (box) => {
   assert.ok(!r.content.some((c) => c.type === 'image'));
 }, { files: { status: 'black (nothing scheduled until 5:00 PM)\n' }, snapshot: async () => ({ black: 'The TV is black: nothing is on now.' }) }));
 
-test('an agent plays a filter for an hour', () => withBox(async (box) => {
+test('an agent plays a playlist for an hour', () => withBox(async (box) => {
   const r = await done(box, 'play', { filters: ['Christmas'], until: 60 });
   assert.match(r.text, /Christmas until 7:00 PM/);
   const p = picked(box);
@@ -479,14 +479,14 @@ test('an agent must say how long to play', () => withBox(async (box) => {
   assert.equal(picked(box), null);
 }, cafe()));
 
-test('an agent can\'t pick black and a filter together', () => withBox(async (box) => {
+test('an agent can\'t pick black and a playlist together', () => withBox(async (box) => {
   assert.equal(await refused(box, 'play', { black: true, filters: ['Christmas'], until: 60 }), 'Play black on its own.');
   assert.equal(picked(box), null);
 }, cafe()));
 
 test('an agent isn\'t told of buttons it doesn\'t have', () => withBox(async (box) => {
   for (const [name, args] of [['play', { filters: ['Christmas'], until: 'cleared' }], ['get_new_videos', {}],
-    ['switch_filter', { name: 'Christmas', on: false }], ['set_tv_setting', { tilt_switch: { on: false } }]]) {
+    ['switch_playlist', { name: 'Christmas', on: false }], ['set_tv_setting', { tilt_switch: { on: false } }]]) {
     const { text } = await done(box, name, args);
     assert.ok(text.length > 10, name);
     for (const word of ['Back to schedule', 'Recent activity', 'under Play', 'Tap']) assert.ok(!text.includes(word), name + ': ' + text);
@@ -502,8 +502,8 @@ test('an agent goes back to the schedule', () => withBox(async (box) => {
 
 // ---- Filters ----
 
-test('an agent reads the filters with every tag in use', () => withBox(async (box) => {
-  const { data } = await done(box, 'get_filters');
+test('an agent reads the playlists with every tag in use', () => withBox(async (box) => {
+  const { data } = await done(box, 'get_playlists');
   assert.deepEqual(data.filters.map((f) => f.name), ['Halloween']);
   assert.equal(data.version, (await site(box, '/api/filters')).version);
   assert.deepEqual(data.off, []);
@@ -513,7 +513,7 @@ test('an agent reads the filters with every tag in use', () => withBox(async (bo
     filterFiles([], [filter('Halloween', { anyOf: ['halloween-kid'] })])),
 }));
 
-test('an agent can play part of a GitHub filter', () => withBox(async (box) => {
+test('an agent can play part of a GitHub playlist', () => withBox(async (box) => {
   const { data } = await done(box, 'what_can_play');
   assert.deepEqual([data.tags, data.filters, data.github_tags], [['family', 'upload'], ['Christmas'], ['christmas', 'christmas-village']]);
   assert.match((await done(box, 'play', { tags: ['christmas-village'], until: 10 })).text, /christmas-village/);
@@ -562,32 +562,32 @@ test('an agent looks before it says something isn\'t there', () => withBox(async
   assert.match(await told(box), /video or photo.*what_can_play.*before you say it isn't there/);
 }));
 
-test('an agent reads what each filter plays', () => withBox(async (box) => {
-  const { data } = await done(box, 'get_filters');
+test('an agent reads what each playlist plays', () => withBox(async (box) => {
+  const { data } = await done(box, 'get_playlists');
   assert.deepEqual(data.plays_now, { Christmas: ['christmas/santa.mp4'], Sign: [] });
-  await done(box, 'save_filter', { filter: data.filters.find((f) => f.name === 'Christmas'), version: data.version });
+  await done(box, 'save_playlist', { filter: data.filters.find((f) => f.name === 'Christmas'), version: data.version });
 }, Object.assign({
   files: Object.assign({ 'christmas/santa.mp4': 'x', 'christmas/wide.mp4': 'x' },
     filterFiles([filter('Christmas'), { name: 'Sign', websites: [{ url: 'http://example.com/' }], schedule: evening }])),
 }, shaped)));
 
-test('an agent\'s new filter goes to the top', () => withBox(async (box) => {
-  const { data } = await done(box, 'save_filter', { filter: filter('Family'), version: await versionOf(box) });
+test('an agent\'s new playlist goes to the top', () => withBox(async (box) => {
+  const { data } = await done(box, 'save_playlist', { filter: filter('Family'), version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Family', 'Halloween', 'Christmas']);
   assert.equal(data.version, await versionOf(box));
 }, own('Halloween', 'Christmas')));
 
-test('an agent puts a filter above another', () => withBox(async (box) => {
-  await done(box, 'save_filter', { filter: filter('Family'), above: 'Christmas', version: await versionOf(box) });
+test('an agent puts a playlist above another', () => withBox(async (box) => {
+  await done(box, 'save_playlist', { filter: filter('Family'), above: 'Christmas', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Halloween', 'Family', 'Christmas']);
   // One that is in the list already is moved with the other tool.
-  assert.match(await refused(box, 'save_filter', { filter: filter('Family'), above: 'Halloween', version: await versionOf(box) }), /move_filter/);
+  assert.match(await refused(box, 'save_playlist', { filter: filter('Family'), above: 'Halloween', version: await versionOf(box) }), /move_playlist/);
 }, own('Halloween', 'Christmas')));
 
-test('an agent changes a filter in place', () => withBox(async (box) => {
+test('an agent changes a playlist in place', () => withBox(async (box) => {
   const before = (await site(box, '/api/filters')).filters;
   const times = [{ weekdays: ['fri'], from: '12-01', to: '12-31', times: [{ start: '18:00', stop: '20:00' }] }];
-  await done(box, 'save_filter', { filter: filter('family', { schedule: times }), version: await versionOf(box) });
+  await done(box, 'save_playlist', { filter: filter('family', { schedule: times }), version: await versionOf(box) });
   const after = (await site(box, '/api/filters')).filters;
   assert.deepEqual(after.map((f) => f.name), ['Halloween', 'family', 'Christmas'], 'any capitals');
   assert.deepEqual(after[1].schedule[0].times, [{ start: '18:00', stop: '20:00' }]);
@@ -595,49 +595,49 @@ test('an agent changes a filter in place', () => withBox(async (box) => {
   assert.deepEqual([after[0], after[2]], [before[0], before[2]]);
 }, own('Halloween', 'Family', 'Christmas')));
 
-test('an agent renames a filter', () => withBox(async (box) => {
-  await done(box, 'save_filter', { filter: filter('Our family', { anyOf: ['family'] }), replaces: 'Family', version: await versionOf(box) });
+test('an agent renames a playlist', () => withBox(async (box) => {
+  await done(box, 'save_playlist', { filter: filter('Our family', { anyOf: ['family'] }), replaces: 'Family', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Halloween', 'Our family', 'Christmas']);
 }, own('Halloween', 'Family', 'Christmas')));
 
-test('a filter that isn\'t there can\'t be a place to put one', () => withBox(async (box) => {
+test('a playlist that isn\'t there can\'t be a place to put one', () => withBox(async (box) => {
   const version = await versionOf(box);
   for (const place of [{ above: 'Easter' }, { replaces: 'Easter' }]) {
-    assert.equal(await refused(box, 'save_filter', Object.assign({ filter: filter('Family'), version }, place)), 'No filter called Easter on the box.');
+    assert.equal(await refused(box, 'save_playlist', Object.assign({ filter: filter('Family'), version }, place)), 'No playlist called Easter on the box.');
   }
   for (const args of [{ name: 'Easter', last: true }, { name: 'Halloween', above: 'Easter' }]) {
-    assert.equal(await refused(box, 'move_filter', Object.assign({ version }, args)), 'No filter called Easter on the box.');
+    assert.equal(await refused(box, 'move_playlist', Object.assign({ version }, args)), 'No playlist called Easter on the box.');
   }
-  assert.equal(await refused(box, 'remove_filter', { name: 'Easter', version }), 'No filter called Easter on the box.');
+  assert.equal(await refused(box, 'remove_playlist', { name: 'Easter', version }), 'No playlist called Easter on the box.');
   assert.deepEqual(await names(box), ['Halloween', 'Christmas']);
 }, own('Halloween', 'Christmas')));
 
-test('an agent\'s change to old filters is refused', () => withBox(async (box) => {
+test('an agent\'s change to old playlists is refused', () => withBox(async (box) => {
   const version = await versionOf(box);
   const { filters } = await site(box, '/api/filters');
   await website(box, '/api/filters', { filters: filters.slice().reverse(), version });
-  for (const [name, args] of [['save_filter', { filter: filter('Family') }], ['move_filter', { name: 'Halloween', last: true }], ['remove_filter', { name: 'Halloween' }]]) {
-    assert.match(await refused(box, name, Object.assign({ version }, args)), /Call get_filters again/);
+  for (const [name, args] of [['save_playlist', { filter: filter('Family') }], ['move_playlist', { name: 'Halloween', last: true }], ['remove_playlist', { name: 'Halloween' }]]) {
+    assert.match(await refused(box, name, Object.assign({ version }, args)), /Call get_playlists again/);
   }
   assert.deepEqual(await names(box), ['Christmas', 'Halloween']);
 }, own('Halloween', 'Christmas')));
 
-test('an agent removes one of the box\'s filters', () => withBox(async (box) => {
-  const { data } = await done(box, 'remove_filter', { name: 'Family', version: await versionOf(box) });
+test('an agent removes one of the box\'s playlists', () => withBox(async (box) => {
+  const { data } = await done(box, 'remove_playlist', { name: 'Family', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Christmas']);
   assert.equal(data.version, await versionOf(box));
 }, { files: filterFiles([filter('Family')], [filter('Christmas')]) }));
 
-test('an agent can\'t remove a shared filter', () => withBox(async (box) => {
-  assert.equal(await refused(box, 'remove_filter', { name: 'Christmas', version: await versionOf(box) }),
-    'Christmas comes from GitHub. Turn it off on this box with switch_filter.');
+test('an agent can\'t remove a shared playlist', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'remove_playlist', { name: 'Christmas', version: await versionOf(box) }),
+    'Christmas comes from GitHub. Turn it off on this box with switch_playlist.');
   assert.deepEqual(await names(box), ['Christmas']);
 }, { files: filterFiles([], [filter('Christmas')]) }));
 
 // Moves a filter, and checks that each is as it was.
 async function moved(box, args, order) {
   const before = (await site(box, '/api/filters')).filters;
-  const { data } = await done(box, 'move_filter', Object.assign({ version: await versionOf(box) }, args));
+  const { data } = await done(box, 'move_playlist', Object.assign({ version: await versionOf(box) }, args));
   const after = (await site(box, '/api/filters')).filters;
   assert.deepEqual(after.map((f) => f.name), order);
   for (const f of after) assert.deepEqual(f, before.find((b) => b.name === f.name));
@@ -645,97 +645,97 @@ async function moved(box, args, order) {
 }
 const THREE = { files: filterFiles([filter('Halloween'), filter('Family'), { github: 'Christmas' }], [filter('Christmas')]) };
 
-test('an agent moves a filter above another', () => withBox(async (box) => {
+test('an agent moves a playlist above another', () => withBox(async (box) => {
   await moved(box, { name: 'Christmas', above: 'Halloween' }, ['Christmas', 'Halloween', 'Family']);
 }, THREE));
 
-test('an agent moves a filter to the end', () => withBox(async (box) => {
+test('an agent moves a playlist to the end', () => withBox(async (box) => {
   await moved(box, { name: 'Halloween', last: true }, ['Family', 'Christmas', 'Halloween']);
   const version = await versionOf(box);
-  for (const where of [{}, { last: true, above: 'Family' }, { last: false }]) await refused(box, 'move_filter', Object.assign({ name: 'Halloween', version }, where));
+  for (const where of [{}, { last: true, above: 'Family' }, { last: false }]) await refused(box, 'move_playlist', Object.assign({ name: 'Halloween', version }, where));
 }, THREE));
 
-test('a filter can\'t be moved above itself', () => withBox(async (box) => {
+test('a playlist can\'t be moved above itself', () => withBox(async (box) => {
   const saved = fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8');
-  assert.match(await refused(box, 'move_filter', { name: 'Family', above: 'Family', version: await versionOf(box) }), /itself/);
+  assert.match(await refused(box, 'move_playlist', { name: 'Family', above: 'Family', version: await versionOf(box) }), /itself/);
   assert.equal(fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8'), saved);
 }, THREE));
 
-test('a misspelled part of a filter is refused', () => withBox(async (box) => {
+test('a misspelled part of a playlist is refused', () => withBox(async (box) => {
   const version = await versionOf(box);
   const bad = { days: filter('Family', { schedule: [{ from: '12-01', to: '12-31', days: ['fri'] }] }),
     end: filter('Family', { schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', end: '20:00' }] }] }),
     refresh: { name: 'Family', websites: [{ url: 'http://example.com/', refresh: 5 }] },
     tags: { name: 'Family', tags: ['family'] } };
-  for (const [part, f] of Object.entries(bad)) assert.ok((await refused(box, 'save_filter', { filter: f, version })).includes('has no ' + part), part);
+  for (const [part, f] of Object.entries(bad)) assert.ok((await refused(box, 'save_playlist', { filter: f, version })).includes('has no ' + part), part);
   assert.deepEqual(await names(box), ['Halloween']);
 }, own('Halloween')));
 
-test('a part of a filter of the wrong kind is refused', () => withBox(async (box) => {
+test('a part of a playlist of the wrong kind is refused', () => withBox(async (box) => {
   const version = await versionOf(box);
   const bad = { weekdays: filter('Family', { schedule: [{ from: '12-01', to: '12-31', weekdays: null }] }),
     schedule: filter('Family', { schedule: null }), anyOf: filter('Family', { anyOf: 'family' }) };
-  for (const [part, f] of Object.entries(bad)) assert.match(await refused(box, 'save_filter', { filter: f, version }), new RegExp(part + ' must be a list'));
+  for (const [part, f] of Object.entries(bad)) assert.match(await refused(box, 'save_playlist', { filter: f, version }), new RegExp(part + ' must be a list'));
   assert.deepEqual(await names(box), ['Halloween']);
 }, own('Halloween')));
 
 const LATER = [{ from: '12-01', to: '12-31', times: [{ start: '20:00', stop: '22:00' }] }];
 
-test('a shared filter an agent changes stays tied to GitHub', () => withBox(async (box) => {
-  await done(box, 'save_filter', { filter: filter('christmas', { schedule: LATER }), version: await versionOf(box) });
+test('a shared playlist an agent changes stays tied to GitHub', () => withBox(async (box) => {
+  await done(box, 'save_playlist', { filter: filter('christmas', { schedule: LATER }), version: await versionOf(box) });
   const [f] = (await site(box, '/api/filters')).filters;
   assert.deepEqual([f.github, f.edited, f.schedule[0].times[0].start], ['Christmas', true, '20:00']);
   // The filter just as get_filters gives it can be sent back too.
-  const { data } = await done(box, 'get_filters');
-  await done(box, 'save_filter', { filter: data.filters[0], version: data.version });
+  const { data } = await done(box, 'get_playlists');
+  await done(box, 'save_playlist', { filter: data.filters[0], version: data.version });
   // One of the box's own can't be passed off as GitHub's.
-  await done(box, 'save_filter', { filter: filter('Family', { github: 'Family' }), version: await versionOf(box) });
+  await done(box, 'save_playlist', { filter: filter('Family', { github: 'Family' }), version: await versionOf(box) });
   assert.equal((await site(box, '/api/filters')).filters[0].github, undefined);
 }, { files: filterFiles([], [filter('Christmas')]) }));
 
-test('an agent puts a shared filter back to GitHub\'s', () => withBox(async (box) => {
+test('an agent puts a shared playlist back to GitHub\'s', () => withBox(async (box) => {
   const version = await versionOf(box);
-  assert.equal(await refused(box, 'save_filter', { filter: { name: 'Family' }, use_github: true, version }), 'GitHub has no filter called Family.');
-  await refused(box, 'save_filter', { filter: filter('Christmas'), use_github: true, version });
-  await done(box, 'save_filter', { filter: { name: 'Christmas' }, use_github: true, version });
+  assert.equal(await refused(box, 'save_playlist', { filter: { name: 'Family' }, use_github: true, version }), 'GitHub has no playlist called Family.');
+  await refused(box, 'save_playlist', { filter: filter('Christmas'), use_github: true, version });
+  await done(box, 'save_playlist', { filter: { name: 'Christmas' }, use_github: true, version });
   const { filters } = await site(box, '/api/filters');
   assert.deepEqual(filters.map((f) => f.name), ['Family', 'Christmas', 'Halloween']);
   assert.deepEqual([filters[1].edited, filters[1].schedule], [false, evening]);
 }, { files: filterFiles([filter('Family'), filter('Christmas', { schedule: LATER, github: 'Christmas' }), filter('Halloween')], [filter('Christmas')]) }));
 
-test('an agent turns a shared filter off', () => withBox(async (box) => {
-  await done(box, 'switch_filter', { name: 'Christmas', on: false });
+test('an agent turns a shared playlist off', () => withBox(async (box) => {
+  await done(box, 'switch_playlist', { name: 'Christmas', on: false });
   assert.deepEqual((await site(box, '/api/filters')).off, ['Christmas']);
-  await done(box, 'switch_filter', { name: 'Christmas', on: true });
+  await done(box, 'switch_playlist', { name: 'Christmas', on: true });
   assert.deepEqual((await site(box, '/api/filters')).off, []);
 }, { files: filterFiles([], [filter('Christmas')]) }));
 
-test('an agent adds a filter that is off', () => withBox(async (box) => {
-  const { data } = await done(box, 'save_filter', { filter: filter('Party', { off: true }), version: await versionOf(box) });
+test('an agent adds a playlist that is off', () => withBox(async (box) => {
+  const { data } = await done(box, 'save_playlist', { filter: filter('Party', { off: true }), version: await versionOf(box) });
   assert.equal(data.message, 'Added Party, off.');
-  const { filters } = (await done(box, 'get_filters')).data;
+  const { filters } = (await done(box, 'get_playlists')).data;
   assert.deepEqual([filters[0].name, filters[0].off, filters[0].was], ['Party', true, undefined]);
 }, own('Christmas')));
 
 const offFilter = async (box, name) => (await site(box, '/api/filters')).filters.find((f) => f.name === name).off === true;
 
-test('an agent renames a filter that is off', () => withBox(async (box) => {
-  await done(box, 'save_filter', { filter: filter('Coffee'), replaces: 'Cafe', version: await versionOf(box) });
+test('an agent renames a playlist that is off', () => withBox(async (box) => {
+  await done(box, 'save_playlist', { filter: filter('Coffee'), replaces: 'Cafe', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Coffee']);
   assert.equal(await offFilter(box, 'Coffee'), true);
 }, { files: filterFiles([filter('Cafe', { off: true })]) }));
 
-test('an agent renaming a filter that is on can\'t turn it off', () => withBox(async (box) => {
-  await done(box, 'save_filter', { filter: filter('Coffee', { off: true }), replaces: 'Cafe', version: await versionOf(box) });
+test('an agent renaming a playlist that is on can\'t turn it off', () => withBox(async (box) => {
+  await done(box, 'save_playlist', { filter: filter('Coffee', { off: true }), replaces: 'Cafe', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Coffee']);
   assert.equal(await offFilter(box, 'Coffee'), false);
 }, own('Cafe')));
 
-test('an agent turns one of the box\'s own filters on', () => withBox(async (box) => {
+test('an agent turns one of the box\'s own playlists on', () => withBox(async (box) => {
   const version = await versionOf(box);
-  await done(box, 'switch_filter', { name: 'Cafe', on: true });
+  await done(box, 'switch_playlist', { name: 'Cafe', on: true });
   assert.equal(await offFilter(box, 'Cafe'), false);
-  await done(box, 'save_filter', { filter: filter('Party'), version });
+  await done(box, 'save_playlist', { filter: filter('Party'), version });
 }, { files: filterFiles([filter('Cafe', { off: true })]) }));
 
 // ---- Uploads ----
@@ -912,7 +912,7 @@ test('an agent lists the pages and how to change them', async () => {
   }, { now: () => time });
 });
 
-test('a page\'s address for a filter lasts when the box\'s address changes', () => withBox(async (box) => {
+test('a page\'s address for a playlist lasts when the box\'s address changes', () => withBox(async (box) => {
   await box.page('menu', { 'index.html': 'hello' });
   // The test's pages server takes any free port, which the box is told as 0.
   for (const host of ['10.0.0.25', '10.0.0.25:8080']) {
@@ -972,28 +972,28 @@ test('an agent changes one number on a sign', () => withBox(async (box) => {
   assert.match(await refused(box, 'change_page_data', args), /changes\[0\]\.now must be text, or a number, or true or false\.$/);
 }));
 
-test('an agent makes a page and turns its filter on', () => withBox(async (box) => {
+test('an agent makes a page and turns its playlist on', () => withBox(async (box) => {
   const { data } = await done(box, 'make_page', { name: 'menu', hideAddressCode: true });
   assert.equal(data.filter, 'Menu');
-  assert.match(data.message, /Its filter Menu was made too: all day, every day, and off\..*switch_filter turns it on/);
+  assert.match(data.message, /Its playlist Menu was made too: all day, every day, and off\..*switch_playlist turns it on/);
   assert.equal(data.version, await versionOf(box));
   assert.equal(await offFilter(box, 'Menu'), true);
-  await done(box, 'switch_filter', { name: data.filter, on: true });
+  await done(box, 'switch_playlist', { name: data.filter, on: true });
   const [menu] = (await site(box, '/api/filters')).filters;
   assert.deepEqual([menu.name, menu.off, menu.websites[0].hideAddressCode], ['Menu', undefined, true]);
   // Made again, it has that filter still.
   await done(box, 'remove_page', { name: 'menu' });
-  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /The filter Menu shows it already\.$/);
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /The playlist Menu shows it already\.$/);
   await done(box, 'remove_page', { name: 'menu' });
-  await done(box, 'switch_filter', { name: 'Menu', on: false });
-  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /shows it already, and is off: switch_filter turns it on\.$/);
+  await done(box, 'switch_playlist', { name: 'Menu', on: false });
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /shows it already, and is off: switch_playlist turns it on\.$/);
 }, own('Christmas')));
 
-test('an agent is told when a shared filter that shows the page is off', () => withBox(async (box) => {
-  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /The filter Sign shows it already\.$/);
+test('an agent is told when a shared playlist that shows the page is off', () => withBox(async (box) => {
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /The playlist Sign shows it already\.$/);
   await done(box, 'remove_page', { name: 'menu' });
-  await done(box, 'switch_filter', { name: 'Sign', on: false });
-  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /Sign shows it already, and is off: switch_filter turns it on\.$/);
+  await done(box, 'switch_playlist', { name: 'Sign', on: false });
+  assert.match((await done(box, 'make_page', { name: 'menu' })).data.message, /Sign shows it already, and is off: switch_playlist turns it on\.$/);
 }, { files: filterFiles([], [{ name: 'Sign', websites: [{ url: 'http://tvbox.local:0/menu/' }], schedule: evening, off: true }]) }));
 
 // ---- The log and new videos ----

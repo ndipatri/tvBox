@@ -142,7 +142,7 @@ test('the website shows several tags until switched back', async () => {
   assert.equal(r.json.message, 'Showing #halloween + #thanksgiving until someone goes back to the schedule.');
 });
 
-test('the website shows a tag and a filter together', async () => {
+test('the website shows a tag and a playlist together', async () => {
   const s = fullSite();
   const r = await show(s, { tags: ['favorites', 'favorites'], filters: ['Halloween kid', 'Halloween kid'], until: 'cleared' });
   assert.equal(r.status, 200, r.body);
@@ -180,11 +180,11 @@ test('the website refuses a tag no item has', async () => {
   assert.equal(s.override(), null);
 });
 
-test("the website refuses a filter it doesn't have", async () => {
+test("the website refuses a playlist it doesn't have", async () => {
   const s = fullSite();
   const r = await show(s, { filters: ['Easter'] });
   assert.equal(r.status, 400, r.body);
-  assert.equal(r.json.error, 'No filter called Easter on the box.');
+  assert.equal(r.json.error, 'No playlist called Easter on the box.');
   assert.equal(s.override(), null);
 });
 
@@ -192,7 +192,7 @@ test('the website refuses to show no tags', async () => {
   const s = fullSite();
   const r = await show(s, { tags: [], filters: [] });
   assert.equal(r.status, 400, r.body);
-  assert.equal(r.json.error, 'Pick one or more tags or filters to play.');
+  assert.equal(r.json.error, 'Pick one or more tags or playlists to play.');
   assert.equal(s.override(), null);
 });
 
@@ -370,19 +370,19 @@ test("the website shows roboPower's reading", async () => {
 
 // ---- GitHub filters turned off on a box ----
 
-test('the website turns a GitHub filter off and on', async () => {
+test('the website turns a GitHub playlist off and on', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m) });
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, [], 'none off as shipped');
   const r = await s.call('POST', '/api/github-filters', { name: 'Christmas', on: false });
   assert.equal(r.status, 200, r.body);
   assert.equal(r.json.message, "Christmas won't play on its schedule on this box. It can still be picked by hand.");
-  assert.ok(logs.includes('GitHub filter Christmas: off on this box.'), logs.join('\n'));
+  assert.ok(logs.includes('GitHub playlist Christmas: off on this box.'), logs.join('\n'));
   assert.deepEqual(JSON.parse(s.files[ROOT + '/github-filters-off.json']), { off: ['Christmas'] });
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, ['Christmas']);
   const on = await s.call('POST', '/api/github-filters', { name: 'Christmas', on: true });
   assert.equal(on.json.message, 'Christmas plays on its schedule again.');
-  assert.ok(logs.includes('GitHub filter Christmas: on.'), logs.join('\n'));
+  assert.ok(logs.includes('GitHub playlist Christmas: on.'), logs.join('\n'));
   assert.deepEqual((await s.call('GET', '/api/filters')).json.off, []);
 });
 
@@ -390,7 +390,7 @@ const allYear = [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '
 const ownFilter = (name, more = {}) => Object.assign({ name, anyOf: ['halloween'], except: [], schedule: allYear }, more);
 const savedOn = (s) => JSON.parse(s.files[FILTERS]).filters;
 
-test("the website turns one of the box's own filters off and on", async () => {
+test("the website turns one of the box's own playlists off and on", async () => {
   const logs = [];
   const broken = { name: 'Broken', anyOf: [], extra: 1 };
   const s = site({}, { filters: [broken, ownFilter('Party')], github: JSON.parse(STARTING).filters, log: (m) => logs.push(m) });
@@ -398,34 +398,34 @@ test("the website turns one of the box's own filters off and on", async () => {
   assert.equal(off.status, 200, off.body);
   assert.equal(off.json.message, "Party won't play on its schedule on this box. It can still be picked by hand.");
   assert.deepEqual(savedOn(s), [broken, ownFilter('Party', { off: true })], 'the rest is as it was');
-  assert.ok(logs.includes('Filter Party: off on this box.'), logs.join('\n'));
+  assert.ok(logs.includes('Playlist Party: off on this box.'), logs.join('\n'));
   const on = await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
   assert.equal(on.json.message, 'Party plays on its schedule again.');
   assert.deepEqual(savedOn(s), [broken, ownFilter('Party')]);
-  assert.ok(logs.includes('Filter Party: on.'), logs.join('\n'));
+  assert.ok(logs.includes('Playlist Party: on.'), logs.join('\n'));
 });
 
-test('turning on a filter with no days and times says so', async () => {
+test('turning on a playlist with no days and times says so', async () => {
   const s = site({}, { filters: [ownFilter('Party', { schedule: [], off: true })] });
   const r = await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
   assert.equal(r.json.message, 'Party is on, but it has no days and times, so it only plays when picked by hand.');
 });
 
-test("the website refuses to turn off a filter it doesn't have", async () => {
+test("the website refuses to turn off a playlist it doesn't have", async () => {
   const s = site({}, { filters: [ownFilter('Party')], github: JSON.parse(STARTING).filters });
   const before = s.files[FILTERS];
   for (const body of [{ name: 'Easter', on: false }, { on: false }, { name: 'Christmas', on: 'no' }, { name: 'Party', on: 'no' }]) {
     const r = await s.call('POST', '/api/github-filters', body);
     assert.equal(r.status, 400, JSON.stringify(body));
   }
-  assert.equal((await s.call('POST', '/api/github-filters', { name: 'Easter', on: false })).json.error, 'There is no filter called Easter on this box.');
+  assert.equal((await s.call('POST', '/api/github-filters', { name: 'Easter', on: false })).json.error, 'There is no playlist called Easter on this box.');
   assert.ok(!((ROOT + '/github-filters-off.json') in s.files));
   assert.equal(s.files[FILTERS], before);
 });
 
 // ---- A save keeps the switches ----
 
-test('a save from before a filter was switched keeps the switch', async () => {
+test('a save from before a playlist was switched keeps the switch', async () => {
   const s = site({}, { filters: [ownFilter('Late', { off: true })] });
   const page = (await s.call('GET', '/api/filters')).json;
   assert.deepEqual(page.filters, [ownFilter('Late', { off: true, was: 'Late' })]);
@@ -435,7 +435,7 @@ test('a save from before a filter was switched keeps the switch', async () => {
   assert.deepEqual(savedOn(s), [ownFilter('Late'), ownFilter('Party')], 'on, and was is not saved');
 });
 
-test('a filter renamed while off stays off', async () => {
+test('a playlist renamed while off stays off', async () => {
   const s = site({}, { filters: [ownFilter('Late')] });
   const page = (await s.call('GET', '/api/filters')).json;
   await s.call('POST', '/api/github-filters', { name: 'Late', on: false });
@@ -447,14 +447,14 @@ test('a filter renamed while off stays off', async () => {
   assert.deepEqual(savedOn(s), [ownFilter('Later', { off: true })]);
 });
 
-test('a filter renamed to one just deleted keeps its own switch', async () => {
+test('a playlist renamed to one just deleted keeps its own switch', async () => {
   const s = site({}, { filters: [ownFilter('Cafe'), ownFilter('Cafe page', { off: true })] });
   const page = (await s.call('GET', '/api/filters')).json;
   await s.call('POST', '/api/filters', { filters: [Object.assign({}, page.filters[1], { name: 'Cafe' })], version: page.version });
   assert.deepEqual(savedOn(s), [ownFilter('Cafe', { off: true })]);
 });
 
-test('a new filter with the name another just left is not off with it', async () => {
+test('a new playlist with the name another just left is not off with it', async () => {
   const s = site({}, { filters: [ownFilter('Late', { off: true })] });
   const page = (await s.call('GET', '/api/filters')).json;
   await s.call('POST', '/api/filters', { filters: [Object.assign({}, page.filters[0], { name: 'Later' }), ownFilter('Late')], version: page.version });
@@ -729,7 +729,7 @@ const late = { name: 'Late', anyOf: ['halloween'], except: [],
 const filterSite = (extra = {}) => site({}, Object.assign({ filters: [late] }, extra));
 const saved = (s) => JSON.parse(s.files[FILTERS]).filters;
 
-test('the website lists the filters', async () => {
+test('the website lists the playlists', async () => {
   const late = { name: 'Late', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
   const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
   const kid = { name: 'Halloween kid', anyOf: ['halloween', 'halloween-kid'], except: [],
@@ -742,19 +742,19 @@ test('the website lists the filters', async () => {
   assert.deepEqual(r.json.github, [kid, thanks]);
 });
 
-test('the website saves the filters with no PIN', async () => {
+test('the website saves the playlists with no PIN', async () => {
   const logs = [];
   let changed = 0;
   const s = filterSite({ log: (m) => logs.push(m), filtersChanged: async () => { changed++; } });
   const r = await save(s, [christmas, late]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s).map((f) => f.name), ['Christmas', 'Late']);
-  assert.equal(r.json.message, 'Saved 2 filters.');
-  assert.ok(logs.includes('Filters changed: Christmas, Late.'), logs.join('\n'));
+  assert.equal(r.json.message, 'Saved 2 playlists.');
+  assert.ok(logs.includes('Playlists changed: Christmas, Late.'), logs.join('\n'));
   assert.equal(changed, 1);
 });
 
-test('a GitHub filter GitHub no longer has is left out', async () => {
+test('a GitHub playlist GitHub no longer has is left out', async () => {
   const s = filterSite({ github: [christmas] });
   const r = await save(s, [late, { github: 'Easter' }]);
   assert.equal(r.status, 200, r.body);
@@ -762,20 +762,20 @@ test('a GitHub filter GitHub no longer has is left out', async () => {
   assert.ok(!s.files[FILTERS].includes('Easter'), s.files[FILTERS]);
 });
 
-test('a list of filters that is too long is refused', () => withBox(async (box) => {
+test('a list of playlists that is too long is refused', () => withBox(async (box) => {
   const ask = (body) => fetch(box.site + '/api/filters', { method: 'POST', body });
   const r = await ask(JSON.stringify({ filters: [late], pad: 'x'.repeat(200000) }));
   assert.equal(r.status, 413);
-  assert.deepEqual(await r.json(), { error: 'That list of filters is too long.' });
+  assert.deepEqual(await r.json(), { error: 'That list of playlists is too long.' });
   // One just under the limit is read, and refused for its missing version only.
   assert.equal((await ask(JSON.stringify({ filters: [], pad: 'x'.repeat(199900) }))).status, 409);
 }, { files: { 'filters.json': JSON.stringify({ filters: [late] }) } }));
 
-test("the website refuses a filter it can't use", async () => {
+test("the website refuses a playlist it can't use", async () => {
   const s = filterSite({ github: [{ name: 'Halloween kid', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }] });
   const f = (o) => Object.assign({}, christmas, o);
   const bad = [
-    [[f({ name: '' })], 'Filter 1'],
+    [[f({ name: '' })], 'Playlist 1'],
     [[f({ name: 'Black' })], 'Black'],
     [[f({ name: 'Kid' }), f({ name: 'kid' })], 'kid'],
     [[f({ name: 'halloween KID' })], 'halloween KID'],
@@ -795,7 +795,7 @@ test("the website refuses a filter it can't use", async () => {
   assert.deepEqual(saved(s).map((x) => x.name), ['Late']);
 });
 
-test("the website saves a GitHub filter as GitHub's or the box's", async () => {
+test("the website saves a GitHub playlist as GitHub's or the box's", async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m), filters: [late], github: JSON.parse(STARTING).filters });
   const githubBefore = s.files[GITHUB];
@@ -809,14 +809,14 @@ test("the website saves a GitHub filter as GitHub's or the box's", async () => {
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s)[0], { name: 'Christmas', anyOf: theirs.anyOf, except: theirs.except, schedule: fridays.schedule, github: 'Christmas' });
   assert.equal(saved(s)[1].name, 'Late');
-  assert.ok(logs.includes('Filters changed: Christmas, Late.'), logs.join('\n'));
+  assert.ok(logs.includes('Playlists changed: Christmas, Late.'), logs.join('\n'));
   assert.equal(s.files[GITHUB], githubBefore, 'github-filters.json unchanged');
 });
 
-const OUT_OF_DATE = 'The filters have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.';
-const OUT_OF_DATE_LOG = 'Filters not saved: they had changed since they were read.';
+const OUT_OF_DATE = 'The playlists have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.';
+const OUT_OF_DATE_LOG = 'Playlists not saved: they had changed since they were read.';
 
-test('the website refuses an out-of-date list of filters', async () => {
+test('the website refuses an out-of-date list of playlists', async () => {
   const logs = [];
   const dayless = Object.assign({}, late, { schedule: [] });
   const s = filterSite({ log: (m) => logs.push(m), filters: [dayless], github: [] });
@@ -851,7 +851,7 @@ test('the website refuses an out-of-date list of filters', async () => {
   assert.deepEqual(saved(s).map((f) => [f.name, f.schedule]), [['Late', late.schedule], ['Party', christmas.schedule]]);
 });
 
-test("the website refuses filters from before GitHub's changed", async () => {
+test("the website refuses playlists from before GitHub's changed", async () => {
   const github = JSON.parse(STARTING).filters;
   const fridays = github.map((f) => (f.name === 'Christmas' ? Object.assign({}, f, { schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] }) : f));
   const s = site({}, { filters: [], github });
@@ -870,19 +870,19 @@ test("the website refuses filters from before GitHub's changed", async () => {
   assert.notEqual(later.version, edited.version);
 });
 
-test('saving the same filters again is not refused', async () => {
+test('saving the same playlists again is not refused', async () => {
   const s = filterSite({ filters: [Object.assign({}, late, { schedule: [] })], github: [] });
   const page = (await s.call('GET', '/api/filters')).json;
   const request = { filters: [late], version: page.version };
   assert.equal((await s.call('POST', '/api/filters', request)).status, 200);
   const r = await s.call('POST', '/api/filters', request);
   assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, 'Saved 1 filter.');
+  assert.equal(r.json.message, 'Saved 1 playlist.');
   assert.equal(typeof r.json.version, 'string', 'the version to go on from');
   assert.equal(r.json.version, (await s.call('GET', '/api/filters')).json.version);
 });
 
-test('turning a GitHub filter off does not make a list out of date', async () => {
+test('turning a GitHub playlist off does not make a list out of date', async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const page = (await s.call('GET', '/api/filters')).json;
   assert.equal((await s.call('POST', '/api/github-filters', { name: 'Christmas', on: false })).status, 200);
@@ -1289,7 +1289,7 @@ test("adding upload's own tag again is refused, not stored", async () => {
   assert.equal(r.status, 400);
 });
 
-test('custom copies of the GitHub filters are dropped when the website starts', async () => {
+test('custom copies of the GitHub playlists are dropped when the website starts', async () => {
   const logs = [];
   const raw = JSON.parse(STARTING).filters;
   const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
@@ -1297,11 +1297,11 @@ test('custom copies of the GitHub filters are dropped when the website starts', 
   const s = site({}, { log: (m) => logs.push(m), github: raw, filters: [raw[0], party, raw[2], edited] });
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [party, edited], 'Party and the edited Christmas stay');
   for (const name of ['Halloween kid', 'Thanksgiving']) {
-    assert.ok(logs.includes('Dropping the custom filter ' + name + ': GitHub has a filter of that name.'), logs.join('\n'));
+    assert.ok(logs.includes('Dropping the custom playlist ' + name + ': GitHub has a playlist of that name.'), logs.join('\n'));
   }
 });
 
-test('the website saves a filter without days and times', async () => {
+test('the website saves a playlist without days and times', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m), github: JSON.parse(STARTING).filters, filters: [] });
   const r = await save(s, [{ name: 'Party', anyOf: ['halloween'] }]);
@@ -1314,13 +1314,13 @@ test('the website saves a filter without days and times', async () => {
   assert.ok(!logs.some((l) => l.startsWith('Dropping')), logs.join('\n'));
 });
 
-test('the choices list custom filters before the GitHub ones', async () => {
+test('the choices list custom playlists before the GitHub ones', async () => {
   const s = site({}, { filters: [{ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }], github: JSON.parse(STARTING).filters });
   const r = await s.call('GET', '/api/choices');
   assert.deepEqual(r.json.filters, ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
 });
 
-test('custom copies are only dropped once, so a later clash keeps the custom filter', async () => {
+test('custom copies are only dropped once, so a later clash keeps the custom playlist', async () => {
   const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
   const s = site({}, { github: [{ name: 'Halloween kid', anyOf: ['halloween'] }], filters: [party],
     files: { [ROOT + '/.custom-copies-dropped']: 'done\n' } });
@@ -1679,7 +1679,7 @@ const DAILY = [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09
 const WEATHER = { name: 'Weather', websites: [{ url: WEATHER_URL, refreshMinutes: 5 }, { url: ABC, refreshMinutes: 1 }], schedule: DAILY };
 const MORNING = { name: 'Morning', anyOf: ['photos'], except: [], websites: WEATHER.websites, schedule: DAILY };
 
-test('the website saves a website filter', async () => {
+test('the website saves a website playlist', async () => {
   const s = site({}, { filters: [], github: [] });
   const r = await save(s, [WEATHER, MORNING]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -1711,7 +1711,7 @@ test("a website's hide setting is true or left out", async () => {
   assert.equal(r.json.error, 'Cafe: a website\'s "hideAddressCode" is true or left out.');
 });
 
-test("a GitHub filter edited to show only websites stays the box's edit", async () => {
+test("a GitHub playlist edited to show only websites stays the box's edit", async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
   const edit = { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas', edited: true };
@@ -1729,11 +1729,11 @@ test("a GitHub filter edited to show only websites stays the box's edit", async 
     { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas' });
 });
 
-test('the website plays a filter with websites together with other picks', async () => {
+test('the website plays a playlist with websites together with other picks', async () => {
   const s = site({ photos: ['00001-a.jpg'] }, { filters: [WEATHER], github: JSON.parse(STARTING).filters, tags: { 'photos/00001-a.jpg': ['favorites'] } });
   const choices = (await s.call('GET', '/api/choices')).json;
   assert.ok(choices.tags.includes('favorites') && choices.filters.includes('Weather'), JSON.stringify(choices));
-  assert.equal(choices.websites, undefined, 'no list of filters that play on their own');
+  assert.equal(choices.websites, undefined, 'no list of playlists that play on their own');
   const r = await s.call('POST', '/api/show', { tags: ['favorites'], filters: ['Weather'] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(s.override().filters, ['Weather']);
@@ -1780,7 +1780,7 @@ test('making a page gives its addresses', async () => {
 const pageFilter = (name, page, more = {}) => ({ name, websites: [{ url: 'http://tvbox.local:8090/' + page + '/', refreshMinutes: 60 }], schedule: [{ from: '01-01', to: '12-31' }], off: true, ...more });
 const madePage = async (s, name, more = {}) => (await s.call('POST', '/api/pages', { name, ...more })).json;
 
-test('making a page makes its filter, turned off', async () => {
+test('making a page makes its playlist, turned off', async () => {
   const s = pageSite('10.0.0.25');
   const xmas = JSON.parse(STARTING).filters.filter((f) => f.name === 'Christmas');
   s.files[FILTERS] = JSON.stringify({ filters: [ownFilter('Late')] });
@@ -1788,10 +1788,10 @@ test('making a page makes its filter, turned off', async () => {
   await madePage(s, 'mochi-cafe');
   assert.deepEqual(savedOn(s), [pageFilter('Mochi Cafe', 'mochi-cafe'), ownFilter('Late')]);
   assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.map((f) => [f.name, f.off]), [['Mochi Cafe', true], ['Late', undefined], ['Christmas', undefined]]);
-  assert.ok(s.logs.includes('Pages: made the filter Mochi Cafe for mochi-cafe, off.'), s.logs.join('\n'));
+  assert.ok(s.logs.includes('Pages: made the playlist Mochi Cafe for mochi-cafe, off.'), s.logs.join('\n'));
 });
 
-test("a new page's filter turned on plays all day", async () => {
+test("a new page's playlist turned on plays all day", async () => {
   const s = pageSite('10.0.0.25');
   s.files[GITHUB] = STARTING;
   await madePage(s, 'mochi-cafe');
@@ -1814,7 +1814,7 @@ test("a page made to hide the box's QR code", async () => {
   assert.equal(savedOn(s)[0].websites[0].hideAddressCode, true);
 });
 
-test("a page's filter takes a name that is free", async () => {
+test("a page's playlist takes a name that is free", async () => {
   const s = pageSite('10.0.0.25');
   s.files[FILTERS] = JSON.stringify({ filters: [ownFilter('Cafe')] });
   s.files[GITHUB] = STARTING;
@@ -1827,7 +1827,7 @@ test("a page's filter takes a name that is free", async () => {
   assert.equal((await s.call('POST', '/api/filters', { filters, version })).status, 200, 'all are usable');
 });
 
-test('a page made again keeps the filter it had', async () => {
+test('a page made again keeps the playlist it had', async () => {
   const s = pageSite('10.0.0.25');
   await madePage(s, 'cafe');
   const { filters, version } = (await s.call('GET', '/api/filters')).json;
@@ -1845,17 +1845,17 @@ test('a page made again keeps the filter it had', async () => {
   }
 });
 
-test("a page is made while the filters can't be read", async () => {
+test("a page is made while the playlists can't be read", async () => {
   for (const text of ['not json', '{"filters": 3}']) {
     const s = pageSite('10.0.0.25');
     s.files[FILTERS] = text;
     const r = await s.call('POST', '/api/pages', { name: 'cafe' });
     assert.deepEqual([r.status, r.json.filter, s.files[FILTERS]], [201, undefined, text]);
-    assert.ok(s.logs.some((l) => l.startsWith("WARNING: Pages: couldn't make a filter for cafe: ")), s.logs.join('\n'));
+    assert.ok(s.logs.some((l) => l.startsWith("WARNING: Pages: couldn't make a playlist for cafe: ")), s.logs.join('\n'));
   }
 });
 
-test("a filter the box can't use doesn't stop a page's filter", async () => {
+test("a playlist the box can't use doesn't stop a page's playlist", async () => {
   const s = pageSite('10.0.0.25');
   const bad = ownFilter('Bad', { schedule: [{ from: '01-01', to: '12-31', times: [{ start: '5pm', stop: '23:00' }] }] });
   s.files[FILTERS] = JSON.stringify({ filters: [bad, ownFilter('Late')] });
@@ -1954,7 +1954,7 @@ test("a hosted page's request to the box is refused", async () => {
     assert.equal(r.status, 403, origin);
     assert.deepEqual(r.json, REFUSED, origin);
   }
-  assert.equal(s.files[FILTERS], before, 'the filters are unchanged');
+  assert.equal(s.files[FILTERS], before, 'the playlists are unchanged');
 });
 
 test("the box's own page and curl still change the box", async () => {

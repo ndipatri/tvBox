@@ -1167,7 +1167,7 @@ async function main() {
   io.log('Started. Videos: ' + videoRoot);
   powerReader.start();
   const filters = player.logic.readFilters();
-  if (filters.length) io.log('Filters: ' + filters.map((f) => f.name).join(', '));
+  if (filters.length) io.log('Playlists: ' + filters.map((f) => f.name).join(', '));
 
   startWebsite(Object.assign({}, io, {
     config,

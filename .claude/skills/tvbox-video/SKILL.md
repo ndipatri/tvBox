@@ -5,11 +5,11 @@ description: "Make a new video for the tvBox portrait TV with the Higgsfield MCP
 
 # tvBox video
 
-Videos for ndipatri/tvBox play on a portrait TV (1080 × 1920). The first tvBox stands in an upstairs window, seen from the street at night, which is what the figure framing and black backgrounds below are for; ask where a new video will be seen if it isn't that window. A Raspberry Pi box ("the box") plugged into the TV plays videos through mpv, chosen by the box's filters: each video's folder gives it a tag (`playlists/halloween/` → `halloween`, `playlists/halloween/grownup/` → `halloween-grownup`), and filters with schedules play the tags they name. It syncs videos from the repo a minute after boot and then hourly. For seasons, tags, filters or schedules, use the tvbox-schedule skill.
+Videos for ndipatri/tvBox play on a portrait TV (1080 × 1920). The first tvBox stands in an upstairs window, seen from the street at night, which is what the figure framing and black backgrounds below are for; ask where a new video will be seen if it isn't that window. A Raspberry Pi box ("the box") plugged into the TV plays videos through mpv, chosen by the box's playlists: each video's folder gives it a tag (`playlists/halloween/` → `halloween`, `playlists/halloween/grownup/` → `halloween-grownup`), and playlists with schedules play the tags they name. It syncs videos from the repo a minute after boot and then hourly. For seasons, tags, playlists or schedules, use the tvbox-schedule skill.
 
 ## 1. Agree the idea and the cost
 
-- Pin down: subject, mood (kid-friendly vs grownup/scary), season, which folder (the season folder is in both GitHub Halloween filters; `grownup/` only in Halloween grownup; check the box's filters for anything else), length.
+- Pin down: subject, mood (kid-friendly vs grownup/scary), season, which folder (the season folder is in both GitHub Halloween playlists; `grownup/` only in Halloween grownup; check the box's playlists for anything else), length.
 - Check the balance (`balance`) and quote the cost before generating: Seedance 2.5 at 1080p is **16 credits per second** (20 s = 320, 15 s = 240, 10 s extension = 160). Give it in credits and in USD from how the credits were bought (rates below). If credits are short, say so and wait for the person to buy more; `transactions` shows what was bought.
 
 Credit rates paid so far (USD):
@@ -113,9 +113,9 @@ Settings each current video was finished with:
 - Branch from `origin/main`; copy to `playlists/<season>/` (tag `<season>`) or a subfolder like `playlists/<season>/grownup/` (tag `<season>-grownup`) with a snake_case name. Under 100 MB (GitHub limit). Files play in name order.
 - Add the video to `playlists/videos.json` (`title`, `shows`, `length`): it is how someone finds it by asking the box. `title` and `length` are the ones in the README's table; a test fails without them.
 - Update `README.md`. It is a plain, non-technical guide for the person: no costs, model names, settings, credits, ffmpeg, file paths of videos or anything else in this skill. Only:
-  - "What's playing": the filter's Plays column (by name, e.g. "the fall sunset");
+  - "What's playing": the playlist's Plays column (by name, e.g. "the fall sunset");
   - "The videos": a row in the season's table: **Name:** one plain sentence of what you see | Kid and grownup hours / Grownup hours / All evening | m:ss;
   - "The prompts": the full prompt, word for word, under a plain heading like **Mochi the pilgrim (20 s)**, only for videos that are in `playlists/`; a video made of two clips gets one entry per clip;
   - the opening paragraph, if the new video is worth a mention.
 - Commit, push, open a PR with `gh api repos/ndipatri/tvBox/pulls -f title=… -f head=<branch> -f base=main -F body=@file` (GraphQL is blocked, so no `gh pr create`). Merge only when asked: `gh api -X PUT repos/ndipatri/tvBox/pulls/<n>/merge -f merge_method=merge`.
-- Tell the person the box picks it up within the hour (or now: `ssh tvbox.local`, then `sudo systemctl start tvbox-sync.service`), and how to see it: ask their assistant to play a filter that names its folder's tag (e.g. Halloween grownup) for some minutes. A video in a new folder has its own tag to play until a GitHub filter names that tag; to play on a schedule it needs a filter that names its tag (in `playlists/filters.json` in the repo, which every box picks up with its next sync).
+- Tell the person the box picks it up within the hour (or now: `ssh tvbox.local`, then `sudo systemctl start tvbox-sync.service`), and how to see it: ask their assistant to play a playlist that names its folder's tag (e.g. Halloween grownup) for some minutes. A video in a new folder has its own tag to play until a GitHub playlist names that tag; to play on a schedule it needs a playlist that names its tag (in `playlists/filters.json` in the repo, which every box picks up with its next sync).

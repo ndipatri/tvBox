@@ -6,7 +6,7 @@
 #
 # Safe to run again. It:
 #   - installs mpv, Node.js, git, logrotate, gpiod (for a tilt switch),
-#     qrencode (for the address code on the TV), Chromium (for website filters)
+#     qrencode (for the address code on the TV), Chromium (for website playlists)
 #     and the DejaVu fonts (for the time and weather strip)
 #   - lets your user use the screen (video and render groups), and read a
 #     tilt switch (gpio) and roboPower's USB port (dialout)

@@ -797,7 +797,7 @@ test('the AI is told the box\'s own words, but for asking first', () => withChat
 
 test('a refusal by the box goes back to the AI', () => withChat([{ calls: [['play', { filters: ['Easter'], until: 60 }]] }], async (chat) => {
   await chat.said(await chat.ready());
-  assert.deepEqual(chat.results(), [{ parts: ['No filter called Easter on the box.'], error: true }]);
+  assert.deepEqual(chat.results(), [{ parts: ['No playlist called Easter on the box.'], error: true }]);
   assert.equal(chat.picked(), null);
 }));
 
@@ -867,11 +867,11 @@ test('a question left unanswered deletes nothing', () => withChat([{ calls: [BEA
 }));
 
 test('each delete in one answer is asked about', () => withChat([
-  { calls: [BEACH, ['remove_filter', { name: 'Family', version: 'x' }], SEE] }, { words: 'Only the photo.' },
+  { calls: [BEACH, ['remove_playlist', { name: 'Family', version: 'x' }], SEE] }, { words: 'Only the photo.' },
 ], async (chat) => {
   const pass = await chat.ready();
   assert.equal((await chat.said(pass)).asking.words, BEACH_ASK);
-  assert.equal((await chat.answer(pass, true)).asking.words, 'Delete the filter Family? This can\'t be undone.');
+  assert.equal((await chat.answer(pass, true)).asking.words, 'Delete the playlist Family? This can\'t be undone.');
   assert.ok(!beach(chat));
   assert.equal(chat.ai.sent.length, 1);
   assert.equal(last(await chat.answer(pass, false)), 'Only the photo.');
@@ -894,13 +894,13 @@ test('Yes tapped twice counts once', () => withChat([{ calls: [BEACH] }], async 
 }));
 
 test('nobody is asked about something that isn\'t there', () => withChat([
-  { calls: [['remove_uploads', { names: ['photos/00009-gone.jpg'] }], ['remove_filter', { name: 'Easter', version: 'x' }], ['remove_filter', { name: 'Christmas', version: 'x' }], ['remove_page', { name: 'menu' }]] },
+  { calls: [['remove_uploads', { names: ['photos/00009-gone.jpg'] }], ['remove_playlist', { name: 'Easter', version: 'x' }], ['remove_playlist', { name: 'Christmas', version: 'x' }], ['remove_page', { name: 'menu' }]] },
 ], async (chat) => {
   const pass = await chat.ready();
   assert.equal((await chat.said(pass)).asking, null);
   assert.deepEqual(chat.results().map((r) => [r.parts[0], r.error]), [
-    ['Not an upload on the box: photos/00009-gone.jpg. Nothing was removed.', true], ['No filter called Easter on the box.', true],
-    ['Christmas comes from GitHub. Turn it off on this box with switch_filter.', true], ['No page called menu on the box.', true],
+    ['Not an upload on the box: photos/00009-gone.jpg. Nothing was removed.', true], ['No playlist called Easter on the box.', true],
+    ['Christmas comes from GitHub. Turn it off on this box with switch_playlist.', true], ['No page called menu on the box.', true],
   ]);
   assert.ok(!chat.lines.some((l) => l.startsWith('Agent: remove')));
 }));
@@ -908,17 +908,17 @@ test('nobody is asked about something that isn\'t there', () => withChat([
 // Asks for save_filter with a version that is right.
 const saving = (filter) => (read, one) => {
   const got = read.turns.at(-1).results[0];
-  if (!got) return { calls: [['get_filters', {}]] };
+  if (!got) return { calls: [['get_playlists', {}]] };
   if (read.turns.length > 3) return { words: 'Saved.' };
-  return { calls: [['save_filter', { filter, version: JSON.parse(got.parts[0]).version }]] };
+  return { calls: [['save_playlist', { filter, version: JSON.parse(got.parts[0]).version }]] };
 };
 const LATER = [{ from: '12-01', to: '12-31', times: [{ start: '18:00', stop: '22:00' }] }];
 const filterNamed = (chat, name) => JSON.parse(chat.text('filters.json')).filters.find((f) => f.name === name);
 
-test('replacing a filter waits for Yes', async () => {
+test('replacing a playlist waits for Yes', async () => {
   await withChat(saving(Object.assign({}, FAMILY, { schedule: LATER })), async (chat) => {
     const pass = await chat.ready();
-    assert.equal((await chat.said(pass)).asking.words, 'Change the filter Family? What it plays and when would be replaced.');
+    assert.equal((await chat.said(pass)).asking.words, 'Change the playlist Family? What it plays and when would be replaced.');
     assert.equal(filterNamed(chat, 'Family').schedule[0].times[0].start, '17:00');
     await chat.answer(pass, true);
     assert.equal(filterNamed(chat, 'Family').schedule[0].times[0].start, '18:00');
@@ -930,12 +930,12 @@ test('replacing a filter waits for Yes', async () => {
   });
 });
 
-test('renaming a filter waits for Yes', () => withChat((read) => {
+test('renaming a playlist waits for Yes', () => withChat((read) => {
   const got = read.turns.at(-1).results[0];
-  if (!got) return { calls: [['get_filters', {}]] };
-  return { calls: [['save_filter', { filter: Object.assign({}, FAMILY, { name: 'Kin' }), replaces: 'Family', version: JSON.parse(got.parts[0]).version }]] };
+  if (!got) return { calls: [['get_playlists', {}]] };
+  return { calls: [['save_playlist', { filter: Object.assign({}, FAMILY, { name: 'Kin' }), replaces: 'Family', version: JSON.parse(got.parts[0]).version }]] };
 }, async (chat) => {
-  assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the filter Family? What it plays and when would be replaced.');
+  assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the playlist Family? What it plays and when would be replaced.');
   assert.ok(filterNamed(chat, 'Family') && !filterNamed(chat, 'Kin'));
 }));
 
@@ -953,7 +953,7 @@ test('a new website waits for Yes', async () => {
   // One the filter shows already isn't new.
   const web = { name: 'Web', schedule: evening, websites: [{ url: site }] };
   await withChat(saving(Object.assign({}, web, { schedule: LATER })), async (chat) => {
-    assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the filter Web? What it plays and when would be replaced.');
+    assert.equal((await chat.said(await chat.ready())).asking.words, 'Change the playlist Web? What it plays and when would be replaced.');
   }, { files: { 'filters.json': JSON.stringify({ filters: [web] }) } });
   // A page the box hosts is its own.
   let at;
