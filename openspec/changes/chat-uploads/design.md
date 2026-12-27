@@ -10,7 +10,7 @@ A photo for a page is small and waits in memory. A video doesn't fit there, so f
 
 `POST /api/chat/file?form=<id>&part=<id>&name=<its name>`, with the pass, the bytes as the body. The checks come before a byte is read: the pass, the open form, the part, the count (20 a form), the kind by its ending, 200 MB for a video and 20 MB for a photo, and the room on the card (`checkFiles`, the same as an upload). A photo must begin as a JPEG or PNG. A conversation isn't idle while a file is coming. The answer is `{ name }`, `chat-<32 hex>`.
 
-`POST /api/chat/file/drop { form, name }` lets one go before the form is sent, so its place and room come back.
+`POST /api/chat/file/drop { form, name }` lets one go before the form is sent, so its place and room come back. It also takes the phone's own `ref` for a file, given when it was sent, for one taken out before the phone was told its name.
 
 ## The part
 
@@ -18,7 +18,7 @@ A photo for a page is small and waits in memory. A video doesn't fit there, so f
 
 ## On the page
 
-The phone redraws a photo at 1920 pixels at most and sends a video as it is, one file at a time, with its progress. The box's limits are in `form.js`, so the page refuses a video that is too big before sending any of it. Each file has its own line: a small picture, its name, its shape, and **Take out**. After a reload the lines come back from what the page held, without the small pictures. The TV's direction is read from `/api/screen`.
+The phone redraws a photo at 1920 pixels at most and sends a video as it is, one file at a time, with its progress. The box's limits are in `form.js`, so the page refuses a video that is too big before sending any of it. Each file has its own line: a small picture, its name, its shape, and **Take out**. After a reload, or when the phone has closed the page, the lines come back from what the box says it has, without the small pictures. The TV's direction is read from `/api/screen`.
 
 ## The tool
 

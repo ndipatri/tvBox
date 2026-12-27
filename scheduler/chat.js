@@ -261,14 +261,18 @@ function createChat({
   // the TV, which waits on the disk: a video doesn't fit in memory. The name
   // can't be guessed, so the tools take one from nobody else.
   const photos = new Map();
+  // A card that can't delete is logged, no more: the TV must go on.
+  function remove(file) {
+    try { fs.rmSync(file, { recursive: true, force: true }); } catch (e) { log('ERROR: Chat: couldn\'t delete ' + file + ': ' + e.message); }
+  }
   function letGo(name) {
     const p = photos.get(name);
     photos.delete(name);
-    if (p && p.file) fs.rmSync(p.file, { force: true });
+    if (p && p.file) remove(p.file);
   }
   const forget = (which) => { for (const [name, p] of photos) if (which(p)) letGo(name); };
   // No form is open yet, so whatever is there was left when the box stopped.
-  if (filesDir) fs.rmSync(filesDir, { recursive: true, force: true });
+  if (filesDir) remove(filesDir);
 
   function newTalk() {
     return {
@@ -722,7 +726,8 @@ function createChat({
   const photo = (name) => { dropIdle(); return photos.has(name) ? photos.get(name).bytes || null : null; };
 
   // A photo or video for the TV, as the request's body: POST <the chat>/file
-  // ?form=<its id>&part=<the field's id>&name=<its name on the phone>. It is
+  // ?form=<its id>&part=<the field's id>&name=<its name on the phone>&ref=<the
+  // phone's own word for it, to let go of one it was never told the name of>. It is
   // checked before a byte is read, and goes to the disk as it comes.
   async function takeFile({ headers, path: asks, stream }) {
     const refuse = (r) => { stream.resume(); return r; };
@@ -730,7 +735,7 @@ function createChat({
     if (!hash) return refuse(fail(403, 'Give the PIN first.'));
     const talk = talkOf(hash);
     const asked = new URL(asks, 'http://box').searchParams;
-    const [id, part, called] = ['form', 'part', 'name'].map((k) => asked.get(k));
+    const [id, part, called, ref] = ['form', 'part', 'name', 'ref'].map((k) => asked.get(k));
     const no = notOpen(talk, id);
     if (no) return refuse(no);
     const size = Number(headers['content-length']);
@@ -744,7 +749,7 @@ function createChat({
     const full = hasRoom(called, size, theirs.filter((p) => p.coming).reduce((n, p) => n + p.size, 0));
     if (full) return refuse(full);
     const name = 'chat-' + crypto.randomBytes(16).toString('hex');
-    const picked = { talk, form: id, part, size, kind, called, coming: true, file: path.join(filesDir, name) };
+    const picked = { talk, form: id, part, size, kind, called, ref, coming: true, file: path.join(filesDir, name) };
     photos.set(name, picked);
     talk.last = tick();
     let start = Buffer.alloc(0);
@@ -765,11 +770,11 @@ function createChat({
       if (e.syscall === 'mkdir') broken = e;
       got = -1;
     }
-    const closed = talk.over || notOpen(talk, id);
+    const closed = talk.over || notOpen(talk, id) || !photos.has(name);
     const seen = kind === 'video' || (start[0] === 0xff && start[1] === 0xd8 && start[2] === 0xff) || start.subarray(0, 4).toString('latin1') === '\x89PNG';
     if (closed || got !== size || !seen) {
       letGo(name);
-      fs.rmSync(picked.file, { force: true }); // also when it was let go of on its way
+      remove(picked.file); // also when it was let go of on its way
       if (broken) { log('ERROR: Chat: couldn\'t keep a file: ' + broken.message); return refuse(fail(500, 'The box couldn\'t keep that file.')); }
       return closed ? fail(409, CLOSED) : fail(400, got !== size ? 'The file stopped partway. Pick it again.' : 'The box can\'t read that photo. Pick another.');
     }
@@ -777,12 +782,11 @@ function createChat({
     talk.last = tick();
     return json(200, { name });
   }
-  // Lets go of one before the form is sent.
-  function dropFile(talk, { form: id, name }) {
+  // Lets go of one before the form is sent, even while it is on its way.
+  function dropFile(talk, { form: id, name, ref }) {
     const no = notOpen(talk, id);
     if (no) return no;
-    const p = photos.get(name);
-    if (p && p.file && !p.coming && p.talk === talk && p.form === id) letGo(name);
+    for (const [n, p] of photos) if (p.file && p.talk === talk && p.form === id && (n === name || (ref && p.ref === ref))) letGo(n);
     talk.last = tick();
     return json(200, { message: 'Taken out.' });
   }
@@ -912,6 +916,7 @@ function createChat({
       doing: working === talk ? talk.doing || 'Thinking…' : null,
       asking: asking && !asking.form ? { id: asking.id, words: asking.words, pictures: asking.pictures } : null,
       form: asking && asking.form ? forms.message(asking.id, asking.form) : null,
+      picked: asking && asking.form ? [...photos].filter(([, p]) => p.file && !p.coming && p.talk === talk && p.form === asking.id).map(([name, p]) => ({ name, part: p.part, called: p.called })) : [],
       full: talk.full,
       today: Number.isFinite(spending.today()) ? Math.round(spending.today() * 100) / 100 : null,
       limit: saved.limit,

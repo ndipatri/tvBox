@@ -310,7 +310,7 @@ const SCRIPT = `
     buttons();
     $('spent').textContent = now.today === null ? '' : 'About $' + now.today.toFixed(2) + ' of $' + now.limit.toFixed(2) + ' today · key …' + now.key;
     // A new form is read from its top, and then left where the person has it.
-    if (drawForm(now.form)) $('form').scrollIntoView({ block: 'start' });
+    if (drawForm(now.form, now.picked)) $('form').scrollIntoView({ block: 'start' });
     else if (!form && (more.length || asking)) down();
   }
 
@@ -458,7 +458,7 @@ const SCRIPT = `
     const part = form.components.find((c) => c.id === id);
     return DRAW[part.component](part);
   }
-  function drawForm(message) {
+  function drawForm(message, picked) {
     const id = message && message.createSurface.surfaceId;
     if ((form && form.id) === (id || null)) return false;
     for (const line of (form && form.rows) || []) if (line.stop) line.stop();
@@ -473,12 +473,13 @@ const SCRIPT = `
     const { components, dataModel } = message.createSurface;
     form = { id, components, fields: {}, values: {}, files: {}, buttons: [], busy: 0, sending: 0, going: false };
     const { values: held, files } = heldValues(id);
-    form.files = files || {};
+    // The box knows which files it has, also when this page was closed since.
+    for (const f of picked || []) form.files[f.name] = (files || {})[f.name] || { called: f.called, shape: null };
     for (const p of components) {
       const path = tvboxForm.pathOf(p);
       if (!path) continue;
       const first = tvboxForm.at(dataModel, path);
-      form.values[p.id] = held[p.id] !== undefined ? held[p.id] : isTyped(p) ? String(first) : first;
+      form.values[p.id] = p.component === 'FilePicker' ? (picked || []).filter((f) => f.part === p.id).map((f) => f.name) : held[p.id] !== undefined ? held[p.id] : isTyped(p) ? String(first) : first;
     }
     holdValues();
     $('parts').append(drawPart('root'));
@@ -547,17 +548,18 @@ const SCRIPT = `
     const note = el('p', 'wrong');
     const out = el('button', 'plain', 'Take out');
     out.setAttribute('aria-label', 'Take out ' + file.called);
-    const line = { row, file, shows, said, note, name: name || null, stop: null, gone: false };
+    const line = { row, file, shows, said, note, name: name || null, ref: Math.random().toString(36).slice(2), stop: null, gone: false };
     out.onclick = async () => {
       if (on.going || line.gone) return;
       line.gone = true;
       row.remove();
       on.rows = on.rows.filter((r) => r !== line);
       if (line.stop) line.stop();
-      if (!line.name) return;
-      delete on.files[line.name];
-      set(part, on.values[part.id].filter((n) => n !== line.name));
-      try { await box('/file/drop', { form: on.id, name: line.name }); } catch (e) { /* it goes with the form */ }
+      if (line.name) {
+        delete on.files[line.name];
+        set(part, on.values[part.id].filter((n) => n !== line.name));
+      }
+      try { await box('/file/drop', { form: on.id, name: line.name || '', ref: line.ref }); } catch (e) { /* it goes with the form */ }
     };
     words.append(said, note);
     row.append(shows, words, out);
@@ -569,7 +571,7 @@ const SCRIPT = `
     return new Promise((done, failed) => {
       const x = new XMLHttpRequest();
       line.stop = () => x.abort();
-      x.open('POST', '/api/chat/file?form=' + on.id + '&part=' + part.id + '&name=' + encodeURIComponent(called));
+      x.open('POST', '/api/chat/file?form=' + on.id + '&part=' + part.id + '&ref=' + line.ref + '&name=' + encodeURIComponent(called));
       x.setRequestHeader('X-Chat-Pass', pass);
       x.setRequestHeader('Content-Type', 'application/octet-stream');
       x.upload.onprogress = (e) => { if (e.lengthComputable) line.said.textContent = line.file.called + ': ' + Math.floor((e.loaded * 100) / e.total) + '%. Keep this page open.'; };
@@ -601,6 +603,7 @@ const SCRIPT = `
       const line = lines[i];
       if (line.gone || form !== on) continue;
       try {
+        if (on.values[part.id].length >= tvboxForm.MOST_FILES) throw new Error('A form takes at most ' + tvboxForm.MOST_FILES + ' files.');
         const photo = String(file.type).startsWith('image/') || tvboxForm.kindOf(line.file.called) === 'photo';
         let called = line.file.called;
         let body = file;

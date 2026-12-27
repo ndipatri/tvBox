@@ -14,5 +14,5 @@
 - [ ] 3.2 New checks in the rehearsal, and run it
 - [ ] 3.3 All tests on Linux; the new tests fail on the old code
 - [x] 3.4 Try it at phone size on a practice box
-- [ ] 3.5 Implementation review
+- [x] 3.5 Implementation review
 - [ ] 3.6 A trial with Opus and a real key, only after the owner's yes to its cost

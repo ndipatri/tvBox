@@ -27,6 +27,11 @@ A form SHALL be able to have a field for photos and videos from the phone, sever
 - **WHEN** the phone loads the page again
 - **THEN** both are listed, and **Save** sends both
 
+#### Scenario: picked files are listed when the phone forgot them
+- **GIVEN** two photos picked in a form
+- **WHEN** the phone closes the page for good, and opens the chat again
+- **THEN** both are listed, and can be taken out
+
 ### Requirement: Files from the chat have limits
 The box SHALL refuse, before reading it, a video over 200 MB, a photo over 20 MB, a file that isn't one it can show, a file past the 20th in a form, and one that would leave less than 2 GB free. The page SHALL say that a video is too big without sending any of it. A file that stops partway SHALL leave nothing.
 
@@ -43,12 +48,21 @@ The box SHALL refuse, before reading it, a video over 200 MB, a photo over 20 MB
 - **THEN** nothing of it is on the box, and its place in the form is free
 
 ### Requirement: Files wait only as long as their form
-A picked file SHALL be kept where nothing serves it, and SHALL be deleted when its form is closed, when its conversation ends, when a button that doesn't send it is tapped, and when the box starts. A conversation SHALL NOT end for being idle while a file is on its way.
+A picked file SHALL be kept where nothing serves it, and SHALL be deleted when its form is closed, when its conversation ends, when a button that doesn't send it is tapped, and when the box starts. One that can't be deleted SHALL be logged, and the TV SHALL go on. A conversation SHALL NOT end for being idle while a file is on its way.
 
 #### Scenario: picked files go with their form
 - **GIVEN** a video picked in a form
 - **WHEN** **Not now** is tapped, or the conversation is started again, or an hour passes
 - **THEN** the video is gone from the box, and `add_uploads` with its name is refused
+
+#### Scenario: a file taken out as it arrives is let go
+- **WHEN** a file is taken out after the box has it, but before the phone is told so
+- **THEN** it is gone from the box
+
+#### Scenario: a file that can't be deleted doesn't stop the box
+- **GIVEN** a file left in the folder for picked files, which the card won't delete
+- **WHEN** the box starts
+- **THEN** it starts, and the log says what couldn't be deleted
 
 #### Scenario: a long video can be given up
 - **WHEN** **Not now** is tapped while a video is on its way

@@ -640,7 +640,7 @@ function createWebsite(options) {
     try {
       for (const [i, { file, called }] of picked.entries()) {
         const { size } = fs.statSync(file);
-        const saved = numberIntoPlace(file, called);
+        const saved = numberIntoPlace(file, called, true);
         options.chatFileAdded(files[i]);
         added.push(logic.PHOTOS + '/' + saved);
         log('Uploaded photos/' + saved + ' (' + (size / MB).toFixed(1) + ' MB) from the chat for ' + tag);
@@ -653,7 +653,7 @@ function createWebsite(options) {
     for (const rel of added) tags[rel] = [tag];
     writeBoxTags(tags);
     await filtersChanged();
-    if (added.length < files.length) return json(500, { error: "The box couldn't add them all. These were added, tagged " + tag + ': ' + added.join(', ') + '.' });
+    if (added.length < files.length) return json(500, { error: "The box couldn't add them all. These were added, tagged " + tag + ': ' + added.join(', ') + '. These can be tried again: ' + files.slice(added.length).join(', ') + '.' });
     return json(200, { message: 'Added ' + added.length + (added.length === 1 ? ' upload' : ' uploads') + ', tagged ' + tag + '.', added });
   }
 
@@ -661,7 +661,7 @@ function createWebsite(options) {
   // uploads finishing at once can't take the same number. The last number
   // given is kept in a hidden file, so removing the newest upload never
   // frees its number: phones keep each upload's picture cached by its name.
-  function numberIntoPlace(part, original) {
+  function numberIntoPlace(part, original, keep = false) {
     const base = cleanName(original);
     for (;;) {
       let last = 0;
@@ -685,7 +685,7 @@ function createWebsite(options) {
         return final;
       } catch (e) {
         if (e.code !== 'EEXIST') {
-          fs.rmSync(part, { force: true });
+          if (!keep) fs.rmSync(part, { force: true });
           throw e;
         }
       }

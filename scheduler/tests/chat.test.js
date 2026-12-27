@@ -2101,6 +2101,15 @@ test('picked files are still there after a reload', () => withChat([PARTY, { wor
   assert.equal(chat.results()[0].parts[0].match(/is a photo/g).length, 2);
 }));
 
+test('picked files are listed when the phone forgot them', () => withChat([PARTY], async (chat) => {
+  const { page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick(phoneFile('a.jpg', 'image/jpeg', 300, 400), phoneFile('b.jpg', 'image/jpeg', 300, 400));
+  const again = openPage((await chat.call('/chat')).bytes.toString(), chat.box, { storage: page.storage });
+  await until('the form shows', () => rowsOf(again).length === 2);
+  await rowsOf(again)[0].out();
+  assert.deepEqual([rowsOf(again).map((r) => r.called), waiting(chat).length], [['b.jpg'], 1]);
+}));
+
 const TOO_BIG = 'Too big: a video here can be at most 200 MB.';
 test('a video over 200 MB is refused', () => withChat([PARTY], async (chat) => {
   const { pass, page } = await pictureForm(chat);
@@ -2161,6 +2170,38 @@ test('picked files go with their form', () => withChat([PARTY, PARTY, PARTY], as
   await gone(chat, idle.name);
   assert.deepEqual([waiting(chat), uploads(chat)], [[], []]);
 }));
+
+test('a file taken out as it arrives is let go', () => {
+  const late = held();
+  let there;
+  const arrived = new Promise((r) => { there = r; });
+  const slow = async (at, options) => {
+    const { signal, ...rest } = options || {};
+    const r = await fetch(at, rest);
+    if (at.includes('/api/chat/file?')) { there(); await late.promise; if (signal.aborted) throw new Error('stopped'); }
+    return r;
+  };
+  return withChat([PARTY], async (chat) => {
+    const { page } = await pictureForm(chat, { fetch_: slow });
+    const picked = page.field('Photos and videos').pick(phoneFile('clip.mp4', 'video/mp4', 1080, 1920, CLIP));
+    await arrived;
+    assert.equal(waiting(chat).length, 1);
+    await rowsOf(page)[0].out();
+    late.go();
+    await picked;
+    assert.deepEqual([rowsOf(page), waiting(chat)], [[], []]);
+  });
+});
+
+test('a file that can\'t be deleted doesn\'t stop the box', () => {
+  const real = fs.rmSync;
+  fs.rmSync = (file, options) => { if (String(file).endsWith('chat-files')) throw new Error('EROFS: read-only file system'); return real(file, options); };
+  return withChat([], async (chat) => {
+    fs.rmSync = real;
+    assert.equal((await chat.call('/chat')).status, 200);
+    assert.ok(chat.lines.some((l) => /^ERROR: Chat: couldn't delete .*chat-files: EROFS/.test(l)));
+  }, { files: { 'chat-files/chat-left': 'half a film' } }).finally(() => { fs.rmSync = real; });
+});
 
 test('a long video can be given up', () => {
   let started;
@@ -2226,6 +2267,19 @@ test('add_uploads adds all or none', () => withParty(async (chat, pass, id) => {
   }
   assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], tag: 'party' })).isError);
   assert.equal(uploads(chat).length, 1);
+}));
+
+test('a file that couldn\'t be added can be tried again', () => withParty(async (chat, pass, id) => {
+  const names = [];
+  for (const called of ['a.mp4', 'b.mp4']) names.push((await sendFile(chat, pass, id, called, CLIP)).json.name);
+  const real = fs.linkSync;
+  let r;
+  fs.linkSync = (from, to) => { if (to.includes('b.mp4')) throw new Error('EIO: i/o error'); return real(from, to); };
+  try { r = await mcpUse(chat, 'add_uploads', { files: names, tag: 'party' }); } finally { fs.linkSync = real; }
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, new RegExp('These were added, tagged party: photos/00003-a\\.mp4\\. These can be tried again: ' + names[1]));
+  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [names[1]], tag: 'party' })).isError);
+  assert.deepEqual(uploads(chat), ['00003-a.mp4', '00004-b.mp4']);
 }));
 
 test('a file is added once', () => withParty(async (chat, pass, id) => {
