@@ -11,8 +11,8 @@
 ## 3. The rest
 
 - [x] 3.1 README, the page's words on what is sent, and the guides for agents
-- [ ] 3.2 New checks in the rehearsal, and run it
-- [ ] 3.3 All tests on Linux; the new tests fail on the old code
+- [x] 3.2 New checks in the rehearsal, and run it
+- [x] 3.3 All tests on Linux; the new tests fail on the old code
 - [x] 3.4 Try it at phone size on a practice box
 - [x] 3.5 Implementation review
 - [ ] 3.6 A trial with Opus and a real key, only after the owner's yes to its cost
