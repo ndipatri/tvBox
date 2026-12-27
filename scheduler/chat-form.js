@@ -16,12 +16,13 @@ const SAYS = {
   ChoicePicker: '{ label, path, options: [{ label, value }], variant: mutuallyExclusive or multipleSelection, checks }. It gives a list of values',
   Slider: '{ label, path, min, max, steps: how many steps from min to max }. data must have its number, so use a number TextField for one that may be empty',
   PhotoPicker: '{ label, path, checks }, a photo from the phone. It starts empty, and gives a name for put_picture, or "" when none was picked. Put an Image of the present one beside it',
+  FilePicker: '{ label, path, checks }, photos and videos from the phone to play on the TV, several at once. It starts empty, and gives a list of names for add_uploads',
   Button: '{ child: the id of a Text, event: { name, sends: [paths] }, variant: default, primary or borderless }. Without sends it sends every field',
 };
 
 const SHOW_FORM = {
   name: 'show_form',
-  description: 'Shows the person a form in the chat, for several details at once, or for a photo from their phone. You get back what they filled in, once they tap a button, or that they closed it. ' +
+  description: 'Shows the person a form in the chat, for several details at once, or for photos and videos from their phone. You get back what they filled in, once they tap a button, or that they closed it. ' +
     'Make or change nothing for it before it is filled in, not even an empty page: they may close it, and then nothing should be different. ' +
     'Ask for this last in an answer: nothing asked for after it is done. A tap on its button is not a Yes: the page still asks before anything is deleted or replaced. ' +
     'The page adds Not now by itself. Never ask for a password, a key or a PIN. ' +

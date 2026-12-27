@@ -375,6 +375,22 @@ async function listPages(box) {
 }
 
 // An upload, or a photo the person picked in the chat, onto a page.
+// What was picked in a form of the chat, as uploads, and what won't show.
+async function addUploads(box, { files, tag }) {
+  const { status, value } = await box.ask('POST', '/api/uploads/add', { files, tag });
+  if (status !== 200) refuse(value.error);
+  const [{ items }, { orientation }] = [await box.get('/api/items'), await box.get('/api/screen')];
+  const note = (shape) => (!shape ? 'The box can\'t read it, so it won\'t show.'
+    : shape !== 'square' && shape !== orientation ? 'It won\'t show while the TV faces ' + orientation + '.' : undefined);
+  return facts({
+    message: value.message + ' A filter with this tag puts them on a schedule: get_filters says if there is one.',
+    uploads: value.added.map((name) => {
+      const { kind, shape } = items.find((i) => i.path === name) || {};
+      return { name, kind, shape, note: note(shape) };
+    }),
+  });
+}
+
 async function putPicture(box, { name, file, picture }) {
   const from = picture.startsWith('chat-') ? picture : uploadPath(picture);
   const done = await box.post('/api/pages/picture', { name, file, picture: from });
@@ -590,6 +606,18 @@ const TOOLS = [
     takes: { names: list('Up to ' + MOST_SEEN + ' uploads, as list_uploads gives them, or videos, as what_can_play does.', text('Its name.')) },
     needs: ['names'],
     run: seeUploads,
+  },
+  {
+    name: 'add_uploads',
+    kind: CHANGE,
+    says: 'Adds photos and videos the person picked in a form of the box\'s chat to the uploads, with a tag, so a filter can play them. It says which won\'t show the way the TV faces. Each can be added once. For a file from anywhere else, list_uploads says how to send it.',
+    takes: {
+      files: list('Their names, as the form gave them, in the order to play.', text('A name, such as chat-0123….')),
+      tag: text('The tag to give each: lowercase letters, digits and dashes. A filter with this tag plays them.'),
+    },
+    needs: ['files', 'tag'],
+    uses: ['/api/uploads/add'],
+    run: addUploads,
   },
   {
     name: 'tag_upload',

@@ -218,6 +218,9 @@ echo "   $chat"
 check "a key that can't be checked is refused in words" test "$chat" = "{\"error\":\"The box can't reach Anthropic right now. Check its internet and try again.\"}"
 check "and isn't kept" test ! -e "$VIDEOS/chat.json"
 check "and the TV goes on" bash -c '[ -n "$(status)" ]'
+check "a file for its form needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary film '$SITE/api/chat/file?form=x&part=y&name=a.mp4')\" = 403 ]"
+check "and nothing of it is kept" test ! -e "$VIDEOS/chat-files"
+check "a file that was never picked can't be added" bash -c "agent tools/call '{\"name\":\"add_uploads\",\"arguments\":{\"files\":[\"chat-0\"],\"tag\":\"party\"}}' | grep -qF 'No file called chat-0'"
 
 echo "== Photos and videos added from a phone"
 upload() { # file name -> the website's answer

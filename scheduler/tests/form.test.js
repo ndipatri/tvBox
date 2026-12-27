@@ -96,7 +96,7 @@ test('only an answer that fits the form is taken', () => {
   const slider = { id: 'size', component: 'Slider', label: 'Size', path: '/size', min: 0, max: 10, steps: 20 };
   const m = fine([name, grind, kind, slider, { id: 'on', component: 'CheckBox', label: 'On', path: '/on' }, { id: 'photo', component: 'PhotoPicker', label: 'Photo', path: '/photo' }], { size: 5 });
   const good = { name: 'Hologram', grind: 11.5, kind: ['a'], size: 5.5, on: true, photo: 'chat-good' };
-  assert.deepEqual(filled(m, good), { button: 'save', label: 'Save', photos: ['chat-good'],
+  assert.deepEqual(filled(m, good), { button: 'save', label: 'Save', photos: ['chat-good'], files: [],
     values: { 'decaf.name': 'Hologram', 'decaf.grind': 11.5, kind: ['a'], size: 5.5, on: true, photo: 'chat-good' },
     shown: ['Name: Hologram', 'Grind: 11.5', 'Kind: A', 'Size: 5.5', 'On: yes', 'Photo: a new photo'] });
   for (const odd of [{ name: 'x'.repeat(501) }, { name: 5 }, { name: '' }, { grind: '11.5' }, { grind: 80 }, { grind: Infinity }, { kind: ['z'] }, { kind: ['a', 'b'] }, { kind: 'a' }, { size: 11 }, { size: '' }, { on: 'yes' }, { photo: 'chat-other' }, { photo: 5 }]) {
@@ -116,7 +116,7 @@ test('a button sends only what it names', () => {
   assert.equal(m.wrong, undefined, m.wrong);
   assert.deepEqual(form.sendsOf(m.components, 'skip'), []);
   assert.deepEqual(form.sendsOf(m.components, 'save').map((p) => p.id), ['name']);
-  assert.deepEqual(form.answerOf('f1', m.components, form.tapped('f1', m.components, 'skip', { name: '' }, NOW), () => false), { button: 'skip', label: 'Skip', values: {}, photos: [], shown: [] });
+  assert.deepEqual(form.answerOf('f1', m.components, form.tapped('f1', m.components, 'skip', { name: '' }, NOW), () => false), { button: 'skip', label: 'Skip', values: {}, photos: [], files: [], shown: [] });
 });
 
 test('forms work the same in a page', () => {
