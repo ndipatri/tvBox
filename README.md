@@ -285,6 +285,8 @@ To set it up, on your phone at home:
 3. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
 4. Back on the box's page, paste the key, choose a PIN of 6 to 12 digits, and say the most it may spend a day. Tap **Set up the chat**.
 
+Once it is set up, the box's page (the one the QR code on the TV opens) has a link to it at the bottom, **Ask the box**. Visitors see the link too, but the chat needs your PIN.
+
 To keep it as an app, with its own icon and named after the box (such as **Ask tvbox**):
 
 - **iPhone:** in Safari, tap **Share**, then **Add to Home Screen**. Opened from there, it asks for the PIN once more.
@@ -298,7 +300,7 @@ The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 - **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
 - **Changing it:** tap **Settings** for another model, key, PIN or limit, or to take the chat off. Then delete the old key on Anthropic's page too.
 - **Forgot the PIN?** On a computer: `ssh tvbox.local`, `rm ~/video-scheduler/chat.json`, then `sudo systemctl restart tvbox`, and set it up again.
-- **Only from the address you typed.** Any page on the box can be changed by anyone on your Wi‑Fi, so don't type the PIN or a key after following a link from one: open the chat from your Home Screen.
+- **Not from a sign's link.** Anyone on your Wi‑Fi can change a page the box hosts, such as a sign (its address has `:8090` in it), so don't type the PIN or a key after following a link from one. The box's own page, your Home Screen and the address you type are fine.
 
 ### When tvbox.local doesn't open
 

@@ -239,6 +239,27 @@ test('the chat opened out of reach tries again when it is opened next', () => wi
   assert.equal(page.$('said').textContent, '');
 }));
 
+// The front page's link to the chat, once the page has asked about it.
+async function askLink(chat, fetch_) {
+  const html = (await chat.call('/')).bytes.toString();
+  assert.ok(html.indexOf('<a id="ask" href="/chat" hidden>Ask the box</a>') > html.indexOf('id="back"'), 'below Back to the schedule');
+  const [fn] = /async function showAsk\([\s\S]*?\n  }\n/.exec(html);
+  const link = { hidden: true };
+  await new Function(fn + 'return showAsk;')()(link, fetch_ || ((at) => fetch(chat.box.site + at)));
+  return !link.hidden;
+}
+
+test('the easy page links to a chat that is set up', () => withChat([], async (chat) => {
+  await chat.ready();
+  assert.equal(await askLink(chat), true);
+}));
+
+test('visitors aren\'t sent to the chat', () => withChat([], async (chat) => {
+  assert.equal(await askLink(chat), false);
+  await chat.ready();
+  assert.equal(await askLink(chat, async () => { throw new TypeError('Failed to fetch'); }), false);
+}));
+
 test('the setup page says what is sent and who pays', () => withChat([], async (chat) => {
   const page = (await chat.call('/chat')).bytes.toString();
   const setup = page.slice(page.indexOf('<section id="setup"'), page.indexOf('<section id="enter"'));
