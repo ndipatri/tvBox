@@ -202,7 +202,7 @@ test('a picture of a page, or a note for a site that refuses the box', async () 
   fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 });
 
-test('the note names the filter, the site and what it answered', () => {
+test('the note names the playlist, the site and what it answered', () => {
   const { noteHtml } = require('../webshot.js');
   const html = noteHtml('CNN <b>', 'http://cnn.com/', 'it answered only "Unknown Error"');
   assert.ok(html.includes('CNN &lt;b&gt;'), 'escaped');

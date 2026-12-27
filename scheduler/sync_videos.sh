@@ -24,29 +24,29 @@ pull_timeout="${VIDEO_SCHEDULER_PULL_TIMEOUT:-60}"
 
 log() { echo "$(date '+%m/%d/%Y, %-I:%M:%S %p')  sync: $*"; }
 
-# The GitHub filters (playlists/filters.json) go to the box as
+# The GitHub playlists (playlists/filters.json) go to the box as
 # github-filters.json, written whole (a temp file renamed into place), only
 # when they changed. With none in the repo, the box's copy goes too. The
-# box's own filters (filters.json) are never touched.
+# box's own playlists (filters.json) are never touched.
 github_filters() {
   local from="$src/filters.json" to="$root/github-filters.json"
   if [ -f "$from" ]; then
     cmp -s "$from" "$to" && return 0
     if cp "$from" "$root/.github-filters.json.syncing" && mv -f "$root/.github-filters.json.syncing" "$to"; then
-      log "Updated the GitHub filters."
+      log "Updated the GitHub playlists."
     else
       rm -f "$root/.github-filters.json.syncing"
-      log "ERROR: Couldn't copy the GitHub filters"
+      log "ERROR: Couldn't copy the GitHub playlists"
     fi
   elif [ -e "$to" ] && ! git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
     # No repo at all (moved, or never cloned): that says nothing about the
-    # filters, so the box keeps the ones it has.
-    log "Keeping the GitHub filters: $repo isn't a git checkout."
+    # playlists, so the box keeps the ones it has.
+    log "Keeping the GitHub playlists: $repo isn't a git checkout."
   elif [ -e "$to" ]; then
     if rm -f "$to" && [ ! -e "$to" ]; then
-      log "Removed the GitHub filters (the repo has none)."
+      log "Removed the GitHub playlists (the repo has none)."
     else
-      log "ERROR: Couldn't remove the GitHub filters"
+      log "ERROR: Couldn't remove the GitHub playlists"
     fi
   fi
 }

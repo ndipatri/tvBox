@@ -9,13 +9,13 @@ Puts the right videos on the TV from the Raspberry Pi box through mpv, keeps the
 Until the box knows the time, it SHALL play only an override until cleared, and otherwise show black with the status `black (waiting for the clock to be set)`. It knows the time once the system says the network has set its clock, or 2 minutes after the box starts without that; it SHALL then go by its own clock, log `WARNING: No time from the network: going by the box's own clock, which may be behind.` once, and stay with a clock it knows.
 
 #### Scenario: the box stays black until the clock is set
-- **GIVEN** the starting filters and a `halloween` folder with videos, at 6:00 PM on Oct 20, 2026, with the clock not yet set
+- **GIVEN** the starting playlists and a `halloween` folder with videos, at 6:00 PM on Oct 20, 2026, with the clock not yet set
 - **WHEN** the box runs
 - **THEN** mpv plays nothing
 - **AND** the status is `black (waiting for the clock to be set)`
 
 #### Scenario: the box starts playing once the clock is set
-- **GIVEN** the box waiting for the clock at 6:00 PM on Oct 20, 2026, with the starting filters and a `halloween` folder with videos
+- **GIVEN** the box waiting for the clock at 6:00 PM on Oct 20, 2026, with the starting playlists and a `halloween` folder with videos
 - **WHEN** the clock is set and the box runs again
 - **THEN** mpv plays Halloween kid
 - **AND** the status is `Halloween kid (scheduled until 7:30 PM)`
@@ -100,20 +100,20 @@ The box SHALL have mpv decode HEVC videos, which phones record, with the Raspber
 - **WHEN** the box starts mpv
 - **THEN** mpv is told to use the `drm` hardware decoder for HEVC only
 
-### Requirement: Plays the filters through mpv
-While the clock is set, the box SHALL play what the filters' schedules and any override choose, as queued items in mpv, and SHALL switch as soon as that choice changes.
+### Requirement: Plays the playlists through mpv
+While the clock is set, the box SHALL play what the playlists' schedules and any override choose, as queued items in mpv, and SHALL switch as soon as that choice changes.
 
-#### Scenario: the box plays the scheduled filter
-- **GIVEN** the starting filters, a `halloween` folder with `fuzzy.mp4` and `mochi.mp4`, and the clock set
+#### Scenario: the box plays the scheduled playlist
+- **GIVEN** the starting playlists, a `halloween` folder with `fuzzy.mp4` and `mochi.mp4`, and the clock set
 - **WHEN** the box runs at 6:00 PM on Tuesday, Oct 20, 2026
 - **THEN** mpv's playlist is `halloween/fuzzy.mp4`, `halloween/mochi.mp4`, `halloween/fuzzy.mp4`, and fuzzy is playing
 
-#### Scenario: the box switches filters when the schedule changes
-- **GIVEN** the starting filters, a `halloween` folder with `fuzzy.mp4` and a `halloween/grownup` folder with `jump.mp4`, and the clock set
+#### Scenario: the box switches playlists when the schedule changes
+- **GIVEN** the starting playlists, a `halloween` folder with `fuzzy.mp4` and a `halloween/grownup` folder with `jump.mp4`, and the clock set
 - **WHEN** the box runs at 7:29 PM and then at 7:30 PM on Oct 20, 2026
 - **THEN** at 7:30 PM mpv's playlist is replaced with Halloween grownup's items, starting with `halloween/fuzzy.mp4` then `halloween/grownup/jump.mp4`
 
-#### Scenario: a filter that comes back resumes at the item it was on
+#### Scenario: a playlist that comes back resumes at the item it was on
 - **GIVEN** a `halloween` folder with `a.mp4`, `b.mp4` and `c.mp4`, and Halloween kid on `b.mp4` when an override to black starts
 - **WHEN** the override ends and Halloween kid plays again
 - **THEN** mpv's playlist starts with `halloween/b.mp4`
@@ -124,33 +124,33 @@ While the clock is set, the box SHALL play what the filters' schedules and any o
 - **THEN** `halloween/b.mp4` is queued after `halloween/a.mp4`
 
 ### Requirement: Keeps the next items queued
-While a filter plays, mpv's playlist SHALL hold the playing item and the next two, so each follows the last without a gap, and SHALL drop items once they have played.
+While a playlist plays, mpv's own queue SHALL hold the playing item and the next two, so each follows the last without a gap, and SHALL drop items once they have played.
 
 #### Scenario: the box keeps the next items queued
 - **GIVEN** Halloween kid playing from a `halloween` folder with `a.mp4`, `b.mp4` and `c.mp4`
 - **WHEN** five items in a row finish
 - **THEN** after each one, mpv's playlist holds exactly three items, the first of them playing
 
-### Requirement: Black when nothing should play, with filters
-The box SHALL show black, with mpv stopped, when no filter is scheduled and while an override chooses black.
+### Requirement: Black when nothing should play, with playlists
+The box SHALL show black, with mpv stopped, when no playlist is scheduled and while an override chooses black.
 
 #### Scenario: the box shows black when nothing is scheduled
-- **GIVEN** the starting filters, Halloween kid playing at 6:00 PM on Oct 20, 2026, and the clock set
+- **GIVEN** the starting playlists, Halloween kid playing at 6:00 PM on Oct 20, 2026, and the clock set
 - **WHEN** the box runs at 11:30 PM
 - **THEN** mpv is stopped with an empty playlist
 - **AND** the status is `black (nothing scheduled until Wed 5:00 AM)`
 
 #### Scenario: the box shows black while an override chooses black
-- **GIVEN** the starting filters, Halloween kid playing at 6:00 PM on Oct 20, 2026, and the clock set
+- **GIVEN** the starting playlists, Halloween kid playing at 6:00 PM on Oct 20, 2026, and the clock set
 - **WHEN** an override to black until cleared is written and the box runs again
 - **THEN** mpv is stopped with an empty playlist
 - **AND** the status is `black (override until cleared)`
 
-### Requirement: Reports what it shows, naming the filter
-The box SHALL write the current status line to `~/video-scheduler/status` and log it each time it changes, and SHALL log each item as it starts, naming the filter.
+### Requirement: Reports what it shows, naming the playlist
+The box SHALL write the current status line to `~/video-scheduler/status` and log it each time it changes, and SHALL log each item as it starts, naming the playlist.
 
 #### Scenario: the box writes what it is showing to the status file and the log
-- **GIVEN** the starting filters and a `halloween` folder with `fuzzy.mp4`, and the clock set
+- **GIVEN** the starting playlists and a `halloween` folder with `fuzzy.mp4`, and the clock set
 - **WHEN** the box runs at 6:00 PM on Oct 20, 2026, twice
 - **THEN** the status file holds `Halloween kid (scheduled until 7:30 PM)`
 - **AND** the log has `Now showing: Halloween kid (scheduled until 7:30 PM)` once and `Halloween kid: playing fuzzy.mp4` once
@@ -285,7 +285,7 @@ When none of the picked items is the TV's shape, the box SHALL show black, and l
 - **AND** turned back to portrait, they play again
 
 ### Requirement: Keeps its address on the TV while something plays
-While something plays and the address code is switched on, the box SHALL keep a QR code of its website's address (`http://<its IPv4 address>/`) on top of the picture in the viewer's bottom-right corner, left up from item to item without being redrawn. It SHALL also keep it up while the screen is black because nothing in what is playing (an override or a scheduled filter) is there or fits the TV, redrawing it there only for a new address. It SHALL take it away only when switched off, with no address, or on a black chosen on the website or by the schedule (nothing playing) unless the box is set to keep it up on a dark screen, and put it back straight away after a turn or being switched back on. It SHALL also take it away while the picture of a page whose website hides the address code is on screen, and draw it again as soon as the next item that isn't one starts.
+While something plays and the address code is switched on, the box SHALL keep a QR code of its website's address (`http://<its IPv4 address>/`) on top of the picture in the viewer's bottom-right corner, left up from item to item without being redrawn. It SHALL also keep it up while the screen is black because nothing in what is playing (an override or a scheduled playlist) is there or fits the TV, redrawing it there only for a new address. It SHALL take it away only when switched off, with no address, or on a black chosen on the website or by the schedule (nothing playing) unless the box is set to keep it up on a dark screen, and put it back straight away after a turn or being switched back on. It SHALL also take it away while the picture of a page whose website hides the address code is on screen, and draw it again as soon as the next item that isn't one starts.
 
 #### Scenario: the address code stays up while items play
 - **GIVEN** the box at 10.0.0.25 with the address code on, playing the uploads a and b, 10 seconds each
@@ -339,7 +339,7 @@ While something plays and the address code is switched on, the box SHALL keep a 
 - **AND** it moves to the new corner when the TV is turned, and goes when the address code is switched off
 
 #### Scenario: the address code steps aside for a page that hides it
-- **GIVEN** the box at 10.0.0.25 with the address code on, playing a filter of the upload a and the website `https://example.com/sign`, which hides the address code
+- **GIVEN** the box at 10.0.0.25 with the address code on, playing a playlist of the upload a and the website `https://example.com/sign`, which hides the address code
 - **WHEN** a plays, then the page's picture, then a again
 - **THEN** the code is up while a plays, taken away when the page's picture starts, and drawn again when a starts
 
@@ -348,7 +348,7 @@ While something plays and the address code is switched on, the box SHALL keep a 
 - **WHEN** a plays, then the page's picture, then a again
 - **THEN** the code stays up the whole time and is drawn only once
 
-#### Scenario: a page shown with another filter that hides it
+#### Scenario: a page shown with another playlist that hides it
 - **GIVEN** the box playing Cafe and Morning together, both with the website `https://example.com/sign`, only Cafe's hiding the address code
 - **WHEN** the page's picture is on screen
 - **THEN** the code is taken away
@@ -420,14 +420,14 @@ The player SHALL, when asked, have mpv save what it draws on the TV (the picture
 - **THEN** it answers nothing and logs `WARNING: Couldn't take a picture of the TV: ` with mpv's reason
 
 ### Requirement: Asks the TV to show the box when something starts
-Whenever the box starts showing a filter after black or another filter (at start-up, from a schedule, an override or Play), it SHALL ask the TV over HDMI-CEC to turn on (Image View On) and show the box's input (Active Source, with the box's physical address), on the first HDMI port whose TV acknowledges, and log `TV: asked it to turn on and show the box (HDMI-CEC on <device>).`. It SHALL NOT ask while black, or again during the same filter once the TV has been seen on.
+Whenever the box starts showing a playlist after black or another playlist (at start-up, from a schedule, an override or Play), it SHALL ask the TV over HDMI-CEC to turn on (Image View On) and show the box's input (Active Source, with the box's physical address), on the first HDMI port whose TV acknowledges, and log `TV: asked it to turn on and show the box (HDMI-CEC on <device>).`. It SHALL NOT ask while black, or again during the same playlist once the TV has been seen on.
 
 #### Scenario: the box asks the TV to show it when something starts playing
 - **GIVEN** a box whose TV answers over HDMI-CEC and then says it is on, and Halloween kid scheduled now
 - **WHEN** the box starts
 - **THEN** it asks the TV once and logs `TV: asked it to turn on and show the box (HDMI-CEC on /dev/cec0).`
 - **AND** while Halloween kid keeps playing it doesn't ask again
-- **AND** when an override moves it to black and back to a filter, it asks once more
+- **AND** when an override moves it to black and back to a playlist, it asks once more
 
 #### Scenario: the box doesn't ask the TV while black
 - **GIVEN** a box whose TV answers over HDMI-CEC
@@ -770,7 +770,7 @@ Once the looks above end, the box SHALL look at the TV every 2 minutes while the
 - **THEN** the TV is asked to turn off and isn't looked at again
 
 ### Requirement: Says why the TV is black
-Asked for a picture of the TV while no filter plays, or nothing in what plays is there or fits, the player SHALL answer that the TV is black and why, and whether its address code is up. While it keeps the screen asleep with the device it follows, it SHALL answer that the TV is asleep. It SHALL NOT ask mpv or log a warning then.
+Asked for a picture of the TV while no playlist plays, or nothing in what plays is there or fits, the player SHALL answer that the TV is black and why, and whether its address code is up. While it keeps the screen asleep with the device it follows, it SHALL answer that the TV is asleep. It SHALL NOT ask mpv or log a warning then.
 
 #### Scenario: a black TV has no picture, and that is not a fault
 - **GIVEN** black picked by hand
@@ -780,11 +780,11 @@ Asked for a picture of the TV while no filter plays, or nothing in what plays is
 - **AND** just after starting, before it knows what to show, it doesn't say so
 
 #### Scenario: a TV with nothing to play says why it is black
-- **GIVEN** a filter on now with nothing in it
+- **GIVEN** a playlist on now with nothing in it
 - **WHEN** the box is asked for a picture of the TV
 - **THEN** it answers `The TV is black: Nothing in ` and the rest of the logged reason
 
 #### Scenario: a website with no picture yet is why the TV is black
-- **GIVEN** a website filter on now whose page can't be loaded
+- **GIVEN** a website playlist on now whose page can't be loaded
 - **WHEN** the box is asked for a picture of the TV
 - **THEN** it answers `The TV is black: its website has no picture yet.`

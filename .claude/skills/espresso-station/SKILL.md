@@ -59,7 +59,7 @@ Tell them the box has no password: anyone on their Wi-Fi can use and change it, 
 
 ## 3. Their sign
 
-**With the box's agent tools** there is no need for a copy of this repo: `make_page` with their page name and the design `espresso-station` makes the sign and its filter at once. Then check it with `see_page`, and fill it in with `put_picture` and `change_page_data`: `list_pages` says what goes in each part. The box's own chat does the same, with a form on their phone. If the tools have no designs, the box's software is older: update it (step 6), or go on as below.
+**With the box's agent tools** there is no need for a copy of this repo: `make_page` with their page name and the design `espresso-station` makes the sign and its playlist at once. Then check it with `see_page`, and fill it in with `put_picture` and `change_page_data`: `list_pages` says what goes in each part. The box's own chat does the same, with a form on their phone. If the tools have no designs, the box's software is older: update it (step 6), or go on as below.
 
 **Without them**, on a computer on the same Wi-Fi as the box, in a copy of this repo (`git clone https://github.com/ndipatri/tvBox.git && cd tvBox`). Agree a short page name, small letters, digits and dashes, like `harbor-coffee`. Change the first line (use the box's number address for `BOX` if its name doesn't answer). On Windows, use Git Bash:
 
@@ -77,14 +77,14 @@ node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
 
 Agree the hours the sign should be on. Hours are better than always on: the same still picture all day and night can mark some screens, and outside them the box goes black and asks the TV to turn off (a computer monitor usually stays on, showing black).
 
-The page came with a filter named after it, like **Harbor Coffee**: all day, every day, at the top of the list, and turned off. (If the first line of step 3 answered with no `filter`, the box's software is older: update it, step 6, and make the filter by hand.)
+The page came with a playlist named after it, like **Harbor Coffee**: all day, every day, at the top of the list, and turned off. (If the first line of step 3 answered with no `filter`, the box's software is older: update it, step 6, and make the playlist by hand.)
 
-1. Give the filter its hours, like `06:00-21:00` (`save_filter`), and another name if they want one. For all day, skip this.
-2. Turn it on (`switch_filter`). It takes effect at once.
-3. Tell them about the filters from GitHub: tvBox's holiday window videos, some made to be scary, which would otherwise play in their seasons whenever the sign is off. With their yes, turn each off.
+1. Give the playlist its hours, like `06:00-21:00` (`save_playlist`), and another name if they want one. For all day, skip this.
+2. Turn it on (`switch_playlist`). It takes effect at once.
+3. Tell them about the playlists from GitHub: tvBox's holiday window videos, some made to be scary, which would otherwise play in their seasons whenever the sign is off. With their yes, turn each off.
 4. Go back to the schedule (`back_to_schedule`).
 
-**Check it:** during the hours, `see_tv` shows the sign and names the cafe (the first picture can take half a minute). Outside the hours black is right: play the cafe's filter for 15 minutes to see it. To use the TV for something else during the hours, they ask you to make it black (or unplug the box), and to go back to the schedule afterwards.
+**Check it:** during the hours, `see_tv` shows the sign and names the cafe (the first picture can take half a minute). Outside the hours black is right: play the cafe's playlist for 15 minutes to see it. To use the TV for something else during the hours, they ask you to make it black (or unplug the box), and to go back to the schedule afterwards.
 
 **Extras, if they want them:** the time and weather in the corner, and turning the box's QR code off everywhere (`set_tv_setting`). A TV that follows the coffee machine's power needs roboPower, a home-made device wired to mains power: don't suggest building one to a beginner.
 
@@ -112,10 +112,10 @@ The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name
 |---|---|
 | "I opened a new bag", "I changed the grind", "Change the name or picture" | Their phone app is quickest. To do it for them: **Changing it by command**, below |
 | "That was a mistake", "Put it back" | `list_pages`, then `restore_page`; or see **Undo** in the [tvbox-use](../tvbox-use/SKILL.md) guide. The box keeps the last ten changes |
-| "Different hours" | The filter's times (`save_filter`) |
-| "Turn the sign off for a while" | `switch_filter` off, and on to bring it back. Something picked by hand still goes first, and one picked until the schedule changes stays on while an all-day filter is on: `back_to_schedule` ends it |
-| "Keep it on late tonight" | `play` the cafe's filter for the minutes they need. It then goes back to the schedule by itself |
-| "Show our photos too" | They add them at `http://tvbox.local/` under a name, which becomes their tag. Add that tag to the cafe's filter, then `back_to_schedule`: the sign takes turns with them |
+| "Different hours" | The playlist's times (`save_playlist`) |
+| "Turn the sign off for a while" | `switch_playlist` off, and on to bring it back. Something picked by hand still goes first, and one picked until the schedule changes stays on while an all-day playlist is on: `back_to_schedule` ends it |
+| "Keep it on late tonight" | `play` the cafe's playlist for the minutes they need. It then goes back to the schedule by itself |
+| "Show our photos too" | They add them at `http://tvbox.local/` under a name, which becomes their tag. Add that tag to the cafe's playlist, then `back_to_schedule`: the sign takes turns with them |
 | "Back it up" | `node scheduler/page-copy.js save http://$BOX:8090/$PAGE/ ~/tvbox-backups/$PAGE-$(date +%Y-%m-%d-%H%M)`. A new folder each time, outside any repo. Offer one after setting up, after a big change, and before an update |
 | "Put a backup back" | The `put` line from step 3, with the backup's folder instead of `pages/espresso-station`. On a new card, make the page first |
 | "Get the newest sign" | A backup, `git pull`, then the `put` line from step 3. It never touches their coffees, name or pictures: those files aren't in `pages/espresso-station/` |

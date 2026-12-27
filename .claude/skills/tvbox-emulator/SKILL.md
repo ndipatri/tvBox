@@ -13,10 +13,10 @@ For ndipatri/tvBox. `scheduler/tests/e2e/emulate.sh` runs the box's own software
 - **The TV:** http://localhost:8081/ (`scheduler/tests/e2e/emulator/tv.js`): the newest frame mpv drew (about twice a second, no sound), turned and shaped as the TV shows it (portrait, or landscape once `POST /api/screen` says so), plus the status line. Black there when nothing has been drawn in the last two seconds.
 - **A picture of the TV:** `GET /api/tv`, and the agent tool `see_tv`, give the playing picture, or black (`emulator/window.js`). What the player draws over it, such as the QR code and the weather, shows only on the TV page.
 - **Code:** this folder as it is when the emulator **starts**, uncommitted changes included. Sync "pulls" from this folder's current branch (its `origin` is the mounted folder), never from GitHub.
-- **Clock:** the Mac's, in `TVBOX_TIMEZONE` (default America/New_York), so today's schedule applies. To see another season, pick its filter (`POST /api/show`).
+- **Clock:** the Mac's, in `TVBOX_TIMEZONE` (default America/New_York), so today's schedule applies. To see another season, pick its playlist (`POST /api/show`).
 - **Container:** `tvbox-emulator`, run with `--rm`. Nothing is kept outside it.
 - **Can't show:** smooth motion, sound, the real TV's colours, booting, Wi‑Fi. Those stay checks on the real box.
-- **Website filters:** Chromium is in the image (run without its sandbox there, through the rehearsal's fake). A page must be reachable from inside the container: serve one there (`docker exec tvbox-emulator python3 -m http.server 8099`), or use a public address.
+- **Website playlists:** Chromium is in the image (run without its sandbox there, through the rehearsal's fake). A page must be reachable from inside the container: serve one there (`docker exec tvbox-emulator python3 -m http.server 8099`), or use a public address.
 
 ## Start it
 
@@ -34,7 +34,7 @@ sleep 5; for i in $(seq 1 40); do curl -fsS localhost:8080/api/choices && break;
 
 The emulator copies the code only when it starts. **After any change to the code, stop and start it again** (the same commands as above), or the website and player are stale. When the person asks "is the website updated?", the answer depends on whether it was restarted since the last edit.
 
-**A restart wipes the box:** uploads, tags, custom filters, overrides and the log all go. Say so before restarting when the person has put things on it (their photos disappearing after a restart is this, not a bug). On the real box an update never touches `~/video-scheduler/photos`.
+**A restart wipes the box:** uploads, tags, custom playlists, overrides and the log all go. Say so before restarting when the person has put things on it (their photos disappearing after a restart is this, not a bug). On the real box an update never touches `~/video-scheduler/photos`.
 
 ## Putting test content on it
 
@@ -44,7 +44,7 @@ The emulator copies the code only when it starts. **After any change to the code
   docker exec tvbox-emulator bash -c 'ffmpeg -loglevel error -y -f lavfi -i color=c=green:s=720x1280 -frames:v 1 /tmp/test.png && curl -sS -X POST --data-binary @/tmp/test.png "localhost:8080/api/uploads?name=test.png"'
   ```
 
-- **Tags, filters, what plays:** with the agent tools, or the API (`POST /api/tags`, `POST /api/filters`, `POST /api/show`); see the tvbox-schedule skill for the bodies.
+- **Tags, playlists, what plays:** with the agent tools, or the API (`POST /api/tags`, `POST /api/filters`, `POST /api/show`); see the tvbox-schedule skill for the bodies.
 
 ## Checking a change
 
@@ -54,7 +54,7 @@ The emulator copies the code only when it starts. **After any change to the code
 4. Look at the page at phone size: in the browser pane, `resize_window` preset `mobile`, reload, screenshot, try the change, screenshot again. Reset with preset `desktop` when done.
 5. For anything that plays, check the TV on 8081, or the log's `<what>: playing <file>` lines, not just the status line.
 
-When something "doesn't show", check the status before suspecting a bug: an upload plays only when it is picked by hand (or is in a filter whose schedule is on now). Outside every schedule the window is black.
+When something "doesn't show", check the status before suspecting a bug: an upload plays only when it is picked by hand (or is in a playlist whose schedule is on now). Outside every schedule the window is black.
 
 ## Stopping
 

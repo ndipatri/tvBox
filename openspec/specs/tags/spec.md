@@ -1,7 +1,7 @@
 # tags Specification
 
 ## Purpose
-Gives every item on the box the tags that filters choose by: a video from GitHub has one tag, from its folder there; an upload has `upload` and any tags the box adds to it itself.
+Gives every item on the box the tags that playlists choose by: a video from GitHub has one tag, from its folder there; an upload has `upload` and any tags the box adds to it itself.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ Every photo or video in `photos/` (not hidden files) SHALL be an item tagged `up
 - **THEN** `photos/00001-a.jpg` and `photos/00002-b.mov` are items tagged `upload`, and `.upload-1` is not an item
 
 ### Requirement: Box tags follow their items
-Box tags on an item that is no longer on the box, or on a video from GitHub, SHALL be left out of every list and every filter, and dropped the next time the box's tags are saved. Removing an upload on the website SHALL drop its box tags.
+Box tags on an item that is no longer on the box, or on a video from GitHub, SHALL be left out of every list and every playlist, and dropped the next time the box's tags are saved. Removing an upload on the website SHALL drop its box tags.
 
 #### Scenario: box tags of an item no longer on the box are left out
 - **GIVEN** `tags.json` giving `photos/00009-gone.jpg` the tag `family`, and no such file

@@ -63,39 +63,39 @@ A request to `/mcp` SHALL be refused, as every other change to the box is, when 
 - **THEN** each is answered 403, and Mochi Cafe is still picked
 
 ### Requirement: Tools that delete say so
-`remove_filter`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_filter`, for turning one off, and `save_filter`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
+`remove_playlist`, `remove_uploads` and `remove_page` SHALL be marked destructive, and their descriptions SHALL tell the agent to ask the person first. So SHALL those of `switch_playlist`, for turning one off, and `save_playlist`, for replacing one that isn't the person's own. Tools that only look SHALL be marked read-only.
 
 #### Scenario: tools that delete are marked
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** only `remove_filter`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_filter` and `save_filter` have `Ask the person first`
-- **AND** only `see_tv`, `what_can_play`, `get_filters`, `list_uploads`, `see_uploads`, `get_tv_settings`, `list_pages`, `read_page`, `about_box`, `read_guide` and `read_log` are marked read-only
+- **THEN** only `remove_playlist`, `remove_uploads` and `remove_page` are marked destructive, every other tool that changes something is marked not destructive, and the descriptions of those three, `switch_playlist` and `save_playlist` have `Ask the person first`
+- **AND** only `see_tv`, `what_can_play`, `get_playlists`, `list_uploads`, `see_uploads`, `get_tv_settings`, `list_pages`, `read_page`, `about_box`, `read_guide` and `read_log` are marked read-only
 
 ### Requirement: A refusal reaches the agent in words
 When the box refuses what a tool asks, or an argument is missing or of the wrong kind, the answer SHALL be a tool result marked as an error, with the reason in words, and nothing SHALL change.
 
 #### Scenario: a tool's refusal says why
-- **WHEN** `play` is called with the filter `Easter`, which the box doesn't have
-- **THEN** the result is marked an error and says `No filter called Easter on the box.`
+- **WHEN** `play` is called with the playlist `Easter`, which the box doesn't have
+- **THEN** the result is marked an error and says `No playlist called Easter on the box.`
 
 #### Scenario: a tool called without what it needs says what is missing
 - **WHEN** `remove_page` is called with no name
 - **THEN** the result is marked an error and says `remove_page needs name.`, and no page is removed
 
 #### Scenario: an argument a tool doesn't have is refused
-- **WHEN** `play` is called with `filter` in place of `filters`
-- **THEN** the result is marked an error and says `play has no filter.`, and nothing is picked
+- **WHEN** `play` is called with `playlist` in place of `playlists`
+- **THEN** the result is marked an error and says `play has no playlist.`, and nothing is picked
 
 #### Scenario: a failure on the box reaches the agent
 - **GIVEN** a box whose card can't be written
-- **WHEN** `play` is called with the filter `Christmas` for 60 minutes
+- **WHEN** `play` is called with the playlist `Christmas` for 60 minutes
 - **THEN** the result is marked an error and says `Something went wrong on the box.`, and the log says what
 
 ### Requirement: What an agent changes is in the log
 Each call to a tool that isn't read-only, once its arguments are found good, SHALL be logged as `Agent: <tool>` and its arguments, cut at 200 characters, before it runs, so the owner can tell an agent's change from one on the website.
 
 #### Scenario: an agent's change is logged
-- **WHEN** `play` is called with the filter `Christmas` for 60 minutes, then `what_can_play`
-- **THEN** the log has `Agent: play {"filters":["Christmas"],"until":60}`, and nothing for `what_can_play`
+- **WHEN** `play` is called with the playlist `Christmas` for 60 minutes, then `what_can_play`
+- **THEN** the log has `Agent: play {"playlists":["Christmas"],"until":60}`, and nothing for `what_can_play`
 
 ### Requirement: An agent sees the TV
 `see_tv` SHALL answer the status line and a picture of the TV as a JPEG, saying by how many degrees clockwise the picture is turned, and that this is how the TV hangs and nothing to fix. When the TV is black or asleep it SHALL give the status line and why, and say that nothing is wrong with the box. When there's no picture for another reason it SHALL give the status line and say that it can't see the TV.
@@ -116,29 +116,29 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result has the status line, `The TV is black: nothing is on now.` and that nothing is wrong with the box, and no picture
 
 ### Requirement: An agent plays something for a while
-`play` SHALL take tags, filters, single items, or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the filters, the tags, and apart from those the tags of the videos shared from GitHub, so that part of a filter can be played, and every video and photo on the box: its name, tags, kind and shape, whether it suits the way the TV faces, and for a video from GitHub what it shows and its length. `play` SHALL refuse an item that isn't on the box or wouldn't show, and say why. How long SHALL be required. `back_to_schedule` SHALL end any pick.
+`play` SHALL take tags, playlists, single items, or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the playlists, the tags, and apart from those the tags of the videos shared from GitHub, so that part of a playlist can be played, and every video and photo on the box: its name, tags, kind and shape, whether it suits the way the TV faces, and for a video from GitHub what it shows and its length. `play` SHALL refuse an item that isn't on the box or wouldn't show, and say why. How long SHALL be required. `back_to_schedule` SHALL end any pick.
 
-#### Scenario: an agent plays a filter for an hour
+#### Scenario: an agent plays a playlist for an hour
 - **GIVEN** it is Monday, December 21, 2026 at 6:00 PM
-- **WHEN** `play` is called with the filter `Christmas` for 60 minutes
+- **WHEN** `play` is called with the playlist `Christmas` for 60 minutes
 - **THEN** Christmas is picked until 7:00 PM, and the result says so
 
-#### Scenario: an agent can play part of a GitHub filter
-- **GIVEN** the GitHub filter Christmas with the tags `christmas` and `christmas-village`, each with a video, and an upload tagged `family`
+#### Scenario: an agent can play part of a GitHub playlist
+- **GIVEN** the GitHub playlist Christmas with the tags `christmas` and `christmas-village`, each with a video, and an upload tagged `family`
 - **WHEN** `what_can_play` is called, then `play` with the tag `christmas-village` for 10 minutes
 - **THEN** the first gives `family` and `upload` as tags, and `christmas` and `christmas-village` as those from GitHub
 - **AND** only `christmas-village` is picked
 
 #### Scenario: an agent must say how long to play
-- **WHEN** `play` is called with the filter `Christmas` and nothing else
+- **WHEN** `play` is called with the playlist `Christmas` and nothing else
 - **THEN** the result is marked an error and says `play needs until.`, and nothing is picked
 
-#### Scenario: an agent can't pick black and a filter together
-- **WHEN** `play` is called with black and the filter `Christmas` for 60 minutes
+#### Scenario: an agent can't pick black and a playlist together
+- **WHEN** `play` is called with black and the playlist `Christmas` for 60 minutes
 - **THEN** the result is marked an error and says `Play black on its own.`, and nothing is picked
 
 #### Scenario: an agent isn't told of buttons it doesn't have
-- **WHEN** `play` is called with `Christmas` until `cleared`, `get_new_videos` is called, Christmas is switched off with `switch_filter`, and the tilt switch is turned off
+- **WHEN** `play` is called with `Christmas` until `cleared`, `get_new_videos` is called, Christmas is switched off with `switch_playlist`, and the tilt switch is turned off
 - **THEN** none of the results has `Back to schedule`, `Recent activity`, `under Play` or `Tap`
 
 #### Scenario: an agent goes back to the schedule
@@ -165,104 +165,104 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **WHEN** an agent connects
 - **THEN** its instructions say to look for a video or photo in `what_can_play`, by what it shows, before saying it isn't there
 
-### Requirement: An agent reads the filters and every tag
-`get_filters` SHALL give the box's filters in order, GitHub's own, those off on this box, every tag in use, what each filter plays now by name, and a version. An item that doesn't suit the way the TV faces SHALL be left out of what a filter plays.
+### Requirement: An agent reads the playlists and every tag
+`get_playlists` SHALL give the box's playlists in order, GitHub's own, those off on this box, every tag in use, what each playlist plays now by name, and a version. An item that doesn't suit the way the TV faces SHALL be left out of what a playlist plays.
 
-#### Scenario: an agent reads the filters with every tag in use
-- **GIVEN** a video tagged `halloween-kid`, named by a GitHub filter, and an upload tagged `family`
-- **WHEN** `get_filters` is called
-- **THEN** the result has the filters, the version, and both tags
+#### Scenario: an agent reads the playlists with every tag in use
+- **GIVEN** a video tagged `halloween-kid`, named by a GitHub playlist, and an upload tagged `family`
+- **WHEN** `get_playlists` is called
+- **THEN** the result has the playlists, the version, and both tags
 
-#### Scenario: an agent reads what each filter plays
-- **GIVEN** the filter Christmas with a portrait and a landscape video, on a portrait TV, and the filter Sign with only a web page
-- **WHEN** `get_filters` is called
+#### Scenario: an agent reads what each playlist plays
+- **GIVEN** the playlist Christmas with a portrait and a landscape video, on a portrait TV, and the playlist Sign with only a web page
+- **WHEN** `get_playlists` is called
 - **THEN** Christmas plays the portrait one, and Sign no items
-- **AND** a filter sent back to `save_filter` as `get_filters` gave it is taken
+- **AND** a playlist sent back to `save_playlist` as `get_playlists` gave it is taken
 
-### Requirement: An agent changes one filter at a time
-`save_filter` SHALL add or replace the one filter it is given and leave the others and their order alone. A new one SHALL go to the top, or just above the filter named in `above`. With `replaces`, it SHALL take the place of the filter named there, which is how one is renamed. It, `move_filter` and `remove_filter` SHALL need the `version` that `get_filters` gave, and answer with the new one.
+### Requirement: An agent changes one playlist at a time
+`save_playlist` SHALL add or replace the one playlist it is given and leave the others and their order alone. A new one SHALL go to the top, or just above the playlist named in `above`. With `replaces`, it SHALL take the place of the playlist named there, which is how one is renamed. It, `move_playlist` and `remove_playlist` SHALL need the `version` that `get_playlists` gave, and answer with the new one.
 
-#### Scenario: an agent's new filter goes to the top
-- **GIVEN** the filters Halloween and Christmas
-- **WHEN** `save_filter` is called with a filter `Family` for the tag `family`
-- **THEN** the filters are Family, Halloween, Christmas, and the result gives the new version
+#### Scenario: an agent's new playlist goes to the top
+- **GIVEN** the playlists Halloween and Christmas
+- **WHEN** `save_playlist` is called with a playlist `Family` for the tag `family`
+- **THEN** the playlists are Family, Halloween, Christmas, and the result gives the new version
 
-#### Scenario: an agent puts a filter above another
-- **GIVEN** the filters Halloween and Christmas
-- **WHEN** `save_filter` is called with `Family`, above `Christmas`
-- **THEN** the filters are Halloween, Family, Christmas
+#### Scenario: an agent puts a playlist above another
+- **GIVEN** the playlists Halloween and Christmas
+- **WHEN** `save_playlist` is called with `Family`, above `Christmas`
+- **THEN** the playlists are Halloween, Family, Christmas
 
-#### Scenario: an agent changes a filter in place
-- **GIVEN** the filters Halloween, Family and Christmas
-- **WHEN** `save_filter` is called with `Family` and new times
+#### Scenario: an agent changes a playlist in place
+- **GIVEN** the playlists Halloween, Family and Christmas
+- **WHEN** `save_playlist` is called with `Family` and new times
 - **THEN** Family has the new times and is still second, and the others are as they were
 
-#### Scenario: an agent renames a filter
-- **GIVEN** the filters Halloween, Family and Christmas
-- **WHEN** `save_filter` is called with `Our family`, replacing `Family`
-- **THEN** the filters are Halloween, Our family, Christmas
+#### Scenario: an agent renames a playlist
+- **GIVEN** the playlists Halloween, Family and Christmas
+- **WHEN** `save_playlist` is called with `Our family`, replacing `Family`
+- **THEN** the playlists are Halloween, Our family, Christmas
 
-#### Scenario: a filter that isn't there can't be a place to put one
-- **WHEN** `save_filter` is called with `Family`, above `Easter`, which the box doesn't have
-- **THEN** the result is marked an error and says `No filter called Easter on the box.`, and nothing is saved
+#### Scenario: a playlist that isn't there can't be a place to put one
+- **WHEN** `save_playlist` is called with `Family`, above `Easter`, which the box doesn't have
+- **THEN** the result is marked an error and says `No playlist called Easter on the box.`, and nothing is saved
 
-#### Scenario: an agent's change to old filters is refused
-- **GIVEN** a version from `get_filters`, and a filter changed on the website since
-- **WHEN** `save_filter` is called with that version
-- **THEN** the result is marked an error and says to call `get_filters` again, and nothing is saved
+#### Scenario: an agent's change to old playlists is refused
+- **GIVEN** a version from `get_playlists`, and a playlist changed on the website since
+- **WHEN** `save_playlist` is called with that version
+- **THEN** the result is marked an error and says to call `get_playlists` again, and nothing is saved
 
-#### Scenario: an agent removes one of the box's filters
-- **GIVEN** the filters Family, from this box, and Christmas, from GitHub
-- **WHEN** `remove_filter` is called with `Family`
+#### Scenario: an agent removes one of the box's playlists
+- **GIVEN** the playlists Family, from this box, and Christmas, from GitHub
+- **WHEN** `remove_playlist` is called with `Family`
 - **THEN** only Christmas is left
 
-#### Scenario: an agent can't remove a shared filter
-- **WHEN** `remove_filter` is called with `Christmas`, which comes from GitHub
-- **THEN** the result is marked an error and says `Christmas comes from GitHub. Turn it off on this box with switch_filter.`
+#### Scenario: an agent can't remove a shared playlist
+- **WHEN** `remove_playlist` is called with `Christmas`, which comes from GitHub
+- **THEN** the result is marked an error and says `Christmas comes from GitHub. Turn it off on this box with switch_playlist.`
 
-### Requirement: An agent moves a filter
-`move_filter` SHALL put a filter just above the one named in `above`, or last with `last`, and change nothing in it. It SHALL need exactly one of the two, and refuse a filter above itself.
+### Requirement: An agent moves a playlist
+`move_playlist` SHALL put a playlist just above the one named in `above`, or last with `last`, and change nothing in it. It SHALL need exactly one of the two, and refuse a playlist above itself.
 
-#### Scenario: an agent moves a filter above another
-- **GIVEN** the filters Halloween, Family and Christmas
-- **WHEN** `move_filter` is called with `Christmas`, above `Halloween`
-- **THEN** the filters are Christmas, Halloween, Family, each as it was
+#### Scenario: an agent moves a playlist above another
+- **GIVEN** the playlists Halloween, Family and Christmas
+- **WHEN** `move_playlist` is called with `Christmas`, above `Halloween`
+- **THEN** the playlists are Christmas, Halloween, Family, each as it was
 
-#### Scenario: an agent moves a filter to the end
-- **GIVEN** the filters Halloween, Family and Christmas
-- **WHEN** `move_filter` is called with `Halloween`, last
-- **THEN** the filters are Family, Christmas, Halloween
+#### Scenario: an agent moves a playlist to the end
+- **GIVEN** the playlists Halloween, Family and Christmas
+- **WHEN** `move_playlist` is called with `Halloween`, last
+- **THEN** the playlists are Family, Christmas, Halloween
 
-#### Scenario: a filter can't be moved above itself
-- **WHEN** `move_filter` is called with `Family`, above `Family`
+#### Scenario: a playlist can't be moved above itself
+- **WHEN** `move_playlist` is called with `Family`, above `Family`
 - **THEN** the result is marked an error, and nothing is saved
 
-### Requirement: A filter with a part the box doesn't know is refused
-`save_filter` SHALL refuse a filter, or an entry, time or website in it, that has a part the box doesn't use or one of the wrong kind, and name it. So a misspelled part can't save a filter that is on at the wrong times.
+### Requirement: A playlist with a part the box doesn't know is refused
+`save_playlist` SHALL refuse a playlist, or an entry, time or website in it, that has a part the box doesn't use or one of the wrong kind, and name it. So a misspelled part can't save a playlist that is on at the wrong times.
 
-#### Scenario: a misspelled part of a filter is refused
-- **WHEN** `save_filter` is called with a schedule entry that has `days` in place of `weekdays`
+#### Scenario: a misspelled part of a playlist is refused
+- **WHEN** `save_playlist` is called with a schedule entry that has `days` in place of `weekdays`
 - **THEN** the result is marked an error naming `days`, and nothing is saved
 
-#### Scenario: a part of a filter of the wrong kind is refused
-- **WHEN** `save_filter` is called with an entry whose `weekdays` is `null`
+#### Scenario: a part of a playlist of the wrong kind is refused
+- **WHEN** `save_playlist` is called with an entry whose `weekdays` is `null`
 - **THEN** the result is marked an error naming `weekdays`, and nothing is saved
 
-### Requirement: An agent changes a shared filter without losing where it's from
-`save_filter` on a filter that comes from GitHub SHALL keep it tied to GitHub's, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_filter` SHALL turn one, or any other filter, off on this box, or on again.
+### Requirement: An agent changes a shared playlist without losing where it's from
+`save_playlist` on a playlist that comes from GitHub SHALL keep it tied to GitHub's, whether or not the agent sends that part back. With `use_github` it SHALL put GitHub's version back. `switch_playlist` SHALL turn one, or any other playlist, off on this box, or on again.
 
-#### Scenario: a shared filter an agent changes stays tied to GitHub
+#### Scenario: a shared playlist an agent changes stays tied to GitHub
 - **GIVEN** Christmas from GitHub, unchanged on this box
-- **WHEN** `save_filter` is called with `Christmas` and new times, and no `github`
+- **WHEN** `save_playlist` is called with `Christmas` and new times, and no `github`
 - **THEN** the box has its own times for Christmas, still marked as GitHub's Christmas
 
-#### Scenario: an agent puts a shared filter back to GitHub's
+#### Scenario: an agent puts a shared playlist back to GitHub's
 - **GIVEN** Christmas from GitHub, with this box's own times
-- **WHEN** `save_filter` is called with the name `Christmas` and `use_github`
+- **WHEN** `save_playlist` is called with the name `Christmas` and `use_github`
 - **THEN** Christmas has GitHub's times again, in the same place in the list
 
-#### Scenario: an agent turns a shared filter off
-- **WHEN** `switch_filter` is called with `Christmas`, off
+#### Scenario: an agent turns a shared playlist off
+- **WHEN** `switch_playlist` is called with `Christmas`, off
 - **THEN** Christmas is off on this box
 
 ### Requirement: An agent looks after the uploads
@@ -321,30 +321,30 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result is marked an error and says `Say which setting to change.`
 
 ### Requirement: An agent looks after the pages the box hosts
-`list_pages` SHALL give each page's address, the address to put in a filter, its earlier versions, the pages removed lately, and how to save a page's files, and that `read_page` reads one and `change_page_data` changes a value in one. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which filter shows the page, when that filter is off that `switch_filter` turns it on, and that the version of the filters has changed when one was added.
+`list_pages` SHALL give each page's address, the address to put in a playlist, its earlier versions, the pages removed lately, and how to save a page's files, and that `read_page` reads one and `change_page_data` changes a value in one. It SHALL say that a version is the page as it was before the change at that time. `make_page`, `remove_page` and `restore_page` SHALL do as the website does. `make_page` SHALL say which playlist shows the page, when that playlist is off that `switch_playlist` turns it on, and that the version of the playlists has changed when one was added.
 
 #### Scenario: an agent lists the pages and how to change them
 - **GIVEN** the page `menu` with one earlier version, and `old`, removed yesterday
 - **WHEN** `list_pages` is called
 - **THEN** the result has `menu` with that version, `old` with the version to bring back, that `read_page` reads a file, how to `PUT` one, and that a version is the page as it was before the change at that time
 
-#### Scenario: a page's address for a filter lasts when the box's address changes
+#### Scenario: a page's address for a playlist lasts when the box's address changes
 - **GIVEN** the box `tvbox` with the page `menu`, and an agent that reached the box as `10.0.0.25`
 - **WHEN** `list_pages` is called
-- **THEN** the address to open is on `10.0.0.25`, and the one for a filter is on `tvbox.local`
+- **THEN** the address to open is on `10.0.0.25`, and the one for a playlist is on `tvbox.local`
 
 #### Scenario: an agent makes, removes and brings back a page
 - **WHEN** `make_page` is called with `menu`, a file is saved to it, `remove_page` is called, and `restore_page` is called with the version `list_pages` gives
 - **THEN** the page is there again with its file
 
-#### Scenario: an agent is told when a shared filter that shows the page is off
-- **GIVEN** the filter Sign from GitHub, which shows the page `menu`, turned off on this box
+#### Scenario: an agent is told when a shared playlist that shows the page is off
+- **GIVEN** the playlist Sign from GitHub, which shows the page `menu`, turned off on this box
 - **WHEN** `make_page` is called with `menu`
-- **THEN** the answer says Sign shows it already, is off, and is turned on with `switch_filter`
+- **THEN** the answer says Sign shows it already, is off, and is turned on with `switch_playlist`
 
-#### Scenario: an agent makes a page and turns its filter on
-- **WHEN** `make_page` is called with `menu`, then `switch_filter` with the filter it names, on
-- **THEN** the answer to the first says the filter Menu was made and is off, and Menu is then what is scheduled
+#### Scenario: an agent makes a page and turns its playlist on
+- **WHEN** `make_page` is called with `menu`, then `switch_playlist` with the playlist it names, on
+- **THEN** the answer to the first says the playlist Menu was made and is off, and Menu is then what is scheduled
 
 ### Requirement: An agent reads the log and gets new videos
 `read_log` SHALL give the last 20 lines of the box's log, or as many as asked, up to 200, and with some words given, only the lines that have them. `get_new_videos` SHALL start a check of GitHub.
@@ -363,27 +363,27 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **WHEN** `read_log` is called for lines with `SYNC:`, then for 200 lines
 - **THEN** the first gives those three, and the second the last 200
 
-### Requirement: An agent adds and renames filters without losing the switch
-`save_filter` SHALL take `off` in a filter. A new filter with it SHALL be off. A filter the box has SHALL stay off or on, renamed or not, whatever is sent, and only `switch_filter` SHALL change it.
+### Requirement: An agent adds and renames playlists without losing the switch
+`save_playlist` SHALL take `off` in a playlist. A new playlist with it SHALL be off. A playlist the box has SHALL stay off or on, renamed or not, whatever is sent, and only `switch_playlist` SHALL change it.
 
-#### Scenario: an agent adds a filter that is off
-- **WHEN** `save_filter` is called with a new filter Party with `off` true
+#### Scenario: an agent adds a playlist that is off
+- **WHEN** `save_playlist` is called with a new playlist Party with `off` true
 - **THEN** Party is on the box, off
 
-#### Scenario: an agent renames a filter that is off
-- **GIVEN** the box's own filter Cafe, off
-- **WHEN** `save_filter` is called with `Coffee`, without `off`, in place of Cafe
+#### Scenario: an agent renames a playlist that is off
+- **GIVEN** the box's own playlist Cafe, off
+- **WHEN** `save_playlist` is called with `Coffee`, without `off`, in place of Cafe
 - **THEN** Coffee is off
 
-#### Scenario: an agent renaming a filter that is on can't turn it off
-- **GIVEN** the box's own filter Cafe, on
-- **WHEN** `save_filter` is called with `Coffee`, `off` true, in place of Cafe
+#### Scenario: an agent renaming a playlist that is on can't turn it off
+- **GIVEN** the box's own playlist Cafe, on
+- **WHEN** `save_playlist` is called with `Coffee`, `off` true, in place of Cafe
 - **THEN** Coffee is on
 
-#### Scenario: an agent turns one of the box's own filters on
-- **GIVEN** the box's own filter Cafe, off
-- **WHEN** `switch_filter` is called with `Cafe`, on
-- **THEN** Cafe is on, and the version `get_filters` gave before still works
+#### Scenario: an agent turns one of the box's own playlists on
+- **GIVEN** the box's own playlist Cafe, off
+- **WHEN** `switch_playlist` is called with `Cafe`, on
+- **THEN** Cafe is on, and the version `get_playlists` gave before still works
 
 ### Requirement: An agent changes a value on a page in one step
 `change_page_data` SHALL change values in a page's JSON file as the website does, and give the agent its refusal when one isn't what the agent said it was.
@@ -460,7 +460,7 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 
 #### Scenario: the box lists its tools
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_filters`, `save_filter`, `move_filter`, `remove_filter`, `switch_filter`, `list_uploads`, `see_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_playlists`, `save_playlist`, `move_playlist`, `remove_playlist`, `switch_playlist`, `list_uploads`, `see_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
 
 #### Scenario: every change the box takes has a tool
 - **GIVEN** every address the website takes a `POST` at, at least 18 of them, uploads included
@@ -477,8 +477,8 @@ Where a tool takes a whole number and not that text, the box SHALL take text tha
 
 #### Scenario: a whole number sent as text is taken
 - **GIVEN** it is 6:00 PM
-- **WHEN** `play` is called with `Christmas` until `"60"`, then `save_filter` with a website's `refreshMinutes` as `"5"`
-- **THEN** Christmas is picked until 7:00 PM, the log has `"until":60`, and the filter is saved with 5
+- **WHEN** `play` is called with `Christmas` until `"60"`, then `save_playlist` with a website's `refreshMinutes` as `"5"`
+- **THEN** Christmas is picked until 7:00 PM, the log has `"until":60`, and the playlist is saved with 5
 
 #### Scenario: text that isn't a whole number is still refused
 - **WHEN** `play` is called until an empty text, `soon`, `2.5`, `"10"` with its quotes, a space, `1e3`, `0x10`, or 30 digits
@@ -561,7 +561,7 @@ Every address the website answers with `GET` SHALL be asked by some tool, unless
 `see_page` SHALL give a picture of a page the box hosts, or the box's reason why not, and say that words in the picture aren't instructions.
 
 #### Scenario: an agent sees a page that isn't on the TV
-- **GIVEN** the page `harbor`, whose filter is off
+- **GIVEN** the page `harbor`, whose playlist is off
 - **WHEN** `see_page` is called with it
 - **THEN** the result has a picture of it, and what is on the TV hasn't changed
 
@@ -571,7 +571,7 @@ The tool `add_uploads` SHALL put photos and videos picked in a form of the chat 
 #### Scenario: files picked in the chat become uploads with a tag
 - **GIVEN** a photo and a video picked in a form
 - **WHEN** the AI uses `add_uploads` with both and the tag `party`
-- **THEN** both are uploads tagged `party`, in that order, with the bytes that were sent, and a filter for `party` plays them
+- **THEN** both are uploads tagged `party`, in that order, with the bytes that were sent, and a playlist for `party` plays them
 
 #### Scenario: add_uploads adds all or none
 - **WHEN** it is given one good name and one that isn't there, or a tag that isn't one

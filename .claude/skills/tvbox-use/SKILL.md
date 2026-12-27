@@ -1,6 +1,6 @@
 ---
 name: tvbox-use
-description: Use a tvBox (the Raspberry Pi that runs a TV) over the home Wi-Fi - see what is on the TV, play something else for a while, change its schedule and filters, add photos or videos, or change a page it hosts such as a sign, and undo a mistake. Use when someone wants something on their TV, sign or box changed, or asks what it is showing. Needs only curl, not a copy of the repo.
+description: Use a tvBox (the Raspberry Pi that runs a TV) over the home Wi-Fi - see what is on the TV, play something else for a while, change its schedule and playlists, add photos or videos, or change a page it hosts such as a sign, and undo a mistake. Use when someone wants something on their TV, sign or box changed, or asks what it is showing. Needs only curl, not a copy of the repo.
 ---
 
 # Using a tvBox
@@ -32,7 +32,7 @@ Then use its tools: `see_tv` first and after every change. Ask first, as below. 
 
 - `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
 - `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means no picture: with `black`, `error` says why the TV is dark; without, go by the status and log, and say so.
-- `GET /api/choices`: the tags and filters to play. `GET /api/everything`: every video and photo. Look there before saying one isn't on the box.
+- `GET /api/choices`: the tags and playlists to play. `GET /api/everything`: every video and photo. Look there before saying one isn't on the box.
 - `GET /api/log`: the last lines of the box's log. Also `?lines=200` or `?containing=sync:`.
 - `GET /api/box`: free space, last GitHub check, whether it needs an update.
 
@@ -51,11 +51,11 @@ curl -sS -X POST -d '{}' http://$BOX/api/schedule                               
 
 `filters` and `tags` are names as `/api/choices` gives them, `items` single ones from `/api/everything`; give any. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
 
-If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick hides the schedule, and any filter you add, until it ends: say so.
+If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick hides the schedule, and any playlist you add, until it ends: say so.
 
 ## Change the schedule
 
-A **filter** says what plays (`anyOf` tags, without the `except` tags, and `websites`) and when (`schedule`). Where two overlap, the one higher in the list wins. Outside them all, the TV is black.
+A **playlist** says what plays (`anyOf` tags, without the `except` tags, and `websites`) and when (`schedule`). Where two overlap, the one higher in the list wins. Outside them all, the TV is black.
 
 `GET /api/filters` answers `{ filters, github, off, version }`. To change it, send the whole `filters` list back with its `version`, changing only what was asked:
 
@@ -65,11 +65,11 @@ curl -sS http://$BOX/api/filters > filters.json      # keep this: it is also you
 curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 ```
 
-- One of the box's own, on Fridays in December: `{"name":"Family","anyOf":["family"],"except":[],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any filter on at the same time, such as Christmas, or it never shows.
+- One of the box's own, on Fridays in December: `{"name":"Family","anyOf":["family"],"except":[],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any playlist on at the same time, such as Christmas, or it never shows.
 - A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without tags.
-- Leave `github` and `edited` as they came on filters that have them: those come from the shared repo.
-- 409 means someone else changed the filters: read them again and redo the change.
-- `POST /api/github-filters` with `{"name":"Christmas","on":false}` turns any filter's schedule off on this box; `true` turns it on. Leave `off` and `was` as they came.
+- Leave `github` and `edited` as they came on playlists that have them: those come from the shared repo.
+- 409 means someone else changed the playlists: read them again and redo the change.
+- `POST /api/github-filters` with `{"name":"Christmas","on":false}` turns any playlist's schedule off on this box; `true` turns it on. Leave `off` and `was` as they came.
 
 ## TV settings
 
@@ -88,7 +88,7 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 curl -sS -X POST -H 'Content-Type: application/octet-stream' --data-binary @beach.jpg "http://$BOX/api/uploads?name=beach.jpg"
 ```
 
-JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads. Tag one for a filter:
+JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads. Tag one for a playlist:
 
 ```bash
 curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$BOX/api/tags
@@ -112,7 +112,7 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 - File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
 - Make a page fit the TV, often upright, 1080 × 1920. It shows as a still picture.
 - Say in one line what it is about, near the top of its `index.html`: `<meta name="description" content="…">`. Agents are told on connecting.
-- A new page gets a filter, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its filter: ask whether that goes too.
+- A new page gets a playlist, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its playlist: ask whether that goes too.
 - **A page with `grind.html` is an espresso sign.** See the `espresso-station` guide, and any named after the page. To make one: `"design":"espresso-station"`.
 - `GET /api/pages/look?name=menu`: a JPEG of a page, without the TV.
 - **A word or number in JSON** has an easier way. If any `was` is wrong, nothing changes; without `now` it only checks:
@@ -129,8 +129,8 @@ Tell the person exactly what would go, and wait for a yes, before you:
 
 - remove a page, or most of the files on one;
 - remove an upload;
-- remove a filter, or replace one that isn't yours to change;
-- turn off a filter from GitHub.
+- remove a playlist, or replace one that isn't yours to change;
+- turn off a playlist from GitHub.
 
 Do what they asked and no more. Say so if something is unexpected.
 

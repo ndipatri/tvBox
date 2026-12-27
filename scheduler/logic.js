@@ -46,6 +46,8 @@ function createScheduler(io) {
   const OVERRIDE_PATH = videoRoot + '/override.json';
   // One line saying what's on screen and why; the website shows it.
   const STATUS_PATH = videoRoot + '/status';
+  // A filter here is what people read as a playlist: tags or websites, and when
+  // they play. Playlist in this code is the queue of what plays now, and mpv's own.
   // The box's custom filters, in order, with their schedules (edited on the website).
   const FILTERS_PATH = videoRoot + '/filters.json';
   // The box's own tags on items, by path: { "tags": { "photos/00001-a.jpg": ["favorites"] } }.
@@ -190,16 +192,16 @@ function createScheduler(io) {
 
   // What is wrong with one filter (raw, as in filters.json), or null.
   function filterError(f) {
-    if (!f || typeof f !== 'object') return 'it is not a filter';
+    if (!f || typeof f !== 'object') return 'it is not a playlist';
     if (typeof f.name !== 'string' || !FILTER_NAME.test(f.name.trim()) || f.name.trim() !== f.name) {
       return "a name is 1 to 30 letters, digits, spaces, - or '";
     }
     if (['black', 'off'].includes(f.name.toLowerCase())) return f.name + ' is kept for the Black button';
     // A filter shows tagged items, websites, or both: at least one of them.
-    if (f.website !== undefined && f.websites !== undefined) return 'a filter has "websites" or "website", not both';
+    if (f.website !== undefined && f.websites !== undefined) return 'a playlist has "websites" or "website", not both';
     const sites = rawWebsites(f);
     if (!Array.isArray(sites)) return 'its websites should be a list of { url, refreshMinutes }';
-    if (sites.length > MAX_WEBSITES) return 'a filter has at most ' + MAX_WEBSITES + ' websites';
+    if (sites.length > MAX_WEBSITES) return 'a playlist has at most ' + MAX_WEBSITES + ' websites';
     const seenUrls = new Set();
     for (const site of sites) {
       const error = websiteError(site);
@@ -280,7 +282,7 @@ function createScheduler(io) {
     const seen = new Set();
     (Array.isArray(list) ? list : []).forEach((f, index) => {
       let error = filterError(f);
-      if (!error && seen.has(f.name.toLowerCase())) error = 'two filters are called ' + f.name;
+      if (!error && seen.has(f.name.toLowerCase())) error = 'two playlists are called ' + f.name;
       if (error) {
         out.errors.push({ index, name: f && typeof f.name === 'string' && f.name.trim() ? f.name : null, error });
         return;
@@ -337,7 +339,7 @@ function createScheduler(io) {
       let raw;
       try { raw = JSON.parse(text); } catch (e) { raw = null; }
       if (!raw || !Array.isArray(raw.filters)) {
-        log('ERROR: Ignoring ' + path + ': not a list of filters.');
+        log('ERROR: Ignoring ' + path + ': not a list of playlists.');
         clean = false;
         return [];
       }
@@ -345,7 +347,7 @@ function createScheduler(io) {
     };
     const checkedGithub = checkFilters(list(githubText, GITHUB_FILTERS_PATH));
     for (const e of checkedGithub.errors) {
-      log('ERROR: Ignoring GitHub filter ' + (e.index + 1) + (e.name ? ' (' + e.name + ')' : '') + ': ' + e.error + '.');
+      log('ERROR: Ignoring GitHub playlist ' + (e.index + 1) + (e.name ? ' (' + e.name + ')' : '') + ': ' + e.error + '.');
       clean = false;
     }
     const github = checkedGithub.filters.map((f) => Object.assign(f, { source: 'github', edited: false, off: off.includes(f.name) }));
@@ -354,7 +356,7 @@ function createScheduler(io) {
     const seen = new Set();
     list(customText, FILTERS_PATH).forEach((e, i) => {
       const skip = (name, error) => {
-        log('ERROR: Ignoring filter ' + (i + 1) + (name ? ' (' + name + ')' : '') + ': ' + error + '.');
+        log('ERROR: Ignoring playlist ' + (i + 1) + (name ? ' (' + name + ')' : '') + ': ' + error + '.');
         clean = false;
       };
       if (isMarker(e)) {
@@ -364,9 +366,9 @@ function createScheduler(io) {
       }
       let error = filterError(e);
       const name = e && typeof e.name === 'string' && e.name.trim() ? e.name : null;
-      if (!error && seen.has(e.name.toLowerCase())) error = 'two filters are called ' + e.name;
-      if (!error && isGithubEdit(e) && e.github.toLowerCase() !== e.name.toLowerCase()) error = 'a GitHub filter keeps its name, ' + e.github;
-      if (!error && !isGithubEdit(e) && githubByName.has(e.name.toLowerCase())) error = 'GitHub has a filter called ' + githubByName.get(e.name.toLowerCase()).name;
+      if (!error && seen.has(e.name.toLowerCase())) error = 'two playlists are called ' + e.name;
+      if (!error && isGithubEdit(e) && e.github.toLowerCase() !== e.name.toLowerCase()) error = 'a GitHub playlist keeps its name, ' + e.github;
+      if (!error && !isGithubEdit(e) && githubByName.has(e.name.toLowerCase())) error = 'GitHub has a playlist called ' + githubByName.get(e.name.toLowerCase()).name;
       if (!error && !isGithubEdit(e) && e.off !== undefined && typeof e.off !== 'boolean') error = '"off" is true or false';
       if (error) return skip(name, error);
       seen.add(e.name.toLowerCase());
@@ -377,7 +379,7 @@ function createScheduler(io) {
     });
     for (const f of github) if (!seen.has(f.name.toLowerCase())) filters.push(f);
     if (customText === null && githubText === null) {
-      log('No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.');
+      log('No playlists on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a playlist.');
     }
     filtersCache = { key, filters, clean };
     return filters;
@@ -419,7 +421,7 @@ function createScheduler(io) {
       const saved = JSON.parse(text);
       if (saved && Array.isArray(saved.off) && saved.off.every((n) => typeof n === 'string')) return saved.off;
     } catch (e) { /* below */ }
-    logOnce('github-off', "WARNING: Couldn't read " + GITHUB_OFF_PATH + ': every GitHub filter plays on its schedule.');
+    logOnce('github-off', "WARNING: Couldn't read " + GITHUB_OFF_PATH + ': every GitHub playlist plays on its schedule.');
     return [];
   }
 
@@ -693,7 +695,7 @@ function createScheduler(io) {
     // they are fixed, so its override is only ended when the files are clean.
     const gone = o.tags === null ? undefined : o.filters.find((name) => !findFilter(filters, name));
     if (gone !== undefined && filtersCache.clean) {
-      return end('Ending the override: there is no filter called ' + gone + ' any more.');
+      return end('Ending the override: there is no playlist called ' + gone + ' any more.');
     }
     if (o.items.length && !o.tags.length && !o.filters.length) {
       const there = new Set(items().map((i) => i.path));
@@ -748,7 +750,7 @@ function createScheduler(io) {
       filters = o.filters || [];
       if (o.items !== undefined && (!Array.isArray(o.items) || !o.items.every(isItemPath))) return { ok: false, error: 'bad "items"' };
       single = o.items || [];
-      if (tags.length + filters.length + single.length === 0) return { ok: false, error: 'no tags, filters or items' };
+      if (tags.length + filters.length + single.length === 0) return { ok: false, error: 'no tags, playlists or items' };
     }
     if (typeof o.setAt !== 'number') return { ok: false, error: 'bad "setAt"' };
     if (o.expires !== null && o.expires !== undefined && typeof o.expires !== 'number') {

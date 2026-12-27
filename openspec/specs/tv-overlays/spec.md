@@ -115,22 +115,22 @@ The box SHALL keep the strip up while it is switched on, has a place, and an ite
 - **THEN** the strip is up every second of that minute
 
 #### Scenario: the strip goes away on black
-- **GIVEN** the strip up while a filter plays
-- **WHEN** the schedule ends that filter and nothing else is scheduled
+- **GIVEN** the strip up while a playlist plays
+- **WHEN** the schedule ends that playlist and nothing else is scheduled
 - **THEN** the strip is taken away with the picture
 - **AND** it is not drawn again until an item is on screen
 
 #### Scenario: the strip goes away when nothing fits the TV
-- **GIVEN** the strip up while a filter plays, the TV portrait
-- **WHEN** the TV is turned landscape and none of the filter's items is landscape
+- **GIVEN** the strip up while a playlist plays, the TV portrait
+- **WHEN** the TV is turned landscape and none of the playlist's items is landscape
 - **THEN** the strip is taken away
 
 #### Scenario: switching the overlay off takes the strip away at once
-- **GIVEN** the strip up while a filter plays
+- **GIVEN** the strip up while a playlist plays
 - **WHEN** the overlay is switched off on the website
 - **THEN** the strip is taken away within 2 seconds, and is not drawn again while it is off
 
 #### Scenario: the overlay without a place shows nothing
 - **GIVEN** the overlay switched on but no place saved
-- **WHEN** a filter plays
+- **WHEN** a playlist plays
 - **THEN** no strip is drawn

@@ -107,8 +107,8 @@ check "setup's first sync pulls the latest from the repo" logged "Pulled the lat
 check "setup installs the log rule, and logrotate accepts it" \
   bash -c "test -f /etc/logrotate.d/tvbox && ! logrotate -d /etc/logrotate.d/tvbox 2>&1 | grep -qi 'error'"
 
-check "setup's first sync brings the GitHub filters, owned by pi, and no custom ones" \
-  bash -c "test \"\$(stat -c %U '$VIDEOS/github-filters.json')\" = pi && grep -q 'Halloween grownup' '$VIDEOS/github-filters.json' && test ! -e '$VIDEOS/filters.json' && logged 'Updated the GitHub filters.'"
+check "setup's first sync brings the GitHub playlists, owned by pi, and no custom ones" \
+  bash -c "test \"\$(stat -c %U '$VIDEOS/github-filters.json')\" = pi && grep -q 'Halloween grownup' '$VIDEOS/github-filters.json' && test ! -e '$VIDEOS/filters.json' && logged 'Updated the GitHub playlists.'"
 
 echo "== Adding photos: no PIN"
 check "first boot asks for no upload PIN and saves none" \
@@ -133,7 +133,7 @@ sed -i -e "s|webPort: 80,|webPort: 8080,|" -e "s|clockFile: '/run/systemd/timesy
 sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$LOG" 2>&1 &
 player=$!
 
-check "the player starts and logs its filters" within 90 logged "Filters: Halloween kid, Halloween grownup, Thanksgiving, Christmas"
+check "the player starts and logs its playlists" within 90 logged "Playlists: Halloween kid, Halloween grownup, Thanksgiving, Christmas"
 check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS $SITE/api/status 2>/dev/null)\" ]"
 check "there is no page at /advanced" bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' $SITE/advanced) = 404 ]"
 check "the easy page loads at the box's address" bash -c "curl -fsS $SITE/ | grep -q 'Put them on the TV'"
@@ -168,7 +168,7 @@ fi
 
 echo "== The log is rotated while the player runs"
 logrotate -f /etc/logrotate.d/tvbox
-check "rotating keeps the old log as scheduler.log.1" grep -q "Filters: " "$VIDEOS/scheduler.log.1"
+check "rotating keeps the old log as scheduler.log.1" grep -q "Playlists: " "$VIDEOS/scheduler.log.1"
 check "the new log starts empty" test "$(stat -c %s "$LOG")" -lt 2000
 
 echo "== Black, then back to the schedule"
@@ -192,9 +192,9 @@ agent() { # method params [curl options...] -> the box's answer
 export -f agent
 check "an agent connects" bash -c "agent initialize '{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}' | grep -qF '\"protocolVersion\":\"2025-11-25\"'"
 check "and is given the tools" bash -c "agent tools/list '{}' | grep -qF '\"name\":\"see_tv\"'"
-echo "   $(agent tools/call '{"name":"play","arguments":{"filters":["Christmas"],"until":"cleared"}}')"
+echo "   $(agent tools/call '{"name":"play","arguments":{"playlists":["Christmas"],"until":"cleared"}}')"
 check "its play shows in the status" within 20 bash -c '[ "$(status)" = "Christmas (override until cleared)" ]'
-check "and is logged as an agent's" logged 'Agent: play {"filters":["Christmas"],"until":"cleared"}'
+check "and is logged as an agent's" logged 'Agent: play {"playlists":["Christmas"],"until":"cleared"}'
 refused="$(agent tools/call '{"name":"back_to_schedule","arguments":{}}' -o /dev/null -w '%{http_code}' -H 'Origin: http://example.com')"
 check "another website can't use the tools" test "$refused" = 403 -a -e "$VIDEOS/override.json"
 echo "   $(agent tools/call '{"name":"back_to_schedule","arguments":{}}')"
@@ -347,7 +347,7 @@ check "removing it logs no error, even a round later" test "$(grep -c 'ERROR' "$
 echo "   $(post /api/schedule '{}')"
 uploads_before="$(ls -A "$VIDEOS/photos")"
 
-echo "== Tags and filters"
+echo "== Tags and playlists"
 up1="$(ls "$VIDEOS/photos" | head -1)"
 up2="$(ls "$VIDEOS/photos" | sed -n 2p)"
 echo "   $(post /api/tags "{\"path\":\"photos/$up1\",\"add\":\"favorites\"}")"
@@ -381,25 +381,25 @@ sleep 15
 check "a lone photo is held on screen, not reloaded (the same single mpv entry 15 s later)" \
   bash -c "[ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get playlist/0/id)\" = '$held_id' ] && [ \"\$(mpv_get path)\" = '$VIDEOS/photos/$next' ] && panscan_is 1"
 echo "   $(post /api/show '{"tags":["favorites"],"filters":["Halloween grownup"],"until":"cleared"}')"
-check "a tag and a filter play together" within 20 bash -c '[ "$(status)" = "#favorites + Halloween grownup (override until cleared)" ]'
-check "the mix plays the filter's video too" within 60 logged "#favorites + Halloween grownup: playing c.mp4"
+check "a tag and a playlist play together" within 20 bash -c '[ "$(status)" = "#favorites + Halloween grownup (override until cleared)" ]'
+check "the mix plays the playlist's video too" within 60 logged "#favorites + Halloween grownup: playing c.mp4"
 echo "   $(post /api/schedule '{}')"
 filters_version="$(curl -fsS $SITE/api/filters | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
 saved="$(curl -sS -X POST -H 'Content-Type: application/json' \
   -d '{"filters":[{"name":"Rehearsal","anyOf":["halloween"],"schedule":[{"from":"01-01","to":"12-31"}]}],"version":"'"$filters_version"'"}' \
   "$SITE/api/filters")"
 echo "   $saved"
-check "a saved custom filter comes first among the choices" bash -c "
+check "a saved custom playlist comes first among the choices" bash -c "
   curl -fsS $SITE/api/choices | node -e '
     const d = JSON.parse(require(\"fs\").readFileSync(0));
     process.exit(d.filters.join() === \"Rehearsal,Halloween kid,Halloween grownup,Thanksgiving,Christmas\" ? 0 : 1);'"
 clash_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[{"name":"Thanksgiving","anyOf":["favorites"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' "$SITE/api/filters")"
-check "a custom filter can't take a GitHub filter's name" test "$clash_code" = 400
+check "a custom playlist can't take a GitHub playlist's name" test "$clash_code" = 400
 # The version from before Rehearsal was saved: a page opened earlier.
 stale_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[],"version":"'"$filters_version"'"}' "$SITE/api/filters")"
-check "filters from an out-of-date page are refused, logged, and nothing is lost" bash -c "
-  [ '$stale_code' = 409 ] && grep -q Rehearsal $VIDEOS/filters.json && logged 'Filters not saved: they had changed since they were read.'"
-check "a filter scheduled all year plays" within 20 bash -c '[ "$(status)" = "Rehearsal (scheduled all day)" ]'
+check "playlists from an out-of-date page are refused, logged, and nothing is lost" bash -c "
+  [ '$stale_code' = 409 ] && grep -q Rehearsal $VIDEOS/filters.json && logged 'Playlists not saved: they had changed since they were read.'"
+check "a playlist scheduled all year plays" within 20 bash -c '[ "$(status)" = "Rehearsal (scheduled all day)" ]'
 check "a video after the photos is fitted whole again (panscan back to 0)" \
   within 30 bash -c "logged 'Rehearsal: playing' && panscan_is 0"
 
@@ -412,9 +412,9 @@ check "the website says the TV is portrait at first" bash -c "curl -fsS $SITE/ap
 echo "   $(post /api/screen '{"orientation":"landscape"}')"
 check "turning the TV to landscape turns mpv's picture to 0 degrees, logged" \
   within 10 bash -c "[ \"\$(mpv_get video-rotate)\" = 0 ] && logged 'Screen: landscape (the picture turned 0 degrees).'"
-# The Rehearsal filter's clips are all portrait (measured from their MP4
+# The Rehearsal playlist's clips are all portrait (measured from their MP4
 # headers): with nothing landscape, the screen goes black, and it says so.
-check "with no landscape clip in the filter, the screen is black, logged" \
+check "with no landscape clip in the playlist, the screen is black, logged" \
   within 10 bash -c "logged 'Nothing in Rehearsal is landscape. Showing black until something is, or the TV is turned back.' && [ \"\$(mpv_get playlist-count)\" = 0 ]"
 ffmpeg -loglevel error -y -f lavfi -i "color=c=cyan:s=160x96" -frames:v 1 "$E/wide.jpg"
 echo "   $(upload "$E/wide.jpg" Wide.jpg)"
@@ -532,21 +532,21 @@ sudo -u pi -H /home/pi/video-scheduler/sync >> "$LOG" 2>&1
 check "a second sync while one runs is skipped" logged "Skipped: another sync is already running."
 kill $holder 2>/dev/null; pkill -u pi -x sleep 2>/dev/null
 
-echo "== A GitHub filter turned off on this box"
+echo "== A GitHub playlist turned off on this box"
 echo "   $(post /api/github-filters '{"name":"Christmas","on":false}')"
 check "turning Christmas off on the box saves it and logs it" bash -c "
-  grep -q Christmas $VIDEOS/github-filters-off.json && logged 'GitHub filter Christmas: off on this box.'"
+  grep -q Christmas $VIDEOS/github-filters-off.json && logged 'GitHub playlist Christmas: off on this box.'"
 check "the website lists Christmas as off" bash -c "curl -fsS $SITE/api/filters | grep -qF '\"off\":[\"Christmas\"]'"
 echo "   $(post /api/github-filters '{"name":"Christmas","on":true}')"
-check "turning it back on is logged" logged 'GitHub filter Christmas: on.'
-echo "== A GitHub filter edited on this box"
+check "turning it back on is logged" logged 'GitHub playlist Christmas: on.'
+echo "== A GitHub playlist edited on this box"
 # The box's list as the website gives it, with Christmas on Fridays only, saved back.
 edited=$(curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require("fs").readFileSync(0));
   for (const f of d.filters) if (f.name === "Christmas") f.schedule = [{ from: "12-01", to: "12-31", weekdays: ["fri"], times: [{ start: "17:00", stop: "23:00" }] }];
   process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));')
 echo "   $(post /api/filters "$edited")"
-check "the edited Christmas is saved as the box's, the other GitHub filters as markers" bash -c "
+check "the edited Christmas is saved as the box's, the other GitHub playlists as markers" bash -c "
   node -e '
     const f = JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters;
     const c = f.find((x) => x.github === \"Christmas\");
@@ -561,7 +561,7 @@ check "the keys an older box kept are gone" test ! -e "$VIDEOS/pages/.keys.json"
 made=$(post /api/pages '{"name":"cafe"}')
 check "making a page gives its address" grep -qF "\"address\":\"http://$(hostname).local:8090/cafe/\"" <<<"$made"
 echo '<!doctype html><html><head><meta name="description" content="Coffees and their grind."></head><body style="margin:0;background:#00ffff"></body></html>' > "$E/cafe.html"
-check "a new page has a filter, first in the list and off" bash -c "curl -fsS $SITE/api/filters | node -e '
+check "a new page has a playlist, first in the list and off" bash -c "curl -fsS $SITE/api/filters | node -e '
   const [f] = JSON.parse(require(\"fs\").readFileSync(0)).filters;
   process.exit(f.name === \"Cafe\" && f.off === true && f.websites[0].url === \"http://$(hostname).local:8090/cafe/\" ? 0 : 1);'"
 check "a file is saved to it" bash -c "
@@ -596,7 +596,7 @@ with_page=$(curl -fsS $SITE/api/filters | node -e '
   process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));' "$page_url")
 echo "   $(post /api/filters "$with_page")"
 echo "   $(post /api/show '{"filters":["Cafe page"],"until":"cleared"}')"
-check "a filter shows the page" within 120 logged "Cafe page: showing $page_url"
+check "a playlist shows the page" within 120 logged "Cafe page: showing $page_url"
 hosted_shown() { case "$(mpv_get path)" in /run/tvbox/web/*.png) true;; *) false;; esac; }
 check "the page is on the TV" within 10 hosted_shown
 first_png="$(mpv_get path)"
@@ -638,9 +638,9 @@ sign_url="http://$(hostname).local:8090/harbor/"
 echo "   $(post /api/schedule '{}')"
 sleep 3
 before_sign=$(cat "$VIDEOS/status")
-check "a new page's filter leaves the TV as it was" bash -c "test -n '$before_sign' && [[ '$before_sign' != Harbor* ]] && grep -qF 'Pages: made the filter Harbor for harbor, off.' '$LOG'"
+check "a new page's playlist leaves the TV as it was" bash -c "test -n '$before_sign' && [[ '$before_sign' != Harbor* ]] && grep -qF 'Pages: made the playlist Harbor for harbor, off.' '$LOG'"
 echo "   $(post /api/github-filters '{"name":"Harbor","on":true}')"
-check "a filter shows the sign" within 120 logged "Harbor: showing $sign_url"
+check "a playlist shows the sign" within 120 logged "Harbor: showing $sign_url"
 check "the sign is on the TV" within 10 hosted_shown
 check "it is on by its schedule, not picked" bash -c "test ! -e '$VIDEOS/override.json' && grep -q '^Harbor (scheduled' '$VIDEOS/status'"
 echo "   $(post /api/github-filters '{"name":"Harbor","on":false}')"
@@ -689,9 +689,9 @@ echo "   $(post /api/filters "$(cat "$E/without-dock")")"
 curl -sS -o /dev/null -X POST -d "{\"name\":\"$placed\"}" "$SITE/api/uploads/remove"
 echo "   $(post /api/schedule '{}')"
 
-echo "== A website filter"
+echo "== A website playlist"
 export E; export -f post frames_like
-check "setup installs Chromium, for website filters" bash -c "command -v chromium >/dev/null && test -f /opt/tvbox/webshot.js"
+check "setup installs Chromium, for website playlists" bash -c "command -v chromium >/dev/null && test -f /opt/tvbox/webshot.js"
 # A page served inside the container: magenta (a colour nothing before uses), with a word on it.
 mkdir -p "$E/site"
 cat > "$E/site/index.html" <<'HTML'
@@ -707,7 +707,7 @@ with_weather=$(curl -fsS $SITE/api/filters | node -e '
   d.filters.push({ name: "Weather", website: { url: "http://127.0.0.1:8099/", refreshMinutes: 1 }, schedule: [] });
   process.stdout.write(JSON.stringify({ filters: d.filters, version: d.version }));')
 echo "   $(post /api/filters "$with_weather")"
-check "the website saves the website filter, with no days and times" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json' && node -e 'process.exit(JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\").schedule.length === 0 ? 0 : 1)'"
+check "the website saves the website playlist, with no days and times" bash -c "grep -qF '\"url\": \"http://127.0.0.1:8099/\"' '$VIDEOS/filters.json' && node -e 'process.exit(JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\").schedule.length === 0 ? 0 : 1)'"
 check "the old single website is saved as a list of one" bash -c "node -e 'const w = JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters.find((f) => f.name === \"Weather\"); process.exit(w.websites && w.websites.length === 1 && w.website === undefined ? 0 : 1)'"
 echo "   $(post /api/show '{"filters":["Weather"],"until":"cleared"}')"
 check "the box shows the page, logged" within 120 logged "Weather: showing http://127.0.0.1:8099/"
@@ -725,7 +725,7 @@ check "the TV shows the page (magenta frames)" within 10 bash -c "[ -n \"\$(fram
 check "a minute on, the page is loaded again and the old picture deleted" \
   within 100 bash -c "[ \"\$(mpv_get path)\" != '$page_png' ] && [ ! -e '$page_png' ] && [ \"\$(ls /run/tvbox/web | wc -l)\" = 1 ]"
 # A site that won't let the box in (here a page the server doesn't have: 404) gets a note.
-weather_at() { # url -> the filters with Weather's address changed, saved
+weather_at() { # url -> the playlists with Weather's address changed, saved
   post /api/filters "$(curl -fsS $SITE/api/filters | node -e '
     const d = JSON.parse(require("fs").readFileSync(0));
     for (const f of d.filters) if (f.name === "Weather") f.websites = process.argv.slice(1).map((url) => ({ url, refreshMinutes: 1 }));
@@ -769,7 +769,7 @@ within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/cyan.html
 echo "   $(weather_at http://127.0.0.1:8099/ http://127.0.0.1:8099/cyan.html)"
 rm -f "$E/frames"/*.png # only frames from here on
 echo "   $(post /api/show '{"filters":["Weather","Rehearsal"],"until":"cleared"}')"
-check "Play plays a filter with websites together with another filter" \
+check "Play plays a playlist with websites together with another playlist" \
   within 20 bash -c '[ "$(status)" = "Weather + Rehearsal (override until cleared)" ]'
 check "the websites take turns with the items, logged" within 150 bash -c "
   logged 'Weather + Rehearsal: showing http://127.0.0.1:8099/cyan.html' && logged 'Weather + Rehearsal: showing http://127.0.0.1:8099/' &&

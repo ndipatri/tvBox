@@ -26,11 +26,11 @@ The `tvbox-use` guide SHALL name only addresses under `/api/` that the box's web
 - **THEN** there are at most 1,500
 
 ### Requirement: The guide says what to ask the person first
-The `tvbox-use` guide SHALL tell the agent to ask the person before it removes a page, an upload or a filter, or turns off a filter from GitHub, and to look at what's there before changing it. It SHALL say how to undo a change to a page.
+The `tvbox-use` guide SHALL tell the agent to ask the person before it removes a page, an upload or a playlist, or turns off a playlist from GitHub, and to look at what's there before changing it. It SHALL say how to undo a change to a page.
 
 #### Scenario: the guide says what to ask first and how to undo
 - **WHEN** the `tvbox-use` guide is read
-- **THEN** its part headed `Ask first` names removing a page, an upload and a filter, and turning off a filter from GitHub
+- **THEN** its part headed `Ask first` names removing a page, an upload and a playlist, and turning off a playlist from GitHub
 - **AND** its part headed `Undo` names `/api/pages/versions` and `/api/pages/restore`
 
 ### Requirement: The guide says how to connect to the box's tools

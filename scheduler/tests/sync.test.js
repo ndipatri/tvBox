@@ -282,7 +282,7 @@ test('sync skips a photos folder in the repo', () => {
 
 const GITHUB_FILTERS = JSON.stringify({ filters: [{ name: 'Favorites', anyOf: ['favorites'] }] }) + '\n';
 
-test('sync copies the GitHub filters to the box', () => {
+test('sync copies the GitHub playlists to the box', () => {
   const s = setup({ 'playlists/filters.json': GITHUB_FILTERS, 'playlists/halloween/a.mp4': 'A' });
   s.put('filters.json', 'mine\n');
   const first = s.sync();
@@ -292,19 +292,19 @@ test('sync copies the GitHub filters to the box', () => {
   const second = s.sync();
   assert.equal(second.status, 0, second.log);
   const all = first.log + second.log;
-  assert.equal(all.split('\n').filter((l) => l.includes('Updated the GitHub filters.')).length, 1, all);
+  assert.equal(all.split('\n').filter((l) => l.includes('Updated the GitHub playlists.')).length, 1, all);
 });
 
-test('sync removes the GitHub filters when the repo has none', () => {
+test('sync removes the GitHub playlists when the repo has none', () => {
   const s = setup({ 'playlists/halloween/a.mp4': 'A' });
   s.put('github-filters.json', GITHUB_FILTERS);
   const r = s.sync();
   assert.equal(r.status, 0, r.log);
   assert.ok(!s.has('github-filters.json'), 'the copy is gone');
-  assert.ok(r.log.includes('Removed the GitHub filters (the repo has none).'), r.log);
+  assert.ok(r.log.includes('Removed the GitHub playlists (the repo has none).'), r.log);
 });
 
-test('sync removes the GitHub filters when the repo has no playlists folder at all', () => {
+test('sync removes the GitHub playlists when the repo has no playlists folder at all', () => {
   const s = setup({});
   s.put('github-filters.json', GITHUB_FILTERS);
   const r = s.sync();
@@ -312,7 +312,7 @@ test('sync removes the GitHub filters when the repo has no playlists folder at a
   assert.ok(!s.has('github-filters.json'), 'the copy is gone');
 });
 
-test('sync keeps the GitHub filters when the repo isn\'t there', () => {
+test('sync keeps the GitHub playlists when the repo isn\'t there', () => {
   const s = setup({ 'playlists/halloween/a.mp4': 'A', 'playlists/filters.json': GITHUB_FILTERS });
   s.put('github-filters.json', GITHUB_FILTERS);
   s.put('halloween/a.mp4', 'A');
@@ -325,8 +325,8 @@ test('sync keeps the GitHub filters when the repo isn\'t there', () => {
     assert.equal(s.read('github-filters.json'), GITHUB_FILTERS, 'kept for ' + repo);
     assert.equal(s.read('halloween/a.mp4'), 'A', 'videos left alone');
     assert.ok(!s.has('.removed/halloween/a.mp4'), 'nothing set aside');
-    assert.ok(r.log.includes('Keeping the GitHub filters: ' + repo + " isn't a git checkout."), r.log);
-    assert.ok(!r.log.includes('Removed the GitHub filters'), r.log);
+    assert.ok(r.log.includes('Keeping the GitHub playlists: ' + repo + " isn't a git checkout."), r.log);
+    assert.ok(!r.log.includes('Removed the GitHub playlists'), r.log);
   }
 });
 

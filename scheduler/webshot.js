@@ -270,7 +270,7 @@ function noteHtml(filterName, url, why) {
     '<h1>' + escapeHtml(filterName) + '</h1>' +
     '<p><b>' + escapeHtml(host) + '</b> won\'t let the box show its pages.</p>' +
     '<p class="why">' + escapeHtml(why.charAt(0).toUpperCase() + why.slice(1)) + '.</p>' +
-    '<p class="hint">Pick another site for this filter.</p>' +
+    '<p class="hint">Pick another site for this playlist.</p>' +
     '</body></html>';
 }
 

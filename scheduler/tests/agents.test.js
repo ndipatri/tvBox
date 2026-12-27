@@ -32,6 +32,34 @@ test('every guide an agent is sent to is there', () => {
   for (const job of ['espresso-station', 'tvbox-schedule']) assert.ok(links.some((to) => to.includes(job)), job);
 });
 
+test('nothing people read says filter', () => {
+  const said = [];
+  const look = (where, text) => { for (const m of text.matchAll(/.{0,40}\bfilters?\b.{0,40}/gi)) said.push(where + ': ' + m[0]); };
+  // What the box says: the strings in its code, but for names and addresses.
+  // (chat-openai.js has a word of OpenAI's, content_filter, which isn't one.)
+  const dir = path.join(REPO, 'scheduler');
+  for (const file of fs.readdirSync(dir).filter((f) => /\.(js|sh)$/.test(f))) {
+    const code = fs.readFileSync(path.join(dir, file), 'utf8').replace(/^\s*(\/\/|#).*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+    for (const [quoted] of code.matchAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`/g)) {
+      const text = quoted.slice(1, -1);
+      look(file, text.replace(/^filters?$/, '').replace(/[\w/~$.-]*filters?(-off)?\.json[\w.]*|\/api\/(github-)?filters/g, '')
+        .replace(/\$\{[^}]*\}/g, '').replace(/\.filter\(/g, '').replace('If they say filter, they mean', '')
+        .replace('bad "filters"', '')); // a key in override.json
+    }
+  }
+  // What the repo tells people and agents, but for its samples of code.
+  for (const file of ['README.md', 'AGENTS.md', 'playlists/README.md', GUIDE, ...['espresso-station', 'mochi-cafe'].map((s) => '.claude/skills/' + s + '/SKILL.md')]) {
+    look(file, read(file).replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]*`/g, '').replace(/filters\.json/g, ''));
+  }
+  // The tools' old names, which the box refuses, in code samples too.
+  const guides = fs.readdirSync(path.join(REPO, '.claude', 'skills')).map((s) => '.claude/skills/' + s + '/SKILL.md');
+  const code = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => 'scheduler/' + f);
+  for (const file of ['README.md', 'AGENTS.md', 'playlists/README.md', ...guides, ...code]) {
+    for (const [old] of read(file).matchAll(/\b(?:get|save|move|remove|switch)_filters?\b|\baddress_for_a_filter\b/g)) said.push(file + ': ' + old);
+  }
+  assert.deepEqual(said, []);
+});
+
 test('the guide names only what the box answers', async () => {
   const text = read(GUIDE);
   // Each is written as `GET /api/...` or `POST /api/...`, or as a curl command.
@@ -59,7 +87,7 @@ test('the guide to using a box is short', () => {
 
 test('the guide says what to ask first and how to undo', () => {
   const ask = part('Ask first').toLowerCase();
-  for (const what of [/remove a page/, /remove an upload/, /remove a filter/, /turn off a filter from github/]) assert.match(ask, what);
+  for (const what of [/remove a page/, /remove an upload/, /remove a playlist/, /turn off a playlist from github/]) assert.match(ask, what);
   const undo = part('Undo');
   for (const at of ['/api/pages/versions', '/api/pages/restore']) assert.ok(undo.includes(at), at);
 });

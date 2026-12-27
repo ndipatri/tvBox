@@ -115,7 +115,7 @@ test('an upload is tagged upload', () => {
 
 // ---- filters: what a filter shows ----
 
-test('a filter plays the items with any of its tags', async () => {
+test('a playlist plays the items with any of its tags', async () => {
   const { T: t } = load({
     dirs: { halloween: ['fuzzy.mp4'], 'halloween/kid': ['x.mp4'], 'halloween/grownup': ['y.mp4'], thanksgiving: ['dusk.mp4'] },
     filters: [{ name: 'Halloween kid', anyOf: ['halloween', 'halloween-kid'], schedule: ALWAYS }],
@@ -125,7 +125,7 @@ test('a filter plays the items with any of its tags', async () => {
     ['halloween/fuzzy.mp4', 'halloween/kid/x.mp4', 'halloween/fuzzy.mp4', 'halloween/kid/x.mp4']);
 });
 
-test('a filter leaves out items with an except tag', async () => {
+test('a playlist leaves out items with an except tag', async () => {
   const { T: t } = load({
     dirs: { christmas: ['tree.mp4'], photos: ['00001-a.jpg', '00002-b.jpg'] },
     tags: { 'photos/00001-a.jpg': ['family'], 'photos/00002-b.jpg': ['family', 'scary'] },
@@ -135,7 +135,7 @@ test('a filter leaves out items with an except tag', async () => {
   assert.deepEqual(await play(t, 'Christmas', 3), ['photos/00001-a.jpg', 'christmas/tree.mp4', 'photos/00001-a.jpg']);
 });
 
-test('a box tag puts an upload in a filter', async () => {
+test('a box tag puts an upload in a playlist', async () => {
   const { T: t } = load({
     dirs: { halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg', '00002-b.jpg', '00003-c.jpg'] },
     tags: { 'photos/00001-a.jpg': ['favorites'], 'photos/00003-c.jpg': ['favorites'], 'halloween/fuzzy.mp4': ['favorites'] },
@@ -145,7 +145,7 @@ test('a box tag puts an upload in a filter', async () => {
   assert.deepEqual(await play(t, 'Family', 3), ['photos/00001-a.jpg', 'photos/00003-c.jpg', 'photos/00001-a.jpg']);
 });
 
-test('a filter plays its items in name order, round and round', async () => {
+test('a playlist plays its items in name order, round and round', async () => {
   const { T: t } = load({
     dirs: { halloween: ['2-b.mp4', 'a.mp4'], 'halloween/kid': ['10-c.mp4'], photos: ['00001-x.jpg'] },
     tags: { 'photos/00001-x.jpg': ['halloween'] },
@@ -156,7 +156,7 @@ test('a filter plays its items in name order, round and round', async () => {
   assert.deepEqual(await play(t, 'Halloween kid', 8), four.concat(four));
 });
 
-test('a filter with nothing in it shows black and says so once', async () => {
+test('a playlist with nothing in it shows black and says so once', async () => {
   const { T: t, logs } = load({ dirs: { thanksgiving: ['dusk.mp4'] }, filters: [{ name: 'Halloween kid', anyOf: ['halloween', 'halloween-kid'], schedule: ALWAYS }] });
   fn(t, 'readFilters');
   const p = t.createPlaylist('Halloween kid');
@@ -169,25 +169,25 @@ test('a filter with nothing in it shows black and says so once', async () => {
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
 });
 
-test('a bad filter in the filters file is skipped and logged', () => {
+test('a bad playlist in the playlists file is skipped and logged', () => {
   const { T: t, logs } = load({ filters: [{ name: 'Empty', anyOf: [], schedule: ALWAYS }, { name: 'Christmas', anyOf: ['christmas'], schedule: ALWAYS }] });
   fn(t, 'readFilters')();
   const kept = t.readFilters();
   assert.deepEqual(kept.map((f) => f.name), ['Christmas']);
-  const errors = logs.filter((l) => l.startsWith('ERROR: Ignoring filter 1'));
+  const errors = logs.filter((l) => l.startsWith('ERROR: Ignoring playlist 1'));
   assert.equal(errors.length, 1, logs.join('\n'));
   assert.ok(errors[0].includes('no "any of" tags'), errors[0]);
 });
 
-test('no filters file means no filters', () => {
+test('no playlists file means no playlists', () => {
   const { T: t, logs } = load();
   fn(t, 'readFilters')();
   assert.deepEqual(t.readFilters(), []);
-  const msg = 'No filters on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a filter.';
+  const msg = 'No playlists on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a playlist.';
   assert.equal(logs.filter((l) => l === msg).length, 1, logs.join('\n'));
 });
 
-test("the GitHub filters are today's seasons", () => {
+test("the GitHub playlists are today's seasons", () => {
   const { T: t, logs } = load({ files: { 'github-filters.json': STARTING } });
   const f = fn(t, 'readFilters')();
   assert.ok(f.every((x) => x.source === 'github'), 'they come from GitHub');
@@ -213,14 +213,14 @@ const scheduled = (t, filters, date) => {
   return f ? f.name : null;
 };
 
-test('a scheduled filter plays on its days and times', () => {
+test('a scheduled playlist plays on its days and times', () => {
   const { T: t } = startingBox();
   const r = show(t, at(10, 20, 18));
   assert.equal(r.filter, 'Halloween kid');
   assert.equal(r.status, 'Halloween kid (scheduled until 7:30 PM)');
 });
 
-test('the next filter takes over when its time starts', () => {
+test('the next playlist takes over when its time starts', () => {
   const { T: t } = startingBox();
   assert.equal(show(t, at(10, 20, 19, 29)).filter, 'Halloween kid');
   const r = show(t, at(10, 20, 19, 30));
@@ -347,7 +347,7 @@ test('a time that crosses midnight belongs to the day it starts', () => {
   assert.equal(show(t, at(10, 24, 23)).filter, null);
 });
 
-test("where two filters' entries overlap, the higher one plays", () => {
+test("where two playlists' entries overlap, the higher one plays", () => {
   const { T: t } = load();
   const evening = [{ start: '17:00', stop: '23:00' }];
   const filters = fn(t, 'checkFilters')([
@@ -382,7 +382,7 @@ test('an override plays the chosen tags whatever the schedule', async () => {
   assert.deepEqual(await play(t, r.filter, 4), ['thanksgiving/dusk.mp4', 'halloween/fuzzy.mp4', 'thanksgiving/dusk.mp4', 'halloween/fuzzy.mp4']);
 });
 
-test('an override plays chosen tags and filters together', async () => {
+test('an override plays chosen tags and playlists together', async () => {
   const { T: t, files } = startingBox({ dirs: { halloween: ['fuzzy.mp4'], 'halloween/grownup': ['jump.mp4'], photos: ['00001-a.jpg'] },
     tags: { 'photos/00001-a.jpg': ['favorites'] } });
   files[t.OVERRIDE_PATH] = JSON.stringify({ tags: ['favorites'], filters: ['Halloween kid'], setAt: +at(1, 15, 17), expires: null, untilCleared: true });
@@ -405,11 +405,11 @@ test('chosen tags with nothing in them show black and say so once', async () => 
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
 });
 
-test("an override naming a filter that's gone is ended and logged", () => {
+test("an override naming a playlist that's gone is ended and logged", () => {
   const box = withOverride({ tags: [], filters: ['Easter'], untilCleared: true }, at(10, 20, 18));
   assert.equal(box.r.filter, 'Halloween kid');
   assert.ok(!(box.T.OVERRIDE_PATH in box.files), 'the override file is gone');
-  assert.ok(box.logs.includes('Ending the override: there is no filter called Easter any more.'), box.logs.join('\n'));
+  assert.ok(box.logs.includes('Ending the override: there is no playlist called Easter any more.'), box.logs.join('\n'));
 });
 
 test('an override from before tags is ended and logged', () => {
@@ -500,7 +500,7 @@ test('a window after midnight belongs to the day before, on the range edges', ()
   assert.equal(scheduled(t, filters, at(10, 1, 22, 30)), 'Oct nights');
 });
 
-test('a filter called off is refused, as it means Black', () => {
+test('a playlist called off is refused, as it means Black', () => {
   const { T: t } = load();
   const r = t.checkFilters([{ name: 'Off', anyOf: ['x'] }]);
   assert.equal(r.filters.length, 0);
@@ -515,7 +515,7 @@ test('a bad entry in tags.json is skipped, not fatal', () => {
   assert.deepEqual(items.find((i) => i.path === 'photos/00002-b.jpg').boxTags, ['favorites']);
 });
 
-test("an override for a missing filter isn't ended while filters.json has mistakes", () => {
+test("an override for a missing playlist isn't ended while filters.json has mistakes", () => {
   const box = startingBox();
   const raw = JSON.parse(STARTING).filters;
   raw[2].anyOf = []; // Thanksgiving made bad by a hand edit
@@ -529,7 +529,7 @@ test("an override for a missing filter isn't ended while filters.json has mistak
 
 const party = { name: 'Party', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31', times: [{ start: '17:00', stop: '23:00' }] }] };
 
-test('custom filters come before the GitHub filters', () => {
+test('custom playlists come before the GitHub playlists', () => {
   const { T: t } = startingBox({ filters: [party] });
   const r = show(t, at(10, 20, 18));
   assert.equal(r.filter, 'Party');
@@ -539,21 +539,21 @@ test('custom filters come before the GitHub filters', () => {
   assert.deepEqual(f.map((x) => x.source), ['custom', 'github', 'github', 'github', 'github']);
 });
 
-test('a custom filter named like a GitHub filter is left out and logged', () => {
+test('a custom playlist named like a GitHub playlist is left out and logged', () => {
   const { T: t, logs } = startingBox({ filters: [{ name: 'halloween KID', anyOf: ['x'], schedule: ALWAYS }, party] });
   t.readFilters();
   const custom = t.readFilters().filter((x) => x.source === 'custom');
   assert.deepEqual(custom.map((x) => x.name), ['Party']);
-  const msg = 'ERROR: Ignoring filter 1 (halloween KID): GitHub has a filter called Halloween kid.';
+  const msg = 'ERROR: Ignoring playlist 1 (halloween KID): GitHub has a playlist called Halloween kid.';
   assert.equal(logs.filter((l) => l === msg).length, 1, logs.join('\n'));
 });
 
-test("an override for a custom filter that clashes with GitHub isn't ended", () => {
+test("an override for a custom playlist that clashes with GitHub isn't ended", () => {
   const box = startingBox({ filters: [{ name: 'thanksgiving', anyOf: ['x'], schedule: ALWAYS }] });
   box.files[box.T.OVERRIDE_PATH] = JSON.stringify({ tags: [], filters: ['Halloween grownup'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   box.files[ROOT + '/github-filters.json'] = JSON.stringify({ filters: JSON.parse(STARTING).filters.filter((x) => x.name !== 'Halloween grownup') });
   show(box.T, at(10, 20, 18));
-  assert.ok(box.T.OVERRIDE_PATH in box.files, 'kept while the filters have a mistake in them');
+  assert.ok(box.T.OVERRIDE_PATH in box.files, 'kept while the playlists have a mistake in them');
 });
 
 // ---- GitHub filters turned off on a box ----
@@ -563,7 +563,7 @@ const weekendsAndChristmasWeek = { name: 'Christmas no village', anyOf: ['christ
   { from: '12-20', to: '12-26', times: [{ start: '17:00', stop: '23:00' }] },
 ] };
 
-test("a GitHub filter turned off on a box doesn't play on its schedule", () => {
+test("a GitHub playlist turned off on a box doesn't play on its schedule", () => {
   const box = startingBox({ filters: [weekendsAndChristmasWeek] });
   assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas', 'Monday night, before');
   box.files[box.T.GITHUB_OFF_PATH] = JSON.stringify({ off: ['Christmas'] });
@@ -577,7 +577,7 @@ test("a GitHub filter turned off on a box doesn't play on its schedule", () => {
   assert.equal(show(box.T, at(12, 11, 16)).status, 'black (nothing scheduled until 5:00 PM)');
 });
 
-test('a GitHub filter turned off still plays when picked by hand', () => {
+test('a GitHub playlist turned off still plays when picked by hand', () => {
   const box = startingBox({ files: { 'github-filters.json': STARTING, 'github-filters-off.json': JSON.stringify({ off: ['Christmas'] }) } });
   box.files[box.T.OVERRIDE_PATH] = JSON.stringify({ tags: [], filters: ['Christmas'], setAt: +at(12, 7, 19), expires: null, untilCleared: true });
   const r = show(box.T, at(12, 7, 20));
@@ -585,15 +585,15 @@ test('a GitHub filter turned off still plays when picked by hand', () => {
   assert.equal(r.status, 'Christmas (override until cleared)');
 });
 
-test('an unreadable list of turned-off GitHub filters turns none off', () => {
+test('an unreadable list of turned-off GitHub playlists turns none off', () => {
   const box = startingBox({ files: { 'github-filters.json': STARTING, 'github-filters-off.json': 'not json' } });
   assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas');
   show(box.T, at(12, 7, 21));
-  const msg = "WARNING: Couldn't read " + ROOT + '/github-filters-off.json: every GitHub filter plays on its schedule.';
+  const msg = "WARNING: Couldn't read " + ROOT + '/github-filters-off.json: every GitHub playlist plays on its schedule.';
   assert.equal(box.logs.filter((l) => l === msg).length, 1, box.logs.join('\n'));
 });
 
-test("a box's own filter turned off doesn't play on its schedule", () => {
+test("a box's own playlist turned off doesn't play on its schedule", () => {
   const late = { name: 'Late', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] };
   const box = load({ files: { 'filters.json': JSON.stringify({ filters: [Object.assign({}, late, { off: true })] }) } });
   const r = show(box.T, at(12, 7, 20));
@@ -609,7 +609,7 @@ test("a box's own filter turned off doesn't play on its schedule", () => {
   assert.ok(bad.logs.some((l) => l.includes('(Late): "off" is true or false.')), bad.logs.join('\n'));
 });
 
-test('off written in a GitHub filter counts for nothing', () => {
+test('off written in a GitHub playlist counts for nothing', () => {
   const box = startingBox({ files: { 'github-filters.json': JSON.stringify({ filters: JSON.parse(STARTING).filters.map((f) => Object.assign({}, f, { off: 'yes' })) }) } });
   assert.equal(show(box.T, at(12, 7, 20)).filter, 'Christmas');
   const own = Object.assign({}, JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas'), { github: 'Christmas', off: true });
@@ -623,7 +623,7 @@ const fridaysChristmas = { name: 'Christmas', github: 'Christmas', anyOf: ['chri
   schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'], times: [{ start: '17:00', stop: '23:00' }] }] };
 const partyFor = (from, to) => ({ name: 'Party', anyOf: ['halloween'], schedule: [{ from, to, times: [{ start: '17:00', stop: '23:00' }] }] });
 
-test("a GitHub filter edited on a box keeps the box's version", () => {
+test("a GitHub playlist edited on a box keeps the box's version", () => {
   const box = startingBox({ filters: [fridaysChristmas] });
   const f = box.T.readFilters();
   assert.deepEqual(f.map((x) => x.name), ['Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
@@ -639,20 +639,20 @@ test("a GitHub filter edited on a box keeps the box's version", () => {
   assert.equal(show(box.T, at(12, 21, 20)).filter, null, 'still not Mondays');
 });
 
-test("a GitHub filter can sit anywhere in the box's order", () => {
+test("a GitHub playlist can sit anywhere in the box's order", () => {
   const box = startingBox({ filters: [{ github: 'Thanksgiving' }, partyFor('11-01', '11-30')] });
   assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Thanksgiving', 'Party', 'Halloween kid', 'Halloween grownup', 'Christmas']);
   assert.equal(show(box.T, at(11, 20, 20)).filter, 'Thanksgiving');
 });
 
-test('a new GitHub filter arrives at the bottom', () => {
+test('a new GitHub playlist arrives at the bottom', () => {
   const raw = JSON.parse(STARTING).filters;
   const easter = { name: 'Easter', anyOf: ['easter'], schedule: [{ from: '04-01', to: '04-30' }] };
   const box = load({ filters: [partyFor('12-01', '12-31'), { github: 'Christmas' }], github: [raw[0], raw[3], easter] });
   assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Party', 'Christmas', 'Halloween kid', 'Easter']);
 });
 
-test('a GitHub filter GitHub drops leaves the box unless edited there', () => {
+test('a GitHub playlist GitHub drops leaves the box unless edited there', () => {
   const raw = JSON.parse(STARTING).filters;
   const box = load({ filters: [{ github: 'Easter' }, fridaysChristmas, partyFor('12-01', '12-31')], github: [raw[0]] });
   const f = box.T.readFilters();
@@ -661,7 +661,7 @@ test('a GitHub filter GitHub drops leaves the box unless edited there', () => {
   assert.ok(!box.logs.some((l) => /ERROR/.test(l)), box.logs.join('\n'));
 });
 
-test('a filter without days and times plays only when picked', async () => {
+test('a playlist without days and times plays only when picked', async () => {
   const favorites = { name: 'Favorites', anyOf: ['favorites'] };
   const site = { name: 'Weather', website: { url: 'https://example.com/weather' } };
   const { T: t, logs, files } = load({ filters: [favorites, site], dirs: { photos: ['00001-a.jpg', '00002-b.jpg'] },
@@ -685,7 +685,7 @@ const weather = (extra = {}) => Object.assign({ name: 'Weather', websites: [{ ur
 const ABC = 'https://abcnews.go.com/';
 const WEATHER = 'https://example.com/weather';
 
-test('a filter with tags and websites is usable', () => {
+test('a playlist with tags and websites is usable', () => {
   const morning = { name: 'Morning', anyOf: ['photos'], websites: [{ url: ABC, refreshMinutes: 5 }, { url: WEATHER }],
     schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] };
   const { T: t, logs } = load({ filters: [morning] });
@@ -697,7 +697,7 @@ test('a filter with tags and websites is usable', () => {
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
 });
 
-test('a filter with the old single website is read as one site', () => {
+test('a playlist with the old single website is read as one site', () => {
   const { T: t, logs } = load({ filters: [{ name: 'CNN', website: { url: ABC } }] });
   const f = t.readFilters();
   assert.deepEqual(f.map((x) => x.name), ['CNN']);
@@ -706,15 +706,15 @@ test('a filter with the old single website is read as one site', () => {
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
 });
 
-test('a filter with bad websites is skipped', () => {
+test('a playlist with bad websites is skipped', () => {
   const site = (i) => ({ url: 'https://example.com/' + i });
   const long = 'https://example.com/' + 'x'.repeat(2001 - 20);
   assert.equal(long.length, 2001);
   const bad = [
     [{ websites: [] }, 'it has no "any of" tags'],
-    [{ websites: Array.from({ length: 11 }, (_, i) => site(i)) }, 'a filter has at most 10 websites'],
+    [{ websites: Array.from({ length: 11 }, (_, i) => site(i)) }, 'a playlist has at most 10 websites'],
     [{ websites: [site(1), site(1)] }, 'it has the website https://example.com/1 twice'],
-    [{ websites: [site(1)], website: site(2) }, 'a filter has "websites" or "website", not both'],
+    [{ websites: [site(1)], website: site(2) }, 'a playlist has "websites" or "website", not both'],
     [{ websites: [{ url: 'ftp://example.com' }] }, 'a website address starts with http:// or https://, not "ftp://example.com"'],
     [{ websites: [{ url: long }] }, 'a website address is at most 2000 characters'],
     [{ websites: [{ url: WEATHER, refreshMinutes: 0 }] }, 'a refresh is a whole number of minutes from 1 to 1440'],
@@ -723,12 +723,12 @@ test('a filter with bad websites is skipped', () => {
     const { T: t, logs } = load({ filters: [Object.assign({ name: 'Weather', schedule: [] }, extra)] });
     assert.deepEqual(t.readFilters(), [], JSON.stringify(extra).slice(0, 80));
     t.readFilters();
-    const msg = 'ERROR: Ignoring filter 1 (Weather): ' + error + '.';
+    const msg = 'ERROR: Ignoring playlist 1 (Weather): ' + error + '.';
     assert.equal(logs.filter((l) => l === msg).length, 1, msg + '\n' + logs.join('\n'));
   }
 });
 
-test("a GitHub filter edited to show only websites is read as the box's edit", () => {
+test("a GitHub playlist edited to show only websites is read as the box's edit", () => {
   const github = JSON.parse(STARTING).filters;
   const christmas = github.find((x) => x.name === 'Christmas');
   assert.ok(christmas, 'GitHub has Christmas');
@@ -757,12 +757,12 @@ test("a website's hide setting is true or left out", () => {
     const { T: t, logs } = load({ filters: [cafe] });
     assert.deepEqual(t.readFilters(), [], JSON.stringify(bad));
     t.readFilters();
-    const msg = 'ERROR: Ignoring filter 1 (Cafe): a website\'s "hideAddressCode" is true or left out.';
+    const msg = 'ERROR: Ignoring playlist 1 (Cafe): a website\'s "hideAddressCode" is true or left out.';
     assert.equal(logs.filter((l) => l === msg).length, 1, msg + '\n' + logs.join('\n'));
   }
 });
 
-test('a website filter at the limits, or in the wrong form', () => {
+test('a website playlist at the limits, or in the wrong form', () => {
   const usable = (f) => load({ filters: [f] }).T.readFilters().length === 1;
   assert.ok(usable(weather({ websites: [{ url: 'https://example.com/' + 'x'.repeat(2000 - 20) }] })), '2000 characters');
   assert.ok(usable(weather({ websites: [{ url: 'https://example.com', refreshMinutes: 1440 }] })), 'a day');
@@ -774,7 +774,7 @@ test('a website filter at the limits, or in the wrong form', () => {
   assert.ok(!usable(weather({ websites: 'https://example.com' })), 'not a list');
   const { T: t, logs } = load({ filters: [weather({ except: ['scary'] })] });
   assert.deepEqual(t.readFilters(), [], 'except with no "any of"');
-  assert.ok(logs.includes('ERROR: Ignoring filter 1 (Weather): "except" tags need "any of" tags.'), logs.join('\n'));
+  assert.ok(logs.includes('ERROR: Ignoring playlist 1 (Weather): "except" tags need "any of" tags.'), logs.join('\n'));
 });
 
 (async () => {

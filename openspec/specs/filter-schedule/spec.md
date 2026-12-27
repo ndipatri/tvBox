@@ -1,29 +1,29 @@
 # filter-schedule Specification
 
 ## Purpose
-Decides which filter, if any, plays at each moment from the filters' own schedule entries (days and times), which filter wins where entries overlap, and what the status line says, so the window is only lit at the planned times and shows the planned things.
+Decides which playlist, if any, plays at each moment from the playlists' own schedule entries (days and times), which playlist wins where entries overlap, and what the status line says, so the window is only lit at the planned times and shows the planned things.
 
 ## Requirements
 
-### Requirement: Scheduled filters play on their days and times
-A filter SHALL play while one of its schedule entries covers the moment: the day is one of the entry's days and the time is within one of its times (start included, stop not); an entry with no times covers its days all day. The status SHALL name the filter and when what plays next changes.
+### Requirement: Scheduled playlists play on their days and times
+A playlist SHALL play while one of its schedule entries covers the moment: the day is one of the entry's days and the time is within one of its times (start included, stop not); an entry with no times covers its days all day. The status SHALL name the playlist and when what plays next changes.
 
-#### Scenario: a scheduled filter plays on its days and times
-- **GIVEN** the starting filters
+#### Scenario: a scheduled playlist plays on its days and times
+- **GIVEN** the starting playlists
 - **WHEN** the scheduler decides what to show at 6:00 PM on Tuesday, Oct 20, 2026
 - **THEN** Halloween kid plays
 - **AND** the status is `Halloween kid (scheduled until 7:30 PM)`
 
-#### Scenario: the next filter takes over when its time starts
-- **GIVEN** the starting filters
+#### Scenario: the next playlist takes over when its time starts
+- **GIVEN** the starting playlists
 - **WHEN** the scheduler decides what to show at 7:29 PM and at 7:30 PM on Oct 20, 2026
 - **THEN** Halloween kid plays at 7:29 PM and Halloween grownup at 7:30 PM, with the status `Halloween grownup (scheduled until 11:00 PM)`
 
 ### Requirement: Black when nothing is scheduled
-When no filter's entry covers the moment, the screen SHALL be black, and the status SHALL say when something is next scheduled within a day, or that nothing is.
+When no playlist's entry covers the moment, the screen SHALL be black, and the status SHALL say when something is next scheduled within a day, or that nothing is.
 
 #### Scenario: outside every entry the screen is black
-- **GIVEN** the starting filters
+- **GIVEN** the starting playlists
 - **WHEN** the scheduler decides what to show at 11:30 PM on Oct 20, 2026, and at 6:00 PM on Jan 15, 2026
 - **THEN** both are black
 - **AND** the statuses are `black (nothing scheduled until Wed 5:00 AM)` and `black (nothing scheduled)`
@@ -32,7 +32,7 @@ When no filter's entry covers the moment, the screen SHALL be black, and the sta
 An entry's days SHALL run from the start of its first day to the end of its last day. When the last day comes before the first, the range SHALL run across the new year.
 
 #### Scenario: schedule days are inclusive and can wrap the new year
-- **GIVEN** a filter scheduled Oct 1 to Oct 31, and a filter Winter scheduled Dec 15 to Jan 6, each all day
+- **GIVEN** a playlist scheduled Oct 1 to Oct 31, and a playlist Winter scheduled Dec 15 to Jan 6, each all day
 - **WHEN** the scheduler checks Sept 30, Oct 1 at 12:00 AM, Oct 31 at 11:59 PM, Dec 14, Dec 15, Jan 6 and Jan 7
 - **THEN** the first is on Oct 1 and Oct 31 only, and Winter on Dec 15 and Jan 6 only
 
@@ -57,7 +57,7 @@ An entry with weekdays SHALL cover only those weekdays within its range. An extr
 - **AND** it covers July 4 and Aug 15, 2026, but not Aug 15, 2027
 
 #### Scenario: Thanksgiving: Fridays and Saturdays until Thanksgiving, then the day before and the day
-- **GIVEN** the starting Thanksgiving filter
+- **GIVEN** the starting Thanksgiving playlist
 - **WHEN** the scheduler checks 8 PM on each day of November
 - **THEN** Thanksgiving is scheduled on Nov 6, 7, 13, 14, 20, 21, 25 and 26 in 2026
 - **AND** on Nov 5, 6, 12, 13, 19, 20, 24 and 25 in 2027
@@ -67,15 +67,15 @@ An entry with weekdays SHALL cover only those weekdays within its range. An extr
 A time whose stop comes before its start SHALL run past midnight and belong to the day it starts on: the entry's days are judged by that day.
 
 #### Scenario: a time that crosses midnight belongs to the day it starts
-- **GIVEN** a filter Late scheduled from Jan 1 to Dec 31 on Fridays only, from 10 PM to 1 AM
+- **GIVEN** a playlist Late scheduled from Jan 1 to Dec 31 on Fridays only, from 10 PM to 1 AM
 - **WHEN** the scheduler decides what to show on Fri Oct 23, 2026 at 11 PM, Sat Oct 24 at 12:30 AM, and Sat Oct 24 at 11 PM
 - **THEN** Late plays at 11 PM on Friday and at 12:30 AM after it, with the status at 11 PM `Late (scheduled until Sat 1:00 AM)`
 - **AND** the screen is black at 11 PM on Saturday
 
-### Requirement: The higher filter wins on overlap
-Where entries of two filters cover the same moment, the filter that comes first in the box's list SHALL play.
+### Requirement: The higher playlist wins on overlap
+Where entries of two playlists cover the same moment, the playlist that comes first in the box's list SHALL play.
 
-#### Scenario: where two filters' entries overlap, the higher one plays
-- **GIVEN** the filters Christmas (Dec 1–31, 17:00–23:00) and then Winter (Dec 15–Jan 6, 17:00–23:00)
+#### Scenario: where two playlists' entries overlap, the higher one plays
+- **GIVEN** the playlists Christmas (Dec 1–31, 17:00–23:00) and then Winter (Dec 15–Jan 6, 17:00–23:00)
 - **WHEN** the scheduler decides what to show at 6 PM on Dec 10, Dec 20 and Jan 6
 - **THEN** Christmas plays on Dec 10 and Dec 20, and Winter on Jan 6

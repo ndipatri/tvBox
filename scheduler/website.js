@@ -297,11 +297,11 @@ function createWebsite(options) {
       const kept = custom.filter((f) => !(f && typeof f.name === 'string' && f.github === undefined && github.has(f.name.toLowerCase())));
       if (kept.length === custom.length) return;
       for (const f of custom) {
-        if (!kept.includes(f)) log('Dropping the custom filter ' + f.name + ': GitHub has a filter of that name.');
+        if (!kept.includes(f)) log('Dropping the custom playlist ' + f.name + ': GitHub has a playlist of that name.');
       }
       writeText(logic.FILTERS_PATH, JSON.stringify({ filters: kept }, null, 2) + '\n');
     } catch (e) {
-      log("ERROR: Couldn't drop the custom copies of the GitHub filters: " + e.message);
+      log("ERROR: Couldn't drop the custom copies of the GitHub playlists: " + e.message);
     }
   })();
 
@@ -372,16 +372,16 @@ function createWebsite(options) {
     const checked = logic.checkFilters(full);
     if (checked.errors.length) {
       const e = checked.errors[0];
-      return fail((e.name || 'Filter ' + (e.index + 1)) + ': ' + e.error + '.');
+      return fail((e.name || 'Playlist ' + (e.index + 1)) + ': ' + e.error + '.');
     }
     const github = githubNames();
     for (const f of full) {
       if (typeof f.github === 'string') {
-        if (f.name !== f.github) return fail(f.name + ': a GitHub filter keeps its name, ' + f.github + '.');
+        if (f.name !== f.github) return fail(f.name + ': a GitHub playlist keeps its name, ' + f.github + '.');
       } else {
         // The box's own filters can't take a GitHub filter's name.
         const clash = github.get(f.name.toLowerCase());
-        if (clash) return fail(f.name + ': GitHub has a filter called ' + clash + '; pick another name.');
+        if (clash) return fail(f.name + ': GitHub has a playlist called ' + clash + '; pick another name.');
         if (f.off !== undefined && typeof f.off !== 'boolean') return fail(f.name + ': "off" is true or false.');
       }
     }
@@ -401,15 +401,15 @@ function createWebsite(options) {
     });
     const text = JSON.stringify({ filters: saved }, null, 2) + '\n';
     if (body.version !== filtersGiven().version && text !== readText(logic.FILTERS_PATH)) {
-      log('Filters not saved: they had changed since they were read.');
-      return json(409, { error: 'The filters have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.' });
+      log('Playlists not saved: they had changed since they were read.');
+      return json(409, { error: 'The playlists have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.' });
     }
     writeText(logic.FILTERS_PATH, text);
     const answer = filtersGiven(); // now: another page may save during the wait below
     const names = full.map((f) => f.name).join(', ');
-    log('Filters changed: ' + (names || 'none') + '.');
+    log('Playlists changed: ' + (names || 'none') + '.');
     await filtersChanged();
-    return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' filter.' : ' filters.') }, answer));
+    return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' playlist.' : ' playlists.') }, answer));
   }
 
   // Adds a filter that shows the page `made` (its name and addresses): all
@@ -423,7 +423,7 @@ function createWebsite(options) {
     try {
       const text = readText(logic.FILTERS_PATH);
       const saved = text === null ? { filters: [] } : JSON.parse(text);
-      if (!saved || !Array.isArray(saved.filters)) throw new Error(logic.FILTERS_PATH + " isn't a list of filters");
+      if (!saved || !Array.isArray(saved.filters)) throw new Error(logic.FILTERS_PATH + " isn't a list of playlists");
       const taken = logic.listFilters().map((f) => String(f.name).toLowerCase());
       const title = name.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
       let called;
@@ -435,10 +435,10 @@ function createWebsite(options) {
       const site = Object.assign({ url: address, refreshMinutes: 60 }, hideAddressCode ? { hideAddressCode: true } : {});
       const filter = { name: called, websites: [site], schedule: [{ from: '01-01', to: '12-31' }], off: true };
       writeText(logic.FILTERS_PATH, JSON.stringify({ filters: [filter].concat(saved.filters) }, null, 2) + '\n');
-      log('Pages: made the filter ' + called + ' for ' + name + ', off.');
+      log('Pages: made the playlist ' + called + ' for ' + name + ', off.');
       return called;
     } catch (e) {
-      log("WARNING: Pages: couldn't make a filter for " + name + ': ' + e.message);
+      log("WARNING: Pages: couldn't make a playlist for " + name + ': ' + e.message);
       return null;
     }
   }
@@ -822,14 +822,14 @@ function createWebsite(options) {
       tags = Array.from(new Set(tags));
       picked = Array.from(new Set(picked));
       single = Array.from(new Set(single));
-      if (!tags.length && !picked.length && !single.length) return fail('Pick one or more tags or filters to play.');
+      if (!tags.length && !picked.length && !single.length) return fail('Pick one or more tags or playlists to play.');
       const all = logic.items();
       const inUse = logic.tagsInUse(all);
       const unknownTag = tags.find((t) => !inUse.includes(t));
       if (unknownTag !== undefined) return fail('No tag called ' + String(unknownTag) + ' on the box.');
       const filters = logic.readFilters();
       const unknownFilter = picked.find((n) => !logic.findFilter(filters, n));
-      if (unknownFilter !== undefined) return fail('No filter called ' + String(unknownFilter) + ' on the box.');
+      if (unknownFilter !== undefined) return fail('No playlist called ' + String(unknownFilter) + ' on the box.');
       const wrong = single.map((p) => whyNotPlay(p, all)).find(Boolean);
       if (wrong) return fail(wrong);
     }
@@ -958,18 +958,18 @@ function createWebsite(options) {
     if (typeof name !== 'string' || !github.includes(name)) {
       const { custom } = logic.readRawFilters();
       const at = custom.findIndex((f) => f && f.github === undefined && typeof name === 'string' && f.name === name);
-      if (at < 0) return fail('There is no filter called ' + String(name) + ' on this box.');
+      if (at < 0) return fail('There is no playlist called ' + String(name) + ' on this box.');
       const { off: was, ...filter } = custom[at];
       custom[at] = Object.assign(filter, on ? {} : { off: true });
       writeText(logic.FILTERS_PATH, JSON.stringify({ filters: custom }, null, 2) + '\n');
-      log('Filter ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
+      log('Playlist ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
       return on && !(filter.schedule || []).length
         ? ok(name + ' is on, but it has no days and times, so it only plays when picked by hand.') : answer();
     }
     const off = logic.readGithubOff().filter((n) => n !== name && github.includes(n));
     if (!on) off.push(name);
     writeText(logic.GITHUB_OFF_PATH, JSON.stringify({ off }) + '\n');
-    log('GitHub filter ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
+    log('GitHub playlist ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
     return answer();
   }
 
@@ -1322,7 +1322,7 @@ function startWebsite(options, port) {
     req.on('end', () => {
       if (forAgents) return agents.answer({ method: req.method, headers: req.headers, body, tooLong }).then(send, failed);
       if (tooLong) {
-        return send(json(413, { error: urlPath === '/api/filters' ? 'That list of filters is too long.' : 'That request is too long.' }));
+        return send(json(413, { error: urlPath === '/api/filters' ? 'That list of playlists is too long.' : 'That request is too long.' }));
       }
       // The owner's chat: not among the website's own, so an agent can't use it.
       const file = req.method === 'GET' && chatFile(urlPath, options.hostname || require('os').hostname());
