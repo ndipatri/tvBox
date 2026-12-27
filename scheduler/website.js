@@ -48,6 +48,8 @@ const GB = 1024 * MB;
 //              readTail(path, bytes) -> text or null,
 //              startSync() -> false if a sync it started is still running,
 //              freeBytes() -> bytes free on the SD card,
+//              chatFile(name) -> { file, kind, called } of a photo or video picked in
+//              the chat for the TV, or null, and chatFileAdded(name) once it is an upload,
 //              chatPhoto(name) -> the bytes of a photo picked in the chat, or null,
 //              pagePicture(file) -> promise of a JPEG's bytes, made afresh for a page,
 //              pageShot(url, width, height) -> promise of { file, refused, incomplete },
@@ -623,6 +625,38 @@ function createWebsite(options) {
     return json(200, { message: 'Added ' + name + '.', saved });
   }
 
+  // POST /api/uploads/add { files, tag }: photos and videos picked in a form of
+  // the chat, among the uploads in that order, each with the tag. All or none.
+  async function addPicked({ files, tag }) {
+    if (!Array.isArray(files) || !files.length || !files.every((f) => typeof f === 'string') || typeof tag !== 'string') return fail('Bad request.');
+    if (tag === logic.UPLOAD_TAG) return fail('upload is given to every upload by the box.');
+    if (!logic.isTagName(tag)) return fail('Not a tag name: ' + JSON.stringify(tag) + '. Use lowercase letters, digits and dashes.');
+    if (new Set(files).size !== files.length) return fail('Give each file once.');
+    const picked = files.map((name) => (options.chatFile ? options.chatFile(name) : null));
+    const gone = files.find((name, i) => !picked[i]);
+    if (gone !== undefined) return json(404, { error: 'No file called ' + gone + '. One picked in the chat can be added once, and goes when its form or conversation does. Nothing was added.' });
+    fs.mkdirSync(PHOTOS_DIR, { recursive: true });
+    const added = [];
+    try {
+      for (const [i, { file, called }] of picked.entries()) {
+        const { size } = fs.statSync(file);
+        const saved = numberIntoPlace(file, called);
+        options.chatFileAdded(files[i]);
+        added.push(logic.PHOTOS + '/' + saved);
+        log('Uploaded photos/' + saved + ' (' + (size / MB).toFixed(1) + ' MB) from the chat for ' + tag);
+      }
+    } catch (e) {
+      log("ERROR: Couldn't add a file from the chat: " + e.message);
+      if (!added.length) return json(500, { error: "The box couldn't add those files." });
+    }
+    const tags = logic.readBoxTags();
+    for (const rel of added) tags[rel] = [tag];
+    writeBoxTags(tags);
+    await filtersChanged();
+    if (added.length < files.length) return json(500, { error: "The box couldn't add them all. These were added, tagged " + tag + ': ' + added.join(', ') + '.' });
+    return json(200, { message: 'Added ' + added.length + (added.length === 1 ? ' upload' : ' uploads') + ', tagged ' + tag + '.', added });
+  }
+
   // Gives the part file the next number. A link never overwrites, so two
   // uploads finishing at once can't take the same number. The last number
   // given is kept in a hidden file, so removing the newest upload never
@@ -1088,9 +1122,10 @@ function createWebsite(options) {
       if (!parsed || typeof parsed !== 'object') return fail('Bad request.');
       return route === 'POST /api/tags' ? changeTag(parsed) : saveFilters(parsed);
     }
-    if (route === 'POST /api/uploads/check' || route === 'POST /api/uploads/remove') {
+    if (route === 'POST /api/uploads/check' || route === 'POST /api/uploads/remove' || route === 'POST /api/uploads/add') {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
+      if (route === 'POST /api/uploads/add') return addPicked(parsed && typeof parsed === 'object' ? parsed : {});
       return route === 'POST /api/uploads/check' ? checkBatch(parsed) : removeUpload(parsed);
     }
     if (route === 'GET /api/log') {
@@ -1125,7 +1160,15 @@ function createWebsite(options) {
     return json(404, { error: 'Not found.' });
   }
 
-  return { handle, choices, receiveUpload, fileResponse };
+  // Null when a file from the chat fits, with `coming` more bytes on their way,
+  // or the refusal.
+  function roomFor(name, bytes, coming) {
+    const after = options.freeBytes() - bytes - coming;
+    return after >= limits.keepFreeBytes || (pages && pages.makeRoom(bytes + coming, limits.keepFreeBytes)) ? null
+      : json(507, { error: 'Not enough room on the box for ' + name + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
+  }
+
+  return { handle, choices, receiveUpload, fileResponse, roomFor };
 }
 
 function gbText(bytes) {
@@ -1193,6 +1236,8 @@ function startWebsite(options, port) {
     startSync: syncStarter(options),
     freeBytes,
     chatPhoto: (name) => chat.photo(name),
+    chatFile: (name) => chat.pickedFile(name),
+    chatFileAdded: (name) => chat.letGo(name),
   }, options, { pages }));
   const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick });
   // What `options.chat` has goes first (the tests' adapters, fetch, wait and tick).
@@ -1206,6 +1251,8 @@ function startWebsite(options, port) {
     file: options.videoRoot + '/chat.json',
     spentFile: options.videoRoot + '/chat-spent.json',
     pagePicture: pages.picture,
+    filesDir: options.videoRoot + '/chat-files',
+    hasRoom: site.roomFor,
   }, forChat));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
@@ -1252,6 +1299,12 @@ function startWebsite(options, port) {
     // A photo picked in the chat: small, but not text.
     if (req.method === 'POST' && urlPath === '/api/chat/photo') {
       chat.takePhoto({ headers: req.headers, path: req.url, stream: req }).then(send, failed);
+      return undefined;
+    }
+
+    // A photo or video picked there for the TV, streamed to the disk.
+    if (req.method === 'POST' && urlPath === '/api/chat/file') {
+      chat.takeFile({ headers: req.headers, path: req.url, stream: req }).then(send, failed);
       return undefined;
     }
 

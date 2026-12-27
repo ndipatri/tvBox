@@ -50,6 +50,15 @@ const STYLE = `
   #form hr { width: 100%; border: none; border-top: 1px solid #3a3a3a; margin: 0; }
   #form label { margin-top: 0; }
   #form canvas { max-height: 30vh; }
+  .files { display: flex; flex-direction: column; gap: 12px; }
+  .files:not(:empty) { margin-top: 12px; }
+  .file { border: 1px solid #3a3a3a; border-radius: 12px; padding: 10px; display: flex; align-items: center; gap: 12px; }
+  .thumb { flex: none; width: 56px; }
+  .thumb canvas, #form .thumb canvas { max-height: 72px; margin: 0 auto; border-radius: 4px; }
+  .about { flex: 1; min-width: 0; }
+  .about .wrong:empty { display: none; }
+  #parts .file button { width: auto; flex: none; padding: 10px 12px; font-size: 15px; }
+  input.several { color: transparent; }
   .tick { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--text); font-size: 18px; }
   .tick input { width: 24px; height: 24px; flex: none; margin: 0; }
   input[type=range] { padding: 0; }
@@ -128,7 +137,7 @@ const BODY = `<main>
 
 const SCRIPT = `
   const PASS = 'tvbox-chat-pass';
-  const HELD = 'tvbox-chat-form'; // what is typed in the open form: { id, values }
+  const HELD = 'tvbox-chat-form'; // what is in the open form: { id, values, files: { name: { called, shape } } }
   const { tvboxForm } = globalThis;
   const $ = (id) => document.getElementById(id);
   let pass = null;
@@ -309,7 +318,8 @@ const SCRIPT = `
   // Each part of an A2UI message, drawn as text and fields. What may be in one
   // is in form.js, and the box has checked it.
 
-  const LONGEST = 1600; // of a photo's sides, in pixels
+  const LONGEST = 1600; // of the sides of a photo for a page, in pixels
+  const TV_LONGEST = 1920; // and of one for the TV
   const el = (tag, className, text) => {
     const e = document.createElement(tag);
     if (className) e.className = className;
@@ -317,14 +327,14 @@ const SCRIPT = `
     return e;
   };
   function holdValues() {
-    try { sessionStorage.setItem(HELD, JSON.stringify({ id: form.id, values: form.values })); } catch (e) { /* not kept over a reload */ }
+    try { sessionStorage.setItem(HELD, JSON.stringify({ id: form.id, values: form.values, files: form.files })); } catch (e) { /* not kept over a reload */ }
   }
   function heldValues(id) {
     try {
       const held = JSON.parse(sessionStorage.getItem(HELD));
-      if (held && held.id === id) return held.values;
+      if (held && held.id === id) return held;
     } catch (e) { /* none */ }
-    return {};
+    return { values: {} };
   }
   function set(part, value) {
     form.values[part.id] = value;
@@ -424,6 +434,19 @@ const SCRIPT = `
       input.onchange = () => pick(p, input, shows);
       return field(p, input, shows);
     },
+    FilePicker: (p) => {
+      const input = el('input');
+      const list = el('div', 'files');
+      input.type = 'file';
+      input.accept = 'image/*,video/*';
+      input.multiple = true;
+      input.className = 'several'; // the list says what was picked
+      input.onchange = () => pickFiles(p, input, list);
+      const box = field(p, input, list);
+      for (const name of form.values[p.id]) list.append(fileRow(p, list, form.files[name] || { called: 'A file you picked' }, name).row);
+      showShapes();
+      return box;
+    },
     Button: (p) => {
       const b = el('button', p.variant === 'primary' ? '' : 'plain', form.components.find((c) => c.id === p.child).text);
       b.onclick = () => sendForm(p);
@@ -438,6 +461,7 @@ const SCRIPT = `
   function drawForm(message) {
     const id = message && message.createSurface.surfaceId;
     if ((form && form.id) === (id || null)) return false;
+    for (const line of (form && form.rows) || []) if (line.stop) line.stop();
     form = null;
     $('form').hidden = !message;
     $('parts').replaceChildren();
@@ -447,8 +471,9 @@ const SCRIPT = `
       return false;
     }
     const { components, dataModel } = message.createSurface;
-    form = { id, components, fields: {}, values: {}, buttons: [], busy: 0, going: false };
-    const held = heldValues(id);
+    form = { id, components, fields: {}, values: {}, files: {}, buttons: [], busy: 0, sending: 0, going: false };
+    const { values: held, files } = heldValues(id);
+    form.files = files || {};
     for (const p of components) {
       const path = tvboxForm.pathOf(p);
       if (!path) continue;
@@ -462,11 +487,161 @@ const SCRIPT = `
   }
   function formButtons() {
     if (form) for (const b of form.buttons) b.disabled = form.busy > 0;
-    $('notnow').disabled = tapped.has('notnow') || Boolean(form && form.busy);
+    $('notnow').disabled = tapped.has('notnow') || Boolean(form && form.busy > form.sending); // a long video can be given up
   }
 
-  // Draws a picked photo afresh, at most LONGEST on its long side, so nothing
-  // hidden in the phone's file goes along, and sends that.
+  // Draws a photo afresh, at most that long on its long side, so nothing
+  // hidden in the phone's file goes along: { canvas, body, width, height }.
+  async function redraw(file, longest) {
+    const unread = 'This phone can\\'t read that photo. Pick another.';
+    let image;
+    try { image = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { throw new Error(unread); }
+    const scale = Math.min(1, longest / Math.max(image.width, image.height));
+    const canvas = el('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'The photo you picked');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const pen = canvas.getContext('2d');
+    pen.fillStyle = '#fff';
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const body = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+    if (!body) throw new Error(unread);
+    return { canvas, body, width: canvas.width, height: canvas.height };
+  }
+
+  // ---- Photos and videos for the TV ----
+
+  const shapeOf = (width, height) => (!(width > 0 && height > 0) ? null : width === height ? 'square' : width > height ? 'landscape' : 'portrait');
+  // A video's shape, as this phone sees it, or null.
+  function videoShape(file) {
+    return new Promise((done) => {
+      const video = el('video');
+      const url = URL.createObjectURL(file);
+      const end = (shape) => { URL.revokeObjectURL(url); done(shape); };
+      video.preload = 'metadata';
+      video.onloadedmetadata = () => end(shapeOf(video.videoWidth, video.videoHeight));
+      video.onerror = () => end(null);
+      setTimeout(() => end(null), 5000);
+      video.src = url;
+    });
+  }
+  // Says beside each file whether it will show, the way the TV faces now.
+  async function showShapes() {
+    const on = form;
+    let way = null;
+    try { way = (await (await fetch('/api/screen')).json()).orientation; } catch (e) { return; }
+    for (const { file, note } of on.rows || []) {
+      note.textContent = file.shape && file.shape !== 'square' && file.shape !== way ? 'It is ' + file.shape + ', and the TV faces ' + way + ', so it won\\'t show.' : '';
+    }
+  }
+  // A picked file's line in the form. name is what the box calls it, once it
+  // is there. Taking one out that is still being sent stops it.
+  function fileRow(part, list, file, name) {
+    const on = form;
+    const row = el('div', 'file');
+    const shows = el('div', 'thumb');
+    const words = el('div', 'about');
+    const said = el('p', 'hint', file.called);
+    const note = el('p', 'wrong');
+    const out = el('button', 'plain', 'Take out');
+    out.setAttribute('aria-label', 'Take out ' + file.called);
+    const line = { row, file, shows, said, note, name: name || null, stop: null, gone: false };
+    out.onclick = async () => {
+      if (on.going || line.gone) return;
+      line.gone = true;
+      row.remove();
+      on.rows = on.rows.filter((r) => r !== line);
+      if (line.stop) line.stop();
+      if (!line.name) return;
+      delete on.files[line.name];
+      set(part, on.values[part.id].filter((n) => n !== line.name));
+      try { await box('/file/drop', { form: on.id, name: line.name }); } catch (e) { /* it goes with the form */ }
+    };
+    words.append(said, note);
+    row.append(shows, words, out);
+    (on.rows = on.rows || []).push(line);
+    return line;
+  }
+  // Sends one, saying how far it is: the box's name for it.
+  function sendFile(on, part, called, body, line) {
+    return new Promise((done, failed) => {
+      const x = new XMLHttpRequest();
+      line.stop = () => x.abort();
+      x.open('POST', '/api/chat/file?form=' + on.id + '&part=' + part.id + '&name=' + encodeURIComponent(called));
+      x.setRequestHeader('X-Chat-Pass', pass);
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) line.said.textContent = line.file.called + ': ' + Math.floor((e.loaded * 100) / e.total) + '%. Keep this page open.'; };
+      x.onload = () => {
+        let r = {};
+        try { r = JSON.parse(x.responseText); } catch (e) { /* no answer */ }
+        if (x.status === 200) done(r.name); else failed(new Error(r.error || 'The box refused it.'));
+      };
+      x.onerror = () => failed(new Error('It didn\\'t get to the box. Pick it again.'));
+      x.onabort = () => failed(new Error(''));
+      x.send(body);
+    });
+  }
+  async function pickFiles(part, input, list) {
+    const files = Array.from(input.files);
+    const on = form;
+    input.value = ''; // so the same one can be picked again
+    if (!files.length || on.going) return;
+    const { wrong } = on.fields[part.id];
+    wrong.textContent = '';
+    on.busy += 1;
+    on.sending += 1;
+    input.disabled = true;
+    formButtons();
+    const refused = [];
+    const lines = files.map((f) => fileRow(part, list, { called: f.name || 'A file', shape: null }));
+    list.append(...lines.map((l) => l.row));
+    for (const [i, file] of files.entries()) {
+      const line = lines[i];
+      if (line.gone || form !== on) continue;
+      try {
+        const photo = String(file.type).startsWith('image/') || tvboxForm.kindOf(line.file.called) === 'photo';
+        let called = line.file.called;
+        let body = file;
+        if (photo) {
+          const { canvas, ...drawn } = await redraw(file, TV_LONGEST);
+          called = called.replace(/[.][^.]*$/, '') + '.jpg';
+          body = drawn.body;
+          line.file.shape = shapeOf(drawn.width, drawn.height);
+          line.shows.replaceChildren(canvas);
+        }
+        const why = tvboxForm.fileWrong(called, body.size);
+        if (why) throw new Error(why);
+        if (!photo) line.file.shape = await videoShape(file);
+        await showShapes();
+        if (line.gone || form !== on) continue;
+        line.said.textContent = line.file.called + ': waiting to be sent';
+        const name = await sendFile(on, part, called, body, line);
+        line.stop = null;
+        if (form !== on) return;
+        if (line.gone) { box('/file/drop', { form: on.id, name }).catch(() => {}); continue; }
+        line.name = name;
+        line.said.textContent = line.file.called;
+        on.files[name] = line.file;
+        set(part, on.values[part.id].concat(name));
+      } catch (e) {
+        if (line.gone) continue;
+        line.gone = true;
+        on.rows = on.rows.filter((r) => r !== line);
+        line.row.remove();
+        refused.push(line.file.called + ': ' + e.message);
+      }
+    }
+    on.busy -= 1;
+    on.sending -= 1;
+    input.disabled = false;
+    if (form !== on) return;
+    if (refused.length) wrong.textContent = refused.join(' ');
+    formButtons();
+  }
+
+  // Sends a photo for a page.
   async function pick(part, input, shows) {
     const file = input.files[0];
     const on = form;
@@ -481,20 +656,7 @@ const SCRIPT = `
     input.disabled = true;
     formButtons();
     try {
-      let image;
-      try { image = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { throw new Error('This phone can\\'t read that photo. Pick another.'); }
-      const scale = Math.min(1, LONGEST / Math.max(image.width, image.height));
-      const canvas = el('canvas');
-      canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', 'The photo you picked');
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      const pen = canvas.getContext('2d');
-      pen.fillStyle = '#fff';
-      pen.fillRect(0, 0, canvas.width, canvas.height);
-      pen.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const body = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
-      if (!body) throw new Error('This phone can\\'t read that photo. Pick another.');
+      const { canvas, body } = await redraw(file, LONGEST);
       let r;
       try {
         r = await fetch('/api/chat/photo?form=' + on.id + '&part=' + part.id, { method: 'POST', headers: { 'X-Chat-Pass': pass, 'Content-Type': 'image/jpeg' }, body });
@@ -641,7 +803,7 @@ function chatPage(hostname) {
       'Referrer-Policy': 'same-origin',
       'Content-Security-Policy': [
         "default-src 'none'", "script-src 'nonce-" + nonce + "'", "style-src 'nonce-" + nonce + "'", "connect-src 'self'",
-        "img-src 'self' blob:", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+        "img-src 'self' blob:", "media-src blob:", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
       ].join('; '),
     },
     body: `<!DOCTYPE html>

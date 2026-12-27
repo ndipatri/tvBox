@@ -13,6 +13,29 @@
   const MOST_LETTERS = 500; // in any one text
   const MOST_OPTIONS = 30;
   const MOST_PHOTOS = 8;
+  // Photos and videos for the TV, picked with a FilePicker.
+  const MB = 1024 * 1024;
+  const MOST_FILES = 20; // in a form
+  const MOST_BYTES = { photo: 20 * MB, video: 200 * MB };
+  const KINDS = { jpg: 'photo', jpeg: 'photo', png: 'photo', mp4: 'video', mov: 'video', m4v: 'video' };
+  const FILE_ENDING = /\.([a-z0-9]+)$/i;
+
+  // 'photo', 'video' or null, by a file's name.
+  function kindOf(name) {
+    const [, ending = ''] = FILE_ENDING.exec(name) || [];
+    return has(KINDS, ending.toLowerCase()) ? KINDS[ending.toLowerCase()] : null;
+  }
+  // Why the box can't take a file of that name and size, or null.
+  function fileWrong(name, bytes) {
+    const kind = kindOf(name);
+    if (!kind) return 'Only JPEG or PNG photos and MP4, MOV or M4V videos can be added.';
+    return bytes > MOST_BYTES[kind] ? 'Too big: a ' + kind + ' here can be at most ' + MOST_BYTES[kind] / MB + ' MB.' : null;
+  }
+  // '2 photos and 1 video'
+  function kindsInWords(kinds) {
+    return ['photo', 'video'].map((k) => [k, kinds.filter((x) => x === k).length]).filter(([, n]) => n)
+      .map(([k, n]) => n + ' ' + k + (n === 1 ? '' : 's')).join(' and ');
+  }
 
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -60,6 +83,7 @@
     ChoicePicker: { needs: { label: WORDS, path: PATH, options: OPTIONS }, may: { variant: oneOf('mutuallyExclusive', 'multipleSelection'), checks: CHECKS } },
     Slider: { needs: { label: WORDS, path: PATH, max: NUMBER }, may: { min: NUMBER, steps: { is: (v) => Number.isInteger(v) && v >= 1 && v <= 1000, must: 'a whole number, 1 to 1000' } } },
     PhotoPicker: { needs: { label: WORDS, path: PATH }, may: { checks: CHECKS } },
+    FilePicker: { needs: { label: WORDS, path: PATH }, may: { checks: CHECKS } },
     Button: { needs: { child: CHILD, event: EVENT }, may: { variant: oneOf('default', 'primary', 'borderless') } },
   };
   const pathOf = (part) => (part.value ? part.value['@path'] : null); // of a part once it is A2UI's
@@ -177,6 +201,9 @@
     } else if (part.component === 'PhotoPicker') {
       if (!none && given !== '') refuse(part.id + ': a PhotoPicker starts empty. Leave it out of data, and show the picture there is now with an Image.');
       start = '';
+    } else if (part.component === 'FilePicker') {
+      if (!none && given !== '' && !(Array.isArray(given) && !given.length)) refuse(part.id + ': a FilePicker starts empty. Leave it out of data.');
+      start = [];
     } else if (isNumeric(part)) start = none ? '' : typeof given === 'string' ? valueOf(part, given) : given;
     else start = none ? '' : isNumber(given) ? String(given) : given;
     const wrong = kindWrong(part, start);
@@ -215,6 +242,10 @@
   function kindWrong(part, value) {
     if (part.component === 'CheckBox') return typeof value === 'boolean' ? null : 'It is true or false.';
     if (part.component === 'PhotoPicker') return typeof value === 'string' ? null : 'Pick the photo again.';
+    if (part.component === 'FilePicker') {
+      if (!Array.isArray(value) || !value.every((v) => typeof v === 'string') || new Set(value).size !== value.length) return 'Pick the files again.';
+      return value.length <= MOST_FILES ? null : 'Pick at most ' + MOST_FILES + '.';
+    }
     if (part.component === 'Slider') return isNumber(value) && value >= (part.min || 0) && value <= part.max ? null : range(part.min || 0, part.max);
     if (part.component === 'ChoicePicker') {
       const known = Array.isArray(value) && new Set(value).size === value.length && value.every((v) => part.options.some((o) => o.value === v));
@@ -267,9 +298,10 @@
   }
 
   // The box's check of such a message: { button, label, values (as sent),
-  // photos, shown (a line for each, for the conversation) }, or { wrong }.
-  // `isPhoto(part, name)`: whether that photo was sent for that part.
-  function answerOf(surfaceId, components, given, isPhoto) {
+  // photos, files, shown (a line for each, for the conversation) }, or { wrong }.
+  // `kindSent(part, name)`: whether what was sent for that part under that
+  // name is a photo or a video, or null.
+  function answerOf(surfaceId, components, given, kindSent) {
     const wrong = (why) => ({ wrong: why });
     const action = isPlain(given) && given.version === VERSION && isPlain(given.action) ? given.action : null;
     const button = action && action.surfaceId === surfaceId && buttonOf(components, action.sourceComponentId);
@@ -278,19 +310,27 @@
     const { context } = action;
     if (Object.keys(context).length !== parts.length || !parts.every((p) => has(context, keyOf(pathOf(p))))) return wrong('That doesn\'t fit the form.');
     const photos = [];
+    const files = []; // { name, kind }
     const shown = [];
     for (const part of parts) {
       const value = context[keyOf(pathOf(part))];
       const why = wrongWith(part, value);
       if (why) return wrong(part.label + ': ' + why);
       if (part.component === 'PhotoPicker' && value) {
-        if (!isPhoto(part, value)) return wrong(part.label + ': Pick the photo again.');
+        if (!kindSent(part, value)) return wrong(part.label + ': Pick the photo again.');
         photos.push(value);
+      }
+      if (part.component === 'FilePicker') {
+        const sent = value.map((name) => ({ name, kind: kindSent(part, name) }));
+        if (sent.some((f) => !f.kind)) return wrong(part.label + ': Pick the files again.');
+        files.push(...sent);
+        shown.push(part.label + ': ' + (kindsInWords(sent.map((f) => f.kind)) || 'none'));
+        continue;
       }
       shown.push(part.label + ': ' + inWords(part, value));
     }
     const label = components.find((p) => p.id === button.child).text;
-    return { button: button.action.event.name, label, values: context, photos, shown };
+    return { button: button.action.event.name, label, values: context, photos, files, shown };
   }
   function inWords(part, value) {
     if (part.component === 'PhotoPicker') return value ? 'a new photo' : 'no new photo';
@@ -299,7 +339,7 @@
     return value === '' ? '(empty)' : String(value);
   }
 
-  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
+  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, MOST_FILES, MOST_BYTES, kindOf, fileWrong, kindsInWords, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
   if (typeof module === 'object' && module.exports) module.exports = form;
   else root.tvboxForm = form;
 })(this);

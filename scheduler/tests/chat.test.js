@@ -279,18 +279,36 @@ function openPage(html, box, { storage = new Map(), session = new Map(), fetch_ 
   let wake;
   const element = (tag) => ({
     tag, textContent: '', value: '', hidden: false, disabled: false, children: [], className: '',
-    setAttribute() {}, scrollIntoView() { went.push(this); }, remove() {},
+    setAttribute() {}, scrollIntoView() { went.push(this); }, remove() { this.within.children = this.within.children.filter((c) => c !== this); },
     getContext: () => ({ translate() {}, rotate() {}, drawImage() {}, fillRect() {} }),
     toBlob(done) { done(new Blob([Buffer.from([0xff, 0xd8, 0xff]), this.width + 'x' + this.height])); },
-    append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; },
+    append(...c) { this.children.push(...c); for (const e of c) e.within = this; }, replaceChildren(...c) { this.children = []; this.append(...c); },
+    // A video that is given a file knows its size at once.
+    set src(file) { if (tag === 'video') setImmediate(() => { this.videoWidth = file.wide; this.videoHeight = file.high; this.onloadedmetadata(); }); },
   });
   const kept = (map) => ({ getItem: (k) => map.get(k) || null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) });
   const byId = new Map();
   const $ = (id) => { if (!byId.has(id)) byId.set(id, Object.assign(element(), { hidden: true })); return byId.get(id); };
+  // What the page sends files with, on top of fetch.
+  const sentFiles = []; // { at, size, body }
+  class Sender {
+    constructor() { this.upload = {}; this.headers = {}; this.gone = new AbortController(); }
+    open(method, at) { this.at = at; }
+    setRequestHeader(k, v) { this.headers[k] = v; }
+    abort() { this.gone.abort(); this.onabort(); }
+    async send(body) {
+      sentFiles.push({ at: this.at, size: body.size, body });
+      this.upload.onprogress({ lengthComputable: true, loaded: body.size / 2, total: body.size });
+      let r;
+      try { r = await fetch_(box.site + this.at, { method: 'POST', headers: this.headers, body, signal: this.gone.signal }); } catch (e) { return void (this.gone.signal.aborted || this.onerror()); }
+      Object.assign(this, { status: r.status, responseText: await r.text() });
+      this.onload();
+    }
+  }
   vm.runInNewContext(/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)[1], {
     document: { getElementById: $, createElement: element, addEventListener: (what, fn) => { wake = fn; }, hidden: false },
     localStorage: kept(storage), sessionStorage: kept(session),
-    fetch: (at, options) => fetch_(box.site + at, options), createImageBitmap: async (from) => ({ width: from.wide || 2, height: from.high || 1 }),
+    fetch: (at, options) => fetch_(box.site + at, options), XMLHttpRequest: Sender, URL: { createObjectURL: (file) => file, revokeObjectURL() {} }, createImageBitmap: async (from) => ({ width: from.wide || 2, height: from.high || 1 }),
     // A page is gone with its box, or it would try it again for ever.
     setTimeout: (fn, ms) => (ms === 1200 ? held.push(fn) : setTimeout(() => { if (fs.existsSync(box.root)) fn(); }, 5)), clearTimeout, console,
   });
@@ -303,10 +321,10 @@ function openPage(html, box, { storage = new Map(), session = new Map(), fetch_ 
     const at = drawn().find((e) => e.children.some((c) => c.tag === 'label' && c.textContent === label));
     assert.ok(at, 'the form has ' + label);
     const [, input] = at.children;
-    return { input, wrong: at.children.at(-1).textContent, type: (text) => { input.value = text; input.oninput(); }, pick: (photo = {}) => { input.files = [photo]; return input.onchange(); } };
+    return { input, wrong: at.children.at(-1).textContent, type: (text) => { input.value = text; input.oninput(); }, pick: (...files) => { input.files = files.length ? files : [{}]; return input.onchange(); } };
   };
   const press = (text) => { const b = drawn().find((e) => e.tag === 'button' && e.textContent === text); return b.disabled ? undefined : b.onclick(); };
-  return { $, tap, storage, session, went, drawn, field, press, wake: () => wake(), read: () => held.splice(0).forEach((fn) => fn()), on: () => ['setup', 'enter', 'talk'].filter((s) => !$(s).hidden).join() };
+  return { $, tap, storage, session, went, sentFiles, drawn, field, press, wake: () => wake(), read: () => held.splice(0).forEach((fn) => fn()), on: () => ['setup', 'enter', 'talk'].filter((s) => !$(s).hidden).join() };
 }
 
 test('the page sets the chat up, asks, and waits for Yes', () => withChat([
@@ -1984,6 +2002,254 @@ test('photos can\'t fill the box', async () => {
     assert.deepEqual([got.filter((r) => r.status === 200).length, got.filter((r) => r.status === 507).length], [20, 4]);
   });
 });
+
+// ---- Photos and videos for the TV ----
+
+const PICTURES = { id: 'pictures', component: 'FilePicker', label: 'Photos and videos', path: '/pictures' };
+const PARTY = { calls: [formOf([PICTURES])] };
+const MB = 1024 * 1024;
+const filesDir = (chat) => path.join(chat.box.root, 'chat-files');
+const waiting = (chat) => { try { return fs.readdirSync(filesDir(chat)); } catch (e) { return []; } };
+// The uploads, without the two the box starts with.
+const uploads = (chat) => fs.readdirSync(path.join(chat.box.root, 'photos')).filter((n) => !/^(\.|0000[12]-)/.test(n)).sort();
+// Sends a file as a phone does. `said` is the length it says; `hold(end, cut)` before the rest goes.
+function sendFile(chat, pass, id, name, bytes = JPEG, { part = 'pictures', said = bytes.length, hold } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(chat.box.site + '/api/chat/file?' + new URLSearchParams({ form: id, part, name }), {
+      method: 'POST', headers: Object.assign({ 'Content-Length': said }, pass ? { 'X-Chat-Pass': pass } : {}),
+    }, (res) => { let body = ''; res.on('data', (d) => { body += d; }); res.on('end', () => { resolve({ status: res.statusCode, json: JSON.parse(body) }); req.destroy(); }); });
+    req.on('error', reject);
+    const half = Math.floor(bytes.length / 2);
+    if (hold) { req.write(bytes.subarray(0, half)); hold(() => req.end(bytes.subarray(half)), () => req.destroy()); } else req.write(bytes, () => { if (said === bytes.length) req.end(); });
+  });
+}
+const CLIP = Buffer.from('....ftypisom a film of the party');
+const phoneFile = (name, type, wide, high, bytes = JPEG) => Object.assign(new File([bytes], name, { type }), { wide, high });
+const gone = async (chat, name, tag = 'party') => {
+  const r = await mcpUse(chat, 'add_uploads', { files: [name], tag });
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, new RegExp('No file called ' + name));
+};
+// A chat with the form open: use(chat, pass, id).
+const withParty = (use, steps = [PARTY], more) => withChat(steps, async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  await use(chat, pass, (await formNow(chat, pass)).id);
+}, more);
+const pictureForm = async (chat, more) => {
+  const got = await pageOf(chat, more);
+  await chat.said(got.pass);
+  got.page.wake();
+  await until('the form shows', () => !got.page.$('form').hidden);
+  return got;
+};
+const rowsOf = (page) => page.drawn().filter((e) => e.className === 'file').map(({ children: [, about, out] }) => ({ called: about.children[0].textContent, note: about.children[1].textContent, out: () => out.onclick() }));
+
+test('photos and videos picked in a form go to the AI by name', () => withChat([PARTY, { words: 'Three.' }], async (chat) => {
+  const { pass, page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick(phoneFile('a.jpg', 'image/jpeg', 300, 400), phoneFile('b.heic', 'image/heic', 300, 400), phoneFile('c.mov', 'video/quicktime', 1080, 1920, CLIP));
+  assert.equal(page.field('Photos and videos').wrong, '');
+  await page.press('Save');
+  await chat.rest(pass);
+  const [{ parts }] = chat.results();
+  const names = parts[0].match(/chat-[0-9a-f]{32} is a (photo|video)/g);
+  assert.deepEqual(names.map((n) => n.split(' ').at(-1)), ['photo', 'photo', 'video']);
+  assert.deepEqual(JSON.parse(/filled in: (\{.*?\}\})/.exec(parts[0])[1]).values.pictures, names.map((n) => n.split(' ')[0]));
+  assert.ok(!JSON.stringify(chat.ai.sent.at(-1).read).includes('film of the party'));
+  assert.match(words(await chat.talk(pass)).join('\n'), /Photos and videos: 2 photos and 1 video/);
+}));
+
+test('a picked photo is sent at the TV\'s size', () => withChat([PARTY], async (chat) => {
+  const { page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick(phoneFile('Beach.PNG', 'image/png', 4000, 3000, Buffer.from('where it was taken')));
+  const [{ body, at }] = page.sentFiles;
+  const bytes = Buffer.from(await body.arrayBuffer());
+  assert.deepEqual([[...bytes.subarray(0, 3)], bytes.subarray(3).toString()], [[0xff, 0xd8, 0xff], '1920x1440']);
+  assert.match(at, /name=Beach\.jpg$/);
+}));
+
+test('the page says which files won\'t show', () => withChat([PARTY], async (chat) => {
+  const { page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick(phoneFile('wide.jpg', 'image/jpeg', 400, 300), phoneFile('tall.jpg', 'image/jpeg', 300, 400), phoneFile('wide.mp4', 'video/mp4', 1920, 1080, CLIP));
+  await until('the notes show', () => rowsOf(page)[2].note);
+  const wide = 'It is landscape, and the TV faces portrait, so it won\'t show.';
+  assert.deepEqual(rowsOf(page).map((r) => [r.called, r.note]), [['wide.jpg', wide], ['tall.jpg', ''], ['wide.mp4', wide]]);
+}, { files: { 'screen.json': '{"orientation":"portrait"}' } }));
+
+test('a picked file can be taken out', () => withChat([PARTY, { words: 'One.' }], async (chat) => {
+  const { pass, page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick(phoneFile('a.jpg', 'image/jpeg', 300, 400), phoneFile('b.jpg', 'image/jpeg', 300, 400));
+  const [first] = JSON.parse(page.session.get('tvbox-chat-form')).values.pictures;
+  assert.equal(waiting(chat).length, 2);
+  await rowsOf(page)[0].out();
+  assert.deepEqual(rowsOf(page).map((r) => r.called), ['b.jpg']);
+  assert.equal(waiting(chat).length, 1);
+  await page.press('Save');
+  await chat.rest(pass);
+  assert.equal(chat.results()[0].parts[0].match(/is a photo/g).length, 1);
+  assert.ok(!chat.results()[0].parts[0].includes(first));
+}));
+
+test('picked files are still there after a reload', () => withChat([PARTY, { words: 'Two.' }], async (chat) => {
+  const { pass, page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick(phoneFile('a.jpg', 'image/jpeg', 300, 400), phoneFile('b.jpg', 'image/jpeg', 300, 400));
+  const again = openPage((await chat.call('/chat')).bytes.toString(), chat.box, { storage: page.storage, session: page.session });
+  await until('the form shows', () => rowsOf(again).length === 2);
+  assert.deepEqual(rowsOf(again).map((r) => r.called), ['a.jpg', 'b.jpg']);
+  await again.press('Save');
+  await chat.rest(pass);
+  assert.equal(chat.results()[0].parts[0].match(/is a photo/g).length, 2);
+}));
+
+const TOO_BIG = 'Too big: a video here can be at most 200 MB.';
+test('a video over 200 MB is refused', () => withChat([PARTY], async (chat) => {
+  const { pass, page } = await pictureForm(chat);
+  await page.field('Photos and videos').pick({ name: 'long.mov', type: 'video/quicktime', size: 200 * MB + 1, wide: 1080, high: 1920 });
+  assert.equal(page.field('Photos and videos').wrong, 'long.mov: ' + TOO_BIG);
+  assert.deepEqual([page.sentFiles, rowsOf(page)], [[], []]);
+  const { id } = await formNow(chat, pass);
+  refusal(await sendFile(chat, pass, id, 'long.mov', CLIP, { said: 200 * MB + 1 }), 413, TOO_BIG);
+  assert.deepEqual(waiting(chat), []);
+}));
+
+test('a file the chat can\'t take is refused', async () => {
+  const room = { free: 20 * 1024 * MB };
+  await withParty(async (chat, pass, id) => {
+    refusal(await sendFile(chat, pass, id, 'notes.txt'), 400, 'Only JPEG or PNG photos and MP4, MOV or M4V videos can be added.');
+    refusal(await sendFile(chat, pass, id, 'a.jpg', Buffer.from('not a photo')), 400, 'The box can\'t read that photo. Pick another.');
+    refusal(await sendFile(chat, pass, id, 'a.jpg', JPEG, { said: 20 * MB + 1 }), 413, 'Too big: a photo here can be at most 20 MB.');
+    refusal(await sendFile(chat, pass, 'f'.repeat(32), 'a.jpg'), 409, 'That form is closed. Ask for it again.');
+    refusal(await sendFile(chat, null, id, 'a.jpg'), 403, 'Give the PIN first.');
+    refusal(await sendFile(chat, pass, id, 'a.jpg', JPEG, { part: 'save' }), 400, 'Bad request.');
+    room.free = 100;
+    refusal(await sendFile(chat, pass, id, 'clip.mp4', CLIP, { said: 101 }), 507, 'Not enough room on the box for clip.mp4: 2 GB must stay free.');
+    room.free = 20 * 1024 * MB;
+    assert.deepEqual(waiting(chat), []);
+    for (let i = 0; i < 20; i++) assert.equal((await sendFile(chat, pass, id, i + '.jpg')).status, 200, String(i));
+    refusal(await sendFile(chat, pass, id, 'x.jpg'), 409, 'A form takes at most 20 files.');
+    assert.equal(waiting(chat).length, 20);
+  }, [PARTY], { freeBytes: () => room.free });
+});
+
+test('a file that stops partway leaves nothing', () => withParty(async (chat, pass, id) => {
+  const cut = await new Promise((r) => { sendFile(chat, pass, id, 'clip.mp4', CLIP, { hold: (end, stop) => r(stop) }).catch(() => {}); });
+  await until('some of it is there', () => waiting(chat).length === 1);
+  cut();
+  await until('it is gone', () => waiting(chat).length === 0);
+  for (let i = 0; i < 20; i++) assert.equal((await sendFile(chat, pass, id, i + '.jpg')).status, 200, String(i));
+}));
+
+test('picked files go with their form', () => withChat([PARTY, PARTY, PARTY], async (chat) => {
+  const pass = await chat.ready();
+  const pickOne = async () => {
+    await chat.said(pass);
+    const { id } = await formNow(chat, pass);
+    const { json } = await sendFile(chat, pass, id, 'clip.mp4', CLIP);
+    assert.equal(waiting(chat).length, 1);
+    return { id, name: json.name };
+  };
+  const closed = await pickOne();
+  await chat.call('/api/chat/form/close', { id: closed.id }, pass);
+  assert.deepEqual(waiting(chat), []);
+  await gone(chat, closed.name);
+  const again = await pickOne();
+  await chat.call('/api/chat/again', {}, pass);
+  assert.deepEqual(waiting(chat), []);
+  await gone(chat, again.name);
+  const idle = await pickOne();
+  chat.clock.ms += 60 * 60000 + 1;
+  await gone(chat, idle.name);
+  assert.deepEqual([waiting(chat), uploads(chat)], [[], []]);
+}));
+
+test('a long video can be given up', () => {
+  let started;
+  const sending = new Promise((r) => { started = r; });
+  // The rest of the video never leaves the phone.
+  const slow = (at, options) => {
+    if (!at.includes('/api/chat/file?')) return fetch(at, options);
+    started();
+    return new Promise((_, no) => { options.signal.addEventListener('abort', () => no(new Error('stopped'))); });
+  };
+  return withChat([PARTY], async (chat) => {
+    const { pass, page } = await pictureForm(chat, { fetch_: slow });
+    const picked = page.field('Photos and videos').pick(phoneFile('long.mov', 'video/quicktime', 1080, 1920, CLIP));
+    await sending;
+    await page.tap('notnow');
+    await picked;
+    assert.equal((await chat.rest(pass)).form, null);
+    assert.ok(page.$('form').hidden);
+    assert.deepEqual(waiting(chat), []);
+  });
+});
+
+test('picked files are cleared when the box starts', () => withChat([], async (chat) => {
+  assert.deepEqual(waiting(chat), []);
+}, { files: { 'chat-files/chat-left': 'half a film' } }));
+
+test('a long video doesn\'t end its conversation', () => withParty(async (chat, pass, id) => {
+  let end;
+  const sent = sendFile(chat, pass, id, 'clip.mp4', CLIP, { hold: (go) => { end = go; } });
+  await until('some of it is there', () => waiting(chat).length === 1);
+  chat.clock.ms += 60 * 60000 + 1;
+  await chat.talk(await chat.phone());
+  end();
+  assert.equal((await sent).status, 200);
+  assert.ok((await chat.talk(pass)).form);
+}));
+
+test('files picked in the chat become uploads with a tag', () => {
+  const add = ({ turns }) => ({ calls: [['add_uploads', { files: JSON.stringify(turns.at(-1)).match(/chat-[0-9a-f]{32}(?= is)/g) || [], tag: 'party' }]] });
+  return withChat((read) => [PARTY, add(read), { words: 'Added.' }][(read.turns.length - 1) / 2], async (chat) => {
+    const { pass, page } = await pictureForm(chat);
+    await page.field('Photos and videos').pick(phoneFile('Beach Day.jpg', 'image/jpeg', 300, 400), phoneFile('Clip.MP4', 'video/mp4', 1080, 1920, CLIP));
+    await page.press('Save');
+    assert.equal(last(await chat.rest(pass)), 'Added.');
+    assert.deepEqual(uploads(chat), ['00003-beach-day.jpg', '00004-clip.mp4']);
+    assert.equal(chat.text('photos/00004-clip.mp4'), CLIP.toString());
+    assert.deepEqual(JSON.parse(chat.text('tags.json')).tags, { 'photos/00003-beach-day.jpg': ['party'], 'photos/00004-clip.mp4': ['party'] });
+    assert.deepEqual(waiting(chat), []);
+    const { items } = (await chat.call('/api/items')).json;
+    assert.deepEqual(items.slice(2).map((i) => i.boxTags), [['party'], ['party']]);
+    assert.ok(chat.lines.some((l) => /^Uploaded photos\/00004-clip\.mp4 \(0\.0 MB\) from the chat for party$/.test(l)), chat.lines.join('\n'));
+  });
+});
+
+test('add_uploads adds all or none', () => withParty(async (chat, pass, id) => {
+  const { name } = (await sendFile(chat, pass, id, 'clip.mp4', CLIP)).json;
+  const missing = 'chat-' + '0'.repeat(32);
+  for (const [files, tag, why] of [[[name, missing], 'party', /No file called chat-0+\. .*Nothing was added/], [[name], 'My Party', /Not a tag name/], [[name], 'upload', /given to every upload/]]) {
+    const r = await mcpUse(chat, 'add_uploads', { files, tag });
+    assert.ok(r.isError);
+    assert.match(r.content[0].text, why);
+    assert.deepEqual(uploads(chat), []);
+  }
+  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], tag: 'party' })).isError);
+  assert.equal(uploads(chat).length, 1);
+}));
+
+test('a file is added once', () => withParty(async (chat, pass, id) => {
+  const { name } = (await sendFile(chat, pass, id, 'clip.mp4', CLIP)).json;
+  const twice = await mcpUse(chat, 'add_uploads', { files: [name, name], tag: 'party' });
+  assert.match(twice.content[0].text, /Give each file once/);
+  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], tag: 'party' })).isError);
+  await gone(chat, name);
+  assert.equal(uploads(chat).length, 1);
+}));
+
+test('add_uploads says what won\'t show', () => withParty(async (chat, pass, id) => {
+  const names = [];
+  for (const called of ['wide.jpg', 'tall.jpg', 'odd.mp4']) names.push((await sendFile(chat, pass, id, called)).json.name);
+  const { uploads: said } = JSON.parse((await mcpUse(chat, 'add_uploads', { files: names, tag: 'party' })).content[0].text);
+  assert.deepEqual(said.map((u) => [u.name, u.kind, u.shape, u.note]), [
+    ['photos/00003-wide.jpg', 'photo', 'landscape', 'It won\'t show while the TV faces portrait.'],
+    ['photos/00004-tall.jpg', 'photo', 'portrait', undefined],
+    ['photos/00005-odd.mp4', 'video', null, 'The box can\'t read it, so it won\'t show.'],
+  ]);
+}, [PARTY], {
+  files: { 'screen.json': '{"orientation":"portrait"}' },
+  mediaSize: (file) => (file.includes('wide') ? { width: 4, height: 3 } : file.includes('tall') ? { width: 3, height: 4 } : null),
+}));
 
 test('a form\'s answers aren\'t in the log', () => withChat([{ calls: [COFFEE] }, { words: 'Thanks.' }], async (chat) => {
   const pass = await chat.ready();

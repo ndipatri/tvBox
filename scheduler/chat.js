@@ -9,6 +9,8 @@
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
+const { pipeline } = require('stream/promises');
 const { promisify } = require('util');
 const { setTimeout: pause } = require('timers/promises');
 const port = require('./chat-port.js');
@@ -48,9 +50,9 @@ const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
   'The page itself asks the person before anything is deleted, a filter is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
-  'When you need several details, or a photo, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
+  'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its filter on, unless they asked for that.',
-  'A photo to play on the TV by itself can\'t be sent here: for that, the person opens the box\'s own address in their browser.',
+  'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a filter\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_filter for that tag. Tell the person of any that won\'t show.',
 ].join(' ');
 
 const BUSY = 'The box is busy with another request. Try again in a moment.';
@@ -195,7 +197,7 @@ const FIRST = {
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, hasRoom = () => null,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
 }) {
   // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
@@ -253,11 +255,20 @@ function createChat({
 
   const talks = new Map(); // by the pass's hash
   let working = null; // the conversation being worked on
-  // The photos picked in forms, by name: { talk, form (its id), part (the
-  // field's id), size, bytes (null while it is on its way) }. The name can't
-  // be guessed, so put_picture takes one from nobody else.
+  // What was picked in forms, by name: { talk, form (its id), part (the
+  // field's id), size, kind, coming (while it is on its way) }, and bytes for
+  // a photo for a page, or file and called (its name on the phone) for one for
+  // the TV, which waits on the disk: a video doesn't fit in memory. The name
+  // can't be guessed, so the tools take one from nobody else.
   const photos = new Map();
-  const forget = (which) => { for (const [name, p] of photos) if (which(p)) photos.delete(name); };
+  function letGo(name) {
+    const p = photos.get(name);
+    photos.delete(name);
+    if (p && p.file) fs.rmSync(p.file, { force: true });
+  }
+  const forget = (which) => { for (const [name, p] of photos) if (which(p)) letGo(name); };
+  // No form is open yet, so whatever is there was left when the box stopped.
+  if (filesDir) fs.rmSync(filesDir, { recursive: true, force: true });
 
   function newTalk() {
     return {
@@ -277,7 +288,8 @@ function createChat({
   }
   const dropAll = (but) => { for (const hash of [...talks.keys()]) if (hash !== but) drop(hash); };
   function dropIdle() {
-    for (const [h, t] of talks) if (t !== working && tick() - t.last > IDLE) drop(h);
+    const sending = new Set([...photos.values()].filter((p) => p.coming).map((p) => p.talk));
+    for (const [h, t] of talks) if (t !== working && !sending.has(t) && tick() - t.last > IDLE) drop(h);
   }
   // Photos are big, so they don't wait for the next phone to look.
   setInterval(dropIdle, 10 * MINUTE).unref();
@@ -626,12 +638,13 @@ function createChat({
     if (no) return no;
     if (working) return fail(409, BUSY);
     const { asking } = talk;
-    const isPhoto = (part, name) => { const p = photos.get(name); return Boolean(p && p.bytes && p.talk === talk && p.form === id && p.part === part.id); };
-    const filled = forms.answerOf(id, asking.form.components, message, isPhoto);
+    const kindSent = (part, name) => { const p = photos.get(name); return p && !p.coming && p.talk === talk && p.form === id && p.part === part.id ? p.kind : null; };
+    const filled = forms.answerOf(id, asking.form.components, message, kindSent);
     if (filled.wrong) return fail(400, filled.wrong);
     const [call, ...rest] = asking.calls;
     const told = 'The person tapped ' + filled.label + '. What they filled in: ' + JSON.stringify({ button: filled.button, values: filled.values }) +
-      (filled.photos.length ? ' A photo is given by its name: put_picture takes it.' : '');
+      (filled.photos.length ? ' A photo is given by its name: put_picture takes it.' : '') +
+      (filled.files.length ? ' What was picked for the TV, for add_uploads: ' + filled.files.map((f) => f.name + ' is a ' + f.kind).join(', ') + '.' : '');
     const turn = {
       said: null,
       results: [...asking.results, port.resultOf(call.id, { content: [{ type: 'text', text: told }] }), ...rest.map((c) => port.wordsResult(c.id, FORM_FIRST))],
@@ -642,8 +655,8 @@ function createChat({
     talk.asking = null;
     talk.sent.add(id);
     working = talk;
-    const kept = new Set(filled.photos);
-    for (const [name, p] of photos) if (p.talk === talk && p.form === id && !kept.has(name)) photos.delete(name);
+    const kept = new Set([...filled.photos, ...filled.files.map((f) => f.name)]);
+    for (const [name, p] of photos) if (p.talk === talk && p.form === id && !kept.has(name)) letGo(name);
     talk.messages.push({ who: 'you', text: [filled.label, ...filled.shown].join('\n') });
     log('Chat: the form was sent.');
     const spent = { answers: 0, cost: 0 };
@@ -670,12 +683,12 @@ function createChat({
   // A photo picked in a form, as the request's body: POST <the chat>/photo
   // ?form=<its id>&part=<the field's id>. Its place is counted from the start,
   // so many at once can't fill the box, and given back if it doesn't come.
-  async function takePhoto({ headers, path, stream }) {
+  async function takePhoto({ headers, path: asks, stream }) {
     const refuse = (status, error) => { stream.resume(); return fail(status, error); };
     const hash = passOf(headers);
     if (!hash) return refuse(403, 'Give the PIN first.');
     const talk = talkOf(hash);
-    const asked = new URL(path, 'http://box').searchParams;
+    const asked = new URL(asks, 'http://box').searchParams;
     const [id, part] = [asked.get('form'), asked.get('part')];
     const no = notOpen(talk, id);
     if (no) { stream.resume(); return no; }
@@ -683,11 +696,11 @@ function createChat({
     const size = Number(headers['content-length']);
     if (!Number.isInteger(size) || size < 1) return refuse(400, 'Bad request.');
     if (size > MOST_PHOTO) return refuse(413, 'That photo is too big. Pick another.');
-    const mine = [...photos.values()].filter((p) => p.talk === talk && p.form === id && p.part !== part);
+    const mine = [...photos.values()].filter((p) => !p.file && p.talk === talk && p.form === id && p.part !== part);
     if (new Set(mine.map((p) => p.part)).size >= MOST_IN_A_FORM) return refuse(409, 'A form takes at most ' + MOST_IN_A_FORM + ' photos.');
-    if ([...photos.values()].reduce((n, p) => n + p.size, size) > MOST_HELD) return refuse(507, 'The box is holding too many photos. Try again in a while.');
+    if ([...photos.values()].filter((p) => !p.file).reduce((n, p) => n + p.size, size) > MOST_HELD) return refuse(507, 'The box is holding too many photos. Try again in a while.');
     const name = 'chat-' + crypto.randomBytes(16).toString('hex');
-    const photo = { talk, form: id, part, size, bytes: null };
+    const photo = { talk, form: id, part, size, kind: 'photo', coming: true, bytes: null };
     photos.set(name, photo);
     talk.last = tick();
     const got = [];
@@ -701,12 +714,85 @@ function createChat({
     }
     // The one before in its place goes only now, so a bad try loses nothing.
     forget((p) => p !== photo && p.talk === talk && p.form === id && p.part === part && p.bytes);
-    photo.bytes = bytes;
+    Object.assign(photo, { bytes, coming: false });
     talk.last = tick();
     return json(200, { name });
   }
   // The bytes of a photo picked in a form, for put_picture, or null.
-  const photo = (name) => { dropIdle(); return photos.has(name) ? photos.get(name).bytes : null; };
+  const photo = (name) => { dropIdle(); return photos.has(name) ? photos.get(name).bytes || null : null; };
+
+  // A photo or video for the TV, as the request's body: POST <the chat>/file
+  // ?form=<its id>&part=<the field's id>&name=<its name on the phone>. It is
+  // checked before a byte is read, and goes to the disk as it comes.
+  async function takeFile({ headers, path: asks, stream }) {
+    const refuse = (r) => { stream.resume(); return r; };
+    const hash = passOf(headers);
+    if (!hash) return refuse(fail(403, 'Give the PIN first.'));
+    const talk = talkOf(hash);
+    const asked = new URL(asks, 'http://box').searchParams;
+    const [id, part, called] = ['form', 'part', 'name'].map((k) => asked.get(k));
+    const no = notOpen(talk, id);
+    if (no) return refuse(no);
+    const size = Number(headers['content-length']);
+    if (!called || !Number.isInteger(size) || size < 1 || !talk.asking.form.components.some((c) => c.id === part && c.component === 'FilePicker')) return refuse(fail(400, 'Bad request.'));
+    const why = forms.fileWrong(called, size);
+    const kind = forms.kindOf(called);
+    if (why) return refuse(fail(kind ? 413 : 400, why));
+    const theirs = [...photos.values()].filter((p) => p.file);
+    if (theirs.filter((p) => p.talk === talk && p.form === id).length >= forms.MOST_FILES) return refuse(fail(409, 'A form takes at most ' + forms.MOST_FILES + ' files.'));
+    // What else is still coming will need its room too.
+    const full = hasRoom(called, size, theirs.filter((p) => p.coming).reduce((n, p) => n + p.size, 0));
+    if (full) return refuse(full);
+    const name = 'chat-' + crypto.randomBytes(16).toString('hex');
+    const picked = { talk, form: id, part, size, kind, called, coming: true, file: path.join(filesDir, name) };
+    photos.set(name, picked);
+    talk.last = tick();
+    let start = Buffer.alloc(0);
+    let got = 0;
+    let broken = null; // the box couldn't write it
+    try {
+      fs.mkdirSync(filesDir, { recursive: true, mode: 0o700 });
+      const out = fs.createWriteStream(picked.file, { flags: 'wx', mode: 0o600 });
+      out.on('error', (e) => { if (e.syscall === 'write' || e.syscall === 'open') broken = e; });
+      await pipeline(stream, async function* count(chunks) {
+        for await (const chunk of chunks) {
+          if (start.length < 4) start = Buffer.concat([start, chunk.subarray(0, 4)]);
+          got += chunk.length;
+          yield chunk;
+        }
+      }, out);
+    } catch (e) {
+      if (e.syscall === 'mkdir') broken = e;
+      got = -1;
+    }
+    const closed = talk.over || notOpen(talk, id);
+    const seen = kind === 'video' || (start[0] === 0xff && start[1] === 0xd8 && start[2] === 0xff) || start.subarray(0, 4).toString('latin1') === '\x89PNG';
+    if (closed || got !== size || !seen) {
+      letGo(name);
+      fs.rmSync(picked.file, { force: true }); // also when it was let go of on its way
+      if (broken) { log('ERROR: Chat: couldn\'t keep a file: ' + broken.message); return refuse(fail(500, 'The box couldn\'t keep that file.')); }
+      return closed ? fail(409, CLOSED) : fail(400, got !== size ? 'The file stopped partway. Pick it again.' : 'The box can\'t read that photo. Pick another.');
+    }
+    picked.coming = false;
+    talk.last = tick();
+    return json(200, { name });
+  }
+  // Lets go of one before the form is sent.
+  function dropFile(talk, { form: id, name }) {
+    const no = notOpen(talk, id);
+    if (no) return no;
+    const p = photos.get(name);
+    if (p && p.file && !p.coming && p.talk === talk && p.form === id) letGo(name);
+    talk.last = tick();
+    return json(200, { message: 'Taken out.' });
+  }
+  // One that is all there, for add_uploads: { file, kind, called }, or null.
+  // letGo(name) once it is added.
+  const pickedFile = (name) => {
+    dropIdle();
+    const p = photos.get(name);
+    return p && p.file && !p.coming ? { file: p.file, kind: p.kind, called: p.called } : null;
+  };
 
   // ---- The setup ----
 
@@ -835,8 +921,8 @@ function createChat({
     });
   }
 
-  async function route({ method, path, headers, body }) {
-    const at = path.split('?')[0].slice('/api/chat'.length);
+  async function route({ method, path: asks, headers, body }) {
+    const at = asks.split('?')[0].slice('/api/chat'.length);
     const hash = passOf(headers);
     if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(hash), providers: providers() });
     const noPass = () => fail(403, 'Give the PIN first.');
@@ -857,6 +943,7 @@ function createChat({
       'POST /api/chat/answer': (given) => (hash ? answer(talkOf(hash), given) : noPass()),
       'POST /api/chat/form': (given) => (hash ? sendForm(talkOf(hash), given) : noPass()),
       'POST /api/chat/form/close': (given) => (hash ? closeForm(talkOf(hash), given) : noPass()),
+      'POST /api/chat/file/drop': (given) => (hash ? dropFile(talkOf(hash), given) : noPass()),
       'POST /api/chat/again': () => {
         if (!hash) return noPass();
         drop(hash);
@@ -872,7 +959,7 @@ function createChat({
     return steps[name](given);
   }
 
-  return { route, takePhoto, photo };
+  return { route, takePhoto, photo, takeFile, pickedFile, letGo };
 }
 
 module.exports = { createChat, FIRST };

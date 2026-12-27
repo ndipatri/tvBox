@@ -308,7 +308,7 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
   'about_box', 'read_guide', 'read_log', 'see_page'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
-const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
+const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'add_uploads', 'tag_upload', 'set_tv_setting',
   'make_page', 'change_page_data', 'put_picture', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
