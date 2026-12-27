@@ -1303,6 +1303,8 @@ const PAGE = `<!DOCTYPE html>
   #back { background: #2c2c2c; color: var(--text); border: 1px solid #3a3a3a; }
   #backsaid { min-height: 1.4em; margin-top: 10px; text-align: center; color: var(--accent); font-weight: 600; }
   #backsaid.error { color: #ff6b6b; }
+  #ask { display: block; margin-top: 10px; padding: 14px; text-align: center; color: var(--accent); }
+  #ask[hidden] { display: none; }
   #thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   #thumbs:empty { display: none; }
   .thumb { position: relative; aspect-ratio: 1; background: #000; border-radius: 8px; overflow: hidden; }
@@ -1333,11 +1335,19 @@ const PAGE = `<!DOCTYPE html>
   </div>
   <button id="back">Back to the schedule</button>
   <div id="backsaid" role="status" aria-live="polite"></div>
+  <a id="ask" href="/chat" hidden>Ask the box</a>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
   try { localStorage.removeItem('tvbox-upload-pin'); } catch (e) { /* no longer needed */ }
   try { $('name').value = localStorage.getItem('tvbox-visitor-name') || ''; } catch (e) { /* type it */ }
+
+  // The way to the owner's chat, only once it is set up: before that, it would
+  // ask a visitor to set it up.
+  async function showAsk(link, get) {
+    try { link.hidden = (await (await get('/api/chat')).json()).ready !== true; } catch (e) { /* it stays hidden */ }
+  }
+  showAsk($('ask'), (at) => fetch(at));
 
   function say(text, error) {
     $('message').textContent = text;
