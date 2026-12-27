@@ -164,6 +164,7 @@ test('setup installs Chromium', () => {
     assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), 'and ' + f);
   }
   for (const n of [180, 192, 512]) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'icons', 'chat-' + n + '.png')), 'and the chat\'s icons');
+  for (const f of ['manifest.json', 'decline.js']) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'decline_cookies', f)), 'and what declines cookie notices');
 });
 
 test('setup adds no filters of its own', () => {

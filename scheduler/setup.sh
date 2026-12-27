@@ -76,6 +76,8 @@ for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.
 done
 mkdir -p "$app/icons"
 cp "$here"/icons/*.png "$app/icons/"
+mkdir -p "$app/decline_cookies"
+cp "$here"/decline_cookies/* "$app/decline_cookies/"
 # Which software this is, so the box can tell when GitHub has newer: the
 # last commit that changed it. Sync notes the same of the repo.
 git -c safe.directory='*' -C "$repo" log -1 --format=%H -- scheduler ':!scheduler/tests' > "$app/version" 2>/dev/null || true

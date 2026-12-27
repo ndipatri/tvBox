@@ -705,6 +705,19 @@ check "the note is a picture at the TV's size, not the site's error page" bash -
   [ \"\$(ffmpeg -loglevel error -i '$note_png' -vf scale=1:1 -f rawvideo -pix_fmt gray - | od -An -tu1 | xargs)\" -lt 80 ]" # dark, not a white error page
 echo "   $(weather_at http://127.0.0.1:8099/)"
 within 60 bash -c "[ \"\$(mpv_get path)\" != '$note_png' ] && on_page"
+# A page under a cookie notice: yellow, lime once declined, red once allowed.
+cat > "$E/site/cookies.html" <<'HTML'
+<!doctype html><html><body style="margin:0;background:#ffff00;font:60px sans-serif">News
+<div id="notice" style="position:fixed;inset:20% 0;background:#fff">We use cookies.
+<button onclick="done('#ff0000')">Allow all</button><button onclick="done('#00ff00')">Deny</button></div>
+<script>function done(colour) { document.body.style.background = colour; document.getElementById('notice').remove(); }</script></body></html>
+HTML
+echo "   $(weather_at http://127.0.0.1:8099/cookies.html)"
+colour_of() { ffmpeg -loglevel error -i "$(mpv_get path)" -vf crop=100:100:900:1700 -frames:v 1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 -N3 | xargs; }
+export -f colour_of
+check "a cookie notice is declined before the picture is taken" within 60 bash -c '[ "$(colour_of)" = "0 255 0" ]'
+echo "   $(weather_at http://127.0.0.1:8099/)"
+within 60 bash -c '[ "$(colour_of)" = "255 0 255" ]'
 kept_png="$(mpv_get path)"
 kill $pageserver 2>/dev/null
 check "a page that can't be loaded keeps the last picture, warned" \
