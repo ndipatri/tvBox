@@ -12,7 +12,7 @@
 
 ## 3. Checks
 
-- [ ] 3.1 All tests on Linux, every scenario has its test, and the rehearsal
+- [x] 3.1 All tests on Linux, every scenario has its test, and the rehearsal
 - [x] 3.2 On a practice box with playlists saved by the old version, start the new one: the same plays, and the files are the same
 - [x] 3.3 Try the chat there with the stand-in AI
 - [x] 3.4 Implementation review
