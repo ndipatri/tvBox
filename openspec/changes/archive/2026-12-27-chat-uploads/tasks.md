@@ -15,4 +15,4 @@
 - [x] 3.3 All tests on Linux; the new tests fail on the old code
 - [x] 3.4 Try it at phone size on a practice box
 - [x] 3.5 Implementation review
-- [ ] 3.6 A trial with Opus and a real key, only after the owner's yes to its cost
+- [x] 3.6 Ask the owner about a trial with Opus and a real key: they chose to merge without one (2026-12-27), so it wasn't run

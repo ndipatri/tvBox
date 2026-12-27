@@ -16,7 +16,7 @@ The website SHALL serve the chat at `/chat`. With no key saved it SHALL show how
 #### Scenario: a company that hasn't been tried isn't offered
 - **GIVEN** a box with adapters for Anthropic and OpenAI, of which only Anthropic's models have been tried with a real key
 - **WHEN** a phone asks how things stand, and then sends a setup for OpenAI
-- **THEN** only Anthropic is offered, starting on Claude Haiku 5.5, and the setup is refused with `The box doesn't know that AI. Pick one from the list.`, with nothing sent to OpenAI
+- **THEN** only Anthropic is offered, starting on Claude Opus 5.6, and the setup is refused with `The box doesn't know that AI. Pick one from the list.`, with nothing sent to OpenAI
 
 #### Scenario: a phone without the PIN is asked for it
 - **GIVEN** a box with a key saved and the PIN 482913
@@ -122,7 +122,7 @@ A phone with a pass that sends the PIN again SHALL be able to change the provide
 - **THEN** the key's file is gone, the chat isn't set up, and the answer has `Delete the key at Anthropic too`
 
 ### Requirement: The box does what is asked with its own tools
-The box SHALL give the AI the same tools as any agent, run those it asks for under the same rules and refusals, give back what they answer, pictures included, and show the AI's last words. While it works the page SHALL say what it is doing.
+The box SHALL give the AI the same tools as any agent, and one more to show a form, run those it asks for under the same rules and refusals, give back what they answer, pictures included, and show the AI's last words. While it works the page SHALL say what it is doing.
 
 #### Scenario: a question is answered by using a tool
 - **GIVEN** Christmas on the box, and an AI that asks for `play` with Christmas for 60 minutes, then says `Christmas is on until 7:00 PM.`
@@ -362,11 +362,11 @@ The box SHALL work on one request at a time, and refuse another until it is done
 - **THEN** it is refused with `Type what you'd like first.` or `That's too long. Ask in fewer words.`, and the provider isn't asked
 
 ### Requirement: The page says what is sent
-The setup page SHALL say, before the key is typed, that what is typed, what the box answers and pictures of the TV or of the box's photos can be sent to the provider, that the account's owner pays for use, and that a pasted key crosses the home Wi‑Fi once without the web's encryption.
+The setup page SHALL say, before the key is typed, that what is typed, what the box answers and pictures of the TV, of the box's photos and of the pages it hosts can be sent to the provider, that the account's owner pays for use, and that a pasted key crosses the home Wi‑Fi once without the web's encryption.
 
 #### Scenario: the setup page says what is sent and who pays
 - **WHEN** `/chat` is read
-- **THEN** its setup part says that pictures of the TV and photos can be sent to the provider, that the provider charges for use, and that the key should have a limit of its own there
+- **THEN** its setup part says that pictures of the TV, photos and the box's pages can be sent to the provider, that the provider charges for use, and that the key should have a limit of its own there
 
 ### Requirement: What the chat spends is in the log
 After each request the log SHALL say how many answers it took and about what it cost, and SHALL NOT have the question or the AI's words. What its tools change is logged with its arguments, as for any agent.
@@ -464,3 +464,213 @@ The chat page SHALL link to a web app manifest and icons that the box serves, so
 - **GIVEN** the page, open where the box can't be reached, saying `Can't reach the box. Is this phone on the home Wi-Fi?`
 - **WHEN** the phone is back at home and the page is opened again
 - **THEN** it asks the box how things stand, and goes on as usual
+
+### Requirement: The AI can ask with a form
+The AI SHALL be able to show a form in the conversation, made only of the parts in the box's own list: words, a picture from a page the box hosts, a line, a card, rows and columns, fields for text and numbers, a switch, a choice, a slider, a photo from the phone, and buttons. The box SHALL give the page the form as an A2UI 1.0 message, and take what was filled in as one.
+
+#### Scenario: a form is shown in the chat
+- **GIVEN** an AI that asks for a form with a field `Name, top line` holding `MOCHI`, a photo and a button `Save`
+- **WHEN** `Change the cafe's name` is asked
+- **THEN** the conversation gives the phone an A2UI 1.0 `createSurface` message with those parts and `MOCHI`, and the AI isn't asked again until a button is tapped
+
+#### Scenario: a form the box can't show goes back to the AI
+- **WHEN** the AI asks for a form with a part the box doesn't have, a hidden field, two parts of the same name, a part that is missing or inside itself, no button, a slider with no number to start on, a picture from another website, or over 60 parts
+- **THEN** the phone is shown nothing, and the AI is told which part is wrong and why
+
+### Requirement: A form is safe to fill in
+The page SHALL put everything in a form on the page as text, never as HTML, and SHALL say on every form that passwords and keys don't belong in one. A form SHALL load nothing from another website.
+
+#### Scenario: a form's words are never HTML
+- **GIVEN** a form with the label `<img src=x onerror=alert(1)>`
+- **WHEN** the page draws it
+- **THEN** the label is those very letters, and no picture or script is made
+
+#### Scenario: a form shows the picture a page has now
+- **GIVEN** a form with the picture `mochi-cafe/photos/decaf-1.jpg`
+- **WHEN** the phone reads the conversation
+- **THEN** its pass opens that picture at the chat's own address, and that address is refused without the pass
+
+### Requirement: What was filled in goes back to the AI
+A tap on a form's button SHALL send the AI what the button names, as filled in. The page SHALL first say, beside the field, what is missing or out of range. The conversation SHALL show what was sent. A form SHALL be sent once.
+
+#### Scenario: a filled-in form goes to the AI
+- **GIVEN** a form for a coffee, and an AI that then asks for `change_page_data`
+- **WHEN** the person puts in `Hologram` and 11.5 and taps **Save**
+- **THEN** the AI is given both with the button's name, the page's data is changed, and the conversation shows `Hologram` and 11.5 as the person's
+
+#### Scenario: a form with something missing isn't sent
+- **GIVEN** a form whose coffee's name is needed and whose grind is 0 to 50
+- **WHEN** **Save** is tapped with no name and a grind of 80
+- **THEN** the page says what is wrong beside each, and nothing is sent
+
+#### Scenario: a form sent twice counts once
+- **WHEN** the same form is sent twice at the same moment
+- **THEN** the AI is given it once, and the second is refused with `That form was already sent.`
+
+#### Scenario: an answer that doesn't fit the form is refused
+- **WHEN** a phone sends a button the form doesn't have, a value the form didn't ask for, text over 500 characters, or a photo that isn't in this conversation
+- **THEN** it is refused with 400, the AI isn't asked, and the form is still there
+
+#### Scenario: a number field gives a number
+- **GIVEN** a form with a number field holding 11, and an empty one
+- **WHEN** 11.5 is typed in the first and the form is sent
+- **THEN** the AI is given the number 11.5, and an empty text for the other
+
+#### Scenario: a form isn't a Yes
+- **GIVEN** a form with the button `Delete it`, and an AI that then asks for `remove_page`
+- **WHEN** the button is tapped
+- **THEN** the page still asks `Take the page menu off the box? It can be put back for 30 days.` with **Yes** and **No**
+
+### Requirement: A form can wait, or be left
+A form SHALL wait as long as its conversation does, and hold up no other phone. Every form SHALL have **Not now**, put there by the page. Tapping it, or asking something else, SHALL close the form with nothing done, and the AI SHALL be told so. What was typed SHALL still be there when the phone loads the page again.
+
+#### Scenario: Not now closes a form
+- **WHEN** **Not now** is tapped
+- **THEN** the form is gone, the AI isn't asked, and it is told with the next question that the form was closed and nothing was done
+
+#### Scenario: nothing after a form is done before it is filled in
+- **GIVEN** an AI that asks in one answer for a form, then for `change_page_data`
+- **WHEN** the form is sent
+- **THEN** the AI is told that the second wasn't done and to ask again, and the page's data is as it was
+
+#### Scenario: nothing after a form that is refused is done
+- **GIVEN** an answer with a form the box can't show, and then a request to remove an upload
+- **WHEN** the form is refused
+- **THEN** the page asks nothing, the upload is still there, and the AI is told that wasn't done
+
+#### Scenario: a form that is no longer open says so
+- **GIVEN** a form left for over an hour, whose conversation has ended
+- **WHEN** **Save** is tapped
+- **THEN** it is refused with `That form is closed. Ask for it again.`, and the AI isn't asked
+
+#### Scenario: a form opens at its top
+- **GIVEN** a form taller than the phone's screen
+- **WHEN** it comes, and the phone then reads the conversation again
+- **THEN** the page goes to the form's top the first time, and stays where it is the second
+
+#### Scenario: a form keeps what was typed
+- **GIVEN** a form with `Hologram` typed in it and a photo picked
+- **WHEN** the phone loads the page again
+- **THEN** both are still in it
+
+#### Scenario: a form isn't lost at the daily limit
+- **GIVEN** a filled-in form, and nothing left of the day's $2.00
+- **WHEN** **Save** is tapped
+- **THEN** it is refused with `Not enough is left of today's $2.00. It starts again at midnight.`, and the form is still there with what was typed
+
+### Requirement: A photo in a form goes to the box
+The phone SHALL draw a picked photo afresh at 1600 pixels at most before it is sent, so nothing hidden in the file goes with it. The box SHALL take only a JPEG of at most 3 MB, at most 8 in a form, and only from a phone with a pass. It SHALL forget a photo when another is picked in its place, when its form is closed, and when the conversation ends. With the form the AI SHALL be given a name for each photo, not the photo.
+
+#### Scenario: the AI is given a photo's name and not the photo
+- **GIVEN** a form with a photo picked for the decaf
+- **WHEN** it is sent
+- **THEN** what goes to the AI has a name for the photo and none of its bytes, and `put_picture` with that name puts it on a page
+
+#### Scenario: a photo the box can't take is refused
+- **WHEN** a photo is sent with no pass, over 3 MB, that isn't a JPEG, or as the ninth
+- **THEN** each is refused with a reason, and nothing is kept
+
+#### Scenario: photos go with their conversation
+- **GIVEN** a photo sent for a form, and another still arriving
+- **WHEN** **Start again** is tapped
+- **THEN** `put_picture` with the first one's name is refused, and neither is kept once the second has arrived
+
+#### Scenario: photos go after an hour, with nobody looking
+- **GIVEN** a photo picked in a form
+- **WHEN** an hour passes with no phone on the chat
+- **THEN** `put_picture` with its name is refused
+
+#### Scenario: picking another photo gives back the first one's place
+- **GIVEN** a form with 8 photos
+- **WHEN** another is picked in place of one of them
+- **THEN** it is taken, and the one before is forgotten
+
+#### Scenario: photos picked while one is being sent all go
+- **GIVEN** a form with places for two photos
+- **WHEN** the second is picked while the first is still on its way to the box, and **Save** is tapped at once and again when both have arrived
+- **THEN** the first tap sends nothing, and the second sends the form with both photos
+
+### Requirement: The box keeps what was filled in out of its log
+The log SHALL say that a form was shown and whether it was sent, and SHALL NOT have the form's words or what was filled in. What the tools then change is logged as for any agent.
+
+#### Scenario: a form's answers aren't in the log
+- **GIVEN** a form with `Hologram` typed in it
+- **WHEN** it is sent to an AI that only answers `Thanks.`
+- **THEN** the log says that a form was shown and sent, and no line has `Hologram`
+
+### Requirement: A form can take photos and videos
+A form SHALL be able to have a field for photos and videos from the phone, several at once. The AI SHALL be given a name for each and whether it is a photo or a video, and not the files. The page SHALL redraw a photo, at most 1920 pixels on a side, before it is sent, so nothing hidden in the phone's file goes along, and SHALL send a video as it is.
+
+#### Scenario: photos and videos picked in a form go to the AI by name
+- **GIVEN** a form with a field for photos and videos
+- **WHEN** two photos and a video are picked and **Save** is tapped
+- **THEN** the AI is given three names, each said to be a photo or a video, and none of their bytes
+
+#### Scenario: a picked photo is sent at the TV's size
+- **WHEN** a photo of 4000 by 3000 is picked in a field for photos and videos
+- **THEN** what is sent is a new JPEG of 1920 by 1440
+
+#### Scenario: the page says which files won't show
+- **GIVEN** a TV that faces portrait
+- **WHEN** a landscape photo and a portrait one are picked
+- **THEN** the page says beside the first that it won't show while the TV is that way, and nothing beside the second
+
+#### Scenario: a picked file can be taken out
+- **GIVEN** two photos picked in a form
+- **WHEN** the first is taken out and **Save** is tapped
+- **THEN** the AI is given only the second, and the first is gone from the box
+
+#### Scenario: picked files are still there after a reload
+- **GIVEN** two photos picked in a form
+- **WHEN** the phone loads the page again
+- **THEN** both are listed, and **Save** sends both
+
+#### Scenario: picked files are listed when the phone forgot them
+- **GIVEN** two photos picked in a form
+- **WHEN** the phone closes the page for good, and opens the chat again
+- **THEN** both are listed, and can be taken out
+
+### Requirement: Files from the chat have limits
+The box SHALL refuse, before reading it, a video over 200 MB, a photo over 20 MB, a file that isn't one it can show, a file past the 20th in a form, and one that would leave less than 2 GB free. The page SHALL say that a video is too big without sending any of it. A file that stops partway SHALL leave nothing.
+
+#### Scenario: a video over 200 MB is refused
+- **WHEN** a video of 200 MB and one byte is picked, and when a phone sends one anyway
+- **THEN** the page says `Too big: a video here can be at most 200 MB.` and sends nothing, and the box refuses with the same words and keeps nothing
+
+#### Scenario: a file the chat can't take is refused
+- **WHEN** a phone sends a text file, a photo that isn't one, a file for a closed form, a file with no pass, a 21st file, or one the card has no room for
+- **THEN** each is refused with the reason, and nothing is kept
+
+#### Scenario: a file that stops partway leaves nothing
+- **WHEN** a phone stops halfway through a video
+- **THEN** nothing of it is on the box, and its place in the form is free
+
+### Requirement: Files wait only as long as their form
+A picked file SHALL be kept where nothing serves it, and SHALL be deleted when its form is closed, when its conversation ends, when a button that doesn't send it is tapped, and when the box starts. One that can't be deleted SHALL be logged, and the TV SHALL go on. A conversation SHALL NOT end for being idle while a file is on its way.
+
+#### Scenario: picked files go with their form
+- **GIVEN** a video picked in a form
+- **WHEN** **Not now** is tapped, or the conversation is started again, or an hour passes
+- **THEN** the video is gone from the box, and `add_uploads` with its name is refused
+
+#### Scenario: a file taken out as it arrives is let go
+- **WHEN** a file is taken out after the box has it, but before the phone is told so
+- **THEN** it is gone from the box
+
+#### Scenario: a file that can't be deleted doesn't stop the box
+- **GIVEN** a file left in the folder for picked files, which the card won't delete
+- **WHEN** the box starts
+- **THEN** it starts, and the log says what couldn't be deleted
+
+#### Scenario: a long video can be given up
+- **WHEN** **Not now** is tapped while a video is on its way
+- **THEN** the form closes, the phone stops sending, and nothing of it is on the box
+
+#### Scenario: picked files are cleared when the box starts
+- **GIVEN** a file left from before the power went
+- **WHEN** the box starts
+- **THEN** it is gone
+
+#### Scenario: a long video doesn't end its conversation
+- **WHEN** a video takes over an hour to arrive, and another phone uses the chat meanwhile
+- **THEN** the form is still open when it has arrived
