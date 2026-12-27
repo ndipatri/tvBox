@@ -6,12 +6,15 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
+const os = require('os');
+const nodePath = require('path'); // `path` is a request's, here
 const { Transform, pipeline: pipeStreams } = require('stream');
 const { pipeline } = require('stream/promises');
 const { createScheduler } = require('./logic.js');
 const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
+const { SMALL_PREFIX, PICTURE_SIZE } = require('./webshot.js');
 const mcp = require('./mcp.js');
 const { createChat } = require('./chat.js');
 const { chatFile } = require('./chat-page.js');
@@ -45,6 +48,9 @@ const GB = 1024 * MB;
 //              readTail(path, bytes) -> text or null,
 //              startSync() -> false if a sync it started is still running,
 //              freeBytes() -> bytes free on the SD card,
+//              chatPhoto(name) -> the bytes of a photo picked in the chat, or null,
+//              pagePicture(file) -> promise of a JPEG's bytes, made afresh for a page,
+//              pageShot(url, width, height) -> promise of { file, refused, incomplete },
 //              beforeRemove(path) -> promise, run before an upload is deleted,
 //              readAddress() -> the box's IPv4 address or null,
 //              powerReading() -> roboPower's { power, secondsAgo }, or null,
@@ -435,15 +441,75 @@ function createWebsite(options) {
     }
   }
 
-  // POST /api/pages { name, hideAddressCode }: a new, empty page, and a filter
-  // that shows it once it's turned on.
-  function makePage({ name, hideAddressCode }) {
+  // POST /api/pages { name, design, hideAddressCode }: a new page, empty or
+  // from one of the box's designs, and a filter that shows it once it's
+  // turned on.
+  function makePage({ name, design, hideAddressCode }) {
     if (hideAddressCode !== undefined && typeof hideAddressCode !== 'boolean') return fail('"hideAddressCode" is true or false.');
-    const made = pages.make(name);
+    const from = design === undefined ? { files: [] } : pages.design(design);
+    if (!from) return fail('The box has no design called ' + design + '.');
+    const made = pages.make(name, from.files);
     if (made.status !== 201) return made;
     const page = JSON.parse(made.body);
-    const filter = filterForPage(page, hideAddressCode);
+    const filter = filterForPage(page, hideAddressCode === undefined ? from.hideAddressCode : hideAddressCode);
     return json(201, Object.assign(page, filter ? { filter } : {}));
+  }
+
+  // POST /api/pages/picture { name, file, picture }: a photo, onto a page as a
+  // new .jpg: an upload's, or one sent in the chat. It is made afresh, so what
+  // the camera wrote in it, such as where it was taken, doesn't go along.
+  async function putPicture({ name, file, picture }) {
+    if (typeof name !== 'string' || typeof file !== 'string' || typeof picture !== 'string') return fail('Bad request.');
+    if (!/[^/]\.jpg$/.test(file)) return fail('Give the picture a name that ends in .jpg, such as photos/decaf-1.jpg.');
+    const cant = pages.add(name, file);
+    if (cant) return cant;
+    const upload = picture.startsWith(logic.PHOTOS + '/') ? picture.slice(logic.PHOTOS.length + 1) : null;
+    let from;
+    let own = null; // a folder for a photo from the chat, which isn't a file yet
+    try {
+      if (upload !== null) {
+        if (!uploadNames().includes(upload)) return json(404, { error: 'No upload named ' + upload + '.' });
+        if (!config.photoExtensions.includes(extensionOf(upload))) return fail(upload + ' is a video. Only a photo can go on a page.');
+        from = PHOTOS_DIR + '/' + upload;
+      } else {
+        const bytes = options.chatPhoto ? options.chatPhoto(picture) : null;
+        if (!bytes) return json(404, { error: 'No photo called ' + picture + '. A photo from the chat goes when its conversation does.' });
+        own = fs.mkdtempSync(nodePath.join(os.tmpdir(), SMALL_PREFIX));
+        from = nodePath.join(own, 'photo.jpg');
+        fs.writeFileSync(from, bytes);
+      }
+      const made = await options.pagePicture(from);
+      return pages.add(name, file, made);
+    } catch (e) {
+      if (e.busy) return json(503, { error: 'The box is busy with other pictures. Try again in a minute.' });
+      log("WARNING: Couldn't put a picture on " + name + ': ' + e.message);
+      return json(500, { error: "The box couldn't read that photo." });
+    } finally {
+      if (own) fs.rmSync(own, { recursive: true, force: true });
+    }
+  }
+
+  // GET /api/pages/look?name=…: a picture of a page the box hosts, as the TV
+  // would show it, whatever is on the TV. One at a time: each is a Chromium.
+  let looking = false;
+  async function lookAtPage(name) {
+    const url = name && pages.ownAddress(name);
+    if (!url) return json(404, { error: "There's no page called " + name + '.' });
+    if (looking) return json(503, { error: 'The box is busy with another picture of a page. Try again in a minute.' });
+    looking = true;
+    let shot = null;
+    try {
+      shot = await options.pageShot(url, ...(PICTURE_SIZE[logic.readScreen()] || PICTURE_SIZE.portrait));
+      if (shot.refused) return json(502, { error: 'The page ' + name + " didn't load: " + shot.refused + '.' });
+      if (shot.incomplete) return json(502, { error: 'The page ' + name + " didn't load whole: " + shot.incomplete + '.' });
+      return { status: 200, type: 'image/jpeg', body: await options.pagePicture(shot.file) };
+    } catch (e) {
+      log("WARNING: Couldn't take a picture of the page " + name + ': ' + e.message);
+      return json(502, { error: "The box couldn't take a picture of " + name + ': ' + e.message + '.' });
+    } finally {
+      looking = false;
+      if (shot && shot.file) fs.rmSync(shot.file, { force: true });
+    }
   }
 
   // ---------- Uploads ----------
@@ -941,13 +1007,18 @@ function createWebsite(options) {
       const asked = new URL(path, 'http://box').searchParams;
       return pages ? pages.read(asked.get('name'), asked.get('file')) : json(404, { error: 'Not found.' });
     }
-    if (['POST /api/pages', 'POST /api/pages/remove', 'POST /api/pages/restore', 'POST /api/pages/change'].includes(route)) {
+    if (route === 'GET /api/pages/designs') return json(200, pages ? pages.designs() : []);
+    if (route === 'GET /api/pages/look') {
+      return pages ? lookAtPage(new URL(path, 'http://box').searchParams.get('name')) : json(404, { error: 'Not found.' });
+    }
+    if (['POST /api/pages', 'POST /api/pages/remove', 'POST /api/pages/restore', 'POST /api/pages/change', 'POST /api/pages/picture'].includes(route)) {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       if (!pages) return json(404, { error: 'Not found.' });
       const { name, version, file, changes } = parsed || {};
       if (route === 'POST /api/pages') return makePage(parsed || {});
       if (route === 'POST /api/pages/change') return pages.change(name, file, changes);
+      if (route === 'POST /api/pages/picture') return putPicture(parsed || {});
       return route === 'POST /api/pages/remove' ? pages.remove(name) : pages.restore(name, version);
     }
     if (route === 'GET /') return { status: 200, type: 'text/html', body: PAGE, headers: NO_FRAMES };
@@ -1121,6 +1192,7 @@ function startWebsite(options, port) {
   const site = createWebsite(Object.assign({
     startSync: syncStarter(options),
     freeBytes,
+    chatPhoto: (name) => chat.photo(name),
   }, options, { pages }));
   const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick });
   // What `options.chat` has goes first (the tests' adapters, fetch, wait and tick).
@@ -1133,6 +1205,7 @@ function startWebsite(options, port) {
     clockIsSet: options.clockIsSet,
     file: options.videoRoot + '/chat.json',
     spentFile: options.videoRoot + '/chat-spent.json',
+    pagePicture: pages.picture,
   }, forChat));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
@@ -1176,9 +1249,15 @@ function startWebsite(options, port) {
       return undefined;
     }
 
-    // A list of filters can be long, and so can an agent's; anything else is small.
+    // A photo picked in the chat: small, but not text.
+    if (req.method === 'POST' && urlPath === '/api/chat/photo') {
+      chat.takePhoto({ headers: req.headers, path: req.url, stream: req }).then(send, failed);
+      return undefined;
+    }
+
+    // A list of filters can be long, and so can an agent's or a form; anything else is small.
     const forAgents = urlPath === '/mcp';
-    const cap = forAgents ? mcp.MAX_LENGTH : urlPath === '/api/filters' ? 200000 : 10000;
+    const cap = forAgents ? mcp.MAX_LENGTH : urlPath === '/api/filters' ? 200000 : urlPath === '/api/chat/form' ? 40000 : 10000;
     let body = '';
     let tooLong = false;
     req.setEncoding('utf8');

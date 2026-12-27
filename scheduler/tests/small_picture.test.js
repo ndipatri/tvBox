@@ -114,6 +114,11 @@ test('small pictures are made one at a time and not kept', () => withScript(
     assert.deepEqual(fs.readdirSync(dir), []);
   }));
 
+test('a picture for a page is made smaller, never bigger', () => withScript('printf "%s\n" "$@" > $log; printf x > $out/1.jpg', async ({ make, file, log }) => {
+  await make(file('a.jpg'));
+  assert.match(log(), /scale='min\(iw,1600\)':'min\(ih,1600\)':force_original_aspect_ratio=decrease\]/);
+}, { size: 1600, shrinkOnly: true }));
+
 test('a small picture that takes too long is given up', () => withScript('sleep 30', async ({ make, file, dir }) => {
   const from = Date.now();
   await assert.rejects(make(file('a.jpg')), /took over 0\.3 seconds/);

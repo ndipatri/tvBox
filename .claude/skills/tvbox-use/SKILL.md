@@ -113,14 +113,15 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 - Make a page fit the TV, often upright, 1080 × 1920. It shows as a still picture.
 - Say in one line what it is about, near the top of its `index.html`: `<meta name="description" content="…">`. Agents are told on connecting.
 - A new page gets a filter, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its filter: ask whether that goes too.
-- **A page with `beans.json` and `grind.html` is an espresso sign.** See the `espresso-station` guide, and any named after the page.
+- **A page with `grind.html` is an espresso sign.** See the `espresso-station` guide, and any named after the page. To make one: `"design":"espresso-station"`.
+- `GET /api/pages/look?name=menu`: a JPEG of a page, without the TV.
 - **A word or number in JSON** has an easier way. If any `was` is wrong, nothing changes; without `now` it only checks:
 
 ```bash
 curl -sS -X POST -d '{"name":"sign","file":"beans.json","changes":[{"at":["decaf","grind"],"was":6.5,"now":7},{"at":["decaf","name"],"was":"Colombian"}]}' http://$BOX/api/pages/change
 ```
 
-- Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, and never a page from someone the person doesn't trust: its script could change the other pages.
+- Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, nor a page from someone the person doesn't trust: its script could change the others.
 
 ## Ask first
 
@@ -131,7 +132,7 @@ Tell the person exactly what would go, and wait for a yes, before you:
 - remove a filter, or replace one that isn't yours to change;
 - turn off a filter from GitHub.
 
-Do what they asked and no more. If something is unexpected, say so rather than tidy it.
+Do what they asked and no more. Say so if something is unexpected.
 
 ## Undo
 
@@ -152,8 +153,8 @@ A page removed in the last 30 days is in `GET /api/pages/removed`: put its versi
 
 ## When it's refused
 
-The answer is JSON with an `error` that says why, in words. Tell the person that, and don't work around it.
+The answer is JSON with an `error` that says why, in words. Tell the person, and don't work around it.
 
 - `Open the box by its own address to change it.`: use its number address or `<name>.local`, and send no `Origin` header.
-- `Not enough room on the box …`: something has to go first; ask what.
+- `Not enough room …`: ask what can go.
 - `Not found.`: the page, version or address isn't there. If `/api/pages/versions` itself isn't, the box's software is older than this guide: its owner can update it (see the repo's README).

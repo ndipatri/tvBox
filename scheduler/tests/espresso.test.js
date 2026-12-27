@@ -535,6 +535,37 @@ test("the sign's code opens the phone app at the box's IP", () => {
   assert.ok(template('index.html').includes('espressoStore.codeAddress(location.href)'), 'the sign uses it');
 });
 
+const EMPTY = { 'beans.json': { regular: {}, decaf: {} }, 'cafe.json': {} };
+
+test('a sign made from the design looks like a new one', () => withBox(async (box) => {
+  const r = await fetch(box.site + '/api/pages', { method: 'POST', body: JSON.stringify({ name: 'harbor', design: 'espresso-station' }) });
+  assert.equal(r.status, 201);
+  const address = box.pagesAt + 'harbor/';
+  for (const f of ['index.html', 'beans.json', 'cafe.json']) assert.equal((await fetch(address + f)).status, 200, f);
+  const sign = open('index.html', address);
+  sign.doc.title = '';
+  await until('the sign has read cafe.json', () => sign.doc.title);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(sign.doc.title, 'Now Serving');
+  assert.equal(sign.el('oops').textContent, '');
+  for (const slot of ['regular', 'decaf']) {
+    assert.equal(sign.el(slot, 'h2').textContent, 'Coming soon');
+    assert.equal(sign.el(slot, '.grind').hidden, true);
+  }
+  // To the phone app too.
+  assert.deepEqual(use('beanOf')((await use('readFile')(address, 'beans.json', fetch)).regular), use('beanOf')(EMPTY['beans.json'].regular));
+  assert.deepEqual(use('cafeOf')(await use('readFile')(address, 'cafe.json', fetch)), use('cafeOf')(EMPTY['cafe.json']));
+}));
+
+test('the design says what may go in every part of the sign', () => {
+  const design = JSON.parse(fs.readFileSync(path.join(TEMPLATE, '..', 'designs.json'), 'utf8'))['espresso-station'];
+  const parts = Object.entries(design.starts).flatMap(([file, data]) => Object.entries(data)
+    .flatMap(([k, v]) => (v && typeof v === 'object' ? Object.keys(v).map((deep) => file + ' ' + k + '.' + deep) : [file + ' ' + k])));
+  assert.deepEqual(Object.keys(design.parts).sort(), parts.sort());
+  const read = [...['regular', 'decaf'].flatMap((slot) => Object.keys(use('beanOf')({})).map((k) => 'beans.json ' + slot + '.' + k)), ...Object.keys(use('cafeOf')({})).map((k) => 'cafe.json ' + k)];
+  assert.deepEqual(parts.sort(), read.sort(), 'every part store.js reads');
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + (e.stack || e.message).split('\n').slice(0, 4).join('\n  ')); process.exitCode = 1; }

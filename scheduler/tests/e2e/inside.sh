@@ -96,7 +96,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/icons/chat-180.png
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -651,6 +651,39 @@ without_sign=$(curl -fsS $SITE/api/filters | node -e '
 echo "   $(post /api/filters "$without_sign")"
 echo "   $(post /api/pages/remove '{"name":"harbor"}')"
 check "removing the sign's page takes it away" bash -c "! test -e '$VIDEOS/pages/harbor'"
+# The same, by an agent, from the design on the box and an upload that says
+# where it was taken.
+node -e '
+  // A GPS place in the Exif: 40 degrees north.
+  const fs = require("fs");
+  const jpg = fs.readFileSync(process.argv[1]);
+  const tiff = Buffer.from([0x4d,0x4d,0,0x2a, 0,0,0,8, 0,1, 0x88,0x25, 0,4, 0,0,0,1, 0,0,0,26, 0,0,0,0,
+    0,2, 0,1, 0,2, 0,0,0,2, 0x4e,0,0,0, 0,2, 0,5, 0,0,0,3, 0,0,0,56, 0,0,0,0, 0,0,0,40,0,0,0,1, 0,0,0,0,0,0,0,1, 0,0,0,0,0,0,0,1]);
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "binary"), tiff]);
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
+  fs.writeFileSync(process.argv[2], Buffer.concat([jpg.subarray(0, 2), app1, jpg.subarray(2)]));
+' "$E/red.jpg" "$E/placed.jpg"
+placed="$(upload "$E/placed.jpg" Placed.jpg | grep -o '[0-9]*-placed.jpg' | head -1)"
+check "an agent makes a sign from the design" bash -c "agent tools/call '{\"name\":\"make_page\",\"arguments\":{\"name\":\"dock\",\"design\":\"espresso-station\"}}' | grep -qF 'Made the page dock.' && cmp '$VIDEOS/pages/dock/index.html' '$REPO/pages/espresso-station/index.html'"
+echo "   $(agent tools/call "{\"name\":\"put_picture\",\"arguments\":{\"name\":\"dock\",\"file\":\"photos/decaf-1.jpg\",\"picture\":\"$placed\"}}")"
+check "a photo goes on it without its place" bash -c "
+  grep -qF 'Exif' '$VIDEOS/photos/$placed' && test -s '$VIDEOS/pages/dock/photos/decaf-1.jpg' && ! grep -qF 'Exif' '$VIDEOS/pages/dock/photos/decaf-1.jpg'"
+check "at its own size" test "$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$VIDEOS/pages/dock/photos/decaf-1.jpg")" = 96,160
+agent tools/call '{"name":"change_page_data","arguments":{"name":"dock","file":"beans.json","changes":[{"at":["decaf","photo"],"was":"","now":"decaf-1.jpg"},{"at":["decaf","name"],"was":"","now":"Red"}]}}' | cut -c1-200 | sed 's/^/   /'; echo
+dock_status="$(cat "$VIDEOS/status")"; ls -A /run/tvbox/web > "$E/web-before" 2>/dev/null
+curl -sS "$SITE/api/pages/look?name=dock" -o "$E/dock.jpg"
+check "the page is pictured without the TV" test "$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$E/dock.jpg")" = 900,1600 -a "$(cat "$VIDEOS/status")" = "$dock_status"
+check "with the photo on it" bash -c "ffmpeg -nostdin -loglevel error -i '$E/dock.jpg' -f rawvideo -pix_fmt rgb24 - | node -e '
+  const b = require(\"fs\").readFileSync(0); let red = 0;
+  for (let i = 0; i < b.length; i += 3) if (b[i] > 200 && b[i + 1] < 40 && b[i + 2] < 40) red++;
+  console.log(\"   red pixels: \" + red); process.exit(red > 2000 ? 0 : 1);'"
+check "and nothing is left of it" bash -c "! ls /tmp/tvbox-small-* 2>/dev/null && ls -A /run/tvbox/web 2>/dev/null | diff - '$E/web-before'"
+echo "   $(post /api/pages/remove '{"name":"dock"}')"
+curl -fsS $SITE/api/filters | node -e '
+  const d = JSON.parse(require("fs").readFileSync(0));
+  process.stdout.write(JSON.stringify({ filters: d.filters.filter((f) => f.name !== "Dock"), version: d.version }));' > "$E/without-dock"
+echo "   $(post /api/filters "$(cat "$E/without-dock")")"
+curl -sS -o /dev/null -X POST -d "{\"name\":\"$placed\"}" "$SITE/api/uploads/remove"
 echo "   $(post /api/schedule '{}')"
 
 echo "== A website filter"

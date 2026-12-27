@@ -1,5 +1,6 @@
-// Small pictures of the uploads, for an agent to see them: a photo, or one
-// frame of a video, upright, as a JPEG. A separate mpv makes each, since the
+// Pictures made afresh and smaller: of an upload for an agent to see, or of a
+// photo for a page. A photo, or one frame of a video, upright, as a JPEG with
+// none of the file's notes, such as where it was taken. A separate mpv makes each, since the
 // box has it for the TV anyway and it reads all the TV can play.
 'use strict';
 const fs = require('fs');
@@ -28,11 +29,13 @@ function startsAsText(file) {
 
 const busy = () => Object.assign(new Error('too many small pictures at once'), { busy: true });
 
-// `options`, for the tests: { command, dir (for each one's own folder, gone
-// once it is read), timeout, most, wait }. Gives make(file) -> promise of the
+// `options`: { size, shrinkOnly (leave a smaller one
+// at its own size) } and, for the tests, { command, dir (for each one's own
+// folder, gone once it is read), timeout, most, wait }. Gives make(file) -> promise of the
 // JPEG's bytes, rejected with `busy` set when too many wait. One is made at a
 // time, at low priority: the TV is playing meanwhile.
-function createSmallPictures({ command = '/usr/bin/mpv', dir = os.tmpdir(), timeout = TIMEOUT_MS, most = MOST_WAITING, wait = WAIT_MS } = {}) {
+function createSmallPictures({ size = SIZE, shrinkOnly = false, command = '/usr/bin/mpv', dir = os.tmpdir(), timeout = TIMEOUT_MS, most = MOST_WAITING, wait = WAIT_MS } = {}) {
+  const [wide, high] = shrinkOnly ? ["'min(iw," + size + ")'", "'min(ih," + size + ")'"] : [size, size];
   let last = Promise.resolve();
   let waiting = 0;
   async function makeNow(file) {
@@ -43,7 +46,7 @@ function createSmallPictures({ command = '/usr/bin/mpv', dir = os.tmpdir(), time
       await run('nice', [command, '--no-config', '--msg-level=all=error', '--no-audio', '--hwdec=no', '--frames=1',
         ...(video ? ['--start=10%'] : []), // the first frame is often black
         // Some videos' pixels aren't square: make them so, then fit.
-        '--vf=lavfi=[scale=iw*sar:ih,setsar=1,scale=' + SIZE + ':' + SIZE + ':force_original_aspect_ratio=decrease]',
+        '--vf=lavfi=[scale=iw*sar:ih,setsar=1,scale=' + wide + ':' + high + ':force_original_aspect_ratio=decrease]',
         '--vo=image', '--vo-image-format=jpg', '--vo-image-jpeg-quality=80', '--vo-image-outdir=' + out, '--', file], { timeout, stdout: true });
       const [made] = fs.readdirSync(out);
       if (!made) throw new Error('mpv saved nothing');

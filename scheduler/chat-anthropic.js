@@ -8,11 +8,11 @@ const AT = 'https://api.anthropic.com/v1';
 const VERSION = '2026-10-21';
 
 // Prices: https://platform.claude.com/docs/en/about-claude/pricing
-// The page starts on the first.
+// The page starts on the first. Each has room to write a long form.
 const MODELS = [
-  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', about: 'The cheapest and quickest of these.', effort: 'medium', maxTokens: 4000, prices: { in: 0.1, keep: 0.125, reuse: 0.01, out: 0.5 } },
-  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', about: 'About 20 times the price of Haiku.', effort: 'medium', maxTokens: 4000, prices: { in: 2, keep: 2.5, reuse: 0.1, out: 10 } },
-  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', about: 'The most capable, about 50 times the price of Haiku.', effort: 'medium', maxTokens: 4000, prices: { in: 4, keep: 5, reuse: 0.2, out: 20 } },
+  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', about: 'The most capable, and the best with forms and pages. About 50 times the price of Haiku.', effort: 'medium', maxTokens: 8000, prices: { in: 4, keep: 5, reuse: 0.2, out: 20 } },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', about: 'The cheapest and quickest of these.', effort: 'medium', maxTokens: 8000, prices: { in: 0.1, keep: 0.125, reuse: 0.01, out: 0.5 } },
+  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', about: 'About 20 times the price of Haiku.', effort: 'medium', maxTokens: 8000, prices: { in: 2, keep: 2.5, reuse: 0.1, out: 10 } },
 ];
 
 const headersFor = (key) => ({ 'x-api-key': key, 'anthropic-version': VERSION, 'content-type': 'application/json' });

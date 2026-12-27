@@ -81,7 +81,7 @@ note_check() {
   printf '{"checked":"%s","worked":%s,"why":%s,"commit":"%s","committed":"%s","software":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$worked" "$why" \
     "$(git -C "$repo" log -1 --format=%h 2>/dev/null)" "$(git -C "$repo" log -1 --format=%cI 2>/dev/null)" \
-    "$(git -C "$repo" log -1 --format=%H -- scheduler ':!scheduler/tests' 2>/dev/null)" > "$root/.github.json.syncing" &&
+    "$(git -C "$repo" log -1 --format=%H -- scheduler pages ':!scheduler/tests' 2>/dev/null)" > "$root/.github.json.syncing" &&
     mv -f "$root/.github.json.syncing" "$root/github.json" || log "ERROR: Couldn't note how the check of GitHub went"
 }
 

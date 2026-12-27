@@ -51,7 +51,7 @@ Changes to how the display behaves (tags, filters and their schedules, the GitHu
 
 ## Getting it onto the box (the step that gets missed)
 
-A change under `scheduler/` does nothing until setup is rerun on the box, because setup copies the code to `/opt/tvbox` (so the hourly `git pull` can't change running code). Always end by telling the person to run, after merging:
+A change under `scheduler/` or `pages/` does nothing until setup is rerun on the box, because setup copies them to `/opt/tvbox` (so the hourly `git pull` can't change running code). Always end by telling the person to run, after merging:
 
 ```sh
 ssh tvbox.local
@@ -72,7 +72,7 @@ If the box shows the wrong thing, check its filters (their days, times and order
   - installs `mpv`, `nodejs`, `git`, `logrotate`, `gpiod`, `qrencode`, `chromium`, `fonts-dejavu-core`, `v4l-utils` (`cec-ctl`) and `kms++-utils` (`kmsblank`) with apt;
   - creates the `video`, `render`, `gpio` (the tilt switch) and `dialout` (roboPower's USB port) groups if missing (tvbox.service asks for all four, and systemd won't start it without them), and adds the user to them;
   - sets the time zone (`TVBOX_TIMEZONE`, default America/New_York) and turns on network time;
-  - copies `config.js`, `logic.js`, `mpv.js`, `player.js`, `website.js` and the other modules (`webshot.js`, …) to `/opt/tvbox`, and installs `chromium` for website filters;
+  - copies `config.js`, `logic.js`, `mpv.js`, `player.js`, `website.js` and the other modules (`webshot.js`, …) to `/opt/tvbox`, and `pages/` (the designs) to `/opt/tvbox/pages`, and installs `chromium` for website filters;
   - writes `~/video-scheduler/sync` with the repo path;
   - makes `~/video-scheduler/photos/`. There is no upload PIN (adding, removing and filters are open to the home network); an `upload-pin` an older setup saved is deleted, printing `The upload PIN is no longer used, so it was removed.`;
   - installs `/etc/logrotate.d/tvbox` from `scheduler/logrotate/tvbox` (see Files below);
@@ -236,6 +236,8 @@ The player serves it (`scheduler/website.js`): the owner's chat at `/chat` (belo
 
 `/chat` lets the owner ask in plain words from a phone. `chat.js` is the core: setup, PIN, daily limit, the loop that runs tools (`agents.call`, the same as an agent's), and `FIRST`, what waits for a **Yes**. A new tool that deletes needs a row in `FIRST`, or the chat refuses it. `chat-port.js` is the Port: the box's own words for what an AI is sent (`buildAsk`) and what comes back (`readBack`). `chat-page.js` is the page, with its web app manifest (`/chat.webmanifest`) and icons (`scheduler/icons/`). Tests: `chat.test.js`.
 
+**Forms.** The chat's AI has one tool no other agent has: `show_form` (`chat-form.js`). `form.js` says what a form may be made of, makes it an [A2UI](https://a2ui.org) 1.0 message with a catalog of the box's own (`tvbox:form-1`), and checks what was filled in. The page has the same file in it. A new kind of part needs a row in `PARTS` (`form.js`), one in `SAYS` (`chat-form.js`) and one in `DRAW` (`chat-page.js`). Tests: `form.test.js`. Photos picked in a form are kept in memory, under a name that can't be guessed, until the conversation ends (`takePhoto` in `chat.js`).
+
 Kept in `~/video-scheduler/chat.json` (mode 0600: the key, the PIN's hash, the phones' passes) and `chat-spent.json` (dollars by date). Never print the first one.
 
 **Another company** is one file, and nothing in `chat.js` or `chat-port.js` changes:
@@ -257,7 +259,10 @@ curl -sS -X POST -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"na
 
 | Route | Request | Success | Refusals |
 |---|---|---|---|
-| `POST /api/pages` (website) | `{ name, hideAddressCode }` (`a-z0-9-`, at most 40; true to hide the box's QR code) | 201 `{ name, address, ipAddress, filter }` | 400 name; 409 taken |
+| `POST /api/pages` (website) | `{ name, design, hideAddressCode }` (`a-z0-9-`, at most 40; one of the designs, or left out for an empty page; true to hide the box's QR code) | 201 `{ name, address, ipAddress, filter }` | 400 name, or no such design; 409 taken; 507. Whole or not at all |
+| `GET /api/pages/designs` (website) | – | `[{ name, about, parts }]` | – |
+| `POST /api/pages/picture` (website) | `{ name, file, picture }`: `picture` an upload (`photos/…`) or a photo's name from a form in the chat | `Put <file> on <name>.`, made afresh at 1600 pixels at most, with no location in it. The agent tool `put_picture` does it | 400 not a `.jpg`, or a video; 404; 409 there already; 503 busy; 507 |
+| `GET /api/pages/look?name=…` (website) | – | a JPEG of the page at the TV's size, whatever the TV shows. The agent tool `see_page` gives it | 404; 502 it didn't load, and why; 503 one is being taken |
 | `GET /api/pages` (website) | – | `[{ name, address, ipAddress, bytes, about }]`: no `about` when the page doesn't say | – |
 | `POST /api/pages/remove` (website) | `{ name }` | `Removed the page X.` | 400; 404; 500 not kept |
 | `GET /api/pages/versions?name=…` (website) | – | `[{ version, bytes }]`, newest first | 400 no name |
@@ -291,7 +296,7 @@ curl -sS -X POST -d '{"name":"sign"}' http://$BOX/api/pages/remove
   node scheduler/page-copy.js save http://$BOX:8090/<page>/ ~/tvbox-backups/<page>-$(date +%Y-%m-%d-%H%M)
   node scheduler/page-copy.js put <folder> http://$BOX:8090/<page>/
   ```
-- **The espresso sign** is one such page: its files are `pages/espresso-station/` (tests: `espresso.test.js`), put there by the espresso-station skill. The box doesn't install or know of it.
+- **Designs** are what a page can start from: a folder in `pages/`, with a row in `pages/designs.json` that says what it starts with (`starts`) and what goes in each part (`parts`), for agents. Setup copies `pages/` to `/opt/tvbox/pages`. Nothing in the code names one, so a new design is a folder and a row. The espresso sign is the first (tests: `espresso.test.js`). A page is a copy: a newer design changes no page.
 
 ## Troubleshooting the box
 

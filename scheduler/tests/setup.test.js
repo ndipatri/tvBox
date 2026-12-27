@@ -60,8 +60,36 @@ test('setup notes which software it installed', () => {
   assert.equal(r.status, 0, r.out);
   const noted = fs.readFileSync(path.join(m.root, 'opt', 'tvbox', 'version'), 'utf8').trim();
   const repo = path.join(__dirname, '..', '..');
-  const log = spawnSync('git', ['-c', 'safe.directory=*', '-C', repo, 'log', '-1', '--format=%H', '--', 'scheduler', ':!scheduler/tests'], { encoding: 'utf8' });
+  const log = spawnSync('git', ['-c', 'safe.directory=*', '-C', repo, 'log', '-1', '--format=%H', '--', 'scheduler', 'pages', ':!scheduler/tests'], { encoding: 'utf8' });
   assert.equal(noted, (log.stdout || '').trim());
+});
+
+test('setup puts the designs for pages on the box', () => {
+  const m = machine();
+  const app = path.join(m.root, 'opt', 'tvbox');
+  fs.mkdirSync(path.join(app, 'pages', 'gone'), { recursive: true });
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  const list = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+  assert.deepEqual(list(path.join(app, 'pages')), list(path.join(__dirname, '..', '..', 'pages')));
+  assert.ok(!fs.existsSync(path.join(app, 'pages.new')));
+});
+
+test('a copy of the designs that fails leaves the ones there', () => {
+  const m = machine();
+  const app = path.join(m.root, 'opt', 'tvbox');
+  fs.mkdirSync(path.join(app, 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'pages', 'designs.json'), 'from before');
+  // cp fails on the designs, as with a full card.
+  fs.writeFileSync(path.join(m.fakes, 'cp'), '#!/bin/bash\n[ "$1" = -R ] && exit 1\nexec /bin/cp "$@"\n', { mode: 0o755 });
+  assert.notEqual(m.run().status, 0);
+  assert.equal(fs.readFileSync(path.join(app, 'pages', 'designs.json'), 'utf8'), 'from before');
+});
+
+test('setup and sync mean the same by the box\'s software', () => {
+  const what = (f) => /--format=%H -- (.*?) 2>/.exec(fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/ > "\$app\/version"/, ''))[1];
+  assert.equal(what('setup.sh'), what('sync_videos.sh'));
+  assert.ok(what('setup.sh').split(' ').includes('pages'));
 });
 
 // ---- Setup asks for no upload PIN ----
@@ -160,7 +188,7 @@ test('setup installs Chromium', () => {
   assert.ok(/apt-get install .*\bchromium\b/.test(calls), calls);
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'webshot.js')), 'webshot.js is copied to /opt/tvbox');
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'pages.js')), 'pages.js too: the website needs it');
-  for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js']) {
+  for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js', 'form.js', 'chat-form.js']) {
     assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), 'and ' + f);
   }
   for (const n of [180, 192, 512]) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'icons', 'chat-' + n + '.png')), 'and the chat\'s icons');

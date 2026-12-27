@@ -15,6 +15,8 @@ const { chatAdapters } = require('../website.js');
 const { createChat, FIRST } = require('../chat.js');
 const { createMcp } = require('../mcp.js');
 const port = require('../chat-port.js');
+const forms = require('../form.js');
+const { SAYS: PARTS_SAID } = require('../chat-form.js');
 
 let passed = 0;
 const tests = [];
@@ -179,7 +181,7 @@ test('a box with no key shows how to set the chat up', () => withChat([], async 
 test('a company that hasn\'t been tried isn\'t offered', () => withChat([], async (chat) => {
   const { providers } = (await chat.call('/api/chat')).json;
   assert.deepEqual(providers.map((p) => p.name), ['Anthropic']);
-  assert.equal(providers[0].models[0].name, 'Claude Haiku 5.5', 'what the page starts on');
+  assert.equal(providers[0].models[0].name, 'Claude Opus 5.6', 'what the page starts on');
   refusal(await chat.setup({ provider: 'openai', model: OPENAI.models[0].id }), 400, 'The box doesn\'t know that AI. Pick one from the list.');
   assert.equal(chat.ai.checked.length, 0);
 }, { offered: true }));
@@ -263,7 +265,7 @@ test('visitors aren\'t sent to the chat', () => withChat([], async (chat) => {
 test('the setup page says what is sent and who pays', () => withChat([], async (chat) => {
   const page = (await chat.call('/chat')).bytes.toString();
   const setup = page.slice(page.indexOf('<section id="setup"'), page.indexOf('<section id="enter"'));
-  assert.match(setup, /pictures of the TV and of the photos on the box can be sent to this company/);
+  assert.match(setup, /pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company/);
   assert.match(setup, /company charges your account/);
   assert.match(setup, /key should have a limit of its own there/);
   assert.match(setup, /without the encryption/);
@@ -271,25 +273,40 @@ test('the setup page says what is sent and who pays', () => withChat([], async (
 }));
 
 // The page's own script, on stand-in elements, with this box behind it.
-function openPage(html, box, { storage = new Map(), fetch_ = fetch } = {}) {
+function openPage(html, box, { storage = new Map(), session = new Map(), fetch_ = fetch } = {}) {
+  const went = []; // what the page was scrolled to
   const held = []; // what waits for the time a new question can't be answered
   let wake;
-  const element = () => ({
-    textContent: '', value: '', hidden: false, disabled: false, children: [], className: '',
-    setAttribute() {}, scrollIntoView() {}, remove() {}, getContext: () => ({ translate() {}, rotate() {}, drawImage() {} }),
+  const element = (tag) => ({
+    tag, textContent: '', value: '', hidden: false, disabled: false, children: [], className: '',
+    setAttribute() {}, scrollIntoView() { went.push(this); }, remove() {},
+    getContext: () => ({ translate() {}, rotate() {}, drawImage() {}, fillRect() {} }),
+    toBlob(done) { done(new Blob([Buffer.from([0xff, 0xd8, 0xff]), this.width + 'x' + this.height])); },
     append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; },
   });
+  const kept = (map) => ({ getItem: (k) => map.get(k) || null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) });
   const byId = new Map();
   const $ = (id) => { if (!byId.has(id)) byId.set(id, Object.assign(element(), { hidden: true })); return byId.get(id); };
   vm.runInNewContext(/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)[1], {
     document: { getElementById: $, createElement: element, addEventListener: (what, fn) => { wake = fn; }, hidden: false },
-    localStorage: { getItem: (k) => storage.get(k) || null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) },
-    fetch: (at, options) => fetch_(box.site + at, options), createImageBitmap: async () => ({ width: 2, height: 1 }),
-    setTimeout: (fn, ms) => (ms === 1200 ? held.push(fn) : setTimeout(fn, 5)), clearTimeout, console,
+    localStorage: kept(storage), sessionStorage: kept(session),
+    fetch: (at, options) => fetch_(box.site + at, options), createImageBitmap: async (from) => ({ width: from.wide || 2, height: from.high || 1 }),
+    // A page is gone with its box, or it would try it again for ever.
+    setTimeout: (fn, ms) => (ms === 1200 ? held.push(fn) : setTimeout(() => { if (fs.existsSync(box.root)) fn(); }, 5)), clearTimeout, console,
   });
   // As a finger does: nothing happens on a button that is off.
   const tap = async (id) => { if (!$(id).disabled) await $(id).onclick(); };
-  return { $, tap, storage, wake: () => wake(), read: () => held.splice(0).forEach((fn) => fn()), on: () => ['setup', 'enter', 'talk'].filter((s) => !$(s).hidden).join() };
+  // Everything drawn in the form, whatever it is in.
+  const inside = (e) => [e, ...e.children.flatMap(inside)];
+  const drawn = () => inside($('parts'));
+  const field = (label) => {
+    const at = drawn().find((e) => e.children.some((c) => c.tag === 'label' && c.textContent === label));
+    assert.ok(at, 'the form has ' + label);
+    const [, input] = at.children;
+    return { input, wrong: at.children.at(-1).textContent, type: (text) => { input.value = text; input.oninput(); }, pick: (photo = {}) => { input.files = [photo]; return input.onchange(); } };
+  };
+  const press = (text) => { const b = drawn().find((e) => e.tag === 'button' && e.textContent === text); return b.disabled ? undefined : b.onclick(); };
+  return { $, tap, storage, session, went, drawn, field, press, wake: () => wake(), read: () => held.splice(0).forEach((fn) => fn()), on: () => ['setup', 'enter', 'talk'].filter((s) => !$(s).hidden).join() };
 }
 
 test('the page sets the chat up, asks, and waits for Yes', () => withChat([
@@ -740,7 +757,12 @@ test('the AI is given the box\'s own tools', () => withChat([], async (chat) => 
   await chat.said(await chat.ready());
   const { tools } = (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json.result;
   assert.ok(tools.length >= 23);
-  assert.deepEqual(chat.ai.sent[0].read.tools, tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
+  const given = chat.ai.sent[0].read.tools;
+  assert.deepEqual(given.slice(0, -1), tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
+  // And one of its own, that no other agent has.
+  assert.equal(given.at(-1).name, 'show_form');
+  assert.deepEqual(Object.keys(PARTS_SAID), forms.PARTS, 'it is told of every part');
+  for (const name of forms.PARTS) assert.ok(given.at(-1).description.includes(name + ' {'), name);
 }));
 
 test('the AI is told the box\'s own words, but for asking first', () => withChat([], async (chat) => {
@@ -1010,7 +1032,7 @@ test('a first question counts the tools it sends', async () => {
     await chat.ask(pass, 'Hi');
     await until('Anthropic is asked', () => chat.ai.sent.length);
     const { body } = chat.ai.sent[0];
-    const most = ((JSON.stringify(body.tools).length + body.system.length) / 2 * 5 + 4000 * 20) / 1e6;
+    const most = ((JSON.stringify(body.tools).length + body.system.length) / 2 * 5 + 8000 * 20) / 1e6;
     assert.ok(chat.spentToday() > most * 0.98, chat.spentToday() + ' set aside, for ' + most);
     assert.ok(most > 0.1);
     gate.go({ words: 'Hi.' });
@@ -1507,6 +1529,468 @@ test('an adapter that fails is trouble, and its words aren\'t logged', async () 
     assert.ok(!chat.lines.join().includes('SECRET') && chat.lines.join().includes('adapter failed'));
   }, { chat: { adapters: [broken] } });
 });
+
+// ---- Forms ----
+
+const text = (id, words) => ({ id, component: 'Text', text: words });
+const button = (id, words, more = {}) => [{ id, component: 'Button', child: id + '_words', event: { name: id }, ...more }, text(id + '_words', words)];
+// What an AI gives show_form: `parts` in a column, a button Save, and `data`.
+const formOf = (parts, data = {}, buttons = button('save', 'Save')) => ['show_form', {
+  components: [{ id: 'root', component: 'Column', children: [...parts, ...buttons].filter((p) => !p.id.endsWith('_words')).map((p) => p.id) }, ...parts, ...buttons], data,
+}];
+const NAME = { id: 'name', component: 'TextField', label: 'Coffee', path: '/regular/name', checks: [{ call: 'required', message: 'Give the coffee\'s name.' }] };
+const GRIND = { id: 'grind', component: 'TextField', variant: 'number', label: 'Grind', path: '/regular/grind', checks: [{ call: 'numeric', min: 0, max: 50 }] };
+const BAG = { id: 'bag', component: 'PhotoPicker', label: 'The bag', path: '/regular/photo' };
+const COFFEE = formOf([NAME, GRIND, BAG], { regular: { name: 'Milano', grind: 11 } });
+const BEANS = { regular: { name: 'Milano', grind: 11, photo: '' } };
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('a bag of coffee')]);
+
+// The open form: { id, components, message(button, values by part) }.
+async function formNow(chat, pass) {
+  const { form } = await chat.talk(pass);
+  assert.ok(form, 'a form is open');
+  const { surfaceId: id, components, dataModel } = form.createSurface;
+  const now = Object.fromEntries(components.filter((c) => c.value).map((c) => [c.id, forms.at(dataModel, c.value['@path'])]));
+  return { id, components, message: (name, values = {}) => forms.tapped(id, components, name, Object.assign({}, now, values), new Date()) };
+}
+const sendForm = (chat, pass, form, name, values) => chat.call('/api/chat/form', { id: form.id, message: form.message(name, values) }, pass);
+async function fillIn(chat, pass, name, values) {
+  const r = await sendForm(chat, pass, await formNow(chat, pass), name, values);
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  return chat.rest(pass);
+}
+// Sends a photo for a field: { status, json }. `hold(req)` gets the request before it ends.
+function sendPhoto(chat, pass, id, part, bytes = JPEG, hold) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(chat.box.site + '/api/chat/photo?form=' + id + '&part=' + part, {
+      method: 'POST', headers: Object.assign({ 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length }, pass ? { 'X-Chat-Pass': pass } : {}),
+    }, (res) => { let body = ''; res.on('data', (d) => { body += d; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(body) })); });
+    req.on('error', reject);
+    if (hold) { req.write(bytes.subarray(0, 4)); hold(() => req.end(bytes.subarray(4))); } else req.end(bytes);
+  });
+}
+const mcpUse = async (chat, name, args) => (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).json.result;
+const madeFrom = []; // the files pictures were made from
+const pagePicture = async (file) => { madeFrom.push(file); return Buffer.from('made afresh from ' + fs.readFileSync(file).subarray(3)); };
+
+test('a form is shown in the chat', () => withChat([{
+  calls: [formOf([{ id: 'top', component: 'TextField', label: 'Name, top line', path: '/top' }, { id: 'photo', component: 'PhotoPicker', label: 'Picture', path: '/picture' }], { top: 'MOCHI' })],
+}], async (chat) => {
+  const pass = await chat.ready();
+  const { form, asking } = await chat.said(pass, 'Change the cafe\'s name');
+  assert.equal(form.version, '1.0');
+  const { surfaceId, catalogId, components, dataModel } = form.createSurface;
+  assert.ok(surfaceId && catalogId === forms.CATALOG && asking === null);
+  assert.deepEqual(components.map((c) => c.component), ['Column', 'TextField', 'PhotoPicker', 'Button', 'Text']);
+  assert.deepEqual(dataModel, { top: 'MOCHI', picture: '' });
+  assert.equal(chat.ai.sent.length, 1);
+  await fillIn(chat, pass, 'save', { top: 'HARBOR' });
+  assert.equal(chat.ai.sent.length, 2);
+}));
+
+test('a form the box can\'t show goes back to the AI', async () => {
+  const wrong = [
+    [formOf([{ id: 'film', component: 'Video', url: 'a' }]), /film.*Video/], [formOf([{ ...NAME, variant: 'obscured' }]), /name.*variant/],
+    [formOf([NAME, NAME]), /two parts called name/], [formOf([{ id: 'box', component: 'Card', child: 'gone' }]), /gone/], [formOf([{ id: 'box', component: 'Card', child: 'box' }]), /box/],
+    [formOf([NAME], {}, []), /Button/], [formOf([{ id: 'size', component: 'Slider', label: 'Size', path: '/size', max: 9 }]), /size.*number to start/],
+    [formOf([{ id: 'pic', component: 'Image', url: 'https://example.com/a.jpg' }]), /pic.*this box hosts/], [formOf(Array.from({ length: 60 }, (x, i) => text('t' + i, 'x'))), /at most 60/],
+  ];
+  await withChat([...wrong.map(([call]) => ({ calls: [call] })), { words: 'Sorry.' }], async (chat) => {
+    const talk = await chat.said(await chat.ready());
+    assert.equal(talk.form, null);
+    assert.equal(last(talk), 'Sorry.');
+    wrong.forEach(([, says], i) => {
+      const [{ parts, error }] = chat.results(i + 1);
+      assert.ok(error);
+      assert.match(parts[0], says);
+    });
+    assert.ok(!chat.lines.join().includes('a form was shown'));
+  });
+});
+
+test('a form\'s words are never HTML', () => {
+  const odd = '<img src=x onerror=alert(1)>';
+  return withChat([{ calls: [formOf([{ ...NAME, label: odd }, text('says', odd)], { regular: { name: odd } }, button('save', odd))] }], async (chat) => {
+    const { pass, page } = await pageOf(chat);
+    await chat.said(pass);
+    page.wake();
+    await until('the form shows', () => !page.$('form').hidden);
+    assert.equal(page.field(odd).input.value, odd);
+    assert.ok(page.drawn().some((e) => e.tag === 'p' && e.textContent === odd) && page.drawn().some((e) => e.tag === 'button' && e.textContent === odd));
+    assert.ok(page.drawn().every((e) => !['img', 'script', 'canvas'].includes(e.tag) && e.innerHTML === undefined));
+    assert.match((await chat.call('/chat')).bytes.toString(), /id="form"[\s\S]*Don't put a password, a key or a PIN in here[\s\S]*id="text"/);
+  });
+});
+
+test('a form shows the picture a page has now', () => withChat([{ calls: [formOf([{ id: 'pic', component: 'Image', url: 'mochi-cafe/photos/decaf-1.jpg' }, { id: 'none', component: 'Image', url: 'mochi-cafe/photos/gone.jpg' }])] }], async (chat) => {
+  await chat.box.page('mochi-cafe', { 'photos/decaf-1.jpg': 'the decaf' });
+  const pass = await chat.ready();
+  assert.equal((await chat.call('/api/chat/form/picture/0', undefined, pass)).status, 404, 'no form is open');
+  await chat.said(pass);
+  const r = await chat.call('/api/chat/form/picture/0', undefined, pass);
+  assert.deepEqual([r.status, r.headers['content-type'], r.bytes.toString()], [200, 'image/jpeg', 'the decaf']);
+  for (const n of [1, 2]) assert.equal((await chat.call('/api/chat/form/picture/' + n, undefined, pass)).status, 404);
+  assert.equal((await chat.call('/api/chat/form/picture/0')).status, 403);
+}));
+
+const CHANGE = ['change_page_data', { name: 'cafe', file: 'beans.json', changes: [{ at: ['regular', 'name'], was: 'Milano', now: 'Hologram' }, { at: ['regular', 'grind'], was: 11, now: 11.5 }] }];
+const beansOf = (chat) => JSON.parse(chat.box.file('cafe/beans.json')).regular;
+const withCafe = (chat) => chat.box.page('cafe', { 'beans.json': JSON.stringify(BEANS) });
+
+test('a filled-in form goes to the AI', () => withChat([{ calls: [COFFEE] }, { calls: [CHANGE] }, { words: 'Changed.' }], async (chat) => {
+  await withCafe(chat);
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  assert.equal(page.field('Coffee').input.value, 'Milano');
+  page.field('Coffee').type('Hologram');
+  page.field('Grind').type('11.5');
+  await page.press('Save');
+  const talk = await chat.rest(pass);
+  const [{ parts, error }] = chat.results(1);
+  assert.ok(!error);
+  assert.ok(parts[0].includes(JSON.stringify({ button: 'save', values: { 'regular.name': 'Hologram', 'regular.grind': 11.5, 'regular.photo': '' } })), parts[0]);
+  assert.deepEqual([beansOf(chat).name, beansOf(chat).grind], ['Hologram', 11.5]);
+  assert.deepEqual(talk.messages.slice(1).map((m) => [m.who, m.text]), [['you', 'Save\nCoffee: Hologram\nGrind: 11.5\nThe bag: no new photo'], ['ai', 'Changed.']]);
+  page.wake();
+  await until('the form goes', () => page.$('form').hidden);
+}));
+
+test('a form with something missing isn\'t sent', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  page.field('Coffee').type(' ');
+  page.field('Grind').type('80');
+  await page.press('Save');
+  assert.deepEqual([page.field('Coffee').wrong, page.field('Grind').wrong], ['Give the coffee\'s name.', 'Give a number from 0 to 50.']);
+  assert.ok((await chat.talk(pass)).form && chat.ai.sent.length === 1);
+  page.field('Grind').type('fine');
+  assert.equal(page.field('Grind').wrong, '');
+  await page.press('Save');
+  assert.equal(page.field('Grind').wrong, 'Type a number.');
+  assert.equal(chat.ai.sent.length, 1);
+}));
+
+test('a form sent twice counts once', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const form = await formNow(chat, pass);
+  const both = await Promise.all([1, 2].map(() => sendForm(chat, pass, form, 'save')));
+  assert.deepEqual(both.map((r) => r.status).sort(), [202, 409]);
+  refusal(both.find((r) => r.status === 409), 409, 'That form was already sent.');
+  await chat.rest(pass);
+  assert.equal(chat.ai.sent.length, 2);
+  refusal(await sendForm(chat, pass, form, 'save'), 409, 'That form was already sent.');
+}));
+
+test('an answer that doesn\'t fit the form is refused', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const form = await formNow(chat, pass);
+  const good = form.message('save');
+  const odd = (action) => ({ version: '1.0', action: Object.assign({}, good.action, action) });
+  for (const message of [
+    odd({ sourceComponentId: 'gone' }), odd({ context: Object.assign({ extra: 1 }, good.action.context) }), form.message('save', { name: 'x'.repeat(501) }),
+    form.message('save', { bag: 'chat-0123456789abcdef0123456789abcdef' }), null, 'x',
+  ]) {
+    const r = await chat.call('/api/chat/form', { id: form.id, message }, pass);
+    assert.equal(r.status, 400, JSON.stringify(message));
+    assert.ok(r.json.error);
+  }
+  assert.equal((await chat.call('/api/chat/form', { id: form.id, message: good })).status, 403, 'nor without a pass');
+  assert.equal((await formNow(chat, pass)).id, form.id);
+  assert.equal(chat.ai.sent.length, 1);
+}));
+
+test('a number field gives a number', () => withChat([{ calls: [formOf([GRIND, { ...GRIND, id: 'other', label: 'Decaf grind', path: '/decaf/grind' }], { regular: { grind: 11 } })] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  assert.deepEqual([page.field('Grind').input.value, page.field('Decaf grind').input.value], ['11', '']);
+  page.field('Grind').type('11.5');
+  await page.press('Save');
+  await chat.rest(pass);
+  assert.ok(chat.results(1)[0].parts[0].includes('{"regular.grind":11.5,"decaf.grind":""}'), chat.results(1)[0].parts[0]);
+}));
+
+test('a form isn\'t a Yes', () => withChat([{ calls: [formOf([text('sure', 'Really?')], {}, button('del', 'Delete it'))] }, { calls: [['remove_page', { name: 'menu' }]] }], async (chat) => {
+  await chat.box.page('menu', { 'index.html': 'Soups' });
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const form = await formNow(chat, pass);
+  // Nor can one be answered as the other.
+  refusal(await chat.call('/api/chat/answer', { id: form.id, yes: true }, pass), 409, 'That was already answered.');
+  const { asking } = await fillIn(chat, pass, 'del');
+  assert.equal(asking.words, 'Take the page menu off the box? It can be put back for 30 days.');
+  assert.ok(chat.box.file('menu/index.html'));
+  refusal(await chat.call('/api/chat/form', { id: asking.id, message: form.message('del') }, pass), 409, 'That form is closed. Ask for it again.');
+}));
+
+test('Not now closes a form', () => withChat([{ calls: [COFFEE] }, { words: 'All right.' }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  await page.tap('notnow');
+  await until('the form goes', () => page.$('form').hidden);
+  assert.equal((await chat.talk(pass)).form, null);
+  assert.equal(chat.ai.sent.length, 1);
+  await chat.said(pass, 'Never mind');
+  assert.deepEqual(chat.results(1), [{ parts: ['The person closed the form. Nothing was done.'], error: true }]);
+}));
+
+test('asking something else closes a form, but only once it is taken', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  refusal(await chat.ask(pass, 'x'.repeat(2001)), 400, 'That\'s too long. Ask in fewer words.');
+  await formNow(chat, pass);
+  assert.equal((await chat.said(pass, 'What is on?')).form, null);
+  assert.deepEqual(chat.results(1).map((r) => r.parts[0]), ['The person closed the form. Nothing was done.']);
+}));
+
+test('nothing after a form is done before it is filled in', () => withChat([{ calls: [SEE, COFFEE, CHANGE] }], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  await fillIn(chat, pass, 'save');
+  const [saw, filled, after] = chat.results(1);
+  assert.ok(!saw.error && filled.parts[0].startsWith('The person tapped Save.'));
+  assert.deepEqual(after, { parts: ['Not done: the form comes first. Ask again once it is filled in.'], error: true });
+  assert.equal(beansOf(chat).name, 'Milano');
+}));
+
+test('a form that is no longer open says so', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const form = await formNow(chat, pass);
+  chat.clock.ms += 59 * 60000;
+  assert.equal((await formNow(chat, pass)).id, form.id, 'it waits as long as its conversation');
+  chat.clock.ms += 2 * 60000;
+  refusal(await sendForm(chat, pass, form, 'save'), 409, 'That form is closed. Ask for it again.');
+  assert.equal(chat.ai.sent.length, 1);
+}));
+
+test('a form opens at its top', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  assert.equal(page.went.at(-1), page.$('form'));
+  const n = page.went.length;
+  page.$('spent').textContent = '';
+  page.wake();
+  await until('it was read again', () => page.$('spent').textContent);
+  assert.equal(page.went.length, n);
+}));
+
+test('a form keeps what was typed', () => withChat([{ calls: [COFFEE] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  page.field('Coffee').type('Hologram');
+  await page.field('The bag').pick({ wide: 4000, high: 3000 });
+  assert.equal(page.field('The bag').wrong, '');
+  const again = openPage((await chat.call('/chat')).bytes.toString(), chat.box, { storage: page.storage, session: page.session });
+  await until('the form shows again', () => !again.$('form').hidden);
+  assert.equal(again.field('Coffee').input.value, 'Hologram');
+  assert.ok(again.drawn().some((e) => /photo you picked is on the box/.test(e.textContent)));
+  await again.press('Save');
+  await chat.rest(pass);
+  assert.match(chat.results(1)[0].parts[0], /"regular\.name":"Hologram".*"regular\.photo":"chat-[0-9a-f]{32}"/);
+  assert.ok(![...page.session.values()].join().includes('Hologram'), 'and forgets it once it is sent');
+}));
+
+test('a form isn\'t lost at the daily limit', () => withChat([{ calls: [COFFEE], used: { in: 1000, kept: 0, reused: 0, out: 15000 } }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  page.field('Coffee').type('Hologram');
+  await page.press('Save');
+  assert.equal(page.$('formsaid').textContent, 'Not enough is left of today\'s $2.00. It starts again at midnight.');
+  assert.ok(!page.$('form').hidden);
+  assert.equal(page.field('Coffee').input.value, 'Hologram');
+  assert.equal(chat.ai.sent.length, 1);
+  chat.clock.day = new Date(2026, 11, 22, 9, 0);
+  await page.press('Save');
+  await chat.rest(pass);
+  assert.equal(chat.ai.sent.length, 2);
+}, { spent: 1.6 }));
+
+test('the AI is given a photo\'s name and not the photo', () => {
+  let name;
+  return withChat((read, one) => {
+    if (read.turns.length === 1) return { calls: [COFFEE] };
+    if (read.turns.length === 3) [name] = /chat-[0-9a-f]{32}/.exec(JSON.stringify(one.body.messages.at(-1))) || [];
+    return read.turns.length === 3 ? { calls: [['put_picture', { name: 'cafe', file: 'photos/regular-1.jpg', picture: name }]] } : { words: 'Done.' };
+  }, async (chat) => {
+    await withCafe(chat);
+    const pass = await chat.ready();
+    await chat.said(pass);
+    const { id } = await formNow(chat, pass);
+    const sent = await sendPhoto(chat, pass, id, 'bag');
+    assert.equal(sent.status, 200, JSON.stringify(sent.json));
+    await fillIn(chat, pass, 'save', { bag: sent.json.name });
+    assert.equal(name, sent.json.name);
+    const all = JSON.stringify(chat.ai.sent.map((s) => s.body));
+    assert.ok(!all.includes(JPEG.toString('base64').slice(8, 20)) && !all.includes('a bag of coffee'));
+    assert.equal(chat.box.file('cafe/photos/regular-1.jpg').toString(), 'made afresh from a bag of coffee');
+    assert.ok(madeFrom.length && !madeFrom.some((f) => fs.existsSync(path.dirname(f))), 'nothing is left behind');
+  }, { pagePicture });
+});
+
+const EIGHT = formOf(Array.from({ length: 9 }, (x, i) => ({ id: 'p' + i, component: 'PhotoPicker', label: 'Photo ' + i, path: '/p' + i })));
+const wrongPhoto = async (chat, name) => {
+  const r = await mcpUse(chat, 'put_picture', { name: 'cafe', file: 'photos/x.jpg', picture: name });
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, /No photo called/);
+};
+
+const TWO_PHOTOS = formOf(['Regular', 'Decaf'].map((label) => ({ id: label, component: 'PhotoPicker', label, path: '/' + label })));
+test('photos picked while one is being sent all go', () => withChat([{ calls: [TWO_PHOTOS] }, { words: 'Done.' }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  const picked = ['Regular', 'Decaf'].map((label) => page.field(label).pick());
+  await page.press('Save');
+  assert.equal(chat.ai.sent.length, 1, 'not before the photos are there');
+  await Promise.all(picked);
+  assert.deepEqual(['Regular', 'Decaf'].map((label) => page.field(label).wrong), ['', '']);
+  await page.press('Save');
+  await chat.rest(pass);
+  assert.match(JSON.stringify(chat.ai.sent.at(-1).read.turns.at(-1)), /Regular[^}]*chat-[0-9a-f]{32}[^}]*Decaf[^}]*chat-[0-9a-f]{32}/);
+}));
+
+test('a photo the box can\'t take is refused', () => withChat([{ calls: [EIGHT] }], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const { id } = await formNow(chat, pass);
+  refusal(await sendPhoto(chat, null, id, 'p0'), 403, 'Give the PIN first.');
+  refusal(await sendPhoto(chat, pass, id, 'p0', Buffer.alloc(3 * 1024 * 1024 + 1, 0xff)), 413, 'That photo is too big. Pick another.');
+  refusal(await sendPhoto(chat, pass, id, 'p0', Buffer.from('\x89PNG not a photo')), 400, 'The box can\'t read that photo. Pick another.');
+  assert.equal((await sendPhoto(chat, pass, id, 'save')).status, 400, 'nor for a part that takes none');
+  refusal(await sendPhoto(chat, pass, 'f'.repeat(32), 'p0'), 409, 'That form is closed. Ask for it again.');
+  // Those took no place.
+  for (let i = 1; i < 9; i++) assert.equal((await sendPhoto(chat, pass, id, 'p' + i, Buffer.from('nothing'))).status, 400, String(i));
+  for (let i = 0; i < 8; i++) assert.equal((await sendPhoto(chat, pass, id, 'p' + i)).status, 200, String(i));
+  refusal(await sendPhoto(chat, pass, id, 'p8'), 409, 'A form takes at most 8 photos.');
+}));
+
+test('photos go with their conversation', () => withChat([{ calls: [EIGHT] }, { calls: [EIGHT] }], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const { id } = await formNow(chat, pass);
+  const first = (await sendPhoto(chat, pass, id, 'p0')).json.name;
+  let go;
+  const second = sendPhoto(chat, pass, id, 'p1', JPEG, (end) => { go = end; });
+  await new Promise((r) => setTimeout(r, 50));
+  await chat.call('/api/chat/again', {}, pass);
+  await wrongPhoto(chat, first);
+  go();
+  refusal(await second, 409, 'That form is closed. Ask for it again.');
+  // Closing the form is enough, too.
+  await chat.said(pass);
+  const next = await formNow(chat, pass);
+  const { name } = (await sendPhoto(chat, pass, next.id, 'p0')).json;
+  assert.equal((await chat.call('/api/chat/form/close', { id: next.id }, pass)).status, 200);
+  await wrongPhoto(chat, name);
+}, { pagePicture }));
+
+test('picking another photo gives back the first one\'s place', () => withChat([{ calls: [EIGHT] }], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const { id } = await formNow(chat, pass);
+  const names = [];
+  for (let i = 0; i < 8; i++) names.push((await sendPhoto(chat, pass, id, 'p' + i)).json.name);
+  // One that can't be read leaves the one before.
+  assert.equal((await sendPhoto(chat, pass, id, 'p3', Buffer.from('nothing'))).status, 400);
+  assert.ok(!(await mcpUse(chat, 'put_picture', { name: 'cafe', file: 'photos/3.jpg', picture: names[3] })).isError);
+  const again = await sendPhoto(chat, pass, id, 'p3');
+  assert.equal(again.status, 200);
+  await wrongPhoto(chat, names[3]);
+  assert.ok(!(await mcpUse(chat, 'put_picture', { name: 'cafe', file: 'photos/new.jpg', picture: again.json.name })).isError);
+}, { pagePicture }));
+
+test('nothing after a form that is refused is done', () => withChat([
+  { calls: [formOf([{ ...NAME, variant: 'obscured' }]), ['remove_uploads', { names: ['photos/00001-beach.jpg'] }], ['play', { filters: ['Christmas'], until: 60 }]] }, { words: 'Sorry.' },
+], async (chat) => {
+  const talk = await chat.said(await chat.ready());
+  assert.deepEqual([last(talk), talk.asking, chat.picked()], ['Sorry.', null, null]);
+  assert.match(chat.results()[0].parts[0], /variant.*Nothing was shown/);
+  assert.deepEqual(chat.results().slice(1).map((r) => r.parts[0]), Array(2).fill('Not done: the form comes first. Ask again once it is filled in.'));
+}));
+
+test('photos go after an hour, with nobody looking', () => withChat([{ calls: [EIGHT] }], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const { id } = await formNow(chat, pass);
+  const { name } = (await sendPhoto(chat, pass, id, 'p0')).json;
+  chat.clock.ms += 60 * 60000 + 1;
+  await wrongPhoto(chat, name);
+}, { pagePicture }));
+
+test('photos a button doesn\'t send go with the form', () => withChat([
+  { calls: [formOf([BAG], {}, [...button('save', 'Save'), ...button('skip', 'Skip', { event: { name: 'skip', sends: [] } })])] }, { words: 'Fine.' },
+], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const form = await formNow(chat, pass);
+  const { name } = (await sendPhoto(chat, pass, form.id, 'bag')).json;
+  assert.equal((await sendForm(chat, pass, form, 'skip', { bag: name })).status, 202);
+  await wrongPhoto(chat, name);
+  await chat.rest(pass);
+}, { pagePicture }));
+
+test('a form waits while the box is busy with another phone', () => {
+  const gate = held();
+  return withChat([{ calls: [COFFEE] }, gate.promise, { words: 'Second.' }], async (chat) => {
+    const pass = await chat.ready();
+    await chat.said(pass);
+    const form = await formNow(chat, pass);
+    const other = await chat.phone();
+    assert.equal((await chat.ask(other)).status, 202);
+    refusal(await sendForm(chat, pass, form, 'save'), 409, BUSY);
+    assert.ok((await chat.talk(pass)).form, 'it is still there');
+    gate.go({ words: 'First.' });
+    await chat.rest(other);
+    assert.equal((await sendForm(chat, pass, form, 'save')).status, 202);
+    assert.equal(last(await chat.rest(pass)), 'Second.');
+  });
+});
+
+test('photos can\'t fill the box', async () => {
+  const big = Buffer.concat([JPEG, Buffer.alloc(3 * 1024 * 1024 - JPEG.length)]);
+  await withChat(() => ({ calls: [EIGHT] }), async (chat) => {
+    await chat.ready();
+    const got = [];
+    for (let phone = 0; phone < 3; phone++) {
+      const pass = await chat.phone();
+      await chat.said(pass);
+      const { id } = await formNow(chat, pass);
+      got.push(...await Promise.all(Array.from({ length: 8 }, (x, i) => sendPhoto(chat, pass, id, 'p' + i, big))));
+    }
+    assert.deepEqual([got.filter((r) => r.status === 200).length, got.filter((r) => r.status === 507).length], [20, 4]);
+  });
+});
+
+test('a form\'s answers aren\'t in the log', () => withChat([{ calls: [COFFEE] }, { words: 'Thanks.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  await fillIn(chat, pass, 'save', { name: 'Hologram' });
+  assert.ok(chat.lines.includes('Chat: a form was shown.') && chat.lines.includes('Chat: the form was sent.'), chat.lines.join('\n'));
+  assert.ok(!/Hologram|Milano|Coffee/.test(chat.lines.join('\n')));
+}));
 
 (async () => {
   const only = process.argv[2];

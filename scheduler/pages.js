@@ -50,6 +50,7 @@ function sizeText(bytes) {
 // `options`: { root, config, hostname (default the box's), readAddress() ->
 //   the box's IPv4 address or null, freeBytes() -> bytes free on the card,
 //   log, changed(name) -> told after a page's files change,
+//   designsDir (default: beside this file, as setup puts them, or the repo's),
 //   now() -> Date, rename(from, to) (default fs's) }
 function createPages(options) {
   const root = options.root;
@@ -263,13 +264,31 @@ function createPages(options) {
   }
 
   // ---- The box's website: make, list, remove ----
-  function make(name) {
+  // `files`, for a page that starts with some: [{ path, from (a file to copy)
+  // or text }]. They are all there before the page is.
+  function make(name, files = []) {
     if (typeof name !== 'string' || !NAME.test(name)) {
       return answer(400, { error: 'A page name is 1 to 40 lowercase letters, digits and dashes.' });
     }
     if (exists(name)) return answer(409, { error: "There's already a page called " + name + '.' });
-    fs.mkdirSync(pageDir(name), { recursive: true });
+    if (files.length) {
+      const bytes = files.reduce((n, f) => n + (f.from ? fs.statSync(f.from).size : Buffer.byteLength(f.text)), 0);
+      if (!makeRoom(bytes, limits.keepFreeBytes)) return noRoom(name);
+      const copy = path.join(versionsRoot, NEW_PREFIX + crypto.randomBytes(6).toString('hex'));
+      try {
+        for (const f of files) {
+          const to = path.join(copy, f.path);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          if (f.from) fs.copyFileSync(f.from, to); else fs.writeFileSync(to, f.text);
+        }
+        rename(copy, pageDir(name));
+      } catch (e) {
+        clear(copy);
+        return cantSave(name, e);
+      }
+    } else fs.mkdirSync(pageDir(name), { recursive: true });
     log('Pages: made ' + name);
+    if (files.length) changed(name); // a filter may show it already
     return answer(201, Object.assign({ name }, addresses(name)));
   }
 
@@ -319,7 +338,7 @@ function createPages(options) {
       if (e.code !== 'ENOENT') log("WARNING: Pages: couldn't list the pages: " + e.message); // no folder: none made yet
     }
     return names.filter(exists).sort().map((name) => {
-      const about = aboutIn(startOf(path.join(pageDir(name), 'index.html'), ABOUT_WITHIN));
+      const about = aboutOf(pageDir(name));
       return Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }, about ? { about } : {});
     });
   }
@@ -534,6 +553,71 @@ function createPages(options) {
     return answer(200, { message: 'Changed ' + what + ' in ' + rel + '.' });
   }
 
+  // Puts a new file on a page, never over one that is there. With no bytes it
+  // only says whether it could: null, or why not.
+  function add(name, file, bytes = null) {
+    if (typeof name !== 'string' || typeof file !== 'string') return badRequest();
+    if (!exists(name)) return answer(404, { error: "There's no page called " + name + '.' });
+    const rel = filePath(file.split('/'));
+    const full = rel && inside(name, rel);
+    if (!full) return answer(400, { error: 'Bad file name.' });
+    if (fs.existsSync(full)) return answer(409, { error: "There's already a " + rel + ' on ' + name + '. Give the picture a new name.' });
+    if (bytes === null) return null;
+    if (!makeRoom(bytes.length, limits.keepFreeBytes)) return noRoom(rel);
+    const part = path.join(path.dirname(full), PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(full));
+    try {
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(part, bytes, { flag: 'wx' });
+      keep(name);
+      rename(part, full);
+    } catch (e) {
+      try { fs.rmSync(part, { force: true }); } catch (e2) { /* cleared at the next start */ }
+      prune(name, path.dirname(full));
+      if (e.code === 'ENOTDIR' || e.code === 'EEXIST') return answer(400, { error: 'Bad file name.' }); // a file is in the way
+      return cantSave(rel, e);
+    }
+    changed(name);
+    return answer(200, { message: 'Put ' + rel + ' on ' + name + '.' });
+  }
+
+  // A picture on a page, as { file, type, bytes }, or null.
+  function picture(name, file) {
+    const rel = exists(name) ? filePath(file.split('/')) : null;
+    const full = rel && inside(name, rel);
+    if (!full || !/^image\/(jpeg|png|gif|webp)$/.test(typeOf(rel))) return null;
+    try {
+      const stat = fs.statSync(full);
+      return stat.isFile() ? { file: full, type: typeOf(rel), bytes: stat.size } : null;
+    } catch (e) { return null; }
+  }
+
+  // ---- Designs: what a new page can start from ----
+
+  const designsDir = options.designsDir || [path.join(__dirname, 'pages'), path.join(__dirname, '..', 'pages')].find((d) => fs.existsSync(d));
+  function readDesigns() {
+    try { return JSON.parse(fs.readFileSync(path.join(designsDir, 'designs.json'), 'utf8')); } catch (e) {
+      log("ERROR: Pages: couldn't read the designs: " + e.message);
+      return {};
+    }
+  }
+  const aboutOf = (dir) => aboutIn(startOf(path.join(dir, 'index.html'), ABOUT_WITHIN));
+  const designs = () => Object.entries(readDesigns()).map(([name, { parts }]) => ({ name, about: aboutOf(path.join(designsDir, name)), parts }));
+  // { files (for make()), hideAddressCode }, or null when there is no such design.
+  function design(name) {
+    const all = readDesigns();
+    if (typeof name !== 'string' || !has(all, name)) return null;
+    const { hideAddressCode = false, starts = {} } = all[name];
+    const dir = path.join(designsDir, name);
+    return {
+      hideAddressCode,
+      files: [...allFilesOf(dir).map((f) => ({ path: f.path, from: path.join(dir, f.path) })),
+        ...Object.entries(starts).map(([file, data]) => ({ path: file, text: JSON.stringify(data, null, 2) + '\n' }))],
+    };
+  }
+  // The page's address for the box itself to open: by number, so a code it
+  // makes of its own address works on any phone.
+  const ownAddress = (name) => (exists(name) ? addresses(name).ipAddress || 'http://127.0.0.1' + portText + '/' + name + '/' : null);
+
   function tooBig(rel) {
     return answer(413, { error: rel + ' is too big to change this way: at most ' + sizeText(MOST_DATA) + ', with each value on its own line. Save the whole file instead.' });
   }
@@ -583,7 +667,7 @@ function createPages(options) {
     walk(root);
   }
 
-  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, add, picture, designs, design, ownAddress, clearLeftovers };
 }
 
 // ---- Whether a file is still as it was read ----
