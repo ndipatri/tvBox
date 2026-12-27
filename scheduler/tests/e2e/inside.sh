@@ -192,9 +192,9 @@ agent() { # method params [curl options...] -> the box's answer
 export -f agent
 check "an agent connects" bash -c "agent initialize '{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}' | grep -qF '\"protocolVersion\":\"2025-11-25\"'"
 check "and is given the tools" bash -c "agent tools/list '{}' | grep -qF '\"name\":\"see_tv\"'"
-echo "   $(agent tools/call '{"name":"play","arguments":{"filters":["Christmas"],"until":"cleared"}}')"
+echo "   $(agent tools/call '{"name":"play","arguments":{"playlists":["Christmas"],"until":"cleared"}}')"
 check "its play shows in the status" within 20 bash -c '[ "$(status)" = "Christmas (override until cleared)" ]'
-check "and is logged as an agent's" logged 'Agent: play {"filters":["Christmas"],"until":"cleared"}'
+check "and is logged as an agent's" logged 'Agent: play {"playlists":["Christmas"],"until":"cleared"}'
 refused="$(agent tools/call '{"name":"back_to_schedule","arguments":{}}' -o /dev/null -w '%{http_code}' -H 'Origin: http://example.com')"
 check "another website can't use the tools" test "$refused" = 403 -a -e "$VIDEOS/override.json"
 echo "   $(agent tools/call '{"name":"back_to_schedule","arguments":{}}')"

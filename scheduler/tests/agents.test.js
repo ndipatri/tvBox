@@ -32,6 +32,28 @@ test('every guide an agent is sent to is there', () => {
   for (const job of ['espresso-station', 'tvbox-schedule']) assert.ok(links.some((to) => to.includes(job)), job);
 });
 
+test('nothing people read says filter', () => {
+  const said = [];
+  const look = (where, text) => { for (const m of text.matchAll(/.{0,40}\bfilters?\b.{0,40}/gi)) said.push(where + ': ' + m[0]); };
+  // What the box says: the strings in its code, but for names and addresses.
+  // (chat-openai.js has a word of OpenAI's, content_filter, which isn't one.)
+  const dir = path.join(REPO, 'scheduler');
+  for (const file of fs.readdirSync(dir).filter((f) => /\.(js|sh)$/.test(f))) {
+    const code = fs.readFileSync(path.join(dir, file), 'utf8').replace(/^\s*(\/\/|#).*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+    for (const [quoted] of code.matchAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`/g)) {
+      const text = quoted.slice(1, -1);
+      look(file, text.replace(/^filters?$/, '').replace(/[\w/~$.-]*filters?(-off)?\.json[\w.]*|\/api\/(github-)?filters/g, '')
+        .replace(/\$\{[^}]*\}/g, '').replace(/\.filter\(/g, '').replace('If they say filter, they mean', '').replace('bad "filters"', '') // a key in override.json
+       );
+    }
+  }
+  // What the repo tells people and agents, but for its samples of code.
+  for (const file of ['README.md', 'AGENTS.md', 'playlists/README.md', GUIDE, ...['espresso-station', 'mochi-cafe'].map((s) => '.claude/skills/' + s + '/SKILL.md')]) {
+    look(file, read(file).replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]*`/g, '').replace(/filters\.json/g, ''));
+  }
+  assert.deepEqual(said, []);
+});
+
 test('the guide names only what the box answers', async () => {
   const text = read(GUIDE);
   // Each is written as `GET /api/...` or `POST /api/...`, or as a curl command.

@@ -46,6 +46,8 @@ function createScheduler(io) {
   const OVERRIDE_PATH = videoRoot + '/override.json';
   // One line saying what's on screen and why; the website shows it.
   const STATUS_PATH = videoRoot + '/status';
+  // A filter here is what people read as a playlist: tags or websites, and when
+  // they play. Playlist in this code is the queue of what plays now, and mpv's own.
   // The box's custom filters, in order, with their schedules (edited on the website).
   const FILTERS_PATH = videoRoot + '/filters.json';
   // The box's own tags on items, by path: { "tags": { "photos/00001-a.jpg": ["favorites"] } }.

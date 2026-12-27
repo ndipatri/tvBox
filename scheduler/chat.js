@@ -49,6 +49,7 @@ const MOST_ON_PAGE = 8 * MB; // a picture a form shows from a page
 const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
   'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
+  'If they say filter, they mean a playlist, its old name. Say playlist yourself.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
@@ -161,8 +162,8 @@ const FIRST = {
     if (missing.length) return { no: 'Not an upload on the box: ' + missing.join(', ') + '. Nothing was removed.' };
     return { ask: 'Delete ' + paths.join(', ') + '? This can\'t be undone.', show: paths };
   },
-  async remove_filter({ name }, look) {
-    const { filters } = await look('get_playlists');
+  async remove_playlist({ name }, look) {
+    const { playlists: filters } = await look('get_playlists');
     const found = filters.find((f) => sameName(f.name, name) && f.github === undefined) || filters.find((f) => sameName(f.name, name));
     if (!found) return { no: 'No playlist called ' + name + ' on the box.' };
     if (found.github !== undefined) return { no: found.name + ' comes from GitHub. Turn it off on this box with switch_playlist.' };
@@ -173,14 +174,14 @@ const FIRST = {
     if (!pages.some((p) => p.name === name)) return { no: 'No page called ' + name + ' on the box.' };
     return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
   },
-  async save_filter({ filter, replaces }, look) {
-    const { filters } = await look('get_playlists');
+  async save_playlist({ playlist: filter, replaces }, look) {
+    const { playlists: filters } = await look('get_playlists');
     const there = filters.filter((f) => sameName(f.name, filter.name) || sameName(f.name, replaces));
     const sites = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])].map((w) => w.url);
     const known = there.flatMap(sites);
     let strange = sites(filter).filter((url) => !known.includes(url));
     if (strange.length) {
-      const hosts = (await look('list_pages')).pages.flatMap((p) => [p.address, p.address_for_a_filter]).map((a) => new URL(a).host);
+      const hosts = (await look('list_pages')).pages.flatMap((p) => [p.address, p.address_for_a_playlist]).map((a) => new URL(a).host);
       const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return null; } };
       strange = strange.filter((url) => !hosts.includes(hostOf(url)));
     }

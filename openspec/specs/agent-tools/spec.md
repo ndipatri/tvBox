@@ -82,7 +82,7 @@ When the box refuses what a tool asks, or an argument is missing or of the wrong
 - **THEN** the result is marked an error and says `remove_page needs name.`, and no page is removed
 
 #### Scenario: an argument a tool doesn't have is refused
-- **WHEN** `play` is called with `filter` in place of `filters`
+- **WHEN** `play` is called with `playlist` in place of `playlists`
 - **THEN** the result is marked an error and says `play has no playlist.`, and nothing is picked
 
 #### Scenario: a failure on the box reaches the agent
@@ -95,7 +95,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 
 #### Scenario: an agent's change is logged
 - **WHEN** `play` is called with the playlist `Christmas` for 60 minutes, then `what_can_play`
-- **THEN** the log has `Agent: play {"filters":["Christmas"],"until":60}`, and nothing for `what_can_play`
+- **THEN** the log has `Agent: play {"playlists":["Christmas"],"until":60}`, and nothing for `what_can_play`
 
 ### Requirement: An agent sees the TV
 `see_tv` SHALL answer the status line and a picture of the TV as a JPEG, saying by how many degrees clockwise the picture is turned, and that this is how the TV hangs and nothing to fix. When the TV is black or asleep it SHALL give the status line and why, and say that nothing is wrong with the box. When there's no picture for another reason it SHALL give the status line and say that it can't see the TV.

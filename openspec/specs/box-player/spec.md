@@ -124,7 +124,7 @@ While the clock is set, the box SHALL play what the playlists' schedules and any
 - **THEN** `halloween/b.mp4` is queued after `halloween/a.mp4`
 
 ### Requirement: Keeps the next items queued
-While a playlist plays, mpv's playlist SHALL hold the playing item and the next two, so each follows the last without a gap, and SHALL drop items once they have played.
+While a playlist plays, mpv's own queue SHALL hold the playing item and the next two, so each follows the last without a gap, and SHALL drop items once they have played.
 
 #### Scenario: the box keeps the next items queued
 - **GIVEN** Halloween kid playing from a `halloween` folder with `a.mp4`, `b.mp4` and `c.mp4`

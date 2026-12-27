@@ -128,7 +128,7 @@ The box SHALL give the AI the same tools as any agent, and one more to show a fo
 - **GIVEN** Christmas on the box, and an AI that asks for `play` with Christmas for 60 minutes, then says `Christmas is on until 7:00 PM.`
 - **WHEN** `Play Christmas for an hour` is asked
 - **THEN** Christmas is picked until 7:00 PM, and the conversation has the question and `Christmas is on until 7:00 PM.`
-- **AND** the log has `Agent: play {"filters":["Christmas"],"until":60}`
+- **AND** the log has `Agent: play {"playlists":["Christmas"],"until":60}`
 
 #### Scenario: the AI is given the box's own tools
 - **WHEN** something is asked

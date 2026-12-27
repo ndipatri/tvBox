@@ -61,7 +61,7 @@ const value = (description, ...more) => ({ anyOf: ['string', 'number', 'boolean'
 const WAYS = ['portrait', 'landscape'];
 
 const VERSION = text('The version get_playlists gave, so that nobody else\'s change is lost.');
-const FILTER = parts('The whole playlist, as get_playlists gives it. Anything left out is taken off.', {
+const PLAYLIST = parts('The whole playlist, as get_playlists gives it. Anything left out is taken off.', {
   name: text('1 to 30 letters, digits, spaces, - or \'.'),
   anyOf: list('Plays everything with any of these tags. get_playlists gives those in use; one nothing has yet shows nothing.', text('A tag.')),
   except: list('But nothing with any of these tags.', text('A tag.')),
@@ -114,8 +114,12 @@ function readNumbers(schema, value) {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, has(fits.properties, k) ? readNumbers(fits.properties[k], v) : v]));
 }
 
+// Playlists were called filters until 2026-12-27, and an agent may still use the
+// old names. The rest of the box's code does (see logic.js).
+const nowCalled = (name) => name.replace('filter', 'playlist');
+
 // What is wrong with a tool's arguments, in words, or null. Goes down into
-// lists and objects, naming the part: `save_filter: filter.schedule[0] has no days.`
+// lists and objects, naming the part: `save_playlist: playlist.schedule[0] has no days.`
 function check(tool, args) {
   const walk = (schema, value, at) => {
     const kinds = schema.anyOf || [schema];
@@ -135,6 +139,7 @@ function check(tool, args) {
   const inside = (schema, value, at) => {
     const who = at ? tool + ': ' + at : tool;
     const unknown = Object.keys(value).find((k) => !has(schema.properties, k));
+    if (unknown !== undefined && has(schema.properties, nowCalled(unknown))) return unknown + ' is called ' + nowCalled(unknown) + ' now.';
     if (unknown !== undefined) return who + ' has no ' + unknown + '.';
     const missing = schema.required.find((k) => !has(value, k));
     if (missing) return who + ' needs ' + missing + '.';
@@ -180,7 +185,7 @@ async function changeFilters(box, version, change) {
   return facts({ message: said, order: value.filters.map((f) => f.name), version: value.version });
 }
 
-function putFilter({ filter, above, replaces, use_github: useGithub }, filters, github) {
+function putFilter({ playlist: filter, above, replaces, use_github: useGithub }, filters, github) {
   const { github: ignored, edited, ...given } = filter;
   if (above !== undefined && replaces !== undefined) refuse('Give above or replaces, not both.');
   if (useGithub) {
@@ -345,7 +350,7 @@ async function removeUploads(box, { names }) {
   return [words('Removed ' + gone.join(', ') + '.')];
 }
 
-const pageAddresses = (box, page) => ({ address: box.pagesAt + page.name + '/', address_for_a_filter: page.address });
+const pageAddresses = (box, page) => ({ address: box.pagesAt + page.name + '/', address_for_a_playlist: page.address });
 
 async function listPages(box) {
   const pages = [];
@@ -489,7 +494,7 @@ const TOOLS = [
     async run(box) {
       const { tags, filters } = await box.get('/api/choices');
       const { items } = await box.get('/api/everything');
-      return facts({ tags, filters, github_tags: (await box.get('/api/items')).tags.filter((t) => !tags.includes(t)), items });
+      return facts({ tags, playlists: filters, github_tags: (await box.get('/api/items')).tags.filter((t) => !tags.includes(t)), items });
     },
   },
   {
@@ -497,7 +502,7 @@ const TOOLS = [
     kind: CHANGE,
     says: 'Puts something on the TV now, in place of the schedule and of anything picked before. Give playlists, tags or items, or some of each, or black for a dark screen. For just one video or photo, give it in items. See what is on first, with see_tv: when this ends the TV follows its schedule, and what was picked before doesn\'t come back by itself.',
     takes: {
-      filters: list('Names of playlists, as what_can_play gives them.', text('A playlist\'s name.')),
+      playlists: list('Names of playlists, as what_can_play gives them.', text('A playlist\'s name.')),
       tags: list('Tags, as what_can_play gives them.', text('A tag.')),
       items: list('Single videos or photos, as what_can_play gives them.', text('Its name, such as christmas/snowy_window.mp4.')),
       black: flag('true shows nothing. On its own.'),
@@ -508,7 +513,7 @@ const TOOLS = [
     },
     needs: ['until'],
     uses: ['/api/show'],
-    run(box, { filters, tags, items, black, until }) {
+    run(box, { playlists: filters, tags, items, black, until }) {
       if (black && (filters || tags || items)) refuse('Play black on its own.');
       return box.say('/api/show', black ? { target: 'black', until } : { filters, tags, items: items && items.map(itemPath), until });
     },
@@ -526,11 +531,10 @@ const TOOLS = [
   {
     name: 'get_playlists',
     kind: LOOK,
-    says: 'Every playlist in order, which is what plays when. Where two are on at once, the higher one wins. One with off true, or named in off when it is shared from GitHub, doesn\'t play on its schedule. plays_now is the videos and photos each plays as things are. Also GitHub\'s own versions of the shared ones, every tag in use, and the version a change needs.',
+    says: 'Every playlist in order, which is what plays when. One fills itself: whatever has its tags plays, new photos and videos too. Where two are on at once, the higher one wins. One with off true, or named in off when it is shared from GitHub, doesn\'t play on its schedule. plays_now is the videos and photos each plays as things are. Also GitHub\'s own versions of the shared ones, every tag in use, and the version a change needs.',
     async run(box) {
-      const [given, { tags }] = [await box.get('/api/filters'), await box.get('/api/items')];
-      const filters = given.filters.map(({ was, ...f }) => f);
-      return facts(Object.assign({}, given, { filters, tags }));
+      const [{ filters, ...rest }, { tags }] = [await box.get('/api/filters'), await box.get('/api/items')];
+      return facts(Object.assign({ playlists: filters.map(({ was, ...f }) => f) }, rest, { tags }));
     },
   },
   {
@@ -538,13 +542,13 @@ const TOOLS = [
     kind: CHANGE,
     says: 'Adds one playlist, or replaces the one of that name, and leaves the others alone. A new one goes to the top of the list, where it wins over the rest. Ask the person first before you replace one that isn\'t theirs, such as one shared from GitHub. Keep what get_playlists gave before the change: it is the undo.',
     takes: {
-      filter: FILTER,
+      playlist: PLAYLIST,
       version: VERSION,
       above: text('For a new playlist: put it just above this one, not at the top.'),
       replaces: text('To rename a playlist: its name now. The playlist given takes its place.'),
       use_github: flag('true puts back GitHub\'s own version of a shared playlist. Give only its name in playlist.'),
     },
-    needs: ['filter', 'version'],
+    needs: ['playlist', 'version'],
     uses: ['/api/filters'],
     run: (box, args) => changeFilters(box, args.version, (filters, github) => putFilter(args, filters, github)),
   },
@@ -711,7 +715,7 @@ const TOOLS = [
         aboutPageFilter(filter, filter && !before.some((f) => f.name === filter.name),
           filter && (filter.github !== undefined ? off.includes(filter.github) : filter.off === true),
           args.design === undefined ? undefined : 'Once it is filled in, and only if they want it on the TV,');
-      return facts(Object.assign({ message, version }, filter ? { filter: filter.name } : {}, pageAddresses(box, made)));
+      return facts(Object.assign({ message, version }, filter ? { playlist: filter.name } : {}, pageAddresses(box, made)));
     },
   },
   {
@@ -802,6 +806,11 @@ const TOOLS = [
   },
 ];
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+// What to say of a tool the box doesn't have.
+function noTool(name) {
+  const now = nowCalled(name);
+  return now !== name && BY_NAME.has(now) ? name + ' is called ' + now + ' now. List the tools again.' : 'The box has no tool called ' + name + '.';
+}
 const ADDRESSES = [...new Set(TOOLS.flatMap((t) => [].concat(t.uses || [], t.gives || [])))];
 
 function schemaOf(name) {
@@ -911,7 +920,7 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
     if (asked !== 'tools/call') return failure(200, id, -32601, 'The box has no ' + asked + '.');
     if (!isPlain(params) || typeof params.name !== 'string') return failure(200, id, -32602, 'Say which tool to call.');
     const tool = BY_NAME.get(params.name);
-    if (!tool) return failure(200, id, -32602, 'The box has no tool called ' + params.name + '.');
+    if (!tool) return failure(200, id, -32602, noTool(params.name));
     const args = params.arguments === undefined ? {} : params.arguments;
     if (!isPlain(args)) return failure(200, id, -32602, 'A tool\'s arguments are an object.');
     return result(await call(tool, args, headers.host));
@@ -921,7 +930,7 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now }) {
 
   // What is wrong with a call, in words, or null.
   function wrong(name, args) {
-    if (!BY_NAME.has(name)) return 'The box has no tool called ' + name + '.';
+    if (!BY_NAME.has(name)) return noTool(name);
     return isPlain(args) ? check(name, readNumbers(schemaOf(name), args)) : 'A tool\'s arguments are an object.';
   }
   return {

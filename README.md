@@ -65,7 +65,7 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 
 ## What it does
 
-- **Plays on a schedule.** Videos come in seasons (Halloween, Thanksgiving, …), and **playlists** decide what plays on which days and at which times: gentle "kid" videos early in the evening, scarier ones later, a black screen the rest of the time. A playlist is just a set of tags, days and times, and you can add your own.
+- **Plays on a schedule.** Videos come in seasons (Halloween, Thanksgiving, …), and **playlists** decide what plays on which days and at which times: gentle "kid" videos early in the evening, scarier ones later, a black screen the rest of the time. A playlist is just a set of tags, days and times, so it fills itself: whatever has its tags plays, new photos and videos too. You can add your own.
 - **Plays what you pick, now.** Play any playlist or tag right away, for as many minutes as you like, until the schedule changes, or until you say otherwise. Or show black.
 - **Shows web pages.** Put a menu, a sign, the news or any other page on the TV, on its own or taking turns with photos and videos. The box loads it again as often as you say.
 - **Shows your own photos and videos.** Add them from your phone's camera roll. Give them your own tags, like `favorites`, and play them whenever you like or put them on a schedule.
