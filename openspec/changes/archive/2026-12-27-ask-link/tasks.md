@@ -9,4 +9,4 @@
 
 - [x] 2.1 Every test file, `openspec validate ask-link --strict`, and `node openspec/check-scenarios.js ask-link`.
 - [x] 2.2 The page at phone size, with the chat set up and without.
-- [ ] 2.3 The rehearsal.
+- [x] 2.3 The rehearsal.
