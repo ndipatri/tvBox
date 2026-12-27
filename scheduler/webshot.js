@@ -1,6 +1,7 @@
 // Takes a picture of a web page for a website filter, with headless Chromium
 // (setup installs it) at the TV's size. Nothing on the page can be touched:
-// the TV shows the picture, loaded again on the filter's refresh.
+// the TV shows the picture, loaded again on the filter's refresh. A cookie
+// notice is turned down first, by decline_cookies/.
 'use strict';
 const { spawn, execFileSync } = require('child_process');
 const http = require('http');
@@ -12,6 +13,7 @@ const readline = require('readline');
 const crypto = require('crypto');
 
 const TIMEOUT_MS = 60 * 1000; // a page that takes longer counts as not loading
+const DECLINE = path.join(__dirname, 'decline_cookies'); // an extension that turns down cookie notices
 const DRAW_MS = 8000; // how long the page's scripts get to draw it, in the page's own time
 
 // Runs a command in a process group of its own, so that on a timeout, or
@@ -155,7 +157,8 @@ async function capture(url, width, height, { dir, signal, runChromium = run }) {
       '--mute-audio',
       '--no-first-run',
       '--no-default-browser-check',
-      '--disable-extensions',
+      '--load-extension=' + DECLINE,
+      '--disable-extensions-except=' + DECLINE,
       '--disable-sync',
       '--disable-background-networking',
       '--disable-component-update',

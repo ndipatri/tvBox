@@ -33,6 +33,10 @@ test("the box takes a picture of a page at the TV's size", async () => {
     for (const a of ['--headless', '--hide-scrollbars', '--window-size=' + size, '--screenshot=' + file]) {
       assert.ok(call.args.includes(a), a + ' in ' + call.args.join(' '));
     }
+    // What turns down cookie notices is there to load, and nothing else is loaded.
+    const extra = call.args.find((a) => a.startsWith('--load-extension=')).slice('--load-extension='.length);
+    assert.ok(fs.existsSync(path.join(extra, 'manifest.json')) && fs.existsSync(path.join(extra, 'decline.js')), extra);
+    assert.ok(call.args.includes('--disable-extensions-except=' + extra) && !call.args.includes('--disable-extensions'));
     const profile = call.args.find((a) => a.startsWith('--user-data-dir='));
     assert.ok(profile, 'a fresh profile');
     assert.ok(!fs.existsSync(profile.slice('--user-data-dir='.length)), 'the profile is removed afterwards');
