@@ -9,6 +9,7 @@ const { createScheduler } = require('./logic.js');
 const { addressUrl, codeCorner } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { MSG_LEVEL } = require('./mpv.js');
+const { PICTURE_SIZE } = require('./webshot.js');
 
 const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 
@@ -639,7 +640,6 @@ function createPlayer(options) {
   // be loaded keeps its last picture, and is tried again on the refresh; one
   // with no picture yet is tried again a minute after the failed try ended. A
   // replaced picture is deleted once mpv is past it.
-  const PICTURE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] };
   const MISSING_RETRY_MS = 60 * 1000; // a site with no picture yet, or a bad one, after that try
   // A half-loaded page, or a site's refusal, doesn't replace a good picture
   // until it has gone on this long (a site may really be like that now).
@@ -1180,6 +1180,9 @@ async function main() {
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV, for GET /api/tv
     smallPicture: createSmallPictures(), // of an upload, for an agent
+    pagePicture: createSmallPictures({ size: 1600, timeout: 30 * 1000 }), // for a page, or of one
+    // A page the box hosts, without the TV. Its file is the website's to clear.
+    pageShot: (url, width, height) => takePagePicture(url, width, height, { dir: webDir }),
     softwareVersion: () => io.readText(require('path').join(__dirname, 'version')), // noted by setup
     powerReading: player.powerReading, // roboPower's reading, beside its switch
     pageChanged: player.pageChanged, // a hosted page's website is taken again soon

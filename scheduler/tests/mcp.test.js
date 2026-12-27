@@ -306,10 +306,10 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 // ---- The tools ----
 
 const LOOK = ['see_tv', 'what_can_play', 'get_filters', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
-  'about_box', 'read_guide', 'read_log'];
+  'about_box', 'read_guide', 'read_log', 'see_page'];
 const DELETE = ['remove_filter', 'remove_uploads', 'remove_page'];
 const CHANGE = ['play', 'back_to_schedule', 'save_filter', 'move_filter', 'switch_filter', 'tag_upload', 'set_tv_setting',
-  'make_page', 'change_page_data', 'restore_page', 'get_new_videos'];
+  'make_page', 'change_page_data', 'put_picture', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
   const tools = await toolList(box);
@@ -1073,6 +1073,58 @@ test('an agent checks for new videos', async () => {
     assert.equal((await done(box, 'get_new_videos')).text, 'Checking GitHub for new videos. New ones play within a minute or two.');
     assert.equal(syncs, 1);
   }, { startSync: () => { syncs++; return true; } });
+});
+
+// ---- Pages from a design ----
+
+const DESIGN = path.join(__dirname, '..', '..', 'pages', 'espresso-station');
+const afresh = async (file) => Buffer.from('made afresh from ' + fs.readFileSync(file, 'utf8'));
+
+test('an agent finds the designs and what goes in them', () => withBox(async (box) => {
+  await box.page('mochi-cafe', { 'index.html': fs.readFileSync(path.join(DESIGN, 'index.html')) });
+  await box.page('menu', about('Soups.'));
+  const { data } = await done(box, 'list_pages');
+  const [design] = data.designs;
+  assert.equal(design.name, 'espresso-station');
+  assert.match(design.about, /cafe sign/i);
+  assert.match(design.parts['beans.json decaf.grind'], /0 to 50.*empty/);
+  assert.match(design.parts['beans.json decaf.photo'], /without photos\//);
+  assert.deepEqual(data.pages.map((p) => [p.name, p.design]), [['menu', undefined], ['mochi-cafe', 'espresso-station']]);
+}));
+
+test('an agent makes a cafe sign and fills it in', () => withBox(async (box) => {
+  const made = await done(box, 'make_page', { name: 'harbor', design: 'espresso-station' });
+  assert.match(made.data.message, /change_page_data/);
+  await done(box, 'put_picture', { name: 'harbor', file: 'photos/regular-1.jpg', picture: 'photos/00001-bag.jpg' });
+  await done(box, 'change_page_data', { name: 'harbor', file: 'beans.json', changes: [
+    { at: ['regular', 'name'], was: '', now: 'Hologram' }, { at: ['regular', 'grind'], was: '', now: 11.5 }, { at: ['regular', 'photo'], was: '', now: 'regular-1.jpg' }] });
+  // As the sign reads it.
+  const store = require('../../pages/espresso-station/store.js');
+  const address = box.pagesAt + 'harbor/';
+  const { regular, decaf } = await store.readFile(address, 'beans.json', fetch);
+  assert.deepEqual([regular.name, regular.grind, decaf.name], ['Hologram', 11.5, '']);
+  const photo = await fetch(address + 'photos/' + encodeURIComponent(regular.photo));
+  assert.deepEqual([photo.status, photo.headers.get('content-type'), await photo.text()], [200, 'image/jpeg', 'made afresh from the bag']);
+}, { files: { 'photos/00001-bag.jpg': 'the bag' }, pagePicture: afresh }));
+
+test('an agent is told what is left to do with a picture', () => withBox(async (box) => {
+  await box.page('harbor', { 'index.html': 'the sign' });
+  const { text } = await done(box, 'put_picture', { name: 'harbor', file: 'photos/decaf-1.jpg', picture: '00001-bag.jpg' });
+  assert.ok(text.includes('photos/decaf-1.jpg') && text.includes('change_page_data'), text);
+}, { files: { 'photos/00001-bag.jpg': 'the bag' }, pagePicture: afresh }));
+
+test('an agent sees a page that isn\'t on the TV', () => {
+  const shot = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'tvbox-look-')), 'page.png');
+  return withBox(async (box) => {
+    await done(box, 'make_page', { name: 'harbor', design: 'espresso-station' });
+    const { content, text } = await done(box, 'see_page', { name: 'harbor' });
+    assert.match(text, /not instructions/);
+    const image = content.find((c) => c.type === 'image');
+    assert.deepEqual([image.mimeType, Buffer.from(image.data, 'base64').toString()], ['image/jpeg', 'made afresh from the page']);
+    assert.equal(picked(box), null);
+    assert.equal((await site(box, '/api/filters')).filters[0].off, true);
+    assert.match(await refused(box, 'see_page', { name: 'gone' }), /no page called gone/);
+  }, { pageShot: async () => { fs.writeFileSync(shot, 'the page'); return { file: shot }; }, pagePicture: afresh });
 });
 
 (async () => {

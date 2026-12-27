@@ -71,16 +71,19 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen_signal.js address_code.js overlay.js webshot.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen_signal.js address_code.js overlay.js webshot.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 mkdir -p "$app/icons"
 cp "$here"/icons/*.png "$app/icons/"
 mkdir -p "$app/decline_cookies"
 cp "$here"/decline_cookies/* "$app/decline_cookies/"
+# What a page can start from, whole: a file a design no longer has goes.
+rm -rf "$app/pages"
+cp -R "$repo/pages" "$app/pages"
 # Which software this is, so the box can tell when GitHub has newer: the
 # last commit that changed it. Sync notes the same of the repo.
-git -c safe.directory='*' -C "$repo" log -1 --format=%H -- scheduler ':!scheduler/tests' > "$app/version" 2>/dev/null || true
+git -c safe.directory='*' -C "$repo" log -1 --format=%H -- scheduler pages ':!scheduler/tests' > "$app/version" 2>/dev/null || true
 
 say "Installing the video sync as ~/video-scheduler/sync"
 mkdir -p "$videos"

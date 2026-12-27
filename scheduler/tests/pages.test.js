@@ -1067,6 +1067,158 @@ test('a file that can\'t be read as text is refused', () => withBox(async (box) 
   for (const name of ['gone', '', '..', '.versions']) assert.deepEqual(await read(name), [404, 'There\'s no page called ' + name + '.'], name);
 }));
 
+// ---- Designs, pictures on a page, and a picture of one ----
+
+const DESIGN = path.join(__dirname, '..', '..', 'pages', 'espresso-station');
+const designFiles = (dir = DESIGN, rel = '') => fs.readdirSync(dir, { withFileTypes: true })
+  .flatMap((e) => (e.isDirectory() ? designFiles(path.join(dir, e.name), rel + e.name + '/') : [rel + e.name]));
+async function post(box, at, body) {
+  const r = await fetch(box.site + at, { method: 'POST', body: JSON.stringify(body) });
+  return { status: r.status, json: await r.json() };
+}
+const filtersOf = async (box) => (await (await fetch(box.site + '/api/filters')).json()).filters;
+const pagesOf = async (box) => (await (await fetch(box.site + '/api/pages')).json()).map((p) => p.name);
+
+test('a page starts from a design', () => withBox(async (box) => {
+  const { status, json } = await post(box, '/api/pages', { name: 'harbor', design: 'espresso-station' });
+  assert.deepEqual([status, json.name, json.filter], [201, 'harbor', 'Harbor']);
+  const files = designFiles();
+  assert.equal(files.length, 8);
+  assert.deepEqual((await box.files('harbor')).sort(), [...files, 'beans.json', 'cafe.json'].sort());
+  for (const f of files) assert.ok(box.file('harbor/' + f).equals(fs.readFileSync(path.join(DESIGN, f))), f);
+  const bean = { name: '', roaster: '', notes: '', grind: '', photo: '' };
+  assert.deepEqual(JSON.parse(box.file('harbor/beans.json')), { regular: bean, decaf: bean });
+  assert.deepEqual(JSON.parse(box.file('harbor/cafe.json')), { top: '', bottom: '', line: '', picture: '', position: '' });
+  const [filter] = await filtersOf(box);
+  assert.deepEqual([filter.name, filter.off, filter.websites[0].hideAddressCode], ['Harbor', true, true]);
+  // A copy: the design's own files are never the page's.
+  assert.notEqual(fs.statSync(path.join(box.root, 'pages', 'harbor', 'index.html')).ino, fs.statSync(path.join(DESIGN, 'index.html')).ino);
+}));
+
+test('a design the box doesn\'t have is refused', () => withBox(async (box) => {
+  assert.deepEqual(await post(box, '/api/pages', { name: 'harbor', design: 'menu-board' }), { status: 400, json: { error: 'The box has no design called menu-board.' } });
+  for (const design of ['__proto__', '../espresso-station', 5, null]) assert.equal((await post(box, '/api/pages', { name: 'harbor', design })).status, 400, String(design));
+  assert.deepEqual([await pagesOf(box), await filtersOf(box)], [[], []]);
+}));
+
+test('a page that can\'t be filled isn\'t left half made', () => withBox(async (box) => {
+  const r = await post(box, '/api/pages', { name: 'harbor', design: 'espresso-station' });
+  assert.equal(r.status, 507);
+  assert.match(r.json.error, /^Not enough room on the box for harbor: /);
+  assert.deepEqual([await pagesOf(box), await filtersOf(box)], [[], []]);
+  assert.ok(!fs.existsSync(path.join(box.root, 'pages', 'harbor')));
+}, { freeBytes: () => 1000 }));
+
+const BAG = { 'photos/00001-bag.jpg': 'the bag', 'photos/00002-walk.mp4': 'a video' };
+const afresh = async (file) => Buffer.from('made afresh from ' + fs.readFileSync(file, 'utf8'));
+
+test('an uploaded photo is put on a page', () => withBox(async (box) => {
+  await box.page('harbor', { 'index.html': 'the sign' });
+  const r = await post(box, '/api/pages/picture', { name: 'harbor', file: 'photos/decaf-1.jpg', picture: 'photos/00001-bag.jpg' });
+  assert.deepEqual(r, { status: 200, json: { message: 'Put photos/decaf-1.jpg on harbor.' } });
+  assert.equal(box.file('harbor/photos/decaf-1.jpg').toString(), 'made afresh from the bag');
+  assert.equal(fs.readFileSync(path.join(box.root, 'photos', '00001-bag.jpg'), 'utf8'), 'the bag');
+}, { files: BAG, pagePicture: afresh }));
+
+test('a picture never replaces a file', () => withBox(async (box) => {
+  await box.page('harbor', { 'photos/decaf-1.jpg': 'the old one' });
+  const r = await post(box, '/api/pages/picture', { name: 'harbor', file: 'photos/decaf-1.jpg', picture: 'photos/00001-bag.jpg' });
+  assert.deepEqual(r, { status: 409, json: { error: "There's already a photos/decaf-1.jpg on harbor. Give the picture a new name." } });
+  assert.equal(box.file('harbor/photos/decaf-1.jpg').toString(), 'the old one');
+  // Two at the same moment: one gets the name.
+  const both = await Promise.all([1, 2].map(() => post(box, '/api/pages/picture', { name: 'harbor', file: 'photos/new.jpg', picture: 'photos/00001-bag.jpg' })));
+  assert.deepEqual(both.map((b) => b.status).sort(), [200, 409]);
+}, { files: BAG, pagePicture: afresh }));
+
+test('only a picture is put on a page', () => withBox(async (box) => {
+  await box.page('harbor', { 'index.html': 'the sign' });
+  const good = { name: 'harbor', file: 'photos/a.jpg', picture: 'photos/00001-bag.jpg' };
+  for (const [odd, status] of [
+    [{ picture: 'photos/00002-walk.mp4' }, 400], [{ picture: 'photos/00009-gone.jpg' }, 404], [{ picture: 'chat-0123456789abcdef' }, 404], [{ picture: '../filters.json' }, 404],
+    [{ picture: 5 }, 400], [{ file: 'photos/a.png' }, 400], [{ file: 'index.html' }, 400], [{ file: '../other/a.jpg' }, 400], [{ file: '/a.jpg' }, 400], [{ file: 5 }, 400],
+    [{ name: 'gone' }, 404], [{ name: '..' }, 404],
+  ]) {
+    const r = await post(box, '/api/pages/picture', Object.assign({}, good, odd));
+    assert.equal(r.status, status, JSON.stringify(odd) + ' ' + JSON.stringify(r.json));
+    assert.ok(r.json.error.length > 5);
+  }
+  assert.deepEqual(await box.files('harbor'), ['index.html']);
+}, { files: BAG, pagePicture: afresh }));
+
+// A camera for pages that saves a file, as Chromium does.
+function camera(box, more = {}) {
+  const asked = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tvbox-look-'));
+  return {
+    asked, left: () => fs.readdirSync(dir),
+    pageShot: async (url, width, height) => {
+      asked.push([url, width, height]);
+      const file = path.join(dir, 'page-' + asked.length + '.png');
+      fs.writeFileSync(file, 'as Chromium saw it');
+      return Object.assign({ file }, typeof more === 'function' ? await more() : more);
+    },
+  };
+}
+const look = async (box, name) => {
+  const r = await fetch(box.site + '/api/pages/look?name=' + encodeURIComponent(name));
+  const body = Buffer.from(await r.arrayBuffer()).toString();
+  return { status: r.status, type: r.headers.get('content-type'), body, error: r.status === 200 ? null : JSON.parse(body).error };
+};
+
+test('a page is pictured without the TV', () => {
+  const cam = camera();
+  return withBox(async (box) => {
+    await box.page('harbor', { 'index.html': 'the sign' });
+    const before = JSON.stringify(await (await fetch(box.site + '/api/status')).json());
+    const r = await look(box, 'harbor');
+    assert.deepEqual([r.status, r.type, r.body], [200, 'image/jpeg', 'made afresh from as Chromium saw it']);
+    const [[url, width, height]] = cam.asked;
+    assert.match(url, /^http:\/\/10\.0\.0\.25(:\d+)?\/harbor\/$/);
+    assert.deepEqual([width, height], [1080, 1920]);
+    assert.deepEqual(cam.left(), []);
+    assert.equal(JSON.stringify(await (await fetch(box.site + '/api/status')).json()), before);
+    assert.ok(!fs.existsSync(path.join(box.root, 'override.json')));
+  }, { files: { status: 'Christmas\n', 'screen.json': '{"orientation":"portrait"}' }, pageShot: cam.pageShot, pagePicture: afresh });
+});
+
+test('only the box\'s own pages are pictured', () => {
+  const cam = camera();
+  return withBox(async (box) => {
+    for (const name of ['https://example.com/', 'gone', '..', '']) assert.equal((await look(box, name)).status, 404, name);
+    assert.deepEqual(cam.asked, []);
+  }, { pageShot: cam.pageShot, pagePicture: afresh });
+});
+
+test('a page with nothing on it isn\'t pictured', async () => {
+  for (const [more, says] of [[{ refused: 'it answered 404 Not Found' }, /answered 404/], [{ incomplete: '/store.js: ERR_TIMED_OUT' }, /store\.js/], [() => { throw new Error('Chromium stopped'); }, /couldn't/]]) {
+    const cam = camera(null, more);
+    await withBox(async (box) => {
+      await box.page('menu');
+      const r = await look(box, 'menu');
+      assert.equal(r.status, 502);
+      assert.match(r.error, says);
+      if (typeof more !== 'function') assert.deepEqual(cam.left(), []);
+      assert.equal((await look(box, 'menu')).status, 502, 'and the next is taken');
+    }, { pageShot: cam.pageShot, pagePicture: afresh });
+  }
+});
+
+test('a second picture of a page waits its turn', () => {
+  let go;
+  const waiting = new Promise((r) => { go = r; });
+  const cam = camera(null, () => waiting.then(() => ({})));
+  return withBox(async (box) => {
+    await box.page('harbor', { 'index.html': 'the sign' });
+    const first = look(box, 'harbor');
+    for (let i = 0; i < 200 && !cam.asked.length; i++) await new Promise((r) => setTimeout(r, 5));
+    const second = await look(box, 'harbor');
+    assert.deepEqual([second.status, second.error], [503, 'The box is busy with another picture of a page. Try again in a minute.']);
+    go();
+    assert.equal((await first).status, 200);
+    assert.equal((await look(box, 'harbor')).status, 200);
+  }, { pageShot: cam.pageShot, pagePicture: afresh });
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + name + '\n  ' + (e.stack || e.message).split('\n').slice(0, 3).join('\n  ')); process.exitCode = 1; }

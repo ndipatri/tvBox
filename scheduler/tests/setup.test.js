@@ -60,8 +60,18 @@ test('setup notes which software it installed', () => {
   assert.equal(r.status, 0, r.out);
   const noted = fs.readFileSync(path.join(m.root, 'opt', 'tvbox', 'version'), 'utf8').trim();
   const repo = path.join(__dirname, '..', '..');
-  const log = spawnSync('git', ['-c', 'safe.directory=*', '-C', repo, 'log', '-1', '--format=%H', '--', 'scheduler', ':!scheduler/tests'], { encoding: 'utf8' });
+  const log = spawnSync('git', ['-c', 'safe.directory=*', '-C', repo, 'log', '-1', '--format=%H', '--', 'scheduler', 'pages', ':!scheduler/tests'], { encoding: 'utf8' });
   assert.equal(noted, (log.stdout || '').trim());
+});
+
+test('setup puts the designs for pages on the box', () => {
+  const m = machine();
+  const app = path.join(m.root, 'opt', 'tvbox');
+  fs.mkdirSync(path.join(app, 'pages', 'gone'), { recursive: true });
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  const list = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+  assert.deepEqual(list(path.join(app, 'pages')), list(path.join(__dirname, '..', '..', 'pages')));
 });
 
 // ---- Setup asks for no upload PIN ----

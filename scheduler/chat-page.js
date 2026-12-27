@@ -1,10 +1,12 @@
-// The chat's page, at http://<box>/chat: setting it up, the PIN, and the
-// conversation. What it asks the box for is in chat.js. Everything from the
+// The chat's page, at http://<box>/chat: setting it up, the PIN, the
+// conversation and its forms. What it asks the box for is in chat.js. Everything from the
 // box, the AI or the person goes in as text, never as HTML.
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+
+const FORM = fs.readFileSync(path.join(__dirname, 'form.js'), 'utf8'); // the box's own checks, in the page too
 
 const STYLE = `
   :root { color-scheme: dark; --bg: #121212; --card: #1e1e1e; --text: #f2f2f2; --dim: #a0a0a0; --accent: #ff8a1f; }
@@ -38,6 +40,23 @@ const STYLE = `
   #asking { border: 2px solid var(--accent); margin-bottom: 16px; overflow-wrap: anywhere; }
   #shown { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
   #shown canvas { max-height: 24vh; }
+  #form { border: 2px solid var(--accent); margin-bottom: 16px; overflow-wrap: anywhere; scroll-margin-top: 12px; }
+  #form p { margin: 0; }
+  #form .hint { margin: 0; }
+  .column { display: flex; flex-direction: column; gap: 14px; }
+  .row { display: flex; gap: 12px; align-items: flex-end; }
+  .row > * { flex: 1; min-width: 0; }
+  .inner { border: 1px solid #3a3a3a; border-radius: 12px; padding: 14px; }
+  #form hr { width: 100%; border: none; border-top: 1px solid #3a3a3a; margin: 0; }
+  #form label { margin-top: 0; }
+  #form canvas { max-height: 30vh; }
+  .tick { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--text); font-size: 18px; }
+  .tick input { width: 24px; height: 24px; flex: none; margin: 0; }
+  input[type=range] { padding: 0; }
+  input[type=file] { font-size: 15px; padding: 10px; }
+  .wrong { color: #ff6b6b; font-size: 15px; margin: 6px 0 0; }
+  .bad { border-color: #ff6b6b; }
+  #parts button { margin-top: 0; }
   #foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 14px; color: var(--dim); }
   #foot button { width: auto; margin: 0; padding: 0; background: none; color: var(--dim); font-weight: 400; text-decoration: underline; }
 `;
@@ -53,7 +72,7 @@ const BODY = `<main>
       <label for="model">Model</label>
       <select id="model"></select>
       <p class="hint" id="modelabout"></p>
-      <p class="hint">What you type, what the box answers, and pictures of the TV and of the photos on the box can be sent to this company. <a id="datapage" target="_blank" rel="noopener noreferrer">What it keeps</a></p>
+      <p class="hint">What you type, what the box answers, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company. <a id="datapage" target="_blank" rel="noopener noreferrer">What it keeps</a></p>
       <p class="hint">The company charges your account there for use: from under a cent to about 15 cents a request, by model.</p>
       <h2>2. Get a key</h2>
       <p class="hint"><a id="keyspage" target="_blank" rel="noopener noreferrer"></a>. <span id="limithint"></span> The key should have a limit of its own there, so it can never cost more than that.</p>
@@ -94,6 +113,12 @@ const BODY = `<main>
       <div id="shown"></div>
       <div class="two"><button id="yes">Yes</button><button id="no" class="plain">No</button></div>
     </div>
+    <div id="form" class="card" hidden>
+      <div id="parts"></div>
+      <p class="wrong" id="formsaid" role="alert"></p>
+      <button id="notnow" class="plain">Not now</button>
+      <p class="hint">Don't put a password, a key or a PIN in here: what you fill in goes to the AI.</p>
+    </div>
     <textarea id="text" rows="2" maxlength="2000" aria-label="What would you like?" placeholder="What would you like?"></textarea>
     <div class="two"><button id="ask">Ask</button><button id="again" class="plain">Start again</button></div>
     <div id="foot"><span id="spent"></span><button id="change">Settings</button></div>
@@ -103,6 +128,8 @@ const BODY = `<main>
 
 const SCRIPT = `
   const PASS = 'tvbox-chat-pass';
+  const HELD = 'tvbox-chat-form'; // what is typed in the open form: { id, values }
+  const { tvboxForm } = globalThis;
   const $ = (id) => document.getElementById(id);
   let pass = null;
   try { pass = localStorage.getItem(PASS); } catch (e) { /* asked for each time */ }
@@ -114,6 +141,7 @@ const SCRIPT = `
   let timer = null;
   let reads = 0;         // which read is the latest
   let asked = null;      // the id of the question on the page
+  let form = null;       // the form on the page: { id, components, fields, values, sending }
   let unread = false;    // it has only just come: a second tap on the one before mustn't answer it
   const tapped = new Set(); // the buttons whose work isn't done
 
@@ -154,6 +182,7 @@ const SCRIPT = `
   function buttons(id) {
     if (id) $(id).disabled = tapped.has(id);
     $('ask').disabled = tapped.has('ask') || Boolean(now && (now.doing || now.full));
+    formButtons();
     for (const b of ['yes', 'no']) $(b).disabled = unread || tapped.has('yes') || tapped.has('no');
   }
 
@@ -227,13 +256,13 @@ const SCRIPT = `
 
   const down = () => $('text').scrollIntoView({ block: 'nearest' });
   // A picture, fetched with the pass and turned upright.
-  async function picture({ id, turned }, into) {
+  async function picture({ at, id, turned }, into) {
     const canvas = document.createElement('canvas');
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', 'A picture from the box');
     into.append(canvas);
     try {
-      const r = await fetch('/api/chat/picture/' + id, { headers: { 'X-Chat-Pass': pass } });
+      const r = await fetch('/api/chat' + (at || '/picture/' + id), { headers: { 'X-Chat-Pass': pass } });
       if (!r.ok) throw new Error('gone');
       const image = await createImageBitmap(await r.blob());
       const side = turned % 180 !== 0;
@@ -243,7 +272,7 @@ const SCRIPT = `
       pen.translate(canvas.width / 2, canvas.height / 2);
       pen.rotate(-turned * Math.PI / 180);
       pen.drawImage(image, -image.width / 2, -image.height / 2);
-      down(); // it is taller now
+      if (!form) down(); // it is taller now
     } catch (e) { canvas.remove(); }
   }
   function draw(m) {
@@ -271,8 +300,249 @@ const SCRIPT = `
     $('doing').textContent = now.doing || '';
     buttons();
     $('spent').textContent = now.today === null ? '' : 'About $' + now.today.toFixed(2) + ' of $' + now.limit.toFixed(2) + ' today · key …' + now.key;
-    if (more.length || asking) down();
+    // A new form is read from its top, and then left where the person has it.
+    if (drawForm(now.form)) $('form').scrollIntoView({ block: 'start' });
+    else if (!form && (more.length || asking)) down();
   }
+
+  // ---- Forms ----
+  // Each part of an A2UI message, drawn as text and fields. What may be in one
+  // is in form.js, and the box has checked it.
+
+  const LONGEST = 1600; // of a photo's sides, in pixels
+  const el = (tag, className, text) => {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  function holdValues() {
+    try { sessionStorage.setItem(HELD, JSON.stringify({ id: form.id, values: form.values })); } catch (e) { /* not kept over a reload */ }
+  }
+  function heldValues(id) {
+    try {
+      const held = JSON.parse(sessionStorage.getItem(HELD));
+      if (held && held.id === id) return held.values;
+    } catch (e) { /* none */ }
+    return {};
+  }
+  function set(part, value) {
+    form.values[part.id] = value;
+    form.fields[part.id].wrong.textContent = '';
+    holdValues();
+  }
+  // What a text field holds is kept as it was typed; the rest as they are sent.
+  const isTyped = (part) => part.component === 'TextField';
+  const valueNow = (part) => (isTyped(part) ? tvboxForm.valueOf(part, form.values[part.id]) : form.values[part.id]);
+
+  // A field with its label above, and room for what is wrong with it below.
+  function field(part, input, ...more) {
+    const box = el('div');
+    const label = el('label', '', part.label);
+    input.id = 'field-' + part.id;
+    label.htmlFor = input.id;
+    const wrong = el('p', 'wrong');
+    wrong.id = 'wrong-' + part.id;
+    input.setAttribute('aria-describedby', wrong.id);
+    form.fields[part.id] = { box, input, wrong };
+    box.append(label, input, ...more, wrong);
+    return box;
+  }
+  function tick(part, type, text, on, change) {
+    const label = el('label', 'tick');
+    const input = el('input');
+    input.type = type;
+    input.checked = on;
+    input.onchange = () => change(input.checked);
+    label.append(input, el('span', '', text));
+    return { label, input };
+  }
+  const DRAW = {
+    Column: (p) => { const e = el('div', 'column'); e.append(...p.children.map(drawPart)); return e; },
+    Row: (p) => { const e = el('div', 'row'); e.append(...p.children.map(drawPart)); return e; },
+    Card: (p) => { const e = el('div', 'inner'); e.append(drawPart(p.child)); return e; },
+    Divider: () => el('hr'),
+    Text: (p) => el('p', p.variant === 'caption' ? 'hint' : '', p.text),
+    Image: (p) => {
+      const e = el('div');
+      const n = form.components.filter((c) => c.component === 'Image').indexOf(p);
+      picture({ at: '/form/picture/' + n, turned: 0 }, e);
+      if (p.description) e.append(el('p', 'hint', p.description));
+      return e;
+    },
+    TextField: (p) => {
+      const input = el(p.variant === 'longText' ? 'textarea' : 'input');
+      if (p.variant === 'longText') input.rows = 3; else input.type = 'text';
+      if (p.variant === 'number') input.inputMode = 'decimal';
+      input.maxLength = 500;
+      input.autocomplete = 'off';
+      if (p.placeholder) input.placeholder = p.placeholder;
+      input.value = form.values[p.id];
+      input.oninput = () => set(p, input.value);
+      return field(p, input);
+    },
+    CheckBox: (p) => {
+      const { label, input } = tick(p, 'checkbox', p.label, form.values[p.id], (on) => set(p, on));
+      const box = el('div');
+      const wrong = el('p', 'wrong');
+      form.fields[p.id] = { box, input, wrong };
+      box.append(label, wrong);
+      return box;
+    },
+    ChoicePicker: (p) => {
+      if (p.variant === 'multipleSelection') {
+        const all = el('div');
+        for (const o of p.options) {
+          all.append(tick(p, 'checkbox', o.label, form.values[p.id].includes(o.value), (on) => {
+            const had = form.values[p.id].filter((v) => v !== o.value);
+            set(p, on ? had.concat(o.value) : had);
+          }).label);
+        }
+        return field(p, all);
+      }
+      const select = el('select');
+      options(select, [{ id: '', label: 'Pick one' }, ...p.options.map((o) => ({ id: o.value, label: o.label }))], form.values[p.id][0]);
+      select.onchange = () => set(p, select.value ? [select.value] : []);
+      return field(p, select);
+    },
+    Slider: (p) => {
+      const input = el('input');
+      const shows = el('span', 'hint', String(form.values[p.id]));
+      input.type = 'range';
+      input.min = p.min || 0;
+      input.max = p.max;
+      input.step = p.steps ? (p.max - (p.min || 0)) / p.steps : 'any';
+      input.value = form.values[p.id];
+      input.oninput = () => { set(p, Number(input.value)); shows.textContent = input.value; };
+      return field(p, input, shows);
+    },
+    PhotoPicker: (p) => {
+      const input = el('input');
+      const shows = el('div', 'hint', form.values[p.id] ? 'The photo you picked is on the box.' : '');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = () => pick(p, input, shows);
+      return field(p, input, shows);
+    },
+    Button: (p) => {
+      const b = el('button', p.variant === 'primary' ? '' : 'plain', form.components.find((c) => c.id === p.child).text);
+      b.onclick = () => sendForm(p);
+      form.buttons.push(b);
+      return b;
+    },
+  };
+  function drawPart(id) {
+    const part = form.components.find((c) => c.id === id);
+    return DRAW[part.component](part);
+  }
+  function drawForm(message) {
+    const id = message && message.createSurface.surfaceId;
+    if ((form && form.id) === (id || null)) return false;
+    form = null;
+    $('form').hidden = !message;
+    $('parts').replaceChildren();
+    $('formsaid').textContent = '';
+    if (!message) {
+      try { sessionStorage.removeItem(HELD); } catch (e) { /* nothing was */ }
+      return false;
+    }
+    const { components, dataModel } = message.createSurface;
+    form = { id, components, fields: {}, values: {}, buttons: [], busy: 0 };
+    const held = heldValues(id);
+    for (const p of components) {
+      const path = tvboxForm.pathOf(p);
+      if (!path) continue;
+      const first = tvboxForm.at(dataModel, path);
+      form.values[p.id] = held[p.id] !== undefined ? held[p.id] : isTyped(p) ? String(first) : first;
+    }
+    holdValues();
+    $('parts').append(drawPart('root'));
+    formButtons();
+    return true;
+  }
+  function formButtons() {
+    if (form) for (const b of form.buttons) b.disabled = form.busy > 0;
+    $('notnow').disabled = tapped.has('notnow') || Boolean(form && form.busy);
+  }
+
+  // Draws a picked photo afresh, at most LONGEST on its long side, so nothing
+  // hidden in the phone's file goes along, and sends that.
+  async function pick(part, input, shows) {
+    const file = input.files[0];
+    const on = form;
+    if (!file || on.busy) return;
+    const wrong = on.fields[part.id].wrong;
+    const had = on.values[part.id];
+    wrong.textContent = '';
+    shows.textContent = 'Sending the photo…';
+    on.busy += 1;
+    input.disabled = true;
+    formButtons();
+    try {
+      let image;
+      try { image = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { throw new Error('This phone can\\'t read that photo. Pick another.'); }
+      const scale = Math.min(1, LONGEST / Math.max(image.width, image.height));
+      const canvas = el('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', 'The photo you picked');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const pen = canvas.getContext('2d');
+      pen.fillStyle = '#fff';
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const body = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+      if (!body) throw new Error('This phone can\\'t read that photo. Pick another.');
+      let r;
+      try {
+        r = await fetch('/api/chat/photo?form=' + on.id + '&part=' + part.id, { method: 'POST', headers: { 'X-Chat-Pass': pass, 'Content-Type': 'image/jpeg' }, body });
+      } catch (e) { throw new Error('The photo didn\\'t get to the box. Pick it again.'); }
+      const value = await r.json();
+      if (!r.ok) throw new Error(value.error);
+      if (form !== on) return;
+      set(part, value.name);
+      shows.replaceChildren(canvas);
+    } catch (e) {
+      shows.textContent = had ? 'The photo you picked before is still there.' : '';
+      wrong.textContent = e.message;
+      input.value = '';
+    } finally {
+      on.busy -= 1;
+      input.disabled = false;
+      formButtons();
+    }
+  }
+
+  async function sendForm(button) {
+    const on = form;
+    if (!on || on.busy) return;
+    $('formsaid').textContent = '';
+    const values = {};
+    let first = null;
+    for (const p of tvboxForm.sendsOf(on.components, button.id)) {
+      values[p.id] = valueNow(p);
+      const { box, wrong } = on.fields[p.id];
+      wrong.textContent = tvboxForm.wrongWith(p, values[p.id]) || '';
+      if (wrong.textContent && !first) first = box;
+    }
+    if (first) return void first.scrollIntoView({ block: 'center' });
+    on.busy += 1;
+    formButtons();
+    say('');
+    let why = null;
+    try {
+      await box('/form', { id: on.id, message: tvboxForm.tapped(on.id, on.components, button.id, values, new Date()) });
+    } catch (e) { why = e.message; }
+    on.busy -= 1;
+    formButtons();
+    await read();
+    // Beside the form while it is there, and below when it has gone.
+    if (why && form === on) $('formsaid').textContent = why; else if (why) say(why, true);
+  }
+  tap('notnow', async () => {
+    try { await box('/form/close', { id: form.id }); } finally { await read(); }
+  });
+
   async function read() {
     clearTimeout(timer);
     const mine = ++reads;
@@ -308,7 +578,7 @@ const SCRIPT = `
     const { ready, allowed, providers: given } = await box('');
     providers = given;
     begun = true;
-    if (!allowed) { now = null; talk = null; drawn = 0; asked = null; $('messages').replaceChildren(); }
+    if (!allowed) { now = null; talk = null; drawn = 0; asked = null; drawForm(null); $('messages').replaceChildren(); }
     if (!ready) { keep(null); return setup(); }
     if (!allowed) { keep(null); return show('enter'); }
     show('talk');
@@ -388,7 +658,7 @@ function chatPage(hostname) {
 </head>
 <body>
 ${BODY}
-<script nonce="${nonce}">${SCRIPT}</script>
+<script nonce="${nonce}">${FORM}${SCRIPT}</script>
 </body>
 </html>
 `,

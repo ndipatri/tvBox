@@ -1,7 +1,8 @@
 // Asking the box for things in plain words from a phone, at http://<box>/chat.
 // The box sends the words to an AI, runs the tools it asks for (the same as an
 // agent's, mcp.js), and says what came of it. It keeps to a daily limit, and
-// deletes or replaces nothing until the person taps Yes on the page.
+// deletes or replaces nothing until the person taps Yes on the page. The AI can
+// also show a form there (form.js), and gets back what was filled in.
 //
 // This knows no AI company: it speaks the Port (chat-port.js), and an adapter
 // for each company does the rest. website.js names the adapters.
@@ -11,6 +12,8 @@ const fs = require('fs');
 const { promisify } = require('util');
 const { setTimeout: pause } = require('timers/promises');
 const port = require('./chat-port.js');
+const forms = require('./form.js');
+const { SHOW_FORM } = require('./chat-form.js');
 
 const LIMIT = { start: 2, least: 0.5, most: 50 }; // dollars a day
 const PIN = /^\d{6,12}$/;
@@ -34,12 +37,20 @@ const LONG = 60000; // tokens: a conversation this long takes no more questions
 const TOO_LONG = 90000; // and no request that could be this long is sent
 const PICTURE_TOKENS = 5000; // the most one picture counts as
 const MOST_PICTURES = 20; // kept for the page to show, in a conversation
+// Photos picked in forms are kept in memory, until their conversation ends.
+const MB = 1024 * 1024;
+const MOST_PHOTO = 3 * MB;
+const MOST_IN_A_FORM = 8;
+const MOST_HELD = 60 * MB; // by all the conversations together
+const MOST_ON_PAGE = 8 * MB; // a picture a form shows from a page
 
 const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
   'The page itself asks the person before anything is deleted, a filter is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
-  'You can\'t take or send files here. To add photos, the person opens the box\'s own address in their browser.',
+  'When you need several details, or a photo, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
+  'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its filter on, unless they asked for that.',
+  'A photo to play on the TV by itself can\'t be sent here: for that, the person opens the box\'s own address in their browser.',
 ].join(' ');
 
 const BUSY = 'The box is busy with another request. Try again in a moment.';
@@ -53,6 +64,10 @@ const NOT_DONE = 'This wasn\'t done.';
 const BEFORE = '[Asked before, with no answer, and nothing was done. It is here only so that you know what words like "try again" mean. Don\'t do it unless the message after it asks for it.]';
 const NOW = '[The message to answer now.]';
 const NO_YES = 'The person didn\'t say yes, so this wasn\'t done.';
+const NOT_FILLED = 'The person closed the form. Nothing was done.';
+const FORM_FIRST = 'Not done: the form comes first. Ask again once it is filled in.';
+const SENT = 'That form was already sent.';
+const CLOSED = 'That form is closed. Ask for it again.';
 const TROUBLE = {
   unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
   key: (n) => n + ' no longer accepts the key. Put in a new one.',
@@ -64,6 +79,7 @@ const TROUBLE = {
   other: (n) => 'Something went wrong at ' + n + '. Try again in a minute.',
 };
 
+const notEnough = (limit) => 'Not enough is left of today\'s ' + dollars(limit) + '. It starts again at midnight.';
 const json = (status, value) => ({ status, type: 'application/json', body: JSON.stringify(value) });
 const fail = (status, error) => json(status, { error });
 const dollars = (n) => '$' + n.toFixed(2);
@@ -102,8 +118,9 @@ function createSpending({ file, now, log }) {
     return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
   };
   const today = () => (sums ? sums[date()] || 0 : Infinity);
+  const tidy = (sum) => Math.round(sum * 1e9) / 1e9; // so what is set aside and put back leaves nothing
   function change(day, by) {
-    const next = Object.assign({}, sums, { [day]: Math.max(0, (sums[day] || 0) + by) });
+    const next = Object.assign({}, sums, { [day]: Math.max(0, tidy((sums[day] || 0) + by)) });
     for (const old of Object.keys(next).sort().slice(0, -7)) delete next[old];
     writePrivate(file, next);
     sums = next;
@@ -173,11 +190,12 @@ const FIRST = {
 
 // `options`: { agents (mcp.js's), adapters, log, now() -> Date, tick() -> ms on
 //   a clock that only goes forward, clockIsSet(), file and spentFile (where
-//   the setup and the sums are kept), wait(ms, signal) -> promise }
+//   the setup and the sums are kept), pagePicture(page, file) -> { file, type,
+//   bytes } of a picture on a page the box hosts, or null, wait(ms, signal) -> promise }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
 }) {
   // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
@@ -187,6 +205,7 @@ function createChat({
     saved = null;
   }
   const spending = createSpending({ file: spentFile, now, log });
+  const tools = [...agents.tools, SHOW_FORM];
   const adapterOf = (id) => adapters.find((a) => a.id === id);
   const modelOf = (adapter, id) => adapter && adapter.models.find((m) => m.id === id && priced(m));
   const priced = (m) => m.prices && ['in', 'keep', 'reuse', 'out'].every((k) => Number.isFinite(m.prices[k]) && m.prices[k] >= 0);
@@ -234,11 +253,16 @@ function createChat({
 
   const talks = new Map(); // by the pass's hash
   let working = null; // the conversation being worked on
+  // The photos picked in forms, by name: { talk, form (its id), part (the
+  // field's id), size, bytes (null while it is on its way) }. The name can't
+  // be guessed, so put_picture takes one from nobody else.
+  const photos = new Map();
+  const forget = (which) => { for (const [name, p] of photos) if (which(p)) photos.delete(name); };
 
   function newTalk() {
     return {
       id: crypto.randomBytes(8).toString('hex'), // so the page knows a new one
-      host: '', instructions: null, turns: [], owed: [], unanswered: [], messages: [], pictures: new Map(), asking: null, doing: null,
+      host: '', instructions: null, turns: [], owed: [], unanswered: [], messages: [], pictures: new Map(), asking: null, sent: new Set(), doing: null,
       asked: 0, changed: false, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
     };
   }
@@ -247,6 +271,7 @@ function createChat({
     const talk = talks.get(hash);
     if (!talk) return;
     talk.over = true;
+    forget((p) => p.talk === talk);
     if (working === talk) working = null;
     talks.delete(hash);
   }
@@ -255,16 +280,22 @@ function createChat({
     for (const [h, t] of talks) if (t !== working && tick() - t.last > IDLE) drop(h);
     if (!talks.has(hash)) talks.set(hash, newTalk());
     const talk = talks.get(hash);
-    if (talk.asking && tick() - talk.asking.since > ASKING) leave(talk, 'Nobody tapped Yes, so nothing was done.');
+    if (talk.asking && !talk.asking.form && tick() - talk.asking.since > ASKING) leave(talk, 'Nobody tapped Yes, so nothing was done.');
     return talk;
   }
 
   const say = (talk, text, more) => talk.messages.push(Object.assign({ who: 'box', text }, more));
-  // What was asked about, and everything after it, isn't done.
+  // What the AI is owed when what it asked about, or for, is left: that, and
+  // everything after it, isn't done.
+  const leftOver = ({ form, results, calls }) => [...results, ...calls.map((c, i) => port.wordsResult(c.id, !form ? NO_YES : i ? FORM_FIRST : NOT_FILLED))];
   function leave(talk, why) {
-    const { results, calls } = talk.asking;
+    const { asking } = talk;
     talk.asking = null;
-    talk.owed = [...results, ...calls.map((c) => port.wordsResult(c.id, NO_YES))];
+    talk.owed = leftOver(asking);
+    if (asking.form) {
+      forget((p) => p.talk === talk && p.form === asking.id);
+      log('Chat: the form was closed.');
+    }
     if (why) say(talk, why);
   }
 
@@ -290,7 +321,7 @@ function createChat({
     const pictures = (turns) => turns.flatMap((t) => t.results || []).flatMap((r) => r.parts).filter((p) => p.type === 'image').length;
     if (talk.tokens) return talk.tokens + Math.ceil(letters(turn) / 2) + PICTURE_TOKENS * pictures([turn]);
     const turns = [...talk.turns, turn];
-    return Math.ceil((letters(turns) + talk.instructions.length + letters(agents.tools)) / 2) + PICTURE_TOKENS * pictures(turns);
+    return Math.ceil((letters(turns) + talk.instructions.length + letters(tools)) / 2) + PICTURE_TOKENS * pictures(turns);
   }
   // { settle }, or why it can't be sent.
   function setAside(talk, turn) {
@@ -320,7 +351,7 @@ function createChat({
       try {
         given = await Promise.race([
           adapter.ask(port.buildAsk({
-            key: talk.key, model, instructions: talk.instructions, tools: agents.tools, turns: [...talk.turns, turn], signal: stop.signal,
+            key: talk.key, model, instructions: talk.instructions, tools, turns: [...talk.turns, turn], signal: stop.signal,
           })),
           wait(REPLY, done.signal).then(() => ({ trouble: 'unreachable' })),
         ]);
@@ -357,7 +388,7 @@ function createChat({
 
   // ---- The loop ----
 
-  const DOING = { see_tv: 'Looking at the TV…', see_uploads: 'Looking at the photos…', play: 'Putting it on the TV…' };
+  const DOING = { see_tv: 'Looking at the TV…', see_uploads: 'Looking at the photos…', see_page: 'Looking at the page…', play: 'Putting it on the TV…' };
   const looksOnly = (name) => agents.tools.some((t) => t.name === name && t.annotations.readOnlyHint);
   const destroys = (name) => agents.tools.some((t) => t.name === name && t.annotations.destructiveHint);
 
@@ -393,10 +424,17 @@ function createChat({
   }
 
   // Does an answer's calls in order. Gives their results, or null when one
-  // waits for a Yes or the conversation is over.
+  // waits for a Yes or a form, or the conversation is over.
   async function runCalls(talk, calls, results) {
     for (const [i, call] of calls.entries()) {
       if (talk.over) return null;
+      if (call.name === SHOW_FORM.name && !call.bad) {
+        const form = forms.read(call.args);
+        if (form.wrong) { results.push(port.wordsResult(call.id, form.wrong + ' Nothing was shown.')); continue; }
+        talk.asking = { id: crypto.randomBytes(16).toString('hex'), form, results, calls: calls.slice(i) };
+        log('Chat: a form was shown.');
+        return null;
+      }
       const why = call.bad ? 'Those arguments can\'t be read. Send them again, as an object.' : agents.wrong(call.name, call.args);
       if (why) { results.push(port.wordsResult(call.id, why)); continue; }
       const first = Object.prototype.hasOwnProperty.call(FIRST, call.name) ? FIRST[call.name] : null;
@@ -502,7 +540,8 @@ function createChat({
     if (said.length > MOST_LETTERS) return fail(400, 'That\'s too long. Ask in fewer words.');
     if (!clockIsSet()) return fail(409, 'The box doesn\'t know the date yet. Try again in a minute.');
     if (working) return fail(409, BUSY);
-    if (talk.asking) leave(talk);
+    // A form goes only once the question is taken: a lot may be typed in it.
+    if (talk.asking && !talk.asking.form) leave(talk);
     if (talk.asked >= MOST_QUESTIONS) talk.full = true;
     if (talk.full) return fail(409, OVER);
     working = talk; // before anything is waited for
@@ -511,7 +550,7 @@ function createChat({
     const day = when.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + said;
     const before = talk.unanswered.length ? BEFORE + '\n' + talk.unanswered.join('\n\n') + '\n\n' + NOW + '\n' : '';
-    const turn = { said: before + asked, results: talk.owed };
+    const turn = { said: before + asked, results: talk.asking ? leftOver(talk.asking) : talk.owed };
     try {
       if (talk.instructions === null) talk.instructions = await agents.introduce() + ' ' + RULES;
       aside = talk.over ? { why: 'over' } : setAside(talk, turn);
@@ -523,9 +562,10 @@ function createChat({
       if (working === talk) working = null;
       if (aside.why === 'long') talk.full = true;
       return aside.why === 'limit'
-        ? fail(429, 'Not enough is left of today\'s ' + dollars(saved.limit) + '. It starts again at midnight.')
+        ? fail(429, notEnough(saved.limit))
         : fail(409, OVER);
     }
+    if (talk.asking) leave(talk);
     talk.host = host;
     talk.unanswered.push(asked); // until it is answered
     talk.asked += 1;
@@ -538,7 +578,7 @@ function createChat({
   // Yes or No to what the page asked about.
   function answer(talk, { id, yes }) {
     const { asking } = talk;
-    if (!asking || typeof id !== 'string' || !same(sha(id), sha(asking.id))) return fail(409, 'That was already answered.');
+    if (!asking || asking.form || typeof id !== 'string' || !same(sha(id), sha(asking.id))) return fail(409, 'That was already answered.');
     if (typeof yes !== 'boolean') return fail(400, 'Bad request.');
     if (working) return fail(409, BUSY);
     talk.asking = null; // so a second tap finds nothing
@@ -563,6 +603,104 @@ function createChat({
       await loop(talk, next, money, spent);
     });
   }
+
+  // ---- Forms ----
+
+  // Null when `id` is the form that is open in this conversation, or a refusal.
+  function notOpen(talk, id) {
+    if (typeof id !== 'string') return fail(400, 'Bad request.');
+    if (talk.sent.has(id)) return fail(409, SENT);
+    return talk.asking && talk.asking.form && same(sha(id), sha(talk.asking.id)) ? null : fail(409, CLOSED);
+  }
+
+  // What was filled in: an A2UI message, as the page's form.tapped() makes it.
+  // Until it is taken the form stays as it is, with nothing lost.
+  function sendForm(talk, { id, message }) {
+    const no = notOpen(talk, id);
+    if (no) return no;
+    if (working) return fail(409, BUSY);
+    const { asking } = talk;
+    const isPhoto = (part, name) => { const p = photos.get(name); return Boolean(p && p.bytes && p.talk === talk && p.form === id && p.part === part.id); };
+    const filled = forms.answerOf(id, asking.form.components, message, isPhoto);
+    if (filled.wrong) return fail(400, filled.wrong);
+    const [call, ...rest] = asking.calls;
+    const told = 'The person tapped ' + filled.label + '. What they filled in: ' + JSON.stringify({ button: filled.button, values: filled.values }) +
+      (filled.photos.length ? ' A photo is given by its name: put_picture takes it.' : '');
+    const turn = {
+      said: null,
+      results: [...asking.results, port.resultOf(call.id, { content: [{ type: 'text', text: told }] }), ...rest.map((c) => port.wordsResult(c.id, FORM_FIRST))],
+    };
+    const money = setAside(talk, turn);
+    if (money.why === 'limit') return fail(429, notEnough(saved.limit));
+    if (money.why) return fail(409, OVER);
+    talk.asking = null;
+    talk.sent.add(id);
+    working = talk;
+    const kept = new Set(filled.photos);
+    for (const [name, p] of photos) if (p.talk === talk && p.form === id && !kept.has(name)) photos.delete(name);
+    talk.messages.push({ who: 'you', text: [filled.label, ...filled.shown].join('\n') });
+    log('Chat: the form was sent.');
+    const spent = { answers: 0, cost: 0 };
+    return begin(talk, spent, () => loop(talk, turn, money, spent));
+  }
+
+  function closeForm(talk, { id }) {
+    const no = notOpen(talk, id);
+    if (no) return no;
+    leave(talk, 'The form is closed. Nothing was done.');
+    talk.last = tick();
+    return json(200, { message: 'Closed.' });
+  }
+
+  // A picture a form shows, by its place among the form's pictures.
+  function formPicture(talk, at) {
+    const images = talk.asking && talk.asking.form ? talk.asking.form.components.filter((c) => c.component === 'Image') : [];
+    const cut = images[at] ? images[at].url.indexOf('/') : 0;
+    const found = images[at] && pagePicture(images[at].url.slice(0, cut), images[at].url.slice(cut + 1));
+    if (!found || found.bytes > MOST_ON_PAGE) return fail(404, 'Not found.');
+    try { return { status: 200, type: found.type, body: fs.readFileSync(found.file) }; } catch (e) { return fail(404, 'Not found.'); }
+  }
+
+  // A photo picked in a form, as the request's body: POST <the chat>/photo
+  // ?form=<its id>&part=<the field's id>. Its place is counted from the start,
+  // so many at once can't fill the box, and given back if it doesn't come.
+  async function takePhoto({ headers, path, stream }) {
+    const refuse = (status, error) => { stream.resume(); return fail(status, error); };
+    const hash = passOf(headers);
+    if (!hash) return refuse(403, 'Give the PIN first.');
+    const talk = talkOf(hash);
+    const asked = new URL(path, 'http://box').searchParams;
+    const [id, part] = [asked.get('form'), asked.get('part')];
+    const no = notOpen(talk, id);
+    if (no) { stream.resume(); return no; }
+    if (!talk.asking.form.components.some((c) => c.id === part && c.component === 'PhotoPicker')) return refuse(400, 'Bad request.');
+    const size = Number(headers['content-length']);
+    if (!Number.isInteger(size) || size < 1) return refuse(400, 'Bad request.');
+    if (size > MOST_PHOTO) return refuse(413, 'That photo is too big. Pick another.');
+    const mine = [...photos.values()].filter((p) => p.talk === talk && p.form === id && p.part !== part);
+    if (new Set(mine.map((p) => p.part)).size >= MOST_IN_A_FORM) return refuse(409, 'A form takes at most ' + MOST_IN_A_FORM + ' photos.');
+    if ([...photos.values()].reduce((n, p) => n + p.size, size) > MOST_HELD) return refuse(507, 'The box is holding too many photos. Try again in a while.');
+    const name = 'chat-' + crypto.randomBytes(16).toString('hex');
+    const photo = { talk, form: id, part, size, bytes: null };
+    photos.set(name, photo);
+    talk.last = tick();
+    const got = [];
+    try { for await (const chunk of stream) got.push(chunk); } catch (e) { got.length = 0; /* the phone went away */ }
+    const bytes = Buffer.concat(got);
+    const jpeg = bytes.length === size && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const closed = talk.over || notOpen(talk, id);
+    if (closed || !jpeg) {
+      photos.delete(name);
+      return closed ? fail(409, CLOSED) : fail(400, 'The box can\'t read that photo. Pick another.');
+    }
+    // The one before in its place goes only now, so a bad try loses nothing.
+    forget((p) => p !== photo && p.talk === talk && p.form === id && p.part === part && p.bytes);
+    photo.bytes = bytes;
+    talk.last = tick();
+    return json(200, { name });
+  }
+  // The bytes of a photo picked in a form, for put_picture, or null.
+  const photo = (name) => (photos.has(name) ? photos.get(name).bytes : null);
 
   // ---- The setup ----
 
@@ -675,11 +813,13 @@ function createChat({
   // ---- The addresses ----
 
   function talkNow(talk) {
+    const { asking } = talk;
     return json(200, {
       id: talk.id,
       messages: talk.messages,
       doing: working === talk ? talk.doing || 'Thinking…' : null,
-      asking: talk.asking && { id: talk.asking.id, words: talk.asking.words, pictures: talk.asking.pictures },
+      asking: asking && !asking.form ? { id: asking.id, words: asking.words, pictures: asking.pictures } : null,
+      form: asking && asking.form ? forms.message(asking.id, asking.form) : null,
       full: talk.full,
       today: Number.isFinite(spending.today()) ? Math.round(spending.today() * 100) / 100 : null,
       limit: saved.limit,
@@ -696,6 +836,8 @@ function createChat({
     const noPass = () => fail(403, 'Give the PIN first.');
     if (method === 'GET') {
       if (at === '/talk') return hash ? talkNow(talkOf(hash)) : noPass();
+      const shown = /^\/form\/picture\/(\d{1,2})$/.exec(at);
+      if (shown) return hash ? formPicture(talkOf(hash), Number(shown[1])) : noPass();
       const m = /^\/picture\/([0-9a-f]{16})$/.exec(at);
       if (!m) return fail(404, 'Not found.');
       if (!hash) return noPass();
@@ -707,6 +849,8 @@ function createChat({
       'POST /api/chat/pin': givePin,
       'POST /api/chat/ask': (given) => (hash ? ask(talkOf(hash), given, headers.host) : noPass()),
       'POST /api/chat/answer': (given) => (hash ? answer(talkOf(hash), given) : noPass()),
+      'POST /api/chat/form': (given) => (hash ? sendForm(talkOf(hash), given) : noPass()),
+      'POST /api/chat/form/close': (given) => (hash ? closeForm(talkOf(hash), given) : noPass()),
       'POST /api/chat/again': () => {
         if (!hash) return noPass();
         drop(hash);
@@ -722,7 +866,7 @@ function createChat({
     return steps[name](given);
   }
 
-  return { route };
+  return { route, takePhoto, photo };
 }
 
 module.exports = { createChat, FIRST };

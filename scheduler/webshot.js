@@ -61,7 +61,8 @@ function run(cmd, args, { timeout, signal, stdout = false }) {
 }
 
 const PROFILE_PREFIX = 'tvbox-chromium-';
-const SMALL_PREFIX = 'tvbox-small-'; // small_picture.js's folders
+const SMALL_PREFIX = 'tvbox-small-'; // small_picture.js's folders, and photos on their way to a page
+const PICTURE_SIZE = { portrait: [1080, 1920], landscape: [1920, 1080] }; // a page's, by which way the TV faces
 
 // Profiles, and small pictures of uploads, left in the temp folder by a run the box was restarted during.
 function clearLeftovers(tmp = os.tmpdir()) {
@@ -318,4 +319,4 @@ function savedPicture(savedDir, url, shape, dir) {
   return file;
 }
 
-module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, SMALL_PREFIX, missingPiece, savePicture, savedPicture };
+module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, SMALL_PREFIX, PICTURE_SIZE, missingPiece, savePicture, savedPicture };
