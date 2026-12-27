@@ -763,6 +763,7 @@ test('the AI is given the box\'s own tools', () => withChat([], async (chat) => 
   assert.equal(given.at(-1).name, 'show_form');
   assert.deepEqual(Object.keys(PARTS_SAID), forms.PARTS, 'it is told of every part');
   for (const name of forms.PARTS) assert.ok(given.at(-1).description.includes(name + ' {'), name);
+  assert.match(given.at(-1).description, /Make or change nothing for it before it is filled in/);
 }));
 
 test('the AI is told the box\'s own words, but for asking first', () => withChat([], async (chat) => {

@@ -29,7 +29,7 @@
 - [x] 4.3 Take the code back out, not the tests, and see each new test fail. Then add the table of scenarios and their tests here.
 - [x] 4.4 New checks in the rehearsal (see the design), and run it. Record its result. (2026-12-27, at 007ef15: 221 passed, 0 failed.)
 - [x] 4.5 `openspec validate chat-forms --strict`.
-- [ ] 4.6 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost. The owner puts in the key. Record what each request did and cost, and put the cost on the setup page and in the README.
+- [x] 4.6 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost. The owner puts in the key. Record what each request did and cost, and put the cost on the setup page and in the README.
 - [x] 4.7 The implementation review, until nothing is blocking.
 
 ### Take-out check (2026-12-27)
@@ -94,6 +94,25 @@ With a scripted stand-in for the AI, at phone size: a sign made from one form wi
 ### Implementation review (2026-12-27)
 
 Two reviewers, one for the chat and one for the pages. Nothing blocking. Fixed, each with a test: calls after a refused form still ran; photos outlived the hour when no phone looked; a value under a key with a slash was lost without a word; ids such as `constructor`, nine needed photos and `min` over `max` were taken; `1,000` was read as 1; a failed copy in setup could leave half the designs; the TV wasn't told of a page made again whole; `make_page` hinted at turning on an unfilled sign. Tests were added where breaking the code on purpose had gone unnoticed. One case is only checked by reading: that a photo arriving after its conversation ended gives back its memory.
+
+### Trial with Claude Opus 5.6 (2026-12-27)
+
+On a practice box, with the owner's key and the owner's yes, a script filling in the forms with made-up coffees and plain pictures. $1.65 in all, reruns included. No form was refused.
+
+| Asked | What came of it | Cost | Seconds |
+|---|---|---|---|
+| Make a cafe sign for me | Form, then the sign as filled in; filter off, TV left alone | $0.16 | 27 |
+| I opened a new bag of decaf | Form with the present values and photo; all of it changed | $0.12 | 17 |
+| Change the name of the cafe | Form; only the second line changed | $0.08 | 37, the internet dropped |
+| Set the decaf grind to 8.5 | No form; changed | $0.08 | 7 |
+| A new picture at the top | Form with the present one; new picture in place | $0.13 | 18 |
+| On the TV at certain hours | Form; the page asked for a Yes; hours set, filter on | $0.13 | 20 |
+| Edit both coffees | Form with both; only the one changed value was changed | $0.12 | 15 |
+| Change the regular coffee, then Not now | Nothing changed | $0.08 | 7 |
+| Show the sign for 5 minutes | No form; shown | $0.09 | 7 |
+| What does it say about the decaf | No form; right | $0.05 | 3 |
+
+One fault: for the first request the empty page was made before the form was shown, so Not now would have left it behind. `show_form` now tells the AI to make or change nothing before the form is filled in. After that, a new sign was asked for four more times: three closed with Not now left nothing, and the one filled in was made after its form ($0.09 to $0.17 each).
 
 ## Workflow follow-up
 
