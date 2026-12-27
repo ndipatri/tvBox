@@ -1878,6 +1878,7 @@ test('a photo the box can\'t take is refused', () => withChat([{ calls: [EIGHT] 
   assert.equal((await sendPhoto(chat, pass, id, 'save')).status, 400, 'nor for a part that takes none');
   refusal(await sendPhoto(chat, pass, 'f'.repeat(32), 'p0'), 409, 'That form is closed. Ask for it again.');
   // Those took no place.
+  for (let i = 1; i < 9; i++) assert.equal((await sendPhoto(chat, pass, id, 'p' + i, Buffer.from('nothing'))).status, 400, String(i));
   for (let i = 0; i < 8; i++) assert.equal((await sendPhoto(chat, pass, id, 'p' + i)).status, 200, String(i));
   refusal(await sendPhoto(chat, pass, id, 'p8'), 409, 'A form takes at most 8 photos.');
 }));
@@ -1918,6 +1919,55 @@ test('picking another photo gives back the first one\'s place', () => withChat([
   await wrongPhoto(chat, names[3]);
   assert.ok(!(await mcpUse(chat, 'put_picture', { name: 'cafe', file: 'photos/new.jpg', picture: again.json.name })).isError);
 }, { pagePicture }));
+
+test('nothing after a form that is refused is done', () => withChat([
+  { calls: [formOf([{ ...NAME, variant: 'obscured' }]), ['remove_uploads', { names: ['photos/00001-beach.jpg'] }], ['play', { filters: ['Christmas'], until: 60 }]] }, { words: 'Sorry.' },
+], async (chat) => {
+  const talk = await chat.said(await chat.ready());
+  assert.deepEqual([last(talk), talk.asking, chat.picked()], ['Sorry.', null, null]);
+  assert.match(chat.results()[0].parts[0], /variant.*Nothing was shown/);
+  assert.deepEqual(chat.results().slice(1).map((r) => r.parts[0]), Array(2).fill('Not done: the form comes first. Ask again once it is filled in.'));
+}));
+
+test('photos go after an hour, with nobody looking', () => withChat([{ calls: [EIGHT] }], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const { id } = await formNow(chat, pass);
+  const { name } = (await sendPhoto(chat, pass, id, 'p0')).json;
+  chat.clock.ms += 60 * 60000 + 1;
+  await wrongPhoto(chat, name);
+}, { pagePicture }));
+
+test('photos a button doesn\'t send go with the form', () => withChat([
+  { calls: [formOf([BAG], {}, [...button('save', 'Save'), ...button('skip', 'Skip', { event: { name: 'skip', sends: [] } })])] }, { words: 'Fine.' },
+], async (chat) => {
+  await withCafe(chat);
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const form = await formNow(chat, pass);
+  const { name } = (await sendPhoto(chat, pass, form.id, 'bag')).json;
+  assert.equal((await sendForm(chat, pass, form, 'skip', { bag: name })).status, 202);
+  await wrongPhoto(chat, name);
+  await chat.rest(pass);
+}, { pagePicture }));
+
+test('a form waits while the box is busy with another phone', () => {
+  const gate = held();
+  return withChat([{ calls: [COFFEE] }, gate.promise, { words: 'Second.' }], async (chat) => {
+    const pass = await chat.ready();
+    await chat.said(pass);
+    const form = await formNow(chat, pass);
+    const other = await chat.phone();
+    assert.equal((await chat.ask(other)).status, 202);
+    refusal(await sendForm(chat, pass, form, 'save'), 409, BUSY);
+    assert.ok((await chat.talk(pass)).form, 'it is still there');
+    gate.go({ words: 'First.' });
+    await chat.rest(other);
+    assert.equal((await sendForm(chat, pass, form, 'save')).status, 202);
+    assert.equal(last(await chat.rest(pass)), 'Second.');
+  });
+});
 
 test('photos can\'t fill the box', async () => {
   const big = Buffer.concat([JPEG, Buffer.alloc(3 * 1024 * 1024 - JPEG.length)]);

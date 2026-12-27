@@ -40,7 +40,7 @@ const MOST_PICTURES = 20; // kept for the page to show, in a conversation
 // Photos picked in forms are kept in memory, until their conversation ends.
 const MB = 1024 * 1024;
 const MOST_PHOTO = 3 * MB;
-const MOST_IN_A_FORM = 8;
+const MOST_IN_A_FORM = forms.MOST_PHOTOS;
 const MOST_HELD = 60 * MB; // by all the conversations together
 const MOST_ON_PAGE = 8 * MB; // a picture a form shows from a page
 
@@ -276,8 +276,13 @@ function createChat({
     talks.delete(hash);
   }
   const dropAll = (but) => { for (const hash of [...talks.keys()]) if (hash !== but) drop(hash); };
-  function talkOf(hash) {
+  function dropIdle() {
     for (const [h, t] of talks) if (t !== working && tick() - t.last > IDLE) drop(h);
+  }
+  // Photos are big, so they don't wait for the next phone to look.
+  setInterval(dropIdle, 10 * MINUTE).unref();
+  function talkOf(hash) {
+    dropIdle();
     if (!talks.has(hash)) talks.set(hash, newTalk());
     const talk = talks.get(hash);
     if (talk.asking && !talk.asking.form && tick() - talk.asking.since > ASKING) leave(talk, 'Nobody tapped Yes, so nothing was done.');
@@ -430,7 +435,8 @@ function createChat({
       if (talk.over) return null;
       if (call.name === SHOW_FORM.name && !call.bad) {
         const form = forms.read(call.args);
-        if (form.wrong) { results.push(port.wordsResult(call.id, form.wrong + ' Nothing was shown.')); continue; }
+        // What comes after was asked for before anything was filled in.
+        if (form.wrong) return [...results, port.wordsResult(call.id, form.wrong + ' Nothing was shown.'), ...calls.slice(i + 1).map((c) => port.wordsResult(c.id, FORM_FIRST))];
         talk.asking = { id: crypto.randomBytes(16).toString('hex'), form, results, calls: calls.slice(i) };
         log('Chat: a form was shown.');
         return null;
@@ -700,7 +706,7 @@ function createChat({
     return json(200, { name });
   }
   // The bytes of a photo picked in a form, for put_picture, or null.
-  const photo = (name) => (photos.has(name) ? photos.get(name).bytes : null);
+  const photo = (name) => { dropIdle(); return photos.has(name) ? photos.get(name).bytes : null; };
 
   // ---- The setup ----
 

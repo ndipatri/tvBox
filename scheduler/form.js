@@ -12,6 +12,7 @@
   const MOST_PARTS = 60;
   const MOST_LETTERS = 500; // in any one text
   const MOST_OPTIONS = 30;
+  const MOST_PHOTOS = 8;
 
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -36,8 +37,8 @@
   const isCheck = (v) => isPlain(v) && ['required', 'numeric', 'length'].includes(v.call) &&
     Object.keys(v).every((k) => ['call', 'message', 'min', 'max'].includes(k)) &&
     (v.message === undefined || isWords(v.message)) && ['min', 'max'].every((k) => v[k] === undefined || (v.call !== 'required' && isNumber(v[k]))) &&
-    (v.call === 'required' || v.min !== undefined || v.max !== undefined);
-  const CHECKS = { is: (v) => Array.isArray(v) && v.length <= 5 && v.every(isCheck), must: 'a list of { call: required }, or { call: numeric or length } with min, max or both' };
+    (v.call === 'required' || v.min !== undefined || v.max !== undefined) && !(v.min > v.max);
+  const CHECKS = { is: (v) => Array.isArray(v) && v.length <= 5 && v.every(isCheck), must: 'a list of { call: required }, or { call: numeric or length } with min, max or both, min not over max' };
   const isOption = (v) => isPlain(v) && isWords(v.label) && isWords(v.value) && Object.keys(v).length === 2;
   const OPTIONS = {
     is: (v) => Array.isArray(v) && v.length > 0 && v.length <= MOST_OPTIONS && v.every(isOption) && new Set(v.map((o) => o.value)).size === v.length,
@@ -89,6 +90,8 @@
     components.forEach((part, i) => {
       if (!isPlain(part)) refuse('components[' + i + '] must be an object.');
       if (!isId(part.id)) refuse('components[' + i + '] needs an id of letters, digits and _, not ' + JSON.stringify(part.id) + '.');
+      // The page keeps things by id, and an object has these already.
+      if (part.id in {}) refuse('Call the part ' + part.id + ' something else.');
       if (byId.has(part.id)) refuse('There are two parts called ' + part.id + '.');
       byId.set(part.id, part);
       checkPart(part);
@@ -97,6 +100,7 @@
     checkTree(byId);
 
     const inputs = components.filter((p) => p.path !== undefined);
+    if (inputs.filter((p) => p.component === 'PhotoPicker' && (p.checks || []).some((c) => c.call === 'required')).length > MOST_PHOTOS) refuse('A form can take at most ' + MOST_PHOTOS + ' photos.');
     const buttons = components.filter((p) => p.component === 'Button');
     if (!buttons.length) refuse('A form needs a Button, or it can\'t be sent.');
     const paths = inputs.map((p) => p.path);
@@ -191,12 +195,17 @@
     o[last] = value;
   }
   // The path of everything in `data`.
-  const leaves = (data, from = '') => Object.entries(data).flatMap(([k, v]) => (isPlain(v) ? leaves(v, from + '/' + k) : [from + '/' + k]));
+  const leaves = (data, from = '') => Object.entries(data).flatMap(([k, v]) => {
+    if (k.includes('/')) refuse('data has ' + JSON.stringify(k) + ': put it as objects in objects, such as { "decaf": { "name": … } }.');
+    return isPlain(v) ? leaves(v, from + '/' + k) : [from + '/' + k];
+  });
 
   // What was typed in a text field: a number, '' or undefined (not a number)
   // from a number's field, and the text itself from another.
   function valueOf(part, typed) {
     if (!isNumeric(part)) return typed;
+    // 11,5 is 11.5 in much of the world, but 1,000 could be either.
+    if (/,\d{3}$/.test(typed.trim())) return undefined;
     const text = typed.trim().replace(',', '.');
     if (!text) return '';
     return /^-?(\d+\.?\d*|\.\d+)$/.test(text) && isNumber(Number(text)) ? Number(text) : undefined;
@@ -290,7 +299,7 @@
     return value === '' ? '(empty)' : String(value);
   }
 
-  const form = { VERSION, CATALOG, MOST_PARTS, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
+  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
   if (typeof module === 'object' && module.exports) module.exports = form;
   else root.tvboxForm = form;
 })(this);

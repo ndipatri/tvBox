@@ -68,6 +68,11 @@ A form SHALL wait as long as its conversation does, and hold up no other phone. 
 - **WHEN** the form is sent
 - **THEN** the AI is told that the second wasn't done and to ask again, and the page's data is as it was
 
+#### Scenario: nothing after a form that is refused is done
+- **GIVEN** an answer with a form the box can't show, and then a request to remove an upload
+- **WHEN** the form is refused
+- **THEN** the page asks nothing, the upload is still there, and the AI is told that wasn't done
+
 #### Scenario: a form that is no longer open says so
 - **GIVEN** a form left for over an hour, whose conversation has ended
 - **WHEN** **Save** is tapped
@@ -104,6 +109,11 @@ The phone SHALL draw a picked photo afresh at 1600 pixels at most before it is s
 - **GIVEN** a photo sent for a form, and another still arriving
 - **WHEN** **Start again** is tapped
 - **THEN** `put_picture` with the first one's name is refused, and neither is kept once the second has arrived
+
+#### Scenario: photos go after an hour, with nobody looking
+- **GIVEN** a photo picked in a form
+- **WHEN** an hour passes with no phone on the chat
+- **THEN** `put_picture` with its name is refused
 
 #### Scenario: picking another photo gives back the first one's place
 - **GIVEN** a form with 8 photos

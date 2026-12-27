@@ -70,6 +70,9 @@ test('what is wrong with a form names the part', () => {
     [made([{ id: 'k', component: 'ChoicePicker', label: 'K', path: '/k', options: [{ label: 'A', value: 'a' }] }], { k: ['z'] }), /k/],
     [made([name], { decaf: { naem: 'x' } }), /decaf\/naem/], [made([name], { decaf: { name: 'x'.repeat(501) } }), /name.*500/],
     [made([grind], { decaf: { grind: 'fine' } }), /grind.*number/], [made(other({ checks: [{ call: 'regex' }] })), /name.*checks/], [made(other({ checks: [{ call: 'numeric' }] })), /name.*min/],
+    [made([name], { 'decaf/name': 'Hologram' }), /decaf\/name.*objects/], [made(other({ id: 'constructor' })), /constructor/], [made(other({ id: '__proto__' })), /__proto__/],
+    [made(other({ checks: [{ call: 'length', min: 9, max: 2 }] })), /name.*min/],
+    [made(Array.from({ length: 9 }, (x, i) => ({ id: 'p' + i, component: 'PhotoPicker', label: 'P', path: '/p' + i, checks: [{ call: 'required' }] }))), /8 photos/],
     [made(Array.from({ length: 58 }, (x, i) => ({ id: 't' + i, component: 'Text', text: 'x' }))), /60/],
   ]) assert.match(m.wrong || 'nothing is wrong: ' + JSON.stringify(m), says);
   assert.equal(made(Array.from({ length: 57 }, (x, i) => ({ id: 't' + i, component: 'Text', text: 'x' }))).wrong, undefined, 'and 60 are taken');
@@ -83,7 +86,7 @@ test('what is typed is checked beside its part', () => {
   assert.equal(form.wrongWith(part('grind'), 80), 'Give a number from 0 to 50.');
   assert.equal(form.wrongWith(part('grind'), ''), null, 'empty is only wrong when it is needed');
   assert.equal(form.wrongWith(part('grind'), undefined), 'Type a number.');
-  assert.deepEqual(['11.5', ' 11,5 ', '', '0', '-2', 'fine', '1e999', '1 2'].map((t) => form.valueOf(part('grind'), t)), [11.5, 11.5, '', 0, -2, undefined, undefined, undefined]);
+  assert.deepEqual(['11.5', ' 11,5 ', '', '0', '-2', 'fine', '1e999', '1 2', '1,000', '12,500'].map((t) => form.valueOf(part('grind'), t)), [11.5, 11.5, '', 0, -2, undefined, undefined, undefined, undefined, undefined]);
   const long = fine([Object.assign({}, name, { checks: [{ call: 'length', min: 2, max: 4 }] })]).components[1];
   assert.deepEqual(['a', 'abc', 'abcde'].map((v) => form.wrongWith(long, v)), ['Use 2 to 4 letters.', null, 'Use 2 to 4 letters.']);
 });

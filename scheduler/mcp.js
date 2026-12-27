@@ -422,10 +422,10 @@ async function readGuide(box, { section }) {
 }
 
 // What to do with a new page's filter.
-function aboutPageFilter(filter, added, isOff) {
+function aboutPageFilter(filter, added, isOff, ready = 'Once the page has its files,') {
   if (!filter) return 'It has no filter: read_log says why.';
   if (added) {
-    return 'Its filter ' + filter.name + ' was made too: all day, every day, and off. Once the page has its files, switch_filter turns it on. ' +
+    return 'Its filter ' + filter.name + ' was made too: all day, every day, and off. ' + ready + ' switch_filter turns it on. ' +
       'The filters have changed, so use this version of them.';
   }
   return 'The filter ' + filter.name + ' shows it already' + (isOff ? ', and is off: switch_filter turns it on.' : '.');
@@ -681,7 +681,8 @@ const TOOLS = [
       const message = 'Made the page ' + args.name + '. ' + (args.design === undefined ? 'It is empty until a file index.html is saved to it. '
         : 'It is a whole ' + args.design + ' with nothing filled in: use change_page_data, and give each value\'s was as "". ') +
         aboutPageFilter(filter, filter && !before.some((f) => f.name === filter.name),
-          filter && (filter.github !== undefined ? off.includes(filter.github) : filter.off === true));
+          filter && (filter.github !== undefined ? off.includes(filter.github) : filter.off === true),
+          args.design === undefined ? undefined : 'Once it is filled in, and only if they want it on the TV,');
       return facts(Object.assign({ message, version }, filter ? { filter: filter.name } : {}, pageAddresses(box, made)));
     },
   },

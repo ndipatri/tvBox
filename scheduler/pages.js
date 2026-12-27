@@ -288,6 +288,7 @@ function createPages(options) {
       }
     } else fs.mkdirSync(pageDir(name), { recursive: true });
     log('Pages: made ' + name);
+    if (files.length) changed(name); // a filter may show it already
     return answer(201, Object.assign({ name }, addresses(name)));
   }
 

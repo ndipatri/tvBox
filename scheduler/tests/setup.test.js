@@ -72,6 +72,24 @@ test('setup puts the designs for pages on the box', () => {
   assert.equal(r.status, 0, r.out);
   const list = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
   assert.deepEqual(list(path.join(app, 'pages')), list(path.join(__dirname, '..', '..', 'pages')));
+  assert.ok(!fs.existsSync(path.join(app, 'pages.new')));
+});
+
+test('a copy of the designs that fails leaves the ones there', () => {
+  const m = machine();
+  const app = path.join(m.root, 'opt', 'tvbox');
+  fs.mkdirSync(path.join(app, 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'pages', 'designs.json'), 'from before');
+  // cp fails on the designs, as with a full card.
+  fs.writeFileSync(path.join(m.fakes, 'cp'), '#!/bin/bash\n[ "$1" = -R ] && exit 1\nexec /bin/cp "$@"\n', { mode: 0o755 });
+  assert.notEqual(m.run().status, 0);
+  assert.equal(fs.readFileSync(path.join(app, 'pages', 'designs.json'), 'utf8'), 'from before');
+});
+
+test('setup and sync mean the same by the box\'s software', () => {
+  const what = (f) => /--format=%H -- (.*?) 2>/.exec(fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/ > "\$app\/version"/, ''))[1];
+  assert.equal(what('setup.sh'), what('sync_videos.sh'));
+  assert.ok(what('setup.sh').split(' ').includes('pages'));
 });
 
 // ---- Setup asks for no upload PIN ----

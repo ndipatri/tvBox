@@ -51,7 +51,7 @@ Changes to how the display behaves (tags, filters and their schedules, the GitHu
 
 ## Getting it onto the box (the step that gets missed)
 
-A change under `scheduler/` does nothing until setup is rerun on the box, because setup copies the code to `/opt/tvbox` (so the hourly `git pull` can't change running code). Always end by telling the person to run, after merging:
+A change under `scheduler/` or `pages/` does nothing until setup is rerun on the box, because setup copies them to `/opt/tvbox` (so the hourly `git pull` can't change running code). Always end by telling the person to run, after merging:
 
 ```sh
 ssh tvbox.local
@@ -72,7 +72,7 @@ If the box shows the wrong thing, check its filters (their days, times and order
   - installs `mpv`, `nodejs`, `git`, `logrotate`, `gpiod`, `qrencode`, `chromium`, `fonts-dejavu-core`, `v4l-utils` (`cec-ctl`) and `kms++-utils` (`kmsblank`) with apt;
   - creates the `video`, `render`, `gpio` (the tilt switch) and `dialout` (roboPower's USB port) groups if missing (tvbox.service asks for all four, and systemd won't start it without them), and adds the user to them;
   - sets the time zone (`TVBOX_TIMEZONE`, default America/New_York) and turns on network time;
-  - copies `config.js`, `logic.js`, `mpv.js`, `player.js`, `website.js` and the other modules (`webshot.js`, …) to `/opt/tvbox`, and installs `chromium` for website filters;
+  - copies `config.js`, `logic.js`, `mpv.js`, `player.js`, `website.js` and the other modules (`webshot.js`, …) to `/opt/tvbox`, and `pages/` (the designs) to `/opt/tvbox/pages`, and installs `chromium` for website filters;
   - writes `~/video-scheduler/sync` with the repo path;
   - makes `~/video-scheduler/photos/`. There is no upload PIN (adding, removing and filters are open to the home network); an `upload-pin` an older setup saved is deleted, printing `The upload PIN is no longer used, so it was removed.`;
   - installs `/etc/logrotate.d/tvbox` from `scheduler/logrotate/tvbox` (see Files below);

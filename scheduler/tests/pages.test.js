@@ -1109,6 +1109,28 @@ test('a page that can\'t be filled isn\'t left half made', () => withBox(async (
   assert.ok(!fs.existsSync(path.join(box.root, 'pages', 'harbor')));
 }, { freeBytes: () => 1000 }));
 
+test('a page whose files stop partway leaves nothing', () => {
+  const from = path.join(os.tmpdir(), 'tvbox-no-such-file');
+  const b = pagesBox();
+  const here = path.join(b.home, 'one.html');
+  fs.writeFileSync(here, 'one');
+  const { statSync } = fs;
+  fs.statSync = (f, ...more) => (f === from ? { size: 3 } : statSync(f, ...more)); // it goes after it is measured
+  let r;
+  try { r = b.pages.make('harbor', [{ path: 'one.html', from: here }, { path: 'two.html', from }]); } finally { fs.statSync = statSync; }
+  assert.equal(r.status, 500);
+  const left = fs.readdirSync(b.root, { recursive: true }).map(String).filter((f) => /harbor|new-|one/.test(f));
+  assert.deepEqual([left, b.changed], [[], []]);
+});
+
+test('the box hears of a page made whole', () => {
+  const b = pagesBox();
+  const here = path.join(b.home, 'one.html');
+  fs.writeFileSync(here, 'one');
+  assert.equal(b.pages.make('harbor', [{ path: 'index.html', from: here }]).status, 201);
+  assert.deepEqual(b.changed, ['harbor']);
+});
+
 const BAG = { 'photos/00001-bag.jpg': 'the bag', 'photos/00002-walk.mp4': 'a video' };
 const afresh = async (file) => Buffer.from('made afresh from ' + fs.readFileSync(file, 'utf8'));
 
@@ -1179,6 +1201,15 @@ test('a page is pictured without the TV', () => {
     assert.equal(JSON.stringify(await (await fetch(box.site + '/api/status')).json()), before);
     assert.ok(!fs.existsSync(path.join(box.root, 'override.json')));
   }, { files: { status: 'Christmas\n', 'screen.json': '{"orientation":"portrait"}' }, pageShot: cam.pageShot, pagePicture: afresh });
+});
+
+test('a page is pictured the way the TV faces', () => {
+  const cam = camera();
+  return withBox(async (box) => {
+    await box.page('harbor', { 'index.html': 'the sign' });
+    await look(box, 'harbor');
+    assert.deepEqual(cam.asked[0].slice(1), [1920, 1080]);
+  }, { files: { 'screen.json': '{"orientation":"landscape"}' }, pageShot: cam.pageShot, pagePicture: afresh });
 });
 
 test('only the box\'s own pages are pictured', () => {

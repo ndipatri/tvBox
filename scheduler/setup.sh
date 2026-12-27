@@ -79,8 +79,11 @@ cp "$here"/icons/*.png "$app/icons/"
 mkdir -p "$app/decline_cookies"
 cp "$here"/decline_cookies/* "$app/decline_cookies/"
 # What a page can start from, whole: a file a design no longer has goes.
+# Copied beside it first, so a copy that fails leaves the ones there.
+rm -rf "$app/pages.new"
+cp -R "$repo/pages" "$app/pages.new"
 rm -rf "$app/pages"
-cp -R "$repo/pages" "$app/pages"
+mv "$app/pages.new" "$app/pages"
 # Which software this is, so the box can tell when GitHub has newer: the
 # last commit that changed it. Sync notes the same of the repo.
 git -c safe.directory='*' -C "$repo" log -1 --format=%H -- scheduler pages ':!scheduler/tests' > "$app/version" 2>/dev/null || true
