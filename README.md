@@ -50,7 +50,7 @@ The same box works in three quite different ways, and can switch between them wh
 
 A filter with just the one page keeps it on screen all the time. Give it some tags as well, and the sign takes turns with your photos and videos: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
-The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture:
+The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture. ([The box's chat](#ask-the-box-from-your-phone) can do it too, and can make a new sign.)
 
 <img src="docs/images/phone-app.jpg" width="420" alt="The sign's phone app: the regular and decaf coffees, each with a photo, its name and tasting notes, and its grind setting between minus and plus buttons; and the cafe's name and picture, with a slider and boxes to change them">
 
@@ -294,9 +294,11 @@ To keep it as an app, with its own icon and named after the box (such as **Ask t
 
 The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
+**It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
+
 - **It asks before it deletes anything**, changes a filter you have, or shows a new website: nothing happens until you tap **Yes**.
 - **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. The page shows about how much went today, and the box stops at your daily limit. Anthropic's own bill is the true one.
-- **What is sent:** what you type, what the box answers, and, when a request needs them, pictures of the TV and of the photos on the box. They go to Anthropic. The setup page links to what it keeps.
+- **What is sent:** what you type, what the box answers, what you fill in on a form, and, when a request needs them, pictures of the TV, of the photos on the box and of the pages it hosts. They go to Anthropic. So a photo you put on a sign can be seen by the AI when it checks the sign. The box removes where a photo was taken. The setup page links to what it keeps.
 - **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
 - **Changing it:** tap **Settings** for another model, key, PIN or limit, or to take the chat off. Then delete the old key on Anthropic's page too.
 - **Forgot the PIN?** On a computer: `ssh tvbox.local`, `rm ~/video-scheduler/chat.json`, then `sudo systemctl restart tvbox`, and set it up again.
@@ -474,7 +476,8 @@ Ask your assistant "What's on the TV, and why?" first. It can see the screen and
 | A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <filter>: <why>` |
 | The chat says it can't reach Anthropic | The internet dropped out for more than a few seconds. It has already tried again for up to a minute: say "Try again" when it's back |
 | The chat says the account is out of credit | Add credit on the company's page, or raise the limit you gave the key there |
-| The chat says not enough is left of today's limit | It starts again at midnight, or raise it under **Settings** |
+| The chat says not enough is left of today's limit | It starts again at midnight, or raise it under **Settings**. A form you were filling in stays |
+| The chat says a form is closed | An hour went by, or someone tapped **Start again**. Ask for the form again |
 | A filter won't start: `Nothing in … yet` | Nothing has its tags yet: have something tagged, or the filter changed |
 
 For anything else, the log has the details: `ssh tvbox.local`, then `tail -50 ~/video-scheduler/scheduler.log`.

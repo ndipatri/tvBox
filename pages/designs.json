@@ -37,11 +37,11 @@
       "beans.json decaf.notes": "What it tastes of, in a few words, or empty.",
       "beans.json decaf.grind": "The grinder's setting: a number, 0 to 50, halves too, or empty to show none.",
       "beans.json decaf.photo": "The bag's picture: the name of a .jpg in the page's photos folder, without photos/ in front (put_picture puts one there), or empty.",
-      "cafe.json top": "The first line of the title. When all three lines are empty the sign says Now Serving.",
-      "cafe.json bottom": "The second line of the title, or empty.",
-      "cafe.json line": "A small line under the title, or empty.",
-      "cafe.json picture": "The big picture behind the title: the name of a .jpg in the page's photos folder, without photos/ in front (put_picture puts one there), or empty for a plain board.",
-      "cafe.json position": "Which part of the big picture shows when it is taller than its place: a number, 0 (its top) to 100 (its bottom), or empty for the middle."
+      "cafe.json top": "The first line of the board, about five letters: longer is made smaller to fit. When both lines are empty the page's title is Now Serving.",
+      "cafe.json bottom": "The second line of the board, or empty.",
+      "cafe.json line": "A small line under NOW SERVING, or empty.",
+      "cafe.json picture": "The big picture at the top, best a little wider than tall, with nothing important in its top left, where the board sits: the name of a .jpg in the page's photos folder, without photos/ in front (put_picture puts one there), or empty for plain green.",
+      "cafe.json position": "Which part of the big picture shows when it doesn't fit: a number, 0 (its top or left) to 100 (its bottom or right), or empty for the middle."
     }
   }
 }

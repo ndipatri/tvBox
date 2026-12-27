@@ -1180,7 +1180,7 @@ async function main() {
     filtersChanged: player.refilter,
     snapshot: player.snapshot, // a picture of the TV, for GET /api/tv
     smallPicture: createSmallPictures(), // of an upload, for an agent
-    pagePicture: createSmallPictures({ size: 1600, timeout: 30 * 1000 }), // for a page, or of one
+    pagePicture: createSmallPictures({ size: 1600, shrinkOnly: true, timeout: 30 * 1000 }), // for a page, or of one
     // A page the box hosts, without the TV. Its file is the website's to clear.
     pageShot: (url, width, height) => takePagePicture(url, width, height, { dir: webDir }),
     softwareVersion: () => io.readText(require('path').join(__dirname, 'version')), // noted by setup

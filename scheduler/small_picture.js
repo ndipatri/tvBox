@@ -9,7 +9,7 @@ const path = require('path');
 const config = require('./config.js');
 const { run, SMALL_PREFIX } = require('./webshot.js');
 
-const SIZE = 512; // pixels on the longer side, or less when it was smaller
+const SIZE = 512; // pixels on the longer side
 const TIMEOUT_MS = 10 * 1000;
 const MOST_WAITING = 16;
 const WAIT_MS = 30 * 1000; // for its turn, after which nobody may be listening
@@ -29,11 +29,13 @@ function startsAsText(file) {
 
 const busy = () => Object.assign(new Error('too many small pictures at once'), { busy: true });
 
-// `options`: { size } and, for the tests, { command, dir (for each one's own
+// `options`: { size, shrinkOnly (leave a smaller one
+// at its own size) } and, for the tests, { command, dir (for each one's own
 // folder, gone once it is read), timeout, most, wait }. Gives make(file) -> promise of the
 // JPEG's bytes, rejected with `busy` set when too many wait. One is made at a
 // time, at low priority: the TV is playing meanwhile.
-function createSmallPictures({ size = SIZE, command = '/usr/bin/mpv', dir = os.tmpdir(), timeout = TIMEOUT_MS, most = MOST_WAITING, wait = WAIT_MS } = {}) {
+function createSmallPictures({ size = SIZE, shrinkOnly = false, command = '/usr/bin/mpv', dir = os.tmpdir(), timeout = TIMEOUT_MS, most = MOST_WAITING, wait = WAIT_MS } = {}) {
+  const [wide, high] = shrinkOnly ? ["'min(iw," + size + ")'", "'min(ih," + size + ")'"] : [size, size];
   let last = Promise.resolve();
   let waiting = 0;
   async function makeNow(file) {
@@ -44,7 +46,7 @@ function createSmallPictures({ size = SIZE, command = '/usr/bin/mpv', dir = os.t
       await run('nice', [command, '--no-config', '--msg-level=all=error', '--no-audio', '--hwdec=no', '--frames=1',
         ...(video ? ['--start=10%'] : []), // the first frame is often black
         // Some videos' pixels aren't square: make them so, then fit.
-        "--vf=lavfi=[scale=iw*sar:ih,setsar=1,scale='min(iw," + size + ")':'min(ih," + size + ")':force_original_aspect_ratio=decrease]",
+        '--vf=lavfi=[scale=iw*sar:ih,setsar=1,scale=' + wide + ':' + high + ':force_original_aspect_ratio=decrease]',
         '--vo=image', '--vo-image-format=jpg', '--vo-image-jpeg-quality=80', '--vo-image-outdir=' + out, '--', file], { timeout, stdout: true });
       const [made] = fs.readdirSync(out);
       if (!made) throw new Error('mpv saved nothing');

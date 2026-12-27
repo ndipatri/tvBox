@@ -1570,7 +1570,8 @@ function sendPhoto(chat, pass, id, part, bytes = JPEG, hold) {
   });
 }
 const mcpUse = async (chat, name, args) => (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).json.result;
-const pagePicture = async (file) => Buffer.from('made afresh from ' + fs.readFileSync(file).subarray(3));
+const madeFrom = []; // the files pictures were made from
+const pagePicture = async (file) => { madeFrom.push(file); return Buffer.from('made afresh from ' + fs.readFileSync(file).subarray(3)); };
 
 test('a form is shown in the chat', () => withChat([{
   calls: [formOf([{ id: 'top', component: 'TextField', label: 'Name, top line', path: '/top' }, { id: 'photo', component: 'PhotoPicker', label: 'Picture', path: '/picture' }], { top: 'MOCHI' })],
@@ -1839,7 +1840,7 @@ test('the AI is given a photo\'s name and not the photo', () => {
     const all = JSON.stringify(chat.ai.sent.map((s) => s.body));
     assert.ok(!all.includes(JPEG.toString('base64').slice(8, 20)) && !all.includes('a bag of coffee'));
     assert.equal(chat.box.file('cafe/photos/regular-1.jpg').toString(), 'made afresh from a bag of coffee');
-    assert.ok(!fs.readdirSync(require('os').tmpdir()).some((f) => f.startsWith('tvbox-small-')), 'nothing is left behind');
+    assert.ok(madeFrom.length && !madeFrom.some((f) => fs.existsSync(path.dirname(f))), 'nothing is left behind');
   }, { pagePicture });
 });
 
