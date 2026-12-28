@@ -28,6 +28,7 @@
   - Lists: 9 playlists (own: Play, Edit, Delete; GitHub: Play, Edit, Turn off, and Turn on once it was off), 4 uploads (Play, Edit, Delete, each with its picture) and 3 pages (Edit, Delete).
   - Taps: Delete asked first each time, No kept a playlist, a photo and a page, and Yes deleted a playlist. Edit opened a form for a playlist, a photo and a page, the playlist's and the photo's filled in with what was there. Play and Turn off did so.
   - Two short questions were answered in a sentence, with no list.
+  - The form Edit opens was sent once, with a later end: the box asked for a Yes, then changed that and nothing else. $1.01 for the day in all.
 - [x] 4.6 The implementation review, until nothing is blocking.
 
 ## Workflow follow-up
