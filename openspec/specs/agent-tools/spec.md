@@ -602,3 +602,12 @@ The tools for what plays and when SHALL be `get_playlists`, `save_playlist`, `mo
 #### Scenario: an old tool name says the new one
 - **WHEN** an agent calls `save_filter`, or gives `play` a list called `filters`
 - **THEN** it is told `save_filter is called save_playlist now. List the tools again.` or `filters is called playlists now.`, and nothing on the box has changed
+
+### Requirement: An agent is told what playing all the time turned off
+
+`save_playlist` and `switch_playlist` SHALL say that only one playlist plays all the time, and their results SHALL name any the box turned off for it.
+
+#### Scenario: an agent is told what playing all the time turned off
+- **GIVEN** Halloween, which plays all the time
+- **WHEN** `save_playlist` is called with Christmas, to play all the time
+- **THEN** the result says `Saved Christmas. Only one playlist plays all the time, so Halloween is off now.`, and gives a version that works
