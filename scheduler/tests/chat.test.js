@@ -2366,6 +2366,86 @@ test('a form\'s answers aren\'t in the log', () => withChat([{ calls: [COFFEE] }
   assert.ok(!/Hologram|Milano|Coffee/.test(chat.lines.join('\n')));
 }));
 
+// ---- The log of what was said ----
+
+const { main: readChats } = require('../chat-log.js');
+const logOf = (chat, day = MONDAY) => chat.text('chat-log/' + day + '.jsonl').trim().split('\n').map((l) => JSON.parse(l));
+const readAll = (chat, ...asked) => readChats(asked, path.join(chat.box.root, 'chat-log'));
+
+test('a conversation is kept for the owner', () => withChat([{ calls: [PLAY] }, { words: 'Christmas is on.' }, { calls: [BEACH] }, { words: 'I left it.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Play Christmas for an hour');
+  await chat.said(pass, 'Delete the beach');
+  await chat.answer(pass, false);
+  const kept = logOf(chat);
+  assert.equal(new Set(kept.map((l) => l.talk)).size, 1);
+  assert.deepEqual(kept.filter((l) => l.who).map((l) => [l.who, l.text]).filter(([, text]) => text), [
+    ['you', 'Play Christmas for an hour'], ['ai', 'Christmas is on.'], ['you', 'Delete the beach'], ['box', BEACH_ASK], ['you', 'No'], ['ai', 'I left it.'],
+  ]);
+  assert.deepEqual(kept.filter((l) => l.tool).map((l) => [l.tool, l.args]), [PLAY, BEACH]);
+  assert.equal(kept.filter((l) => l.answered !== undefined).length, 2, 'each tool\'s answer once');
+  assert.ok(kept.some((l) => l.model === OPUS.id && l.answers === 2 && l.cost > 0));
+  const read = readAll(chat);
+  for (const w of ['Person: Play Christmas for an hour', 'AI used play {"playlists":["Christmas"],"until":60}', 'AI: Christmas is on.', 'Box: ' + BEACH_ASK, 'Person: No']) assert.ok(read.includes(w), w + '\n' + read);
+}));
+
+test('a tool\'s long answer is shown short, or whole when asked', () => withChat([{ calls: [['get_playlists', {}]] }, { words: 'Two.' }], async (chat) => {
+  await chat.said(await chat.ready(), 'What is there?');
+  const answered = (text) => text.split('The box answered: ')[1].split(/\n\d+:\d+:\d+ .M  AI/)[0];
+  assert.match(answered(readAll(chat)), /^\{[^\n]{199}…$/);
+  assert.deepEqual(JSON.parse(answered(readAll(chat, MONDAY, 'full'))).playlists.map((f) => f.name), ['Family', 'Christmas']);
+}));
+
+test('what went wrong is kept too', () => withChat([{ trouble: 'credit' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Play Christmas');
+  const kept = logOf(chat);
+  assert.ok(kept.some((l) => /^Anthropic: /.test(l.trouble || '')), JSON.stringify(kept));
+  assert.equal(kept.filter((l) => l.who === 'box').length, 1);
+}));
+
+test('only the box\'s own user can read the conversations', () => withChat([{ words: 'Hello.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'A secret Zanzibar');
+  const mode = (f) => fs.statSync(path.join(chat.box.root, f)).mode & 0o777;
+  assert.deepEqual([mode('chat-log'), mode('chat-log/' + MONDAY + '.jsonl')], [0o700, 0o600]);
+  for (const at of ['/chat-log/' + MONDAY + '.jsonl', '/photos/../chat-log/' + MONDAY + '.jsonl', '/photos/%2e%2e/chat-log/' + MONDAY + '.jsonl', '/api/log', '/api/choices', '/api/items']) {
+    assert.ok(!(await chat.call(at)).bytes.includes('Zanzibar'), at);
+  }
+  assert.ok(!chat.lines.join('\n').includes('Zanzibar'));
+}));
+
+test('the log of conversations has no key and no picture', () => withChat([{ calls: [SEE] }, { words: 'It is ' + KEY }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'My key is ' + KEY + ' and the new one sk-ant-api03-abcdefghijklmnopqrstuvwx. ' + 'x'.repeat(1700));
+  const text = chat.text('chat-log/' + MONDAY + '.jsonl');
+  assert.ok(!text.includes(KEY) && !text.includes('sk-ant-api03') && !text.includes(PIN) && !text.includes(pass));
+  assert.ok(text.includes('My key is [the key] and the new one [a key]'));
+  assert.ok(text.includes('[picture]') && !text.includes(Buffer.from('the TV').toString('base64')));
+}));
+
+test('a conversation is kept 90 days', () => withChat([{ words: 'Hello.' }], async (chat) => {
+  const days = () => fs.readdirSync(path.join(chat.box.root, 'chat-log')).sort();
+  assert.deepEqual(days(), ['2026-09-22.jsonl', '2026-12-20.jsonl', 'notes.txt'], 'the older one went when the box started');
+  await chat.said(await chat.ready(), 'Hi');
+  assert.ok(!readAll(chat, '2026-12-20').includes('\u001b'), 'nothing in it steers the terminal');
+  assert.match(readAll(chat, 'all'), /Person: old[^]*Person: Hi/);
+  assert.equal(readAll(chat, '2026-01-01'), 'No conversations on 2026-01-01.');
+}, { files: Object.assign({ 'chat-log/notes.txt': 'mine' }, Object.fromEntries(['2026-09-21', '2026-09-22', '2026-12-20'].map((d) => ['chat-log/' + d + '.jsonl', JSON.stringify({ at: d + 'T18:00:00Z', talk: 'a', who: 'you', text: 'old\u001b[2J' }) + '\nhalf a li\n']))) }));
+
+test('the chat goes on when a conversation can\'t be kept', () => withChat([{ words: 'Hello.' }, { words: 'Again.' }], async (chat) => {
+  const pass = await chat.ready();
+  assert.equal(last(await chat.said(pass, 'Hi')), 'Hello.');
+  assert.equal(last(await chat.said(pass, 'Hi')), 'Again.');
+  assert.equal(chat.lines.filter((l) => /^ERROR: Chat: the conversations couldn't be kept/.test(l)).length, 1, chat.lines.join('\n'));
+}, { files: { 'chat-log': 'a file in its place' } }));
+
+test('the page says that conversations are kept', () => withChat([], async (chat) => {
+  const page = (await chat.call('/chat')).bytes.toString();
+  assert.ok(page.includes('The box\'s owner can read what is said here, for 90 days.'));
+  assert.ok(page.includes('The box keeps what is said in the chat for 90 days'));
+}));
+
 (async () => {
   const only = process.argv[2];
   for (const [name, fn] of tests.filter(([n]) => !only || n.includes(only))) {

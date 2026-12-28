@@ -242,6 +242,8 @@ The player serves it (`scheduler/website.js`): the owner's chat at `/chat` (belo
 
 Kept in `~/video-scheduler/chat.json` (mode 0600: the key, the PIN's hash, the phones' passes) and `chat-spent.json` (dollars by date). Never print the first one.
 
+**What was said** is kept in `~/video-scheduler/chat-log/` (`chat-log.js`), a file a day for 90 days: questions, answers, tools with their arguments and answers, taps, trouble, model and cost. Read it to see where the chat goes wrong: `ssh tvbox.local 'node ~/tvBox/scheduler/chat-log.js'` (the last day with a chat; or a date, or `all`; `full` after it for the tools' whole answers). It is private to the household, so no tool and no web address gives it, on purpose: anyone on the Wi-Fi can use those. Don't copy it into the repo, a test or an issue; write a made-up question that goes wrong the same way.
+
 **Another company** is one file, and nothing in `chat.js` or `chat-port.js` changes:
 
 1. `scheduler/chat-<company>.js` exports `create<Company>({ fetch })`, which gives `{ id, name, keysPage, limitHint, dataPage, models, check, ask }`, as the top of `chat-port.js` says. Make every request with `reach()`, which follows no redirect and lets no error's words out. Copy `chat-openai.js` to start.

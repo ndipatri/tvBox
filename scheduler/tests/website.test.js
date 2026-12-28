@@ -2058,8 +2058,8 @@ function longGone(pages) {
 
 test("an updated box forgets its pages' keys", async () => {
   const real = setInterval;
-  let daily = null; // the pages' daily check, run by hand
-  global.setInterval = (fn, ms, ...rest) => { if (ms >= 3600 * 1000) daily = { fn, ms }; return real(fn, ms, ...rest); };
+  const daily = []; // what the box does once a day, run by hand
+  global.setInterval = (fn, ms, ...rest) => { if (ms >= 3600 * 1000) daily.push({ fn, ms }); return real(fn, ms, ...rest); };
   try { await withServer(async ({ server, root, changed }) => {
     const pages = pagesPath.join(root, 'pages');
     assert.deepEqual(pagesFs.readdirSync(pages), ['.versions', 'cafe']);
@@ -2070,8 +2070,8 @@ test("an updated box forgets its pages' keys", async () => {
     assert.deepEqual(changed, ['cafe'], 'and the player hears of it');
     assert.deepEqual(pagesFs.readdirSync(pagesPath.join(pages, '.versions/cafe')), ['2026-10-20-18-00-00'], "kept by the box's clock");
     longGone(pages);
-    assert.equal(daily && daily.ms, 24 * 3600 * 1000);
-    daily.fn();
+    assert.ok(daily.length && daily.every((d) => d.ms === 24 * 3600 * 1000));
+    for (const d of daily) d.fn();
     assert.deepEqual(pagesFs.readdirSync(pagesPath.join(pages, '.versions')), ['cafe'], 'and each day after');
   }, (root) => {
     const pages = pagesPath.join(root, 'pages');

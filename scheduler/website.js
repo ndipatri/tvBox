@@ -1252,6 +1252,7 @@ function startWebsite(options, port) {
     spentFile: options.videoRoot + '/chat-spent.json',
     pagePicture: pages.picture,
     filesDir: options.videoRoot + '/chat-files',
+    logDir: options.videoRoot + '/chat-log',
     hasRoom: site.roomFor,
   }, forChat));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
