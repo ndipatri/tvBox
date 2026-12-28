@@ -393,6 +393,8 @@ function createWebsite(options) {
     const boxHas = (f) => own.find((x) => x.name === f.was) ||
       own.find((x) => x.name.toLowerCase() === f.name.toLowerCase() && !claimed.includes(x.name));
     const isOff = (f) => (boxHas(f) || f).off === true;
+    const had = alwaysOn();
+    const wasCalled = new Map(full.map((f) => [f.name, f.github === undefined && boxHas(f) ? boxHas(f).name : f.name]));
     const saved = full.map((f) => {
       const tidy = tidyFilter(f);
       if (typeof f.github !== 'string') return Object.assign(tidy, isOff(f) ? { off: true } : {});
@@ -406,11 +408,27 @@ function createWebsite(options) {
       return json(409, { error: 'The playlists have changed since you read them, so nothing was saved. Read them again, and make your change to what they are now.' });
     }
     writeText(logic.FILTERS_PATH, text);
+    // The highest of those that didn't play all the time before.
+    const starts = alwaysOn().find((name) => !had.includes(wasCalled.get(name)));
+    const turnedOff = starts === undefined ? '' : onlyAlways(starts);
     const answer = filtersGiven(); // now: another page may save during the wait below
     const names = full.map((f) => f.name).join(', ');
     log('Playlists changed: ' + (names || 'none') + '.');
     await filtersChanged();
-    return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' playlist.' : ' playlists.') }, answer));
+    return json(200, Object.assign({ message: 'Saved ' + saved.length + (saved.length === 1 ? ' playlist.' : ' playlists.') + turnedOff }, turnedOff ? { turned_off: turnedOff.trim() } : {}, answer));
+  }
+
+  // Only one filter plays all the time. The names, in order, of those that do
+  // and are on: more than one only on a box from before this rule, or when
+  // GitHub brings one.
+  const alwaysOn = () => logic.readFilters().filter((f) => !f.off && logic.playsAllTheTime(f)).map((f) => f.name);
+  // Turns off every other one that plays all the time, now that `name` does.
+  // Each keeps its schedule. Gives the words for it, or ''.
+  function onlyAlways(name) {
+    const others = alwaysOn().filter((n) => n !== name);
+    for (const other of others) setSwitch(other, false);
+    if (!others.length) return '';
+    return ' Only one playlist plays all the time, so ' + others.join(' and ') + (others.length > 1 ? ' are' : ' is') + ' off now.';
   }
 
   // Adds a filter that shows the page `made` (its name and addresses): all
@@ -977,25 +995,32 @@ function createWebsite(options) {
     const name = body && body.name;
     const on = body && body.on;
     if (on !== true && on !== false) return fail('Say true or false.');
-    const github = logic.readFilters().filter((f) => f.source === 'github').map((f) => f.name);
-    const answer = () => ok(on ? name + ' plays on its schedule again.'
-      : name + " won't play on its schedule on this box. It can still be picked by hand.");
-    if (typeof name !== 'string' || !github.includes(name)) {
+    const filter = typeof name === 'string' ? setSwitch(name, on) : null;
+    if (!filter) return fail('There is no playlist called ' + String(name) + ' on this box.');
+    if (!on) return ok(name + " won't play on its schedule on this box. It can still be picked by hand.");
+    if (filter.source === undefined && !(filter.schedule || []).length) return ok(name + ' is on, but it has no days and times, so it only plays when picked by hand.');
+    return ok(name + ' plays on its schedule again.' + (alwaysOn().includes(name) ? onlyAlways(name) : ''));
+  }
+  // Turns the filter called `name` off or on. Gives the filter, or null when
+  // there is none.
+  function setSwitch(name, on) {
+    const fromGithub = logic.readFilters().filter((f) => f.source === 'github');
+    const github = fromGithub.map((f) => f.name);
+    if (!github.includes(name)) {
       const { custom } = logic.readRawFilters();
-      const at = custom.findIndex((f) => f && f.github === undefined && typeof name === 'string' && f.name === name);
-      if (at < 0) return fail('There is no playlist called ' + String(name) + ' on this box.');
+      const at = custom.findIndex((f) => f && f.github === undefined && f.name === name);
+      if (at < 0) return null;
       const { off: was, ...filter } = custom[at];
       custom[at] = Object.assign(filter, on ? {} : { off: true });
       writeText(logic.FILTERS_PATH, JSON.stringify({ filters: custom }, null, 2) + '\n');
       log('Playlist ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
-      return on && !(filter.schedule || []).length
-        ? ok(name + ' is on, but it has no days and times, so it only plays when picked by hand.') : answer();
+      return filter;
     }
     const off = logic.readGithubOff().filter((n) => n !== name && github.includes(n));
     if (!on) off.push(name);
     writeText(logic.GITHUB_OFF_PATH, JSON.stringify({ off }) + '\n');
     log('GitHub playlist ' + name + ': ' + (on ? 'on' : 'off on this box') + '.');
-    return answer();
+    return fromGithub.find((f) => f.name === name);
   }
 
   // GET /api/address-code: whether the TV shows the address code, and the
@@ -1193,7 +1218,7 @@ function createWebsite(options) {
       : json(507, { error: 'Not enough room on the box for ' + name + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
   }
 
-  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow };
+  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow, playsAllTheTime: logic.playsAllTheTime };
 }
 
 function gbText(bytes) {
@@ -1280,6 +1305,7 @@ function startWebsite(options, port) {
     logDir: options.videoRoot + '/chat-log',
     hasRoom: site.roomFor,
     playNow: site.playNow,
+    playsAllTheTime: site.playsAllTheTime,
   }, forChat));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {

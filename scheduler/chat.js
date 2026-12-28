@@ -57,7 +57,8 @@ const RULES = [
   'When the answer would name three things or more, such as playlists, photos or web pages, show them with show_list, not in words, also when they only ask which there are.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
-  'To edit a playlist, ask in the form for all it has, filled in: its name, its tags, and for each part of its schedule the first and last day, the weekdays, and when it starts and stops.',
+  'To make or edit a playlist, ask in the form for all it has, filled in: its name, its tags, and When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand. Start it on what is so now. Under it, for each part of its schedule, ask the first and last day, the weekdays, and when it starts and stops.',
+  'All the time is saved as one entry from 01-01 to 12-31 with no weekdays and no times, and Only when picked by hand as an empty schedule, whatever the parts below hold. Only one playlist plays all the time: the box turns off any other that does. It also hides those below it in the list while it is on, so say so if there are any. A playlist that is off stays off when it is saved: ask if they want it on, then use switch_playlist.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
   'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
 ].join(' ');
@@ -177,10 +178,20 @@ function changeInWords(old, next) {
   if (!parts.length) return null;
   return 'Change ' + parts[0] + ' the playlist ' + old.name + ' plays' + (parts.length > 1 ? ', and when?' : '?');
 }
+// Which playlists the box turns off once `next` plays all the time, as it
+// lets only one: those that do and are on. None when `old`, the playlist it
+// takes the place of, did already, or is off, as it stays so.
+function turnsOff(next, old, { playlists, off }, always) {
+  const isOn = (f) => (f.github === undefined ? f.off !== true : !off.includes(f.name));
+  if (!always(next) || (old ? !isOn(old) || always(old) : next.off === true)) return [];
+  return playlists.filter((f) => f !== old && isOn(f) && always(f)).map((f) => f.name);
+}
+const ONLY_ONE = 'Only one playlist can play all the time';
 const sitesIn = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])];
 
 // For each tool that needs a Yes: what the box has of what it names, and the
-// words. `look(name, args)` runs a tool that only looks. Each gives { ask } to
+// words. `look(name, args)` runs a tool that only looks, and `always(playlist)`
+// says whether one plays all the time. Each gives { ask } to
 // ask, { no } to tell the AI why not, or null to go ahead. A tool that deletes
 // and isn't here is refused, and one that is here is never run without a Yes.
 const FIRST = {
@@ -205,8 +216,16 @@ const FIRST = {
     if (!pages.some((p) => p.name === name)) return { no: 'No page called ' + name + ' on the box.' };
     return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
   },
-  async save_playlist({ playlist: filter, replaces, use_github: useGithub }, look) {
-    const { playlists: filters } = await look('get_playlists');
+  async switch_playlist({ name, on }, look, always) {
+    if (!on) return null;
+    const box = await look('get_playlists');
+    const found = box.playlists.find((f) => f.name === name);
+    const others = found ? turnsOff(Object.assign({}, found, { off: false }), undefined, box, always).filter((n) => n !== name) : [];
+    return others.length ? { ask: 'Turn off ' + others.join(' and ') + '? ' + ONLY_ONE + ', and ' + name + ' will.' } : null;
+  },
+  async save_playlist({ playlist: filter, replaces, use_github: useGithub }, look, always) {
+    const box = await look('get_playlists');
+    const filters = box.playlists;
     // The one this takes the place of. With none, the box adds it, or says why not.
     const old = filters.find((f) => sameName(f.name, replaces === undefined ? filter.name : replaces));
     if (useGithub) return old && old.edited ? { ask: 'Put the playlist ' + old.name + ' back as GitHub has it? This box\'s own changes to it would go.' } : null;
@@ -221,6 +240,8 @@ const FIRST = {
     const change = old && changeInWords(old, filter);
     const asks = change ? [change] : [];
     if (strange.length) asks.push('Show ' + (strange.length > 1 ? 'these websites' : 'this website') + ' on the TV? ' + strange.join(' '));
+    const others = turnsOff(filter, old, box, always).join(' and ');
+    if (others) asks.push('Turn off ' + others + (asks.length ? ' too? ' + ONLY_ONE + '.' : '? ' + ONLY_ONE + ', and ' + filter.name + ' will.'));
     return asks.length ? { ask: asks.join(' ') } : null;
   },
 };
@@ -230,11 +251,12 @@ const FIRST = {
 //   the setup and the sums are kept), logDir (where what is said is kept,
 //   chat-log.js), pagePicture(page, file) -> { file, type,
 //   bytes } of a picture on a page the box hosts, or null, playNow({ playlist }
-//   or { item, called }) -> { until } or { no }, wait(ms, signal) -> promise }
+//   or { item, called }) -> { until } or { no }, playsAllTheTime(playlist) ->
+//   whether it is scheduled so, wait(ms, signal) -> promise }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
 }) {
   // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
@@ -554,7 +576,7 @@ function createChat({
       }
       let found = null;
       try {
-        if (first) found = await first(call.args, (name, args) => look(talk, name, args));
+        if (first) found = await first(call.args, (name, args) => look(talk, name, args), playsAllTheTime);
       } catch (e) {
         log('ERROR: Chat: couldn\'t check ' + call.name + ': ' + e.message);
         found = { no: 'The box couldn\'t check this, so it wasn\'t done.' };

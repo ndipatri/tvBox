@@ -1904,12 +1904,56 @@ test('a form that starts on a wrong day or time goes back to the AI', () => with
   assert.match(chat.results(2)[0].parts[0], /first.*MM-DD.*TextField.*11-4thu.*Nothing was shown/);
 }));
 
+test('the page asks before playing all the time turns another off', async () => {
+  const ALL = [{ from: '01-01', to: '12-31' }];
+  const always = (name, more) => Object.assign({ name, anyOf: ['family'], except: [], schedule: ALL }, more);
+  const files = { 'filters.json': JSON.stringify({ filters: [always('Cafe'), FAMILY, always('Snow', { off: true })] }) };
+  const asked = async (tool, args) => {
+    let words;
+    let after;
+    await withChat((read) => {
+      const got = read.turns.at(-1).results[0];
+      if (!got) return { calls: [['get_playlists', {}]] };
+      return read.turns.length > 3 ? { words: 'Done.' } : { calls: [[tool, args(JSON.parse(got.parts[0]).version)]] };
+    }, async (chat) => {
+      const pass = await chat.ready();
+      const { asking } = await chat.said(pass);
+      const onNow = () => JSON.parse(chat.text('filters.json')).filters.filter((f) => !f.off && !f.github).map((f) => f.name);
+      if (asking) {
+        assert.deepEqual(onNow(), ['Cafe', 'Family'], 'nothing is turned off before Yes');
+        await chat.answer(pass, true);
+      }
+      words = asking && asking.words;
+      after = onNow();
+    }, { files });
+    return [words, after];
+  };
+  const saves = (playlist) => ['save_playlist', (version) => ({ playlist, version })];
+  assert.deepEqual(await asked(...saves(Object.assign({}, FAMILY, { schedule: ALL }))),
+    ['Change when the playlist Family plays? Turn off Cafe too? Only one playlist can play all the time.', ['Family']]);
+  assert.deepEqual(await asked(...saves(always('New'))), ['Turn off Cafe? Only one playlist can play all the time, and New will.', ['New', 'Family']]);
+  assert.deepEqual(await asked('switch_playlist', () => ({ name: 'Snow', on: true })), ['Turn off Cafe? Only one playlist can play all the time, and Snow will.', ['Family', 'Snow']]);
+  // Nothing goes off, so nothing is asked.
+  assert.deepEqual(await asked(...saves(always('New', { off: true }))), [null, ['Cafe', 'Family']]);
+  assert.deepEqual(await asked('switch_playlist', () => ({ name: 'Family', on: true })), [null, ['Cafe', 'Family']]);
+  assert.deepEqual(await asked('switch_playlist', () => ({ name: 'Snow', on: false })), [null, ['Cafe', 'Family']]);
+});
+
+test('the AI is told to offer All the time', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready());
+  const { instructions } = chat.ai.sent[0].read;
+  assert.match(instructions, /To make or edit a playlist, .*When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand\. Start it on what is so now\./);
+  assert.match(instructions, /All the time is saved as one entry from 01-01 to 12-31 with no weekdays and no times, and Only when picked by hand as an empty schedule, whatever the parts below hold\./);
+  assert.match(instructions, /Only one playlist plays all the time: the box turns off any other that does\. It also hides those below it/);
+  assert.match(instructions, /A playlist that is off stays off when it is saved: ask if they want it on, then use switch_playlist\./);
+}));
+
 test('the AI is told to use the pickers', () => withChat([], async (chat) => {
   await chat.said(await chat.ready());
   const { tools, instructions } = chat.ai.sent[0].read;
   assert.match(instructions, /time of day with a DateTimeInput and a day of the year with a DayPicker/);
   assert.match(instructions, /11-4thu, with a TextField/);
-  assert.match(instructions, /To edit a playlist, ask in the form for all it has, filled in: its name, its tags, .*the first and last day, the weekdays, and when it starts and stops/);
+  assert.match(instructions, /To make or edit a playlist, ask in the form for all it has, filled in: its name, its tags, .*the first and last day, the weekdays, and when it starts and stops/);
   assert.match(tools.at(-2).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
 }));
 

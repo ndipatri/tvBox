@@ -423,6 +423,87 @@ test("the website refuses to turn off a playlist it doesn't have", async () => {
   assert.equal(s.files[FILTERS], before);
 });
 
+// ---- Only one plays all the time ----
+
+const ALWAYS = [{ from: '01-01', to: '12-31' }];
+const always = (name, more = {}) => ownFilter(name, Object.assign({ schedule: ALWAYS }, more));
+const EVERY_DAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+// The names of those that play on their schedules.
+const onIn = async (s) => {
+  const { filters, off } = (await s.call('GET', '/api/filters')).json;
+  return filters.filter((f) => (f.github === undefined ? f.off !== true : !off.includes(f.name))).map((f) => f.name);
+};
+
+test('saving a playlist to play all the time turns off the one that did', async () => {
+  const logs = [];
+  const s = site({}, { filters: [always('Cafe'), ownFilter('Party'), ownFilter('Snow')], log: (m) => logs.push(m) });
+  const r = await save(s, [always('Cafe'), ownFilter('Party'), always('Snow')]);
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(await onIn(s), ['Party', 'Snow'], 'the one with hours stays on');
+  assert.deepEqual(savedOn(s), [always('Cafe', { off: true }), ownFilter('Party'), always('Snow')], 'and Cafe keeps its schedule');
+  assert.equal(r.json.message, 'Saved 3 playlists. Only one playlist plays all the time, so Cafe is off now.');
+  assert.ok(logs.includes('Playlist Cafe: off on this box.'), logs.join('\n'));
+  assert.equal(r.json.filters[0].off, true, 'the answer has it too');
+});
+
+test('a new playlist that plays all the time turns off the others that do', async () => {
+  const s = site({}, { filters: [always('Cafe')], github: [{ name: 'Village', anyOf: ['christmas'], except: [], schedule: ALWAYS }] });
+  const r = await save(s, [always('Snow'), always('Cafe'), { github: 'Village' }]);
+  assert.deepEqual(await onIn(s), ['Snow']);
+  assert.deepEqual(JSON.parse(s.files[ROOT + '/github-filters-off.json']), { off: ['Village'] });
+  assert.equal(r.json.message, 'Saved 3 playlists. Only one playlist plays all the time, so Cafe and Village are off now.');
+  // Added off, it leaves the one that is on alone.
+  await save(s, [always('Late', { off: true }), always('Snow'), always('Cafe'), { github: 'Village' }]);
+  assert.deepEqual(await onIn(s), ['Snow']);
+});
+
+test('of several made to play all the time at once, the highest stays on', async () => {
+  const s = site({}, { filters: [ownFilter('Party'), ownFilter('Snow')] });
+  await save(s, [always('Snow'), always('Party')]);
+  assert.deepEqual(await onIn(s), ['Snow']);
+});
+
+test('turning on a playlist that plays all the time turns off the one that did', async () => {
+  const s = site({}, { filters: [always('Cafe'), always('Snow', { off: true }), ownFilter('Party')], github: [{ name: 'Village', anyOf: ['christmas'], except: [], schedule: ALWAYS }] });
+  await s.call('POST', '/api/github-filters', { name: 'Village', on: false });
+  assert.deepEqual(await onIn(s), ['Cafe', 'Party']);
+  const r = await s.call('POST', '/api/github-filters', { name: 'Snow', on: true });
+  assert.equal(r.json.message, 'Snow plays on its schedule again. Only one playlist plays all the time, so Cafe is off now.');
+  assert.deepEqual(await onIn(s), ['Snow', 'Party']);
+  await s.call('POST', '/api/github-filters', { name: 'Village', on: true });
+  assert.deepEqual(await onIn(s), ['Party', 'Village'], "one of GitHub's does the same");
+  await s.call('POST', '/api/github-filters', { name: 'Cafe', on: true });
+  assert.deepEqual(await onIn(s), ['Cafe', 'Party'], 'and the other way round');
+});
+
+test("a change to another playlist doesn't turn off any that play all the time", async () => {
+  // Two that did before this rule, as a box may have.
+  const s = site({}, { filters: [always('Cafe'), always('Snow'), ownFilter('Party')] });
+  const r = await save(s, [ownFilter('Party', { except: ['christmas'] }), always('Snow'), Object.assign(always('Nick'), { was: 'Cafe' })]);
+  assert.equal(r.json.message, 'Saved 3 playlists.');
+  assert.deepEqual(await onIn(s), ['Party', 'Snow', 'Nick'], 'moved, renamed and changed, and all still on');
+  await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
+  assert.deepEqual(await onIn(s), ['Party', 'Snow', 'Nick']);
+});
+
+test('what counts as all the time', async () => {
+  const turnsOff = async (schedule) => {
+    const s = site({}, { filters: [always('Cafe')] });
+    const r = await save(s, [ownFilter('Snow', { schedule }), always('Cafe')]);
+    assert.equal(r.status, 200, r.body);
+    return !(await onIn(s)).includes('Cafe');
+  };
+  const year = (more) => [Object.assign({ from: '01-01', to: '12-31' }, more)];
+  for (const s of [year(), year({ times: [] }), year({ weekdays: [] }), year({ weekdays: EVERY_DAY }), year({ times: [{ start: '00:00', stop: '23:59' }] }),
+    [{ from: '07-01', to: '06-30' }], [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }].concat(year())]) {
+    assert.equal(await turnsOff(s), true, JSON.stringify(s));
+  }
+  for (const s of [[], year({ weekdays: EVERY_DAY.slice(1) }), year({ times: [{ start: '00:00', stop: '12:00' }] }), year({ times: [{ start: '06:00', stop: '23:59' }] }),
+    [{ from: '01-01', to: '12-30' }], [{ from: '01-02', to: '12-31' }], [{ from: '07-01', to: '06-29' }], [{ also: ['12-25'] }]]) {
+    assert.equal(await turnsOff(s), false, JSON.stringify(s));
+  }
+});
+
 // ---- A save keeps the switches ----
 
 test('a save from before a playlist was switched keeps the switch', async () => {
