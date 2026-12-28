@@ -150,12 +150,12 @@ The box SHALL give the AI the same tools as any agent, and two more, to show a f
 - **THEN** what is sent to the provider has everything sent and answered before, unchanged, and then the new question
 
 ### Requirement: Nothing is deleted or replaced without a tap
-When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
+When the AI asks to delete something, to replace a playlist the box has, or to put a website that isn't the box's own in a playlist, the box SHALL first ask on the page, naming in its own words what it found on the box and what would happen, and SHALL do it only after **Yes**. **No**, another question, a tap on a list, 10 minutes without an answer, or a restart SHALL change nothing. One **Yes** SHALL cover one thing, once.
 
 #### Scenario: a delete waits for Yes
 - **GIVEN** `photos/00001-beach.jpg`, and an AI that asks for `remove_uploads` with it
 - **WHEN** `Delete the beach photo` is asked
-- **THEN** the page shows `Delete photos/00001-beach.jpg? This can't be undone.` with the photo, **Yes** and **No**, and it is still there
+- **THEN** the page shows `Delete beach.jpg? This can't be undone.` with the photo, **Yes** and **No**, and it is still there
 - **AND** after **Yes** it is gone
 
 #### Scenario: No deletes nothing
@@ -744,7 +744,7 @@ The chat's AI SHALL be told that a person who says filter means a playlist, and 
 - **THEN** the AI has been told that filter is the old word for a playlist
 
 ### Requirement: The AI can show a list
-The AI SHALL be able to show a list in the conversation: a title, and 1 to 30 items, each with a name, and if it likes up to two lines about it, a short note, a small picture of a photo or video on the box, and up to four buttons. The box SHALL give the page the list as an A2UI 1.0 message made with A2UI's `List`. The list SHALL say when it was made. It SHALL end the answer, with no more asked of the AI.
+The AI SHALL be able to show a list in the conversation: a title, whether it is of playlists, photos and videos, pages or something else, and 1 to 30 items, each with a name, and if it likes up to two lines about it and a short note. An item of the first three SHALL be one the box has. The box SHALL give the page the list as an A2UI 1.0 message made with A2UI's `List`. The list SHALL say when it was made, and SHALL end the answer, with no more asked of the AI.
 
 #### Scenario: a list is shown in the chat
 - **GIVEN** an AI that asks for a list `Playlists` with `Family`, noted `Playing now`, and `Christmas`
@@ -758,7 +758,7 @@ The AI SHALL be able to show a list in the conversation: a title, and 1 to 30 it
 - **THEN** what is sent to the provider has the list, that it was shown, and then the question
 
 #### Scenario: a list the box can't show goes back to the AI
-- **WHEN** the AI asks for a list with no items, over 30, an item with no name, five buttons on one, a button that asks for nothing, or a picture that isn't of something on the box
+- **WHEN** the AI asks for a list with no items, over 30, nothing said of what it is of, an item with no name, or a playlist, a photo, a video or a page the box doesn't have
 - **THEN** the phone is shown nothing, and the AI is told which item is wrong and why
 
 #### Scenario: a list doesn't hide what else went wrong
@@ -785,12 +785,12 @@ The page SHALL put everything in a list on the page as text, never as HTML, and 
 - **THEN** it asks for a small picture of each, never two at once, and shows the first and third
 
 ### Requirement: A list's button asks for something
-A tap on a list's button SHALL do what typing the button's request would: the conversation SHALL show it as the person's, and the same limits, refusals and questions SHALL hold. The box SHALL take the request from the list it showed, not from the phone. The AI SHALL be told that it came from a list that may be old, and to look at what is there now first.
+A tap on a list's button, other than one the box does itself, SHALL do what typing the button's request would: the conversation SHALL show it as the person's, and the same limits, refusals and questions SHALL hold. The box SHALL take the request from the list it showed, not from the phone. The AI SHALL be told which item it was on, that the list may be old, and to look at what is there now first.
 
 #### Scenario: a tap asks what the button says
-- **GIVEN** a list with a button `Play` on `Christmas` that asks `Play the playlist Christmas`
+- **GIVEN** a list with a button `Turn off` on `Christmas` that asks `Turn off the playlist Christmas`
 - **WHEN** it is tapped
-- **THEN** the conversation shows `Play the playlist Christmas` as the person's, and the AI is sent it with a note that the list may be old
+- **THEN** the conversation shows `Turn off the playlist Christmas` as the person's, and the AI is sent it with a note that the list may be old
 
 #### Scenario: Delete on a list waits for Yes
 - **GIVEN** a list with a button `Delete` on `Family`, and an AI that then asks for `remove_playlist` with it
@@ -798,9 +798,9 @@ A tap on a list's button SHALL do what typing the button's request would: the co
 - **THEN** the page shows `Delete the playlist Family? This can't be undone.`, and it is still there until **Yes**
 
 #### Scenario: a button can't hide a delete
-- **GIVEN** a list with a button `Play` that asks `Delete the playlist Family`
-- **WHEN** it is tapped
-- **THEN** the conversation shows `Delete the playlist Family`, and nothing is deleted without **Yes**
+- **GIVEN** a list with this box's own playlist `Play music`
+- **WHEN** its **Delete** is tapped
+- **THEN** the conversation shows `Delete the playlist Play music`, and nothing is deleted without **Yes**
 
 #### Scenario: Edit on a list opens a filled-in form
 - **GIVEN** a list with a button `Edit` on `Family`, and an AI that then reads the playlists and asks for a form with its name
@@ -826,17 +826,178 @@ A tap on a list's button SHALL do what typing the button's request would: the co
 - **WHEN** the page draws the conversation
 - **THEN** no button of a list takes a tap until the box is done, and a tap sent anyway is refused as a second question is
 
-### Requirement: The AI offers what can be done to each item
-The AI SHALL be told to show a list for three things or more, and to give each item the buttons that fit it: **Delete** for what can be deleted, **Turn off** or **Turn on** in its place for a playlist from GitHub, **Edit** for what can be changed, and **Play** for what can be played.
-
-#### Scenario: the AI is told which buttons fit what
-- **WHEN** something is asked
-- **THEN** what is sent to the provider says when to show a list, and which buttons go on the box's own playlists, playlists from GitHub, uploads, videos from GitHub and pages
-
 ### Requirement: Lists are kept with the conversation
-What the box keeps of a conversation for its owner SHALL have each list's title and items, and each tap as the request it made.
+What the box keeps of a conversation for its owner SHALL have each list's title and items, and each tap as the request it made, with what the box said when it did it itself.
 
 #### Scenario: a list and its taps can be looked back at
 - **GIVEN** a list `Playlists` with `Family` shown, and its **Play** tapped
 - **WHEN** `chat-log.js` is run on the box
-- **THEN** it shows the list's title, `Family`, and that a tap asked `Play the playlist Family`
+- **THEN** it shows the list's title, `Family`, and that a tap asked `Play the playlist Family`, and `Playing Family until 11:00 PM.`
+
+### Requirement: The box puts the buttons on a list
+The box SHALL itself put on each item of a list the buttons for what can be done to it as it is then, whatever the AI says: **Play** for a playlist, a photo or a video, but not for one with nothing to show on the TV as it faces; **Edit** for a playlist, an upload or a page; **Delete** for what can be deleted; and **Turn off** or **Turn on** for a playlist from GitHub, and **Turn on** for any playlist that is off. The small picture of a photo or video SHALL be the box's too.
+
+#### Scenario: a list of playlists has its buttons
+- **GIVEN** the box's own `Family` and `Snow`, which is off, and from GitHub `Christmas` and `Thanksgiving`, which is off
+- **WHEN** the AI asks for a list of the four by name alone
+- **THEN** `Family` has **Play**, **Edit** and **Delete**; `Snow` **Play**, **Edit**, **Turn on** and **Delete**; `Christmas` **Play**, **Edit** and **Turn off**; `Thanksgiving` **Play**, **Edit** and **Turn on**
+
+#### Scenario: a playlist with nothing to show has no Play
+- **GIVEN** a TV that faces portrait, and the box's own `Wide`, with no website and only landscape photos
+- **WHEN** the AI asks for a list with it
+- **THEN** `Wide` has **Edit** and **Delete**, and no **Play**
+
+#### Scenario: a list of photos and videos has its buttons
+- **GIVEN** a TV that faces portrait, the uploads `photos/00001-lake.png`, portrait, and `photos/00002-wide.png`, landscape, and a video from GitHub
+- **WHEN** the AI asks for a list of the three
+- **THEN** the first has **Play**, **Edit** and **Delete**, the second **Edit** and **Delete**, and the video **Play**, each with its small picture
+
+#### Scenario: a list of pages has its buttons
+- **WHEN** the AI asks for a list of the pages the box hosts
+- **THEN** each has **Edit** and **Delete**
+
+#### Scenario: a list of something else has no buttons
+- **WHEN** the AI asks for a list of two coffees, as something else
+- **THEN** both are shown, with no buttons and no pictures
+
+#### Scenario: the AI can't choose the buttons
+- **WHEN** the AI asks for a list of playlists with a button of its own on one
+- **THEN** the phone is shown nothing, and the AI is told that the box adds the buttons
+
+#### Scenario: the AI is told how a list is made
+- **WHEN** something is asked
+- **THEN** what is sent to the provider says when to show a list, to say what it is of, to name each thing as the tools do, and that the box adds the buttons and pictures
+
+### Requirement: Play on a list is done by the box
+A tap on **Play** in a list SHALL put that playlist, photo or video on the TV at once, with no request to the AI. The conversation SHALL show it as the person's request, and then what plays and until when, or why it can't. It SHALL work at the daily limit and with no internet, and SHALL NOT count as a question. The AI SHALL be told of it with the next question.
+
+#### Scenario: Play on a list needs no AI
+- **GIVEN** a list with **Play** on `Christmas`, a schedule that next changes at 11:00 PM, and Monday, December 28, 2026 at 6:00 PM
+- **WHEN** **Play** is tapped
+- **THEN** the playlist is picked, and the conversation shows `Play the playlist Christmas` as the person's and `Playing Christmas until 11:00 PM.`
+- **AND** nothing is sent to the provider, and nothing is spent
+
+#### Scenario: Play on a list puts on one photo
+- **GIVEN** a list with **Play** on `photos/00001-lake.png`
+- **WHEN** it is tapped
+- **THEN** only that photo is picked, and the conversation shows `Play the photo lake.png` and says until when `lake.png` plays
+
+#### Scenario: Play on a list works at the daily limit
+- **GIVEN** a list with **Play** on `Christmas`, and nothing left of the day's limit
+- **WHEN** it is tapped
+- **THEN** `Christmas` is picked
+
+#### Scenario: the AI knows what was played from a list
+- **GIVEN** **Play** tapped on `Christmas` in a list, and done
+- **WHEN** `Make it stop at 9` is asked, gets no answer, and is asked again
+- **THEN** both times what is sent to the provider says that the person played `Christmas` from the list, and until when
+- **AND** once it is answered, the next question isn't sent it again
+
+#### Scenario: the AI knows of a Play after an answer it declined
+- **GIVEN** **Play** tapped on `Christmas` in a list, and then a question that the AI declines
+- **WHEN** `Make it stop at 9` is asked
+- **THEN** what is sent to the provider says that the person played `Christmas` from the list
+
+#### Scenario: Play on something that has gone says so
+- **GIVEN** a list with **Play** on `Family`, which was deleted since
+- **WHEN** it is tapped
+- **THEN** the conversation says `No playlist called Family on the box.`, and the TV goes on as it was
+
+#### Scenario: Play on a photo that no longer fits the TV says so
+- **GIVEN** a list with **Play** on `photos/00001-lake.png`, portrait, and a TV turned to landscape since
+- **WHEN** it is tapped
+- **THEN** the conversation says `lake.png is portrait and the TV is landscape, so it wouldn't show.`, and the TV goes on as it was
+
+#### Scenario: Play on a playlist left with nothing to show says so
+- **GIVEN** a list with **Play** on `Family`, whose photos were all deleted since
+- **WHEN** it is tapped
+- **THEN** the conversation says `Family has nothing to show right now.`, and the TV goes on as it was
+
+#### Scenario: Play leaves what waits for Yes undone
+- **GIVEN** the page asking about `photos/00001-beach.jpg`, and a list with **Play** on `Christmas`
+- **WHEN** **Play** is tapped
+- **THEN** `Christmas` plays, the conversation says `You didn't tap Yes, so that wasn't done.`, and the photo is still there
+
+#### Scenario: Play waits while the box works
+- **GIVEN** a request from another phone being worked on
+- **WHEN** **Play** is tapped
+- **THEN** it is refused with `The box is busy with another request. Try again in a moment.`, and the TV goes on as it was
+
+### Requirement: Play from a list always ends
+What **Play** in a list puts on SHALL end when the schedule next changes, and after 12 hours at most, also when the schedule is edited meanwhile.
+
+#### Scenario: Play from a list ends when the schedule changes
+- **GIVEN** `Christmas` scheduled 5 to 11 PM, and Monday, December 28, 2026 at 6:00 PM
+- **WHEN** **Play** is tapped on `Halloween kid`
+- **THEN** it plays until 11:00 PM
+
+#### Scenario: Play from a list ends after 12 hours
+- **GIVEN** `Mochi Cafe` scheduled all day, every day, and Tuesday, January 5, 2027 at 6:00 PM
+- **WHEN** **Play** is tapped on `Christmas`
+- **THEN** the conversation says `Playing Christmas until Wed 6:00 AM.`, and at that time `Mochi Cafe` is back
+
+#### Scenario: Play from a list still ends when the schedule is edited
+- **GIVEN** `Christmas` scheduled 5 to 11 PM above an all-day `Mochi Cafe`, and **Play** tapped on `Halloween kid` on Monday, December 28, 2026 at 6:00 PM
+- **WHEN** `Christmas` is turned off at 7:00 PM
+- **THEN** `Halloween kid` has ended by Tuesday at 6:00 AM, and `Mochi Cafe` is on
+
+### Requirement: The chat calls things by their names
+What the box itself says of an upload in the chat SHALL be its file name without the box's number and folder, unless two uploads would then have the same name.
+
+#### Scenario: a tap says which photo it was on
+- **GIVEN** a list with `photos/00001-lake.png`
+- **WHEN** its **Delete** is tapped
+- **THEN** the list and the conversation show `lake.png` and `Delete the photo lake.png`, and the AI is also told that it is `photos/00001-lake.png`
+
+#### Scenario: two photos of the same name are told apart
+- **GIVEN** the uploads `photos/00001-lake.png` and `photos/00007-lake.png`, and an AI that asks to delete the second
+- **WHEN** the page asks about it
+- **THEN** it shows `Delete 00007-lake.png? This can't be undone.` with that photo
+
+### Requirement: A form can ask for a time
+A form SHALL be able to ask for a time of day, as A2UI's `DateTimeInput`, picked with the phone's own clock. The AI SHALL be given it as 24-hour `HH:MM`, or an empty text when none was picked, and the conversation SHALL show it as `5:00 PM`.
+
+#### Scenario: a time is picked on the phone's clock
+- **GIVEN** a form with the time `Stops` holding `21:00`
+- **WHEN** 10:00 PM is picked and the form is sent
+- **THEN** the page's field was the phone's own for a time and held 21:00, the AI is given `22:00`, and the conversation shows `Stops: 10:00 PM`
+
+#### Scenario: a time a playlist has as 9:00 is taken
+- **WHEN** the AI asks for a form whose time starts as `9:00`
+- **THEN** the page's field holds 09:00
+
+#### Scenario: a time that is half typed isn't sent
+- **GIVEN** a time field with only the hour typed
+- **WHEN** the form's button is tapped
+- **THEN** the page says `Pick the whole time.`, and nothing is sent
+
+#### Scenario: a time can be left empty
+- **GIVEN** a form with the times `Starts` and `Stops`, neither of them needed
+- **WHEN** it is sent with both empty
+- **THEN** the AI is given an empty text for each
+
+### Requirement: A form can ask for a day of the year
+A form SHALL be able to ask for a day that comes every year, picked by its month and its day, with no year. The AI SHALL be given it as `MM-DD`, or an empty text when none was picked, and the conversation SHALL show it as `December 1`. A day that some year doesn't have SHALL NOT be offered.
+
+#### Scenario: a day is picked by month and day
+- **GIVEN** a form with the day `First day` holding `12-01`
+- **WHEN** November and 15 are picked and the form is sent
+- **THEN** the AI is given `11-15`, and the conversation shows `First day: November 15`
+
+#### Scenario: a month offers only its own days
+- **GIVEN** a form with a day holding `01-31`
+- **WHEN** the month is changed to February
+- **THEN** the days offered are 1 to 28, none is picked, and the form says `Pick the day too.` and isn't sent until one is
+- **AND** after the page is loaded again February is still picked
+
+#### Scenario: a day or a time the box can't use is refused
+- **WHEN** a phone sends `04-31`, `02-29`, `25:00` or `5 PM` for one
+- **THEN** it is refused with 400, the AI isn't asked, and the form is still there
+
+#### Scenario: a form that starts on a wrong day or time goes back to the AI
+- **WHEN** the AI asks for a form whose time starts as `5 PM`, or whose day starts as `11-4thu`
+- **THEN** the phone is shown nothing, and the AI is told which part is wrong, what it takes, and that a text field takes a day such as `11-4thu`
+
+#### Scenario: the AI is told to use the pickers
+- **WHEN** something is asked
+- **THEN** what is sent to the provider says to ask for a time and for a day of the year with their own parts, and to use a text field for a day such as `11-4thu`

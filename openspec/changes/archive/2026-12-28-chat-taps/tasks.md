@@ -33,8 +33,8 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 ## Workflow follow-up
 
-- Before the merge, on a real iPhone or Android phone: pick a time, open and close an empty one, clear one, pick a day.
-- After the merge, the owner runs setup on both boxes, then asks the cafe's box `Show me all my playlists`: each has its buttons, and Play answers at once.
+- Done December 28, 2026: the owner tried the clock and the day menus on their phone before the merge, and ran setup on both boxes after it.
+- The owner asks the cafe's box `Show me all my playlists`: each has its buttons, and Play answers at once.
 
 ## Scenarios and their tests
 
