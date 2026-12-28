@@ -1,0 +1,33 @@
+# Tasks
+
+## 1. The list
+
+- [ ] 1.1 `list.test.js`, new: what a list may have, each thing it is refused for, and the message it makes. Verify each test fails on an assertion.
+- [ ] 1.2 `list.js`: `show_list`, its checks and its A2UI message; in `setup.sh`'s list, `setup.test.js` and `inside.sh`. Verify `list.test.js` and `setup.test.js` pass, and that a message fits A2UI 1.0's own schemas, checked once outside the repo.
+
+## 2. In the chat
+
+- [ ] 2.1 The `box-chat` scenarios for showing a list, in `chat.test.js`; then `show_list` in the loop and in what is owed to the AI. Verify they fail first and then pass.
+- [ ] 2.2 The scenarios for a tap; then `POST /api/chat/tap`. Verify they fail first and then pass, and that a delete from a tap waits for **Yes**.
+- [ ] 2.3 What the AI is told: when to show a list, which buttons fit what, and how to edit. Verify the scenario for it passes.
+- [ ] 2.4 Lists and taps in `chat-log.js`. Verify its scenario passes.
+
+## 3. The page
+
+- [ ] 3.1 The scenarios for drawing; then the page draws lists, fetches small pictures one at a time and sends taps. Verify they fail first and then pass.
+- [ ] 3.2 Look at a list of playlists and one of photos at phone size on a practice box, with the stand-in AI: long names, no picture, four buttons, 30 items.
+- [ ] 3.3 The README in plain words, with a picture of a list; the tvbox-schedule guide. Verify `agents.test.js` passes.
+
+## 4. Verification
+
+- [ ] 4.1 Every test file, and `node --check` on every changed file.
+- [ ] 4.2 `node openspec/check-scenarios.js chat-lists`, and `openspec validate chat-lists --strict`.
+- [ ] 4.3 Take the code back out, not the tests, and see each new test fail.
+- [ ] 4.4 New checks in the rehearsal (see the design), and run it. Record its result.
+- [ ] 4.5 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost; the owner puts in the key. Show all playlists, photos and pages; delete, edit and play from a list; a short question that should stay a sentence. Record what each did, which buttons it had, its cost and its seconds.
+- [ ] 4.6 The implementation review, until nothing is blocking.
+
+## Workflow follow-up
+
+- After the merge, the owner runs setup on both boxes and tries a list on a real phone.
+- Look at the log of conversations after a week: which buttons are tapped, and whether **Play** is worth doing without the AI.
