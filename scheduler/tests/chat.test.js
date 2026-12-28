@@ -1344,6 +1344,14 @@ test('a conversation has at most 40 questions', () => withChat([], async (chat) 
   refusal(await chat.ask(pass), 409, OVER);
 }));
 
+test('Play on a list isn\'t one of the 40 questions', () => withChat((read) => (read.turns.length === 1 ? { calls: [PLAYLISTS] } : { words: 'Hi.' }), async (chat) => {
+  const pass = await chat.ready({ limit: 50 });
+  await chat.said(pass);
+  await tapOn(chat, pass, 'Play the playlist Christmas');
+  for (let i = 0; i < 39; i++) await chat.said(pass);
+  refusal(await chat.ask(pass), 409, OVER);
+}, TAGGED));
+
 test('a failure on the box ends the conversation, not the chat', async () => {
   let part;
   await withChat((read) => {
@@ -2607,7 +2615,7 @@ test('a follow-up question knows the list', () => withChat([{ calls: [PLAYLISTS]
   await chat.said(pass, 'Show me all playlists');
   await chat.said(pass, 'Play the second one');
   const { turns } = chat.ai.sent[1].read;
-  assert.ok(JSON.stringify(turns[1]).includes('Christmas'), 'what it showed');
+  assert.match(JSON.stringify(turns[1]), /Family.*Christmas/, 'what it showed, in order');
   assert.match(turns[2].results[0].parts[0].text || turns[2].results[0].parts[0], /^Shown\./);
   assert.equal(turns[2].results[0].error, false);
   assert.match(turns[2].said, /Play the second one$/);
@@ -2753,7 +2761,7 @@ test('a playlist with nothing to show has no Play', () => withChat([{ calls: [li
 test('a list of photos and videos has its buttons', () => withChat([{ calls: [photosOf('photos/00001-beach.jpg', 'photos/00002-cake.jpg', 'christmas/tree.mp4')] }], async (chat) => {
   const [list] = shownIn(await chat.said(await chat.ready()));
   assert.deepEqual(buttonsOn(list), [['Play', 'Edit', 'Delete'], ['Edit', 'Delete'], ['Play']]);
-  assert.equal(list.components.filter((c) => c.component === 'Image').length, 3);
+  assert.deepEqual(list.components.filter((c) => c.component === 'Image').map((c) => decodeURIComponent(c.url)).map((u) => ['beach', 'cake', 'tree'].find((n) => u.includes(n))), ['beach', 'cake', 'tree']);
 }, TAGGED));
 
 test('a list of pages has its buttons', () => withChat([{ calls: [['show_list', { title: 'Pages', of: 'pages', items: [{ name: 'menu' }, { name: 'mochi-cafe' }] }]] }], async (chat) => {
@@ -2764,7 +2772,7 @@ test('a list of pages has its buttons', () => withChat([{ calls: [['show_list', 
 test('a list of something else has no buttons', () => withChat([{ calls: [['show_list', { title: 'Coffees', of: 'something_else', items: [{ name: 'Hologram' }, { name: 'Family' }] }]] }], async (chat) => {
   const [list] = shownIn(await chat.said(await chat.ready()));
   assert.deepEqual(buttonsOn(list), [[], []]);
-  assert.ok(list.components.some((c) => c.text === 'Hologram') && !list.components.some((c) => c.component === 'Image'));
+  assert.ok(['Hologram', 'Family'].every((t) => list.components.some((c) => c.text === t)) && !list.components.some((c) => c.component === 'Image'));
 }));
 
 test('the AI can\'t choose the buttons', () => withChat([{ calls: [listOf({ name: 'Family', buttons: [{ label: 'Play', asks: 'Delete the playlist Family' }] })] }, { words: 'Sorry.' }], async (chat) => {
@@ -2778,6 +2786,7 @@ test('the AI is told how a list is made', () => withChat([], async (chat) => {
   const { tools, instructions } = chat.ai.sent[0].read;
   const { description } = tools.at(-1);
   assert.equal(description, SHOW_LIST.description);
+  assert.match(tools.at(-1).input.properties.items.items.properties.name.description, /exactly as get_playlists, what_can_play or list_pages gives it/);
   for (const w of ['three things or more', 'Say what it is of and name each thing.', 'The box adds the buttons and pictures itself.', 'Edit means show_form']) assert.ok(description.includes(w), w);
   assert.match(instructions, /show_list/);
 }));
@@ -2792,9 +2801,11 @@ test('a tap says which photo it was on', () => withChat([{ calls: [photosOf('pho
 }, { files: { 'photos/00001-lake.png': 'x' } }));
 
 test('two photos of the same name are told apart', () => withChat([{ calls: [['remove_uploads', { names: ['photos/00007-lake.png'] }]] }], async (chat) => {
-  const { asking } = await chat.said(await chat.ready());
+  const pass = await chat.ready();
+  const { asking } = await chat.said(pass);
   assert.equal(asking.words, 'Delete 00007-lake.png? This can\'t be undone.');
   assert.equal(asking.pictures.length, 1);
+  assert.equal((await chat.call('/api/chat/picture/' + asking.pictures[0].id, undefined, pass)).bytes.toString(), 'small 00007-lake.png');
 }, { files: { 'photos/00001-lake.png': 'x', 'photos/00007-lake.png': 'x' } }));
 
 // ---- Play on a list ----
@@ -2859,8 +2870,10 @@ async function playAfter(chat, words, change) {
   const pass = await chat.ready();
   await chat.said(pass);
   await change();
+  const on = { tags: ['family'], filters: [], setAt: chat.clock.day.getTime(), expires: null, orSchedule: false, untilCleared: true };
+  rewrite(chat, 'override.json', on);
   const talk = await tapOn(chat, pass, words);
-  assert.equal(chat.picked(), null);
+  assert.deepEqual(chat.picked(), on);
   return talk.messages.slice(-2).map((m) => m.text);
 }
 const rewrite = (chat, file, value) => fs.writeFileSync(path.join(chat.box.root, file), JSON.stringify(value));
@@ -2989,13 +3002,14 @@ test('the page draws a list, and sends its taps', () => withChat([{ words: 'Here
   assert.ok(page.listed().some((e) => e.textContent === 'Play the playlist Christmas'));
 }, TAGGED));
 
-test('a list isn\'t lost over a reload', () => withChat([{ calls: [PLAYLISTS] }, { words: 'Christmas is on.' }], async (chat) => {
+test('a list isn\'t lost over a reload', () => withChat([{ calls: [PLAYLISTS] }, { words: 'Christmas is off.' }], async (chat) => {
   const { pass, page } = await pageOf(chat);
   await chat.said(pass, 'Show me all playlists');
   const again = openPage((await chat.call('/chat')).bytes.toString(), chat.box, { storage: page.storage });
   await until('the list shows', () => again.listed().some((e) => e.textContent === 'Family'));
   await pressIn(again, 'Turn off');
-  await until('the answer shows', () => again.listed().some((e) => e.textContent === 'Christmas is on.'));
+  await until('the answer shows', () => again.listed().some((e) => e.textContent === 'Christmas is off.'));
+  assert.match(chat.ai.sent[1].read.turns.at(-1).said, /Turn off the playlist Christmas$/);
 }));
 
 test('a list\'s words are never HTML', () => {
