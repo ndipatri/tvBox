@@ -1,7 +1,8 @@
 // The chat's forms: what one may be made of, and whether what was filled in
 // fits it. An AI describes a form with the tool show_form (chat-form.js), and
 // this makes it a message in the A2UI 1.0 format (https://a2ui.org), with a
-// catalog of the box's own: fewer of A2UI's parts, and one to pick a photo.
+// catalog of the box's own: fewer of A2UI's parts, and some it doesn't have, to
+// pick a photo, files for the TV, or a day of the year.
 //
 // The box and the chat's page both use this, so it has no DOM and no Node in
 // it. The page's checks are only for the person: the box does its own.
@@ -37,6 +38,13 @@
       .map(([k, n]) => n + ' ' + k + (n === 1 ? '' : 's')).join(' and ');
   }
 
+  // A day of the year is MM-DD, with no year, as playlists have it. February has
+  // 28, as a playlist can't count on the 29th.
+  const MONTHS = [['January', 31], ['February', 28], ['March', 31], ['April', 30], ['May', 31], ['June', 30], ['July', 31], ['August', 31], ['September', 30], ['October', 31], ['November', 30], ['December', 31]];
+  const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+  // Of 'MM-DD', or 'MM-' when no day is picked yet: its month's [name, days].
+  const monthOf = (day) => (typeof day === 'string' && /^\d\d-(\d\d)?$/.test(day) && MONTHS[Number(day.slice(0, 2)) - 1]) || null;
+
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const ID = /^[A-Za-z_][A-Za-z0-9_]{0,59}$/; // as A2UI has them, in plain letters
@@ -62,6 +70,7 @@
     (v.message === undefined || isWords(v.message)) && ['min', 'max'].every((k) => v[k] === undefined || (v.call !== 'required' && isNumber(v[k]))) &&
     (v.call === 'required' || v.min !== undefined || v.max !== undefined) && !(v.min > v.max);
   const CHECKS = { is: (v) => Array.isArray(v) && v.length <= 5 && v.every(isCheck), must: 'a list of { call: required }, or { call: numeric or length } with min, max or both, min not over max' };
+  const NEEDED = { is: (v) => CHECKS.is(v) && v.every((c) => c.call === 'required'), must: 'a list of { call: required }' };
   const isOption = (v) => isPlain(v) && isWords(v.label) && isWords(v.value) && Object.keys(v).length === 2;
   const OPTIONS = {
     is: (v) => Array.isArray(v) && v.length > 0 && v.length <= MOST_OPTIONS && v.every(isOption) && new Set(v.map((o) => o.value)).size === v.length,
@@ -82,6 +91,8 @@
     CheckBox: { needs: { label: WORDS, path: PATH } },
     ChoicePicker: { needs: { label: WORDS, path: PATH, options: OPTIONS }, may: { variant: oneOf('mutuallyExclusive', 'multipleSelection'), checks: CHECKS } },
     Slider: { needs: { label: WORDS, path: PATH, max: NUMBER }, may: { min: NUMBER, steps: { is: (v) => Number.isInteger(v) && v >= 1 && v <= 1000, must: 'a whole number, 1 to 1000' } } },
+    DateTimeInput: { needs: { label: WORDS, path: PATH }, may: { enableTime: oneOf(true), enableDate: oneOf(false), checks: NEEDED } },
+    DayPicker: { needs: { label: WORDS, path: PATH }, may: { checks: NEEDED } },
     PhotoPicker: { needs: { label: WORDS, path: PATH }, may: { checks: CHECKS } },
     FilePicker: { needs: { label: WORDS, path: PATH }, may: { checks: CHECKS } },
     Button: { needs: { child: CHILD, event: EVENT }, may: { variant: oneOf('default', 'primary', 'borderless') } },
@@ -182,7 +193,7 @@
   // A part in A2UI's words.
   function inA2ui({ path, checks, event, ...same }, inputs) {
     const value = path && { '@path': path };
-    return Object.assign(same, value ? { value } : {}, checks ? {
+    return Object.assign(same, same.component === 'DateTimeInput' ? { enableTime: true } : {}, value ? { value } : {}, checks ? {
       '@checks': checks.map(({ call, message, ...limits }) => Object.assign({ condition: { '@call': call, args: Object.assign({ value }, limits) } }, message ? { message } : {})),
     } : {}, event ? {
       action: { event: { name: event.name, context: Object.fromEntries((event.sends || inputs.map((p) => p.path)).map((p) => [keyOf(p), { '@path': p }])) } },
@@ -204,6 +215,12 @@
     } else if (part.component === 'FilePicker') {
       if (!none && given !== '' && !(Array.isArray(given) && !given.length)) refuse(part.id + ': a FilePicker starts empty. Leave it out of data.');
       start = [];
+    } else if (part.component === 'DateTimeInput') {
+      start = none ? '' : typeof given === 'string' ? given.replace(/^\d:/, '0$&') : given; // 9:00 is in playlists too
+      if (kindWrong(part, start)) refuse(part.id + ': a DateTimeInput takes a time as HH:MM, 24-hour, such as 17:00, or nothing.');
+    } else if (part.component === 'DayPicker') {
+      start = none ? '' : given;
+      if (kindWrong(part, start)) refuse(part.id + ': a DayPicker takes a day as MM-DD, such as 12-01, or nothing. Use a TextField for a day such as 11-4thu or 02-29.');
     } else if (isNumeric(part)) start = none ? '' : typeof given === 'string' ? valueOf(part, given) : given;
     else start = none ? '' : isNumber(given) ? String(given) : given;
     const wrong = kindWrong(part, start);
@@ -250,6 +267,13 @@
     if (part.component === 'ChoicePicker') {
       const known = Array.isArray(value) && new Set(value).size === value.length && value.every((v) => part.options.some((o) => o.value === v));
       return known && (part.variant === 'multipleSelection' || value.length < 2) ? null : 'Pick from the list.';
+    }
+    if (part.component === 'DateTimeInput') return value === '' || (typeof value === 'string' && TIME.test(value)) ? null : 'Pick the whole time.';
+    if (part.component === 'DayPicker') {
+      const month = monthOf(value);
+      if (month && value.length === 3) return 'Pick the day too.';
+      const day = month && Number(value.slice(3));
+      return value === '' || (day >= 1 && day <= month[1]) ? null : 'Pick a month and a day.';
     }
     if (isNumeric(part)) return value === '' || isNumber(value) ? null : 'Type a number.';
     return typeof value === 'string' && value.length <= MOST_LETTERS ? null : 'Use at most ' + MOST_LETTERS + ' letters.';
@@ -336,10 +360,13 @@
     if (part.component === 'PhotoPicker') return value ? 'a new photo' : 'no new photo';
     if (part.component === 'CheckBox') return value ? 'yes' : 'no';
     if (part.component === 'ChoicePicker') return part.options.filter((o) => value.includes(o.value)).map((o) => o.label).join(', ') || 'none';
-    return value === '' ? '(empty)' : String(value);
+    if (value === '') return '(empty)';
+    if (part.component === 'DateTimeInput') return (Number(value.slice(0, 2)) % 12 || 12) + value.slice(2) + (value < '12' ? ' AM' : ' PM');
+    if (part.component === 'DayPicker') return monthOf(value)[0] + ' ' + Number(value.slice(3));
+    return String(value);
   }
 
-  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, MOST_FILES, MOST_BYTES, kindOf, fileWrong, kindsInWords, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
+  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, MOST_FILES, MOST_BYTES, MONTHS, kindOf, fileWrong, kindsInWords, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
   if (typeof module === 'object' && module.exports) module.exports = form;
   else root.tvboxForm = form;
 })(this);

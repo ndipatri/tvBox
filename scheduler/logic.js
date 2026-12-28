@@ -723,7 +723,9 @@ function createScheduler(io) {
   //     "expires": <ms> | null, "untilCleared": true | false }
   // tags null means black. Otherwise it plays everything with any of the tags,
   // plus everything each filter picks, plus the items themselves. With no `expires` and untilCleared
-  // false, it lasts until the schedule next changes after `setAt`. A file
+  // false, it lasts until the schedule next changes after `setAt`. With
+  // `expires` and "orSchedule": true it ends at whichever is first, looking a
+  // day ahead. A file
   // from before tags could be played ({ "filter": ... } or { "playlist": ... })
   // is { ok: false, old: <what it named> }.
   function parseOverride(text) {
@@ -765,6 +767,7 @@ function createScheduler(io) {
         setAt: o.setAt,
         expires: typeof o.expires === 'number' ? o.expires : null,
         untilCleared: o.untilCleared === true,
+        orSchedule: o.orSchedule === true,
       },
     };
   }
@@ -779,16 +782,13 @@ function createScheduler(io) {
   // { active: false, reason }.
   function decideOverride(o, filters, now) {
     if (o.untilCleared) return { active: true, endsAt: null, atScheduleChange: false };
-    if (o.expires !== null) {
-      return now.getTime() >= o.expires
-        ? { active: false, reason: 'time is up' }
-        : { active: true, endsAt: new Date(o.expires), atScheduleChange: false };
-    }
-    const change = nextScheduleChange(filters, new Date(o.setAt), 366);
-    if (change === null) return { active: true, endsAt: null, atScheduleChange: false };
-    return now.getTime() >= change.getTime()
-      ? { active: false, reason: 'the schedule changed' }
-      : { active: true, endsAt: change, atScheduleChange: true };
+    const change = o.expires !== null && !o.orSchedule ? null : nextScheduleChange(filters, new Date(o.setAt), o.expires === null ? 366 : 1);
+    const bySchedule = change !== null && (o.expires === null || change.getTime() < o.expires);
+    const ends = bySchedule ? change.getTime() : o.expires;
+    if (ends === null) return { active: true, endsAt: null, atScheduleChange: false };
+    return now.getTime() >= ends
+      ? { active: false, reason: bySchedule ? 'the schedule changed' : 'time is up' }
+      : { active: true, endsAt: new Date(ends), atScheduleChange: bySchedule };
   }
 
   // "8:00 PM", or "Sat 8:00 PM" when it isn't today.
@@ -1288,7 +1288,7 @@ function createScheduler(io) {
     readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, hostedPage, findFilter, filterItems,
-    scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, pickName, isItemPath, parseDay, parseWeekdays, formatTime,
+    scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, decideOverride, pickName, isItemPath, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };
 }

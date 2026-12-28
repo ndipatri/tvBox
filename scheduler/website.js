@@ -40,6 +40,7 @@ const CONTENT_TYPES = {
   mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v',
 };
 const MOST_MINUTES = 366 * 24 * 60; // the longest something can be picked for
+const PLAY_MOST = 12 * 60 * 60 * 1000; // how long a tap on Play in the chat lasts
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
@@ -861,17 +862,41 @@ function createWebsite(options) {
       ', then back to the schedule.');
   }
 
+  // A tap on Play in the chat's lists: plays one { playlist } or { item } until
+  // the schedule next changes, and PLAY_MOST at most, also when the schedule is
+  // edited meanwhile. `called`: what the person knows an item as. Gives
+  // { until }, or { no }: why not.
+  function playNow({ playlist, item, called }) {
+    const f = item === undefined ? logic.findFilter(logic.readFilters(), playlist) : null;
+    if (item !== undefined) {
+      const no = whyNotPlay(item, logic.items(), called);
+      if (no) return { no };
+    } else if (!f) {
+      return { no: 'No playlist called ' + playlist + ' on the box.' };
+    } else if (!f.websites.length && !playsNow()[f.name].length) {
+      return { no: f.name + ' has nothing to show right now.' };
+    }
+    const at = now();
+    const text = JSON.stringify({
+      tags: [], filters: f ? [f.name] : [], items: f ? undefined : [item],
+      setAt: at.getTime(), expires: at.getTime() + PLAY_MOST, orSchedule: true, untilCleared: false,
+    }) + '\n';
+    writeText(logic.OVERRIDE_PATH, text);
+    const { endsAt } = logic.decideOverride(logic.parseOverride(text).value, logic.readFilters(), at);
+    return { until: logic.formatTime(endsAt, at) };
+  }
+
   // Why an item can't be played by itself, in words, or null.
-  function whyNotPlay(name, all) {
+  function whyNotPlay(name, all, called = String(name)) {
     const item = all.find((i) => i.path === name);
-    if (!item) return 'Nothing called ' + String(name) + ' on the box.';
-    if (!logic.isItemPath(name)) return name + " can't be played by itself, because of the + in its name. Play one of its tags.";
+    if (!item) return 'Nothing called ' + called + ' on the box.';
+    if (!logic.isItemPath(name)) return called + " can't be played by itself, because of the + in its name. Play one of its tags.";
     const tags = item.folderTags.concat(item.boxTags);
     const facing = logic.readScreen();
     if (logic.suitsScreen(item.file, facing, tags)) return null;
     const shape = logic.itemShape(item.file, tags);
-    if (shape) return name + ' is ' + shape + ' and the TV is ' + facing + ", so it wouldn't show.";
-    return "The box can't tell the shape of " + name + ", so it wouldn't show." + (isUpload(item) ? ' Tag it portrait or landscape first.' : '');
+    if (shape) return called + ' is ' + shape + ' and the TV is ' + facing + ", so it wouldn't show.";
+    return "The box can't tell the shape of " + called + ", so it wouldn't show." + (isUpload(item) ? ' Tag it portrait or landscape first.' : '');
   }
 
   // POST /api/screen { orientation }: the TV was turned on its mount. No PIN,
@@ -1168,7 +1193,7 @@ function createWebsite(options) {
       : json(507, { error: 'Not enough room on the box for ' + name + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
   }
 
-  return { handle, choices, receiveUpload, fileResponse, roomFor };
+  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow };
 }
 
 function gbText(bytes) {
@@ -1254,6 +1279,7 @@ function startWebsite(options, port) {
     filesDir: options.videoRoot + '/chat-files',
     logDir: options.videoRoot + '/chat-log',
     hasRoom: site.roomFor,
+    playNow: site.playNow,
   }, forChat));
   // No overall time limit, so a big upload on slow Wi-Fi isn't cut off.
   const server = http.createServer({ requestTimeout: 0 }, (req, res) => {

@@ -1,53 +1,50 @@
 // The chat's lists: the tool show_list, whether what the AI gave it can be
 // shown, and the message made of it, in the A2UI 1.0 format (https://a2ui.org)
-// with a catalog of the box's own. A button on a list only asks for something,
-// in words, as if the person had typed them (chat.js): it does nothing itself.
+// with a catalog of the box's own. The AI says what the list is of and names
+// each thing. The box looks each one up, and puts on it the buttons for what can
+// be done to it, and its picture: an AI may forget them, and one did. Play the
+// box does itself. Any other button asks for something in words, as if the
+// person had typed them (chat.js).
 'use strict';
 const VERSION = '1.0';
 const CATALOG = 'tvbox:list-1';
-const MOST = { items: 30, buttons: 4, lines: 2 };
-const LETTERS = { title: 80, name: 120, about: 200, note: 40, label: 20, asks: 200 };
+const MOST = { items: 30, lines: 2 };
+const LETTERS = { title: 80, name: 120, about: 200, note: 40 };
+// What a list can be of, and the tool that says what the box has of it. A list
+// of something else has no buttons.
+const LOOKS = { playlists: 'get_playlists', photos_and_videos: 'what_can_play', pages: 'list_pages' };
+const OF = [...Object.keys(LOOKS), 'something_else'];
+const ITSELF = 'The box adds the buttons and pictures itself.';
 
 const text = (description, most) => ({ type: 'string', description: description + ' At most ' + most + ' letters.' });
 const SHOW_LIST = {
   name: 'show_list',
-  description: 'Shows the person a list in the chat, with buttons on each item. Use it whenever you would name three things or more, such as playlists, photos, videos or pages, and answer in words when it is fewer. ' +
+  description: 'Shows the person a list in the chat. Use it whenever you would name three things or more, such as playlists, photos, videos or pages, and answer in words when it is fewer. ' +
+    'Say what it is of and name each thing. ' + ITSELF + ' They are Play, Edit, Delete, Turn on and Turn off, each where it can be done. ' +
+    'A list of playlists, photos and videos, or pages has only things of that kind that are on the box. Use something_else for anything else, such as the coffees on a sign: it has no buttons. ' +
     'Ask for it last, once you know everything in it. It ends your answer, so add nothing about it in words: what must be said goes in the title. Over ' + MOST.items + ' things, show the first and say so in the title. ' +
     'about is for what matters most, such as what a playlist plays and when. note is for how it is now, such as Playing now or Turned off. ' +
-    'A button asks you for what its asks says, as if the person typed it, so name the thing in full there, such as Delete the playlist Party. ' +
-    'Give each item every button that fits it, in this order. ' +
-    'This box\'s own playlist: Play, Edit, Delete. A playlist from GitHub: Play, Edit, and Turn off, or Turn on when it is off; it can\'t be deleted. ' +
-    'An uploaded photo or video: Play, Edit (its tags), Delete. A video from GitHub: Play. A page this box hosts: Edit, Delete. No Play for what suits_the_tv says is the wrong shape. ' +
-    'When a button is tapped, look at what is there now first. Edit means show_form, filled in with what is there now. Play with no time given means until schedule.',
+    'The box does Play by itself, and tells you with the next question. Any other button asks you for it in words: look at what is there now first. Edit means show_form, filled in with what is there now.',
   inputSchema: {
     type: 'object',
     properties: {
-      title: text('What the list is of.', LETTERS.title),
+      title: text('What the list is of, in words.', LETTERS.title),
+      of: { type: 'string', enum: OF, description: 'What kind of thing is in it.' },
       items: {
         type: 'array',
         description: 'At most ' + MOST.items + '.',
         items: {
           type: 'object',
           properties: {
-            name: text('Its name, as the person knows it.', LETTERS.name),
-            about: text('A line or two about it.', LETTERS.about),
+            name: text('Its name, exactly as ' + Object.values(LOOKS).join(', ').replace(/, (?=[^,]*$)/, ' or ') + ' gives it, such as photos/00001-beach.jpg.', LETTERS.name),
+            about: text('A line or two about it, with no file name.', LETTERS.about),
             note: text('How it is now, in a word or two.', LETTERS.note),
-            picture: { type: 'string', description: 'For a photo or video: its name as what_can_play gives it, such as photos/00001-beach.jpg. A small picture of it is shown.' },
-            buttons: {
-              type: 'array',
-              description: 'At most ' + MOST.buttons + '.',
-              items: {
-                type: 'object',
-                properties: { label: text('One or two words.', LETTERS.label), asks: text('What it asks for.', LETTERS.asks) },
-                required: ['label', 'asks'],
-              },
-            },
           },
           required: ['name'],
         },
       },
     },
-    required: ['title', 'items'],
+    required: ['title', 'of', 'items'],
   },
 };
 
@@ -61,7 +58,7 @@ const refuse = (why) => { throw new Wrong(why); };
 function only(given, where, allowed) {
   if (!isPlain(given)) refuse(where + ' must be an object.');
   const strange = Object.keys(given).find((k) => !allowed.includes(k));
-  if (strange) refuse(where + ' can\'t have ' + strange + ', only ' + allowed.join(', ') + '.');
+  if (strange) refuse(where + ' can\'t have ' + strange + ', only ' + allowed.join(', ') + '.' + (['buttons', 'picture'].includes(strange) ? ' ' + ITSELF : ''));
 }
 // One text of it, without the space around it. '' when it may be left out and is.
 function words(given, key, where, needed) {
@@ -74,7 +71,7 @@ function words(given, key, where, needed) {
   return said;
 }
 
-// What the AI gave show_list as { title, items }, or { wrong } saying which
+// What the AI gave show_list as { title, of, items }, or { wrong } saying which
 // item and why.
 function read(given) {
   try { return readAll(given); } catch (e) {
@@ -83,45 +80,102 @@ function read(given) {
   }
 }
 function readAll(given) {
-  only(given, 'show_list', ['title', 'items']);
+  only(given, 'show_list', ['title', 'of', 'items']);
   const title = words(given, 'title', 'The list', true);
+  if (!OF.includes(given.of)) refuse('The list needs of, one of ' + OF.join(', ') + '.');
   if (!Array.isArray(given.items) || !given.items.length) refuse('A list needs at least one item.');
   if (given.items.length > MOST.items) refuse('A list has at most ' + MOST.items + ' items, and this has ' + given.items.length + '.');
   const items = given.items.map((item, i) => {
     let where = 'Item ' + (i + 1);
-    only(item, where, ['name', 'about', 'note', 'picture', 'buttons']);
+    only(item, where, ['name', 'about', 'note']);
     const name = words(item, 'name', where, true);
     where += ' (' + name + ')';
     const about = words(item, 'about', where);
     if (about.split('\n').length > MOST.lines) refuse(where + ' has about of over ' + MOST.lines + ' lines.');
-    const picture = item.picture === null || item.picture === undefined ? '' : item.picture;
-    const buttons = item.buttons === null || item.buttons === undefined ? [] : item.buttons;
-    if (typeof picture !== 'string') refuse(where + ' needs picture as the name of a photo or video.');
-    if (!Array.isArray(buttons)) refuse(where + ' needs buttons as a list.');
-    if (buttons.length > MOST.buttons) refuse(where + ' has ' + buttons.length + ' buttons, and the most is ' + MOST.buttons + '.');
-    return {
-      name, about, note: words(item, 'note', where), picture,
-      buttons: buttons.map((b) => {
-        only(b, 'A button of ' + where, ['label', 'asks']);
-        return { label: words(b, 'label', 'A button of ' + where, true), asks: words(b, 'asks', 'A button of ' + where, true) };
-      }),
-    };
+    return { name, about, note: words(item, 'note', where) };
   });
-  return { title, items };
+  return { title, of: given.of, items };
 }
 
-// Why its pictures can't be shown, or null. `known`: the names of the photos
-// and videos on the box.
-function picturesWrong({ items }, known) {
-  const i = items.findIndex((item) => item.picture && !known.includes(item.picture));
-  return i < 0 ? null : 'Item ' + (i + 1) + ' (' + items[i].name + ') has a picture that isn\'t of a photo or video on the box: ' + items[i].picture + '. Name it as what_can_play does.';
+// ---- What the box has of it ----
+
+const same = (a, b) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
+
+// The names a photo or video could go by, the plainest first and its whole
+// name last. An upload is kept as photos/<number>-<its name on the phone>.
+function namesOf({ name, title }) {
+  const file = name.slice(name.lastIndexOf('/') + 1);
+  return (name.startsWith('photos/') ? [file.replace(/^\d+-/, ''), file] : title ? [title, file] : [file]).concat(name);
+}
+// What the person is told it is called: the first of its names that no other
+// one of `all` has too.
+function calledOf(item, all) {
+  const others = all.filter((i) => i.name !== item.name).flatMap(namesOf);
+  return namesOf(item).find((n) => !others.includes(n)) || item.name;
+}
+
+// The thing of that name in what the tool for that kind of list answered, as
+// { called, exact, picture, buttons }, or null. Each button has a label, what
+// it asks for, and `play` when the box does it itself.
+const FIND = {
+  playlists({ playlists, off, plays_now: playsNow }, name) {
+    const p = playlists.find((x) => x.name === name) || playlists.find((x) => same(x.name, name));
+    if (!p) return null;
+    const github = p.github !== undefined;
+    const isOff = p.off === true || (github && off.includes(p.name));
+    const shows = (playsNow[p.name] || []).length > 0 || Boolean(p.website || (p.websites || []).length);
+    const button = (label) => ({ label, asks: label + ' the playlist ' + p.name });
+    return {
+      called: p.name,
+      exact: p.name,
+      buttons: [
+        shows && Object.assign(button('Play'), { play: { playlist: p.name, called: p.name } }), button('Edit'),
+        isOff ? button('Turn on') : github && button('Turn off'), !github && button('Delete'),
+      ].filter(Boolean),
+    };
+  },
+  photos_and_videos({ items }, name) {
+    const called = items.filter((x) => namesOf(x).some((n) => same(n, name)));
+    const i = items.find((x) => x.name === name) || (called.length === 1 ? called[0] : null);
+    if (!i) return null;
+    const plain = calledOf(i, items);
+    const it = 'the ' + i.kind + ' ' + plain;
+    const upload = i.name.startsWith('photos/');
+    return {
+      called: plain,
+      exact: i.name,
+      picture: i.name,
+      buttons: [
+        i.suits_the_tv && { label: 'Play', asks: 'Play ' + it, play: { item: i.name, called: plain } },
+        upload && { label: 'Edit', asks: 'Edit the tags of ' + it }, upload && { label: 'Delete', asks: 'Delete ' + it },
+      ].filter(Boolean),
+    };
+  },
+  pages({ pages }, name) {
+    const p = pages.find((x) => same(x.name, name));
+    return p ? { called: p.name, exact: p.name, buttons: ['Edit', 'Delete'].map((label) => ({ label, asks: label + ' the page ' + p.name })) } : null;
+  },
+};
+const KIND = { playlists: 'playlist', photos_and_videos: 'photo or video', pages: 'page' };
+
+// A list that was read, with what the box has of each thing on it, or
+// { wrong }. `has`: what the tool in LOOKS answered.
+function fill({ title, of, items }, has) {
+  if (of === 'something_else') return { title, items: items.map((i) => Object.assign({}, i, { exact: i.name, buttons: [] })) };
+  const found = items.map((i) => FIND[of](has, i.name));
+  const gone = found.indexOf(null);
+  if (gone >= 0) return { wrong: 'Item ' + (gone + 1) + ' (' + items[gone].name + ') isn\'t a ' + KIND[of] + ' on the box. Name it as ' + LOOKS[of] + ' does.' };
+  return { title, items: items.map(({ about, note }, i) => Object.assign({ name: found[i].called, about, note }, found[i])) };
 }
 
 // ---- The messages ----
 
-// The list as an A2UI message. `when`: words for when it was made.
+// The list as { message, taps }: an A2UI message, and by the id of each button
+// what a tap on it asks for, the thing it is on, and `play`. The phone isn't
+// sent the second. `when`: words for when the list was made.
 function message(id, { title, items }, when) {
   const components = [];
+  const taps = new Map();
   const add = (part) => { components.push(part); return part.id; };
   const say = (at, words_, variant) => add(Object.assign({ id: at, component: 'Text', text: words_ }, variant && { variant }));
   items.forEach((item, i) => {
@@ -140,21 +194,17 @@ function message(id, { title, items }, when) {
     if (item.buttons.length) {
       shown.push(add({
         id: at + '_buttons', component: 'Row',
-        children: item.buttons.map(({ label, asks }, n) => add({
-          id: at + '_b' + n, component: 'Button', child: say(at + '_b' + n + '_label', label), action: { event: { name: 'ask', context: { asks } } },
-        })),
+        children: item.buttons.map(({ label, asks, play }, n) => {
+          const b = at + '_b' + n;
+          taps.set(b, { asks, on: item.name + (item.exact === item.name ? '' : ', ' + item.exact), play });
+          return add({ id: b, component: 'Button', child: say(b + '_label', label), action: { event: { name: play ? 'play' : 'ask', context: { asks } } } });
+        }),
       }));
     }
     add({ id: at, component: 'Card', child: add({ id: at + '_in', component: 'Column', children: shown }) });
   });
   add({ id: 'root', component: 'Column', children: [say('title', title), say('when', when, 'caption'), add({ id: 'list', component: 'List', children: items.map((item, i) => 'i' + i) })] });
-  return { version: VERSION, createSurface: { surfaceId: id, catalogId: CATALOG, components } };
+  return { message: { version: VERSION, createSurface: { surfaceId: id, catalogId: CATALOG, components } }, taps };
 }
 
-// What a button of that message asks for, or null when it has no such button.
-function asksOf({ createSurface: { components } }, button) {
-  const part = components.find((c) => c.id === button && c.component === 'Button');
-  return part ? part.action.event.context.asks : null;
-}
-
-module.exports = { SHOW_LIST, MOST, LETTERS, CATALOG, read, picturesWrong, message, asksOf };
+module.exports = { SHOW_LIST, LOOKS, MOST, LETTERS, CATALOG, read, fill, calledOf, message };

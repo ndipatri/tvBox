@@ -481,6 +481,16 @@ test("a range ending on a day that moves with the year never wraps the year", ()
   assert.equal(scheduled(t, filters, at(11, 25, 12, 0, 2027)), 'Late Nov'); // Thanksgiving 2027 is Nov 25
 });
 
+test('an override until the schedule changes or a time ends at whichever is first', () => {
+  const both = (hours, date, o = {}) => withOverride(Object.assign({ tags: ['halloween'], orSchedule: true, expires: +at(10, 20, 17) + hours * 3600000 }, o), date).r;
+  // Halloween kid is on from 5:00 to 7:30 PM, then Halloween grownup.
+  assert.equal(both(12, at(10, 20, 18)).status, '#halloween (override until the schedule changes at 7:30 PM)');
+  assert.equal(both(12, at(10, 20, 19, 30)).filter, 'Halloween grownup');
+  assert.equal(both(1, at(10, 20, 17, 30)).status, '#halloween (override until 6:00 PM)');
+  assert.equal(both(1, at(10, 20, 18)).filter, 'Halloween kid');
+  assert.equal(both(12, at(10, 20, 20), { orSchedule: undefined }).status, '#halloween (override until Wed 5:00 AM)', 'a time alone is as before');
+});
+
 test('an override until the schedule changes lasts until the next change, even months away', () => {
   const box = startingBox();
   box.files[box.T.OVERRIDE_PATH] = JSON.stringify({ tags: ['halloween'], setAt: +at(1, 15, 17), expires: null, untilCleared: false });

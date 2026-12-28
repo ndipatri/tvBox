@@ -216,7 +216,7 @@ A tap on **Play** in a list SHALL put that playlist, photo or video on the TV at
 #### Scenario: Play leaves what waits for Yes undone
 - **GIVEN** the page asking about `photos/00001-beach.jpg`, and a list with **Play** on `Christmas`
 - **WHEN** **Play** is tapped
-- **THEN** `Christmas` plays, the conversation says `Nothing was deleted or changed.`, and the photo is still there
+- **THEN** `Christmas` plays, the conversation says `You didn't tap Yes, so that wasn't done.`, and the photo is still there
 
 #### Scenario: Play waits while the box works
 - **GIVEN** a request from another phone being worked on

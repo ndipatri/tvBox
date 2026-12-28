@@ -15,6 +15,8 @@ const SAYS = {
   CheckBox: '{ label, path }',
   ChoicePicker: '{ label, path, options: [{ label, value }], variant: mutuallyExclusive or multipleSelection, checks }. It gives a list of values',
   Slider: '{ label, path, min, max, steps: how many steps from min to max }. data must have its number, so use a number TextField for one that may be empty',
+  DateTimeInput: '{ label, path, checks }, a time of day, picked on the phone\'s clock. It holds and gives HH:MM, 24-hour, or "" when none was picked. required is its only check',
+  DayPicker: '{ label, path, checks }, a day that comes every year, picked by month and day. It holds and gives MM-DD, or "" when none was picked. required is its only check. A day such as 11-4thu needs a TextField',
   PhotoPicker: '{ label, path, checks }, a photo from the phone. It starts empty, and gives a name for put_picture, or "" when none was picked. Put an Image of the present one beside it',
   FilePicker: '{ label, path, checks }, photos and videos from the phone to play on the TV, several at once. It starts empty, and gives a list of names for add_uploads',
   Button: '{ child: the id of a Text, event: { name, sends: [paths] }, variant: default, primary or borderless }. Without sends it sends every field',
