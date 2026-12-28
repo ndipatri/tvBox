@@ -18,7 +18,7 @@ See proposal.md for why. The chat has one tool of its own, `show_form` (`chat-fo
 
 **A catalog of its own, `tvbox:list-1`**: `List`, `Card`, `Column`, `Row`, `Text`, `Image`, `Button`, with the names and properties of A2UI's basic catalog. A form's rules (a button is needed, a picture is a page's) don't fit a list. The page's `DRAW` is used for the parts both have. `Image.url` is the box's own `/api/uploads/picture?name=…`, made by the box from the name.
 
-**`show_list` ends the answer** when everything before it in the same answer went well. Its result, `Shown. The person sees it, with its buttons.`, goes in `talk.owed`, which is sent with the next question, as is done now for an answer that was cut off. So a list costs no further answer to say "Here is the list". Words the AI gave with it are shown above it. If something before it failed, the loop goes on, so the AI can say so. Calls after it in the same answer aren't done, as after a form.
+**`show_list` ends the answer** when everything before it in the same answer went well. Its result, `Shown. The person sees it, with its buttons.`, goes in `talk.owed`, which is sent with the next question, as is done now for an answer that was cut off. So a list costs no further answer to say "Here is the list". Words the AI gave with it are shown above it. If something before it failed, or more was asked for after it, the loop goes on: nothing is left undone without a word.
 
 **The list is a message in `talk.messages`**, `{ who: 'box', text: '', list: <A2UI message> }`, with an id from the box and `As of <time>` as a caption. `GET /api/chat/talk` already gives those, so a reload brings it back, and it goes with its conversation.
 
@@ -48,7 +48,7 @@ Editing a playlist from GitHub makes this box's own version of it, which **Put t
 
 ## Tests
 
-`list.test.js` loads `list.js` for what a list may be and the message it makes. `chat.test.js` reaches the rest over HTTP with the stand-in AI, as for forms, and the drawing with its stand-in elements. The message is checked once against A2UI 1.0's `agent_to_renderer.json` and `catalog.json`, outside the repo. The rehearsal gets a list with a **Delete** that is tapped, then answered **No** and **Yes**.
+`list.test.js` loads `list.js` for what a list may be and the message it makes. `chat.test.js` reaches the rest over HTTP with the stand-in AI, as for forms, and the drawing with its stand-in elements. The message is checked once against A2UI 1.0's `agent_to_renderer.json` and `catalog.json`, outside the repo. The rehearsal has no AI, so it checks only that the new file is installed and that a tap needs the PIN. A **Delete** that is tapped, then answered **No** and **Yes**, is tried on a practice box with a stand-in AI.
 
 ## Risks / Trade-offs
 

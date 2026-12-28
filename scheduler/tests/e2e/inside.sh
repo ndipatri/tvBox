@@ -96,7 +96,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -220,6 +220,7 @@ check "and isn't kept" test ! -e "$VIDEOS/chat.json"
 check "and the TV goes on" bash -c '[ -n "$(status)" ]'
 check "a file for its form needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary film '$SITE/api/chat/file?form=x&part=y&name=a.mp4')\" = 403 ]"
 check "and nothing of it is kept" test ! -e "$VIDEOS/chat-files"
+check "a tap on its list needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{\"id\":\"x\",\"button\":\"y\"}' '$SITE/api/chat/tap')\" = 403 ]"
 check "a file that was never picked can't be added" bash -c "agent tools/call '{\"name\":\"add_uploads\",\"arguments\":{\"files\":[\"chat-0\"],\"tag\":\"party\"}}' | grep -qF 'No file called chat-0'"
 
 echo "== Photos and videos added from a phone"

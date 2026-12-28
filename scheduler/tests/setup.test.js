@@ -188,7 +188,7 @@ test('setup installs Chromium', () => {
   assert.ok(/apt-get install .*\bchromium\b/.test(calls), calls);
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'webshot.js')), 'webshot.js is copied to /opt/tvbox');
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'pages.js')), 'pages.js too: the website needs it');
-  for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js', 'form.js', 'chat-form.js', 'chat-log.js']) {
+  for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js', 'form.js', 'chat-form.js', 'list.js', 'chat-log.js']) {
     assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), 'and ' + f);
   }
   for (const n of [180, 192, 512]) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'icons', 'chat-' + n + '.png')), 'and the chat\'s icons');
