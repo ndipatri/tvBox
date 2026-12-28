@@ -5,6 +5,7 @@
 - [x] 1.3 Every test file, `check-scenarios.js` and `openspec validate all-the-time --strict`.
 - [x] 2.1 Tests in `website.test.js`, `mcp.test.js` and `chat.test.js` that only one playlist plays all the time, seen to fail. Then `playsAllTheTime` in `logic.js`, the save and the switch in `website.js`, the tools' words in `mcp.js` and the questions in `chat.js`.
 - [x] 2.2 The README and the tvbox-schedule skill.
+- [x] 2.3 The rehearsal turns a sign on over a playlist that plays all the time: it checks that one is turned off, and turns it on again.
 
 ## Workflow follow-up
 

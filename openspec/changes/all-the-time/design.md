@@ -22,6 +22,7 @@ A playlist is on when any entry of its schedule is. An entry from 01-01 to 12-31
 - [On a playlist high in the list, "All the time" hides those below it] → the AI is told to say so.
 - [A GitHub playlist that plays all the time can arrive with a sync, beside one that does] → the higher plays, as before. No GitHub playlist is like that today.
 - [Turning on the cafe's playlist, which plays all the time, now turns off another that does] → the answer says which.
+- [Turning off the one that plays all the time doesn't bring back the one before it, so the TV may go black] → turning that one on again swaps them in one step.
 
 ## Getting it onto the box
 
