@@ -1909,6 +1909,7 @@ test('the AI is told to use the pickers', () => withChat([], async (chat) => {
   const { tools, instructions } = chat.ai.sent[0].read;
   assert.match(instructions, /time of day with a DateTimeInput and a day of the year with a DayPicker/);
   assert.match(instructions, /11-4thu, with a TextField/);
+  assert.match(instructions, /To edit a playlist, ask in the form for all it has, filled in: its name, its tags, .*the first and last day, the weekdays, and when it starts and stops/);
   assert.match(tools.at(-2).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
 }));
 
@@ -2788,7 +2789,7 @@ test('the AI is told how a list is made', () => withChat([], async (chat) => {
   assert.equal(description, SHOW_LIST.description);
   assert.match(tools.at(-1).input.properties.items.items.properties.name.description, /exactly as get_playlists, what_can_play or list_pages gives it/);
   for (const w of ['three things or more', 'Say what it is of and name each thing.', 'The box adds the buttons and pictures itself.', 'Edit means show_form']) assert.ok(description.includes(w), w);
-  assert.match(instructions, /show_list/);
+  assert.match(instructions, /three things or more, such as playlists, photos or web pages, show them with show_list/);
 }));
 
 test('a tap says which photo it was on', () => withChat([{ calls: [photosOf('photos/00001-lake.png')] }, { words: 'Which?' }], async (chat) => {

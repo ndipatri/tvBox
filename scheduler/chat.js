@@ -54,9 +54,10 @@ const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
   'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
   'If they say filter, they mean a playlist, its old name. Say playlist yourself.',
-  'Three things or more go in a list with show_list, not in words.',
+  'When the answer would name three things or more, such as playlists, photos or web pages, show them with show_list, not in words, also when they only ask which there are.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
+  'To edit a playlist, ask in the form for all it has, filled in: its name, its tags, and for each part of its schedule the first and last day, the weekdays, and when it starts and stops.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
   'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
 ].join(' ');

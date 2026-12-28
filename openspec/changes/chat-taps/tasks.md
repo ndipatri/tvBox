@@ -25,7 +25,10 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 - [x] 4.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here. Result: each of the 45 new or changed tests failed without the code; the table is at the end.
 - [x] 4.4 The rehearsal with its new check (see the design). Record its result. Result at ca35bf4: 227 passed, 0 failed. After it came only the review's small fixes in `chat.js` and `list.js`, which the rehearsal doesn't reach.
 - [x] 4.5 `openspec validate chat-taps --strict`.
-- [ ] 4.6 The trial on a practice box with a real key, with **Haiku first** and then Opus, only after the owner's yes to its cost; the owner puts in the key. Lists of playlists, photos and pages, five times each with Haiku: every item has its buttons. Play, Edit, Delete and Turn off from a list; Edit on a playlist that ends `11-4thu`. Record what each did, its cost and its seconds.
+- [x] 4.6 The trial on a practice box with a real key, with **Haiku first** and then Opus, only after the owner's yes to its cost; the owner puts in the key. Lists of playlists, photos and pages, five times each with Haiku: every item has its buttons. Play, Edit, Delete and Turn off from a list; Edit on a playlist that ends `11-4thu`. Record what each did, its cost and its seconds. Result, December 28, 2026, on made-up playlists, photos and pages:
+  - Every list had the right buttons, with both models. Play took 0.0 seconds and cost nothing. Delete asked each time, and No kept the thing. A changed time was saved, and nothing else.
+  - Haiku 5.5: all 10 lists of playlists and photos, but only 1 of 5 of pages: the rest it said in words. Its form for a playlist left out the days. The instructions now name web pages, and say what a playlist's form asks for. Then 4 of 5 for pages, and 5 of 5 forms had the days, `11-4thu` as text. The owner then stopped the Haiku part, as they use Opus.
+  - Opus 5.6, with the new instructions: 14 of 14, 3 to 13 seconds and $0.02 to $0.08 each but for Play. Before them, 3 of 3 lists.
 - [x] 4.7 The implementation review, until nothing is blocking.
 
 ## Workflow follow-up
