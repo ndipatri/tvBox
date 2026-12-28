@@ -2814,6 +2814,63 @@ test('a list of pages has its buttons', () => withChat([{ calls: [['show_list', 
   assert.deepEqual(buttonsOn(shownIn(await chat.said(await chat.ready()))[0]), [['Edit', 'Delete'], ['Edit', 'Delete']]);
 }));
 
+const TAG_BOX = {
+  files: {
+    ...tagsFile({ 'photos/00001-beach.jpg': ['babies', 'portrait'], 'photos/00002-cake.jpg': ['babies', 'wide', 'landscape'] }),
+    'filters.json': JSON.stringify({ filters: [{ ...FAMILY, name: 'Party', anyOf: ['cake', 'babies'] }] }),
+    'github-filters.json': JSON.stringify({ filters: [{ name: 'Christmas', anyOf: ['christmas', 'easter'], except: [], schedule: evening }] }),
+  },
+};
+const tagList = (...names) => ['show_list', { title: 'Your tags', of: 'tags', items: names.map((name) => ({ name })) }];
+test('a list of tags has its buttons', () => withChat([{ calls: [tagList('babies', 'wide', 'upload', 'christmas', 'easter')] }], async (chat) => {
+  const [list] = shownIn(await chat.said(await chat.ready(), 'Show me all my tags'));
+  assert.deepEqual(buttonsOn(list), [['Play', 'Edit', 'Delete'], ['Edit', 'Delete'], ['Play'], ['Play'], []]);
+}, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
+
+test('Play on a tag plays what has it', () => withChat([{ calls: [tagList('babies')] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Show me all my tags');
+  const talk = await tapOn(chat, pass, 'Play the tag babies');
+  assert.match(last(talk), /^Playing babies until /);
+  assert.deepEqual([chat.picked().tags, chat.picked().filters, chat.picked().orSchedule], [['babies'], [], true]);
+  assert.equal(chat.ai.sent.length, 1);
+  fs.writeFileSync(path.join(chat.box.root, 'tags.json'), JSON.stringify({ tags: {} }));
+  assert.equal(last(await tapOn(chat, pass, 'Play the tag babies')), 'Nothing tagged babies would show right now.');
+}, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
+
+test('deleting a tag waits for Yes', () => withChat([{ calls: [['remove_tag', { name: 'babies' }]] }, { words: 'Done.' }, { calls: [['remove_tag', { name: 'christmas' }]] }], async (chat) => {
+  const pass = await chat.ready();
+  const tags = () => chat.text('tags.json') + chat.text('filters.json');
+  const before = tags();
+  assert.equal((await chat.said(pass, 'Delete the tag babies')).asking.words,
+    'Delete the tag babies? It comes off 2 photos and videos, which stay on the box, and out of the playlist Party.');
+  assert.equal(tags(), before);
+  await chat.answer(pass, true);
+  assert.ok(!tags().includes('babies') && chat.on('photos/00001-beach.jpg') && chat.on('photos/00002-cake.jpg'));
+  assert.equal((await chat.said(pass, 'And christmas')).asking, null);
+  assert.match(JSON.stringify(chat.results(3)[0].parts), /comes from GitHub/);
+}, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
+
+test('the question says what a deleted tag would let a playlist show', async () => {
+  const asked = async (...filters) => {
+    let r;
+    await withChat([{ calls: [['remove_tag', { name: 'babies' }]] }], async (chat) => {
+      const { asking } = await chat.said(await chat.ready());
+      r = asking ? asking.words : JSON.stringify(chat.results()[0].parts);
+    }, { files: { ...TAG_BOX.files, 'filters.json': JSON.stringify({ filters }) } });
+    return r;
+  };
+  const f = (name, anyOf, except = []) => ({ ...FAMILY, name, anyOf, except });
+  assert.equal(await asked(f('Party', ['upload'], ['babies'])),
+    'Delete the tag babies? It comes off 2 photos and videos, which stay on the box. Party leaves out what has it now, and may show it after.');
+  assert.match(await asked(f('Family', ['babies'])), /Not deleted: it is all that Family would play\. Delete or change that first\./);
+});
+
+test('the AI is told how a tag is edited', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready());
+  assert.match(chat.ai.sent[0].read.instructions, /To edit a tag, ask in the form for its name and, with a ChoicePicker, which of the uploads have it, filled in .*over 30 uploads ask only for the name.*tag_upload for each upload that changed, and rename_tag last/);
+}));
+
 test('a list of something else has no buttons', () => withChat([{ calls: [['show_list', { title: 'Coffees', of: 'something_else', items: [{ name: 'Hologram' }, { name: 'Family' }] }]] }], async (chat) => {
   const [list] = shownIn(await chat.said(await chat.ready()));
   assert.deepEqual(buttonsOn(list), [[], []]);
@@ -2831,7 +2888,7 @@ test('the AI is told how a list is made', () => withChat([], async (chat) => {
   const { tools, instructions } = chat.ai.sent[0].read;
   const { description } = tools.at(-1);
   assert.equal(description, SHOW_LIST.description);
-  assert.match(tools.at(-1).input.properties.items.items.properties.name.description, /exactly as get_playlists, what_can_play or list_pages gives it/);
+  assert.match(tools.at(-1).input.properties.items.items.properties.name.description, /exactly as get_playlists, what_can_play, list_pages or list_tags gives it/);
   for (const w of ['three things or more', 'Say what it is of and name each thing.', 'The box adds the buttons and pictures itself.', 'Edit means show_form']) assert.ok(description.includes(w), w);
   assert.match(instructions, /three things or more, such as playlists, photos or web pages, show them with show_list/);
 }));

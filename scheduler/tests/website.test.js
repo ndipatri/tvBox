@@ -56,7 +56,7 @@ function site(dirs = {}, extra = {}) {
       sync.started++;
       return true;
     },
-    writeText: (p, text) => { files[p] = text; },
+    writeText: (p, text) => { if (extra.cantWrite && extra.cantWrite(p)) throw new Error('ENOSPC'); files[p] = text; },
     removeFile: (p) => { delete files[p]; },
     listFolder: (p) => (p in folders ? folders[p].slice() : null),
     // Uploads are portrait unless named otherwise, as in player.test.js.
@@ -502,6 +502,130 @@ test('what counts as all the time', async () => {
     [{ from: '01-01', to: '12-30' }], [{ from: '01-02', to: '12-31' }], [{ from: '07-01', to: '06-29' }], [{ also: ['12-25'] }]]) {
     assert.equal(await turnsOff(s), false, JSON.stringify(s));
   }
+});
+
+// ---- A tag, everywhere at once ----
+
+const plays = (name, anyOf, more = {}) => ownFilter(name, Object.assign({ anyOf }, more));
+const BABIES = { 'photos/00001-a.jpg': ['babies', 'cake'], 'photos/00002-wide.jpg': ['babies'] };
+const XMAS = { name: 'Christmas', anyOf: ['christmas'], except: ['easter'], schedule: allYear };
+const tagSite = (filters, extra = {}) => site({ photos: ['00001-a.jpg', '00002-wide.jpg'], christmas: ['tree.mp4'] }, Object.assign({ tags: BABIES, filters, github: [XMAS] }, extra));
+const tagsOf = async (s) => Object.fromEntries((await s.call('GET', '/api/tags/all')).json.tags.map(({ name, ...t }) => [name, t]));
+const boxTagsOn = (s) => JSON.parse(s.files[TAGS]).tags;
+const renames = (s, tag, to) => s.call('POST', '/api/tags/rename', { tag, to });
+const deletes = (s, tag) => s.call('POST', '/api/tags/remove', { tag });
+
+test('every tag is given with what has it', async () => {
+  const s = tagSite([plays('Party', ['babies'], { except: ['dull'] })]);
+  const { tags } = (await s.call('GET', '/api/tags/all')).json;
+  assert.deepEqual(tags.map((t) => t.name), ['babies', 'cake', 'christmas', 'dull', 'easter', 'upload']);
+  const by = await tagsOf(s);
+  assert.deepEqual(by.babies, { items: ['photos/00001-a.jpg', 'photos/00002-wide.jpg'], playlists: ['Party'], left_out_by: [], suits_the_tv: true, can_change: true });
+  assert.deepEqual(by.dull, { items: [], playlists: [], left_out_by: ['Party'], suits_the_tv: false, can_change: true });
+  assert.deepEqual(by.christmas, { items: ['christmas/tree.mp4'], playlists: ['Christmas'], left_out_by: [], suits_the_tv: true, can_change: false });
+  assert.deepEqual([by.easter.can_change, by.upload.can_change, by.upload.items.length], [false, false, 2]);
+});
+
+test('renaming a tag changes the uploads and the playlists', async () => {
+  const logs = [];
+  let changed = 0;
+  const broken = { name: 'Broken', anyOf: 'babies' };
+  const s = tagSite([plays('Party', ['babies', 'cake']), broken, plays('Quiet', ['cake'], { except: ['babies'], off: true }), Object.assign({}, XMAS, { anyOf: ['christmas', 'babies'], github: 'Christmas' })],
+    { log: (m) => logs.push(m), filtersChanged: async () => { changed++; } });
+  const r = await renames(s, 'babies', 'twins');
+  assert.equal(r.status, 200, r.body);
+  assert.equal(r.json.message, 'Renamed the tag babies to twins, on 2 photos and videos and in the playlists Party, Quiet and Christmas.');
+  assert.deepEqual(boxTagsOn(s), { 'photos/00001-a.jpg': ['twins', 'cake'], 'photos/00002-wide.jpg': ['twins'] });
+  assert.deepEqual(savedOn(s), [plays('Party', ['twins', 'cake']), broken, plays('Quiet', ['cake'], { except: ['twins'], off: true }), Object.assign({}, XMAS, { anyOf: ['christmas', 'twins'], github: 'Christmas' })]);
+  assert.equal(changed, 1);
+  assert.ok(logs.includes('Tags: babies is now twins.'), logs.join('\n'));
+});
+
+test("a tag that can't be renamed is refused", async () => {
+  const s = tagSite([plays('Party', ['babies'])], { tags: Object.assign({ 'photos/00002-wide.jpg': ['landscape'] }, { 'photos/00001-a.jpg': ['babies'] }) });
+  const before = JSON.stringify(s.files);
+  for (const [tag, to, why] of [
+    ['upload', 'mine', 'The box gives every upload the tag upload, so it can\'t be changed.'],
+    ['landscape', 'wide', 'The box uses the tag landscape to tell what shape a picture is, so it can\'t be changed. Take it off a picture instead.'],
+    ['christmas', 'xmas', 'The tag christmas comes from GitHub, so it can\'t be changed on this box.'],
+    ['easter', 'eggs', 'The tag easter comes from GitHub, so it can\'t be changed on this box.'],
+    ['nothing', 'x', 'No tag called nothing on the box.'], [undefined, 'x', 'Bad request.'],
+    ['babies', 'Two Words', 'Not a tag name: "Two Words". Use lowercase letters, digits and dashes.'],
+    ['babies', undefined, 'Bad request.'], ['babies', 'babies', 'There is a tag called babies already.'],
+    ['babies', 'christmas', 'There is a tag called christmas already.'], ['babies', 'portrait', 'The box keeps the tag portrait for itself. Pick another name.'],
+    ['babies', 'square', 'The box keeps the tag square for itself. Pick another name.'],
+  ]) {
+    const r = await renames(s, tag, to);
+    assert.deepEqual([r.status >= 400, r.json.error], [true, why], tag + ' to ' + to);
+  }
+  for (const tag of ['upload', 'landscape', 'christmas', 'easter', 'nothing', undefined]) assert.ok((await deletes(s, tag)).status >= 400, tag);
+  assert.equal(JSON.stringify(s.files), before, 'nothing is saved');
+});
+
+test("a change of tags on a file that can't be read or saved changes nothing", async () => {
+  for (const [file, text, what] of [[FILTERS, '{"filters": [', 'playlists'], [TAGS, '{"tags": {"photos/00001-a.jpg": ["babies"]}', 'tags']]) {
+    const s = tagSite([plays('Party', ['babies', 'cake'])]);
+    s.files[file] = text;
+    const before = JSON.stringify(s.files);
+    for (const r of [await renames(s, 'babies', 'twins'), await deletes(s, 'babies')]) {
+      assert.deepEqual([r.status, r.json.error], [500, "The box can't read its file of " + what + ', so nothing was changed.']);
+    }
+    assert.equal(JSON.stringify(s.files), before);
+  }
+  // The card is full once the playlists are saved.
+  let full = false;
+  const s = tagSite([plays('Party', ['babies', 'cake'])], { cantWrite: (p) => full && p === TAGS });
+  await show(s, { tags: ['babies'], until: 60 });
+  const before = JSON.stringify(s.files);
+  full = true;
+  const r = await renames(s, 'babies', 'twins');
+  assert.deepEqual([r.status, r.json.error], [500, "The box couldn't save that, so nothing was changed."]);
+  assert.equal(JSON.stringify(s.files), before);
+  full = false;
+  assert.equal((await renames(s, 'babies', 'twins')).status, 200, 'and it can be tried again');
+});
+
+test('a tag that is on now is renamed on the TV too', async () => {
+  const s = tagSite([]);
+  await show(s, { tags: ['cake', 'babies'], until: 60 });
+  const was = s.override();
+  await renames(s, 'babies', 'twins');
+  assert.deepEqual(s.override(), Object.assign({}, was, { tags: ['cake', 'twins'] }));
+});
+
+test('deleting a tag leaves the photos', async () => {
+  const s = tagSite([plays('Party', ['babies', 'cake']), plays('Quiet', ['cake'], { except: ['babies'] }),
+    plays('Sign', ['babies'], { except: ['cake'], websites: [{ url: 'http://example.com/', refreshMinutes: 60 }] })]);
+  const r = await deletes(s, 'babies');
+  assert.equal(r.status, 200, r.body);
+  assert.equal(r.json.message, 'Deleted the tag babies. It came off 2 photos and videos, which are still on the box, and out of the playlists Party, Quiet and Sign.');
+  assert.deepEqual(boxTagsOn(s), { 'photos/00001-a.jpg': ['cake'] });
+  assert.equal((await s.call('GET', '/api/items')).json.items.length, 2);
+  const [party, quiet, sign] = savedOn(s);
+  assert.deepEqual([party.anyOf, quiet.anyOf, quiet.except], [['cake'], ['cake'], []]);
+  assert.ok(!('anyOf' in sign) && !('except' in sign) && sign.websites.length === 1, JSON.stringify(sign));
+  assert.equal((await tagsOf(s)).babies, undefined);
+  assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.map((f) => f.name), ['Party', 'Quiet', 'Sign', 'Christmas'], 'all still good playlists');
+});
+
+test('deleting a tag that is all a playlist plays is refused', async () => {
+  const s = tagSite([plays('Family', ['babies']), plays('Party', ['babies', 'cake'])]);
+  const before = JSON.stringify(s.files);
+  const r = await deletes(s, 'babies');
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, 'The playlist Family plays only the tag babies. Delete it or give it another tag first.');
+  assert.equal(JSON.stringify(s.files), before);
+});
+
+test('deleting a tag that is on now ends the pick', async () => {
+  const s = tagSite([]);
+  await show(s, { tags: ['babies'], until: 'cleared' });
+  await deletes(s, 'babies');
+  assert.equal(s.override(), null);
+  const both = tagSite([]);
+  await show(both, { tags: ['babies', 'cake'], until: 'cleared' });
+  await deletes(both, 'babies');
+  assert.deepEqual(both.override().tags, ['cake']);
 });
 
 // ---- A save keeps the switches ----

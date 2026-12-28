@@ -59,6 +59,7 @@ const RULES = [
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
   'To make or edit a playlist, ask in the form for all it has, filled in: its name, its tags, and When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand. Start it on what is so now. Under it, for each part of its schedule, ask the first and last day, the weekdays, and when it starts and stops.',
   'All the time is saved as one entry from 01-01 to 12-31 with no weekdays and no times, and Only when picked by hand as an empty schedule, whatever the parts below hold. Only one playlist plays all the time: the box turns off any other that does. It also hides those below it in the list while it is on, so say so if there are any. A playlist that is off stays off when it is saved: ask if they want it on, then use switch_playlist.',
+  'To edit a tag, ask in the form for its name and, with a ChoicePicker, which of the uploads have it, filled in from list_tags and list_uploads. With over 30 uploads ask only for the name, and say that a photo\'s own Edit changes its tags. Then use tag_upload for each upload that changed, and rename_tag last if the name did.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
   'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
 ].join(' ');
@@ -162,6 +163,7 @@ function createSpending({ file, now, log }) {
 // ---- Asking first ----
 
 const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+const inWords = (names) => names.join(', ').replace(/, (?=[^,]*$)/, ' and ');
 const uploadPath = (name) => (name.startsWith('photos/') ? name : 'photos/' + name);
 
 // What saving `next` over the playlist `old` would change, as a question, or
@@ -216,6 +218,24 @@ const FIRST = {
     if (!pages.some((p) => p.name === name)) return { no: 'No page called ' + name + ' on the box.' };
     return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
   },
+  async remove_tag({ name }, look) {
+    const tag = (await look('list_tags')).tags.find((t) => t.name === name);
+    if (!tag) return { no: 'No tag called ' + name + ' on the box.' };
+    if (!tag.can_change) return { no: 'The tag ' + name + ' can\'t be deleted: it comes from GitHub, or the box uses it itself.' };
+    const { playlists } = await look('get_playlists');
+    const only = playlists.filter((f) => (f.anyOf || []).length && f.anyOf.every((t) => t === name) && !sitesIn(f).length).map((f) => f.name);
+    if (only.length) return { no: 'Not deleted: it is all that ' + inWords(only) + ' would play. Delete or change that first.' };
+    const n = tag.items.length;
+    const off = [
+      n && 'off ' + (n === 1 ? '1 photo or video, which stays' : n + ' photos and videos, which stay') + ' on the box',
+      tag.playlists.length && 'out of the playlist' + (tag.playlists.length > 1 ? 's ' : ' ') + inWords(tag.playlists),
+    ].filter(Boolean);
+    const { left_out_by: hides } = tag;
+    return {
+      ask: 'Delete the tag ' + name + '?' + (off.length ? ' It comes ' + off.join(', and ') + '.' : '') +
+        (hides.length ? ' ' + inWords(hides) + (hides.length > 1 ? ' leave' : ' leaves') + ' out what has it now, and may show it after.' : ''),
+    };
+  },
   async switch_playlist({ name, on }, look, always) {
     if (!on) return null;
     const box = await look('get_playlists');
@@ -250,8 +270,8 @@ const FIRST = {
 //   a clock that only goes forward, clockIsSet(), file and spentFile (where
 //   the setup and the sums are kept), logDir (where what is said is kept,
 //   chat-log.js), pagePicture(page, file) -> { file, type,
-//   bytes } of a picture on a page the box hosts, or null, playNow({ playlist }
-//   or { item, called }) -> { until } or { no }, playsAllTheTime(playlist) ->
+//   bytes } of a picture on a page the box hosts, or null, playNow({ playlist },
+//   { item } or { tag }, each with called) -> { until } or { no }, playsAllTheTime(playlist) ->
 //   whether it is scheduled so, wait(ms, signal) -> promise }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.

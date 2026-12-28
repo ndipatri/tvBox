@@ -107,12 +107,13 @@ function createWebsite(options) {
   // ---------- Tags ----------
 
   // Saves the box's tags: only uploads' (box tags on videos from GitHub are dropped).
-  function writeBoxTags(tags) {
+  const writeBoxTags = (tags) => writeText(logic.TAGS_PATH, tagsText(tags));
+  function tagsText(tags) {
     const kept = {};
     for (const p of Object.keys(tags).sort(logic.compareNames)) {
       if (p.startsWith(logic.PHOTOS + '/') && tags[p].length) kept[p] = tags[p];
     }
-    writeText(logic.TAGS_PATH, JSON.stringify({ tags: kept }, null, 2) + '\n');
+    return JSON.stringify({ tags: kept }, null, 2) + '\n';
   }
 
   // The uploads, for tagging, with the shape the box measures for each
@@ -239,6 +240,133 @@ function createWebsite(options) {
     log('Tags: ' + rel + (adding ? ' + ' : ' - ') + tag + '.');
     await filtersChanged();
     return adding ? ok('Tagged ' + item.name + ' ' + tag + '.') : ok('Took ' + tag + ' off ' + item.name + '.');
+  }
+
+  // GET /api/tags/all: every tag that something has or a filter names, in name
+  // order, with what has it and which filters use it. `can_change`: whether
+  // people may rename or delete it (whyKept).
+  function allTags() {
+    const all = logic.items();
+    const facing = logic.readScreen();
+    const filters = logic.readFilters();
+    const tagsOf = (i) => i.folderTags.concat(i.boxTags);
+    const named = filters.flatMap((f) => f.anyOf.concat(f.except));
+    const kept = keptTags(all);
+    return Array.from(new Set(logic.tagsInUse(all).concat(named))).sort(logic.compareNames).map((name) => {
+      const having = all.filter((i) => tagsOf(i).includes(name));
+      return {
+        name, items: having.map((i) => i.path),
+        playlists: filters.filter((f) => f.anyOf.includes(name)).map((f) => f.name),
+        left_out_by: filters.filter((f) => f.except.includes(name)).map((f) => f.name),
+        suits_the_tv: having.some((i) => logic.suitsScreen(i.file, facing, tagsOf(i))),
+        can_change: whyKept(name, kept) === null,
+      };
+    });
+  }
+  // The tags that come from GitHub: its videos' folders, and what its own
+  // filters name, as GitHub has them.
+  function keptTags(all) {
+    const { filters } = logic.checkFilters(logic.readRawFilters().github);
+    return new Set(all.filter((i) => !isUpload(i)).flatMap((i) => i.folderTags).concat(filters.flatMap((f) => f.anyOf.concat(f.except))));
+  }
+  // Why a tag can't be renamed or deleted, in words, or null.
+  function whyKept(tag, kept) {
+    if (tag === logic.UPLOAD_TAG) return "The box gives every upload the tag upload, so it can't be changed.";
+    if (logic.ORIENTATIONS.includes(tag)) return 'The box uses the tag ' + tag + " to tell what shape a picture is, so it can't be changed. Take it off a picture instead.";
+    return kept.has(tag) ? 'The tag ' + tag + " comes from GitHub, so it can't be changed on this box." : null;
+  }
+
+  // POST /api/tags/rename { tag, to } and /api/tags/remove { tag }: the tag gets
+  // another name on every upload, in every filter and in what is picked now, or
+  // goes from them all. The uploads stay. Everything is checked and worked out
+  // before anything is saved, and a save that fails is put back.
+  async function changeEverywhere({ tag, to }, renaming) {
+    if (typeof tag !== 'string' || (renaming && typeof to !== 'string')) return fail('Bad request.');
+    const all = logic.items();
+    const tags = allTags();
+    const found = tags.find((t) => t.name === tag);
+    if (!found) return json(404, { error: 'No tag called ' + tag + ' on the box.' });
+    const why = whyKept(tag, keptTags(all));
+    if (why) return fail(why);
+    if (renaming) {
+      if (!logic.isTagName(to)) return fail('Not a tag name: ' + JSON.stringify(to) + '. Use lowercase letters, digits and dashes.');
+      if ([logic.UPLOAD_TAG, 'portrait', 'landscape', 'square'].includes(to)) return fail('The box keeps the tag ' + to + ' for itself. Pick another name.');
+      if (tags.some((t) => t.name === to)) return fail('There is a tag called ' + to + ' already.');
+    }
+    // A file edited by hand into something unreadable would be read as empty,
+    // and saved so.
+    for (const [at, holds, what] of [[logic.FILTERS_PATH, (o) => Array.isArray(o.filters), 'playlists'], [logic.TAGS_PATH, (o) => o.tags && typeof o.tags === 'object' && !Array.isArray(o.tags), 'tags']]) {
+      const text = readText(at);
+      let good = text === null;
+      try { good = good || Boolean(holds(JSON.parse(text))); } catch (e) { /* not good */ }
+      if (!good) return json(500, { error: "The box can't read its file of " + what + ', so nothing was changed.' });
+    }
+    const swap = (list) => Array.from(new Set(list.flatMap((t) => (t !== tag ? [t] : renaming ? [to] : []))));
+    const { custom } = logic.readRawFilters();
+    const changed = [];
+    const emptied = [];
+    const filters = custom.map((f) => {
+      const lists = ['anyOf', 'except'].filter((k) => f && Array.isArray(f[k]) && f[k].includes(tag));
+      if (!lists.length) return f;
+      changed.push(f.name);
+      const next = Object.assign({}, f, ...lists.map((k) => ({ [k]: swap(f[k]) })));
+      if (Array.isArray(next.anyOf) && next.anyOf.length) return next;
+      // Nothing left to pick by tag: only a web page keeps it a filter.
+      if (!f.website && !(Array.isArray(f.websites) && f.websites.length)) emptied.push(f.name);
+      delete next.anyOf;
+      delete next.except;
+      return next;
+    });
+    if (emptied.length) {
+      const one = emptied.length === 1;
+      return fail('The playlist' + (one ? ' ' : 's ') + inWords(emptied) + (one ? ' plays' : ' play') + ' only the tag ' + tag + '. Delete ' + (one ? 'it or give it' : 'them or give them') + ' another tag first.');
+    }
+    const boxTags = logic.readBoxTags();
+    const saved = saveAll([
+      changed.length && [logic.FILTERS_PATH, JSON.stringify({ filters }, null, 2) + '\n'],
+      Object.values(boxTags).some((list) => list.includes(tag)) && [logic.TAGS_PATH, tagsText(Object.fromEntries(Object.entries(boxTags).map(([at, list]) => [at, swap(list)])))],
+      changedPick(swap),
+    ].filter(Boolean));
+    if (!saved) return json(500, { error: "The box couldn't save that, so nothing was changed." });
+    log('Tags: ' + tag + (renaming ? ' is now ' + to : ' is deleted') + '.');
+    await filtersChanged();
+    const n = found.items.length;
+    const things = n === 1 ? '1 photo or video' : n + ' photos and videos';
+    const lists = changed.length ? 'the playlist' + (changed.length === 1 ? ' ' : 's ') + inWords(changed) : '';
+    if (renaming) return ok('Renamed the tag ' + tag + ' to ' + to + ([n && ' on ' + things, lists && ' in ' + lists].filter(Boolean).join(' and').replace(/^ /, ', ')) + '.');
+    const off = [n && 'off ' + things + ', which ' + (n === 1 ? 'is' : 'are') + ' still on the box', lists && 'out of ' + lists].filter(Boolean);
+    return ok('Deleted the tag ' + tag + '.' + (off.length ? ' It came ' + off.join(', and ') + '.' : ''));
+  }
+  // What is picked now with its tags changed, as [file, text] to save, null
+  // for the text when it is of nothing any more and ends. null for no change.
+  function changedPick(swap) {
+    const text = readText(logic.OVERRIDE_PATH);
+    if (text === null || !logic.parseOverride(text).ok) return null;
+    const pick = JSON.parse(text);
+    if (!pick.tags) return null; // black
+    const tags = swap(pick.tags);
+    if (JSON.stringify(tags) === JSON.stringify(pick.tags)) return null;
+    const left = tags.length + (pick.filters || []).length + (pick.items || []).length;
+    return [logic.OVERRIDE_PATH, left ? JSON.stringify(Object.assign(pick, { tags })) + '\n' : null];
+  }
+  // Saves each [file, text], or, when one can't be, puts back those before it
+  // and gives false.
+  function saveAll(files) {
+    const put = (at, text) => (text === null ? removeFile(at) : writeText(at, text));
+    const were = [];
+    try {
+      for (const [at, text] of files) {
+        were.unshift([at, readText(at)]);
+        put(at, text);
+      }
+      return true;
+    } catch (e) {
+      log("ERROR: Couldn't save a change of tags: " + e.message);
+      for (const [at, text] of were) {
+        try { if (readText(at) !== text) put(at, text); } catch (e2) { log("ERROR: Couldn't put back " + at + ': ' + e2.message); }
+      }
+      return false;
+    }
   }
 
   // A removed upload's box tags go with it.
@@ -880,15 +1008,17 @@ function createWebsite(options) {
       ', then back to the schedule.');
   }
 
-  // A tap on Play in the chat's lists: plays one { playlist } or { item } until
+  // A tap on Play in the chat's lists: plays one { playlist }, { item } or { tag } until
   // the schedule next changes, and PLAY_MOST at most, also when the schedule is
   // edited meanwhile. `called`: what the person knows an item as. Gives
   // { until }, or { no }: why not.
-  function playNow({ playlist, item, called }) {
-    const f = item === undefined ? logic.findFilter(logic.readFilters(), playlist) : null;
+  function playNow({ playlist, item, tag, called }) {
+    const f = item === undefined && tag === undefined ? logic.findFilter(logic.readFilters(), playlist) : null;
     if (item !== undefined) {
       const no = whyNotPlay(item, logic.items(), called);
       if (no) return { no };
+    } else if (tag !== undefined) {
+      if (!(allTags().find((t) => t.name === tag) || {}).suits_the_tv) return { no: 'Nothing tagged ' + tag + ' would show right now.' };
     } else if (!f) {
       return { no: 'No playlist called ' + playlist + ' on the box.' };
     } else if (!f.websites.length && !playsNow()[f.name].length) {
@@ -896,7 +1026,7 @@ function createWebsite(options) {
     }
     const at = now();
     const text = JSON.stringify({
-      tags: [], filters: f ? [f.name] : [], items: f ? undefined : [item],
+      tags: tag === undefined ? [] : [tag], filters: f ? [f.name] : [], items: item === undefined ? undefined : [item],
       setAt: at.getTime(), expires: at.getTime() + PLAY_MOST, orSchedule: true, untilCleared: false,
     }) + '\n';
     writeText(logic.OVERRIDE_PATH, text);
@@ -1166,6 +1296,12 @@ function createWebsite(options) {
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       return setPower(parsed);
     }
+    if (route === 'GET /api/tags/all') return json(200, { tags: allTags() });
+    if (route === 'POST /api/tags/rename' || route === 'POST /api/tags/remove') {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
+      return changeEverywhere(parsed && typeof parsed === 'object' ? parsed : {}, route === 'POST /api/tags/rename');
+    }
     if (route === 'POST /api/tags' || route === 'POST /api/filters') {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
@@ -1247,6 +1383,8 @@ function refusedOrigin(method, headers, webPort) {
 function json(status, value) {
   return { status, type: 'application/json', body: JSON.stringify(value) };
 }
+// Names as a person would say them: a, b and c.
+function inWords(names) { return names.join(', ').replace(/, (?=[^,]*$)/, ' and '); }
 function ok(message) { return json(200, { message }); }
 function fail(error) { return json(400, { error }); }
 
