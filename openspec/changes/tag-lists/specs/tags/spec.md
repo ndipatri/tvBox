@@ -11,7 +11,7 @@
 
 ### Requirement: A tag is renamed everywhere at once
 
-`POST /api/tags/rename { tag, to }` SHALL give every upload and playlist that has `tag` the name `to` in its place, and a pick of it that is on now too. It SHALL refuse, and change nothing, when the box has no such tag, it can't be changed, `to` isn't a tag name, is one the box keeps for itself (`upload`, `portrait`, `landscape`, `square`), or is a tag already. When a file can't be read or saved, nothing SHALL be changed.
+`POST /api/tags/rename { tag, to }` SHALL give every upload and playlist that has `tag` the name `to` in its place, and a pick of it that is on now too. It SHALL refuse, and change nothing, when the box has no such tag, it can't be changed, `to` isn't a tag name, is one the box keeps for itself (`upload`, `portrait`, `landscape`, `square`), or is a tag already, or GitHub's. When a file can't be read or saved, nothing SHALL be changed.
 
 #### Scenario: renaming a tag changes the uploads and the playlists
 - **GIVEN** two uploads tagged `babies`, a playlist that plays it and one, turned off, that leaves it out

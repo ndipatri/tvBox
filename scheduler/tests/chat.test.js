@@ -2852,18 +2852,25 @@ test('deleting a tag waits for Yes', () => withChat([{ calls: [['remove_tag', { 
 }, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
 
 test('the question says what a deleted tag would let a playlist show', async () => {
-  const asked = async (...filters) => {
+  const asked = async (filters, more = {}) => {
     let r;
     await withChat([{ calls: [['remove_tag', { name: 'babies' }]] }], async (chat) => {
       const { asking } = await chat.said(await chat.ready());
       r = asking ? asking.words : JSON.stringify(chat.results()[0].parts);
-    }, { files: { ...TAG_BOX.files, 'filters.json': JSON.stringify({ filters }) } });
+    }, { files: { ...TAG_BOX.files, 'filters.json': JSON.stringify({ filters }), ...more } });
     return r;
   };
   const f = (name, anyOf, except = []) => ({ ...FAMILY, name, anyOf, except });
-  assert.equal(await asked(f('Party', ['upload'], ['babies'])),
+  assert.equal(await asked([f('Party', ['upload'], ['babies'])]),
     'Delete the tag babies? It comes off 2 photos and videos, which stay on the box. Party leaves out what has it now, and may show it after.');
-  assert.match(await asked(f('Family', ['babies'])), /Not deleted: it is all that Family would play\. Delete or change that first\./);
+  // With nothing tagged, there is nothing it would show.
+  assert.equal(await asked([f('Party', ['upload'], ['babies'])], tagsFile({})), 'Delete the tag babies? It comes out of the playlist Party.');
+  assert.equal(await asked([], tagsFile({ 'photos/00001-beach.jpg': ['babies'] })), 'Delete the tag babies? It comes off 1 photo or video, which stays on the box.');
+  assert.match(await asked([{ ...f('Sign', ['babies']), websites: [{ url: 'http://example.com/', refreshMinutes: 60 }] }]), /out of the playlist Sign\.$/);
+  // One with a mistake in it, here or on GitHub, doesn't get in the way.
+  assert.match(await asked([{ name: 'Broken', anyOf: 'cake' }]), /^Delete the tag babies\?/);
+  assert.match(await asked([], { 'github-filters.json': JSON.stringify({ filters: [{ name: 'Bad', anyOf: ['babies'], schedule: 'x' }] }) }), /^Delete the tag babies\?/);
+  assert.match(await asked([f('Family', ['babies'])]), /Not deleted: it is all that Family would play\. Delete or change that first\./);
 });
 
 test('the AI is told how a tag is edited', () => withChat([], async (chat) => {

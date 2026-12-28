@@ -223,14 +223,16 @@ const FIRST = {
     if (!tag) return { no: 'No tag called ' + name + ' on the box.' };
     if (!tag.can_change) return { no: 'The tag ' + name + ' can\'t be deleted: it comes from GitHub, or the box uses it itself.' };
     const { playlists } = await look('get_playlists');
-    const only = playlists.filter((f) => (f.anyOf || []).length && f.anyOf.every((t) => t === name) && !sitesIn(f).length).map((f) => f.name);
+    const only = playlists.filter((f) => !(f.github && !f.edited) && Array.isArray(f.anyOf) && f.anyOf.length && f.anyOf.every((t) => t === name) && !sitesIn(f).length).map((f) => f.name);
     if (only.length) return { no: 'Not deleted: it is all that ' + inWords(only) + ' would play. Delete or change that first.' };
     const n = tag.items.length;
+    // With nothing tagged, a playlist that leaves it out has nothing new to show.
+    const hides = n ? tag.left_out_by : [];
+    const out = n ? tag.playlists : Array.from(new Set(tag.playlists.concat(tag.left_out_by)));
     const off = [
       n && 'off ' + (n === 1 ? '1 photo or video, which stays' : n + ' photos and videos, which stay') + ' on the box',
-      tag.playlists.length && 'out of the playlist' + (tag.playlists.length > 1 ? 's ' : ' ') + inWords(tag.playlists),
+      out.length && 'out of the playlist' + (out.length > 1 ? 's ' : ' ') + inWords(out),
     ].filter(Boolean);
-    const { left_out_by: hides } = tag;
     return {
       ask: 'Delete the tag ' + name + '?' + (off.length ? ' It comes ' + off.join(', and ') + '.' : '') +
         (hides.length ? ' ' + inWords(hides) + (hides.length > 1 ? ' leave' : ' leaves') + ' out what has it now, and may show it after.' : ''),

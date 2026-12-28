@@ -286,12 +286,15 @@ function createWebsite(options) {
     const tags = allTags();
     const found = tags.find((t) => t.name === tag);
     if (!found) return json(404, { error: 'No tag called ' + tag + ' on the box.' });
-    const why = whyKept(tag, keptTags(all));
+    const kept = keptTags(all);
+    const why = whyKept(tag, kept);
     if (why) return fail(why);
     if (renaming) {
       if (!logic.isTagName(to)) return fail('Not a tag name: ' + JSON.stringify(to) + '. Use lowercase letters, digits and dashes.');
       if ([logic.UPLOAD_TAG, 'portrait', 'landscape', 'square'].includes(to)) return fail('The box keeps the tag ' + to + ' for itself. Pick another name.');
       if (tags.some((t) => t.name === to)) return fail('There is a tag called ' + to + ' already.');
+      // One only GitHub's version of a playlist names: it could never be changed back.
+      if (kept.has(to)) return fail('The tag ' + to + ' comes from GitHub. Pick another name.');
     }
     // A file edited by hand into something unreadable would be read as empty,
     // and saved so.
@@ -302,17 +305,23 @@ function createWebsite(options) {
       if (!good) return json(500, { error: "The box can't read its file of " + what + ', so nothing was changed.' });
     }
     const swap = (list) => Array.from(new Set(list.flatMap((t) => (t !== tag ? [t] : renaming ? [to] : []))));
-    const { custom } = logic.readRawFilters();
+    const { custom, github } = logic.readRawFilters();
     const changed = [];
     const emptied = [];
     const filters = custom.map((f) => {
       const lists = ['anyOf', 'except'].filter((k) => f && Array.isArray(f[k]) && f[k].includes(tag));
       if (!lists.length) return f;
-      changed.push(f.name);
+      const called = typeof f.name === 'string' ? [f.name] : []; // written by hand
+      changed.push(...called);
       const next = Object.assign({}, f, ...lists.map((k) => ({ [k]: swap(f[k]) })));
-      if (Array.isArray(next.anyOf) && next.anyOf.length) return next;
+      if (!lists.includes('anyOf') || next.anyOf.length) {
+        // The same as GitHub's again: it follows GitHub's again.
+        const theirs = typeof f.github === 'string' && github.find((g) => g && g.name === f.github);
+        const same = theirs && [next, theirs].every((x) => !logic.checkFilters([x]).errors.length) && JSON.stringify(tidyFilter(theirs)) === JSON.stringify(tidyFilter(next));
+        return same ? { github: f.github } : next;
+      }
       // Nothing left to pick by tag: only a web page keeps it a filter.
-      if (!f.website && !(Array.isArray(f.websites) && f.websites.length)) emptied.push(f.name);
+      if (!f.website && !(Array.isArray(f.websites) && f.websites.length)) emptied.push(...called);
       delete next.anyOf;
       delete next.except;
       return next;
@@ -323,7 +332,7 @@ function createWebsite(options) {
     }
     const boxTags = logic.readBoxTags();
     const saved = saveAll([
-      changed.length && [logic.FILTERS_PATH, JSON.stringify({ filters }, null, 2) + '\n'],
+      filters.some((f, i) => f !== custom[i]) && [logic.FILTERS_PATH, JSON.stringify({ filters }, null, 2) + '\n'],
       Object.values(boxTags).some((list) => list.includes(tag)) && [logic.TAGS_PATH, tagsText(Object.fromEntries(Object.entries(boxTags).map(([at, list]) => [at, swap(list)])))],
       changedPick(swap),
     ].filter(Boolean));

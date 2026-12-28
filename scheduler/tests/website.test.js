@@ -608,6 +608,46 @@ test('deleting a tag leaves the photos', async () => {
   assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.map((f) => f.name), ['Party', 'Quiet', 'Sign', 'Christmas'], 'all still good playlists');
 });
 
+test('a tag of GitHub\'s is kept, whatever this box\'s own version says', async () => {
+  // GitHub's Christmas names winter; this box's edit of it doesn't.
+  const github = [Object.assign({}, XMAS, { anyOf: ['winter'] })];
+  const s = tagSite([plays('Christmas', ['cake'], { github: 'Christmas' })], { github });
+  assert.equal((await renames(s, 'babies', 'winter')).json.error, 'The tag winter comes from GitHub. Pick another name.');
+  // A folder's tag that no playlist names.
+  const folder = site({ photos: ['00001-a.jpg'], autumn: ['leaf.mp4'] }, { tags: {}, filters: [], github: [] });
+  assert.equal((await tagsOf(folder)).autumn.can_change, false);
+  assert.match((await deletes(folder, 'autumn')).json.error, /comes from GitHub/);
+});
+
+test('a playlist with a mistake in it doesn\'t stop a change of tags', async () => {
+  const odd = { name: 'Odd', anyOf: 'x', except: ['babies'] };
+  const s = tagSite([odd, null, { anyOf: ['babies', 'cake'] }]);
+  assert.equal((await renames(s, 'babies', 'twins')).status, 200);
+  assert.deepEqual(savedOn(s), [Object.assign({}, odd, { except: ['twins'] }), null, { anyOf: ['twins', 'cake'] }]);
+  const r = await deletes(s, 'twins');
+  assert.equal(r.json.message, 'Deleted the tag twins. It came off 2 photos and videos, which are still on the box, and out of the playlist Odd.');
+});
+
+test('a playlist that is GitHub\'s again after a delete follows GitHub again', async () => {
+  let changed = 0;
+  const s = tagSite([Object.assign({}, XMAS, { anyOf: ['christmas', 'babies'], github: 'Christmas' })], { filtersChanged: async () => { changed++; } });
+  assert.equal((await deletes(s, 'babies')).status, 200);
+  assert.deepEqual(savedOn(s), [{ github: 'Christmas' }]);
+  assert.equal(changed, 1);
+});
+
+test('deleting a tag leaves the rest of what is picked', async () => {
+  const s = tagSite([plays('Party', ['cake'])]);
+  await show(s, { tags: ['babies'], filters: ['Party'], until: 'cleared' });
+  await deletes(s, 'babies');
+  assert.deepEqual([s.override().tags, s.override().filters], [[], ['Party']]);
+  const dark = tagSite([]);
+  await show(dark, { target: 'black', until: 'cleared' });
+  const was = dark.files[OVERRIDE];
+  assert.equal((await deletes(dark, 'babies')).status, 200);
+  assert.equal(dark.files[OVERRIDE], was);
+});
+
 test('deleting a tag that is all a playlist plays is refused', async () => {
   const s = tagSite([plays('Family', ['babies']), plays('Party', ['babies', 'cake'])]);
   const before = JSON.stringify(s.files);

@@ -40,3 +40,7 @@ Setup on both boxes. Going back is setup on the commit before; tags stay as they
 ## Design review
 
 Three blocking points, all taken: a playlist with a web page and `except` tags would have been skipped after a delete; a rename to `portrait` or `landscape` wasn't refused; and files that can't be read would have been emptied. Also taken: the question about playlists that leave a tag out, putting back a half-done save, the 30 uploads a form can list, and changing the two requirements this contradicted. Not taken: dropping the tags of photos that are gone in this save, which is as every other save does it.
+
+## Code review
+
+Six points, all taken: a rename to a tag that only GitHub's own version of a playlist names is refused, as it could never be changed back; a playlist with a mistake in it no longer stops a change of tags; the chat and the box agree on what a delete would leave empty; the question reads right when nothing has the tag; a playlist that is GitHub's again after a delete follows GitHub again; and tests for what broken code got past.
