@@ -296,6 +296,8 @@ The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
 **It can show you a list.** Ask "Show me all playlists" or "What photos are on the box?", and you get a list with buttons on each thing:
 
+<img src="docs/images/chat-list.jpg" width="320" alt="The chat on a phone: a list of playlists. Family, playing now, and Party each have Play, Edit and Delete. Halloween kid, from GitHub, has Play, Edit and Turn off">
+
 - **Play** puts it on the TV.
 - **Edit** opens a form with what it is now, so you can change it: a playlist's name and hours, a photo's tags, or what a page says.
 - **Delete** takes it off the box, after you tap **Yes**. A playlist from GitHub can't be deleted, so it has **Turn off** instead. A video from GitHub has only **Play**.

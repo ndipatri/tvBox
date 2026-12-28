@@ -94,7 +94,8 @@ function readAll(given) {
     where += ' (' + name + ')';
     const about = words(item, 'about', where);
     if (about.split('\n').length > MOST.lines) refuse(where + ' has about of over ' + MOST.lines + ' lines.');
-    const { picture = '', buttons = [] } = item;
+    const picture = item.picture === null || item.picture === undefined ? '' : item.picture;
+    const buttons = item.buttons === null || item.buttons === undefined ? [] : item.buttons;
     if (typeof picture !== 'string') refuse(where + ' needs picture as the name of a photo or video.');
     if (!Array.isArray(buttons)) refuse(where + ' needs buttons as a list.');
     if (buttons.length > MOST.buttons) refuse(where + ' has ' + buttons.length + ' buttons, and the most is ' + MOST.buttons + '.');

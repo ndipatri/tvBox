@@ -58,7 +58,7 @@ test('what can\'t be shown says which item and why', () => {
     [of({ name: 'B', buttons: [{ asks: 'Play it' }] }), /needs label/], [of({ name: 'B', buttons: [{ ...PLAY, tool: 'play' }] }), /can't have tool/],
   ]) assert.match(wrong(given), says);
   assert.equal(made(...many(30, { ...FAMILY, buttons: many(4, PLAY) })).wrong, undefined, 'the most there can be');
-  assert.equal(made({ name: 'A', about: null, note: '' }).wrong, undefined, 'what may be left out can be empty');
+  assert.equal(made({ name: 'A', about: null, note: '', picture: null, buttons: null }).wrong, undefined, 'what may be left out can be empty');
 });
 
 test('the tool says what the checks hold it to', () => {

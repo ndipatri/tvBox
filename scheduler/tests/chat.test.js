@@ -309,7 +309,7 @@ function openPage(html, box, { storage = new Map(), session = new Map(), fetch_ 
   vm.runInNewContext(/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)[1], {
     document: { getElementById: $, createElement: element, addEventListener: (what, fn) => { wake = fn; }, hidden: false },
     localStorage: kept(storage), sessionStorage: kept(session),
-    fetch: (at, options) => fetch_(box.site + at, options), XMLHttpRequest: Sender, URL: { createObjectURL: (file) => file, revokeObjectURL() {} }, createImageBitmap: async (from) => ({ width: from.wide || 2, height: from.high || 1 }),
+    fetch: (at, options) => fetch_(box.site + at, options), XMLHttpRequest: Sender, AbortSignal, URL: { createObjectURL: (file) => file, revokeObjectURL() {} }, createImageBitmap: async (from) => ({ width: from.wide || 2, height: from.high || 1 }),
     // A page is gone with its box, or it would try it again for ever.
     setTimeout: (fn, ms) => (ms === 1200 ? held.push(fn) : setTimeout(() => { if (fs.existsSync(box.root)) fn(); }, 5)), clearTimeout, console,
   });
@@ -2704,6 +2704,75 @@ test('a list\'s buttons wait while the box works', () => {
     await until('they are on again', () => off().every((d) => !d));
   });
 });
+
+test('a tap on a list doesn\'t lose an open form', () => withChat([{ calls: [PLAYLISTS] }, { calls: [formOf([NAME])] }, { words: 'Saved.' }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass, 'Show me all playlists');
+  const good = buttonOf(shownIn(await chat.talk(pass))[0], 'Play the playlist Christmas');
+  await chat.said(pass, 'Change the name');
+  page.wake();
+  await until('the form shows', () => !page.$('form').hidden);
+  assert.ok(page.listed().filter((e) => e.tag === 'button').every((e) => e.disabled));
+  const r = await chat.call('/api/chat/tap', good, pass);
+  assert.deepEqual([r.status, r.json.error], [409, 'Finish the form first, or tap Not now.']);
+  assert.ok((await chat.talk(pass)).form, 'it is still there');
+  await page.tap('notnow');
+  assert.ok(page.listed().filter((e) => e.tag === 'button').every((e) => !e.disabled));
+}));
+
+test('a double tap on a list asks once', () => withChat([{ calls: [PLAYLISTS] }], async (chat) => {
+  const taps = [];
+  const { pass, page } = await pageOf(chat, { fetch_: (at, options) => { if (at.endsWith('/tap')) taps.push(at); return fetch(at, options); } });
+  await chat.said(pass, 'Show me all playlists');
+  page.wake();
+  await until('the list shows', () => page.listed().some((e) => e.textContent === 'Play'));
+  const b = page.listed().find((e) => e.tag === 'button' && e.textContent === 'Play');
+  const one = b.onclick();
+  assert.equal(b.disabled, true);
+  await Promise.all([one, b.onclick()]);
+  assert.equal(taps.length, 1);
+}));
+
+test('a list may be the last answer there is room for', () => {
+  let n = 0;
+  return withChat(() => (++n < 15 ? { calls: [SEE] } : { calls: [PLAYLISTS] }), async (chat) => {
+    const talk = await chat.said(await chat.ready(), 'Show me all playlists');
+    assert.equal(chat.ai.sent.length, 15);
+    assert.ok(talk.messages.at(-1).list);
+  });
+});
+
+test('a bad list as the last answer there is room for ends there', () => {
+  let n = 0;
+  return withChat(() => (++n < 15 ? { calls: [SEE] } : { calls: [listOf()] }), async (chat) => {
+    const talk = await chat.said(await chat.ready(), 'Show me all playlists');
+    assert.equal(chat.ai.sent.length, 15);
+    assert.match(last(talk), /^That took too many steps/);
+  });
+});
+
+test('a list after a Yes has the words that came with it', () => withChat([{ words: 'The rest are below.', calls: [BEACH, PLAYLISTS] }, { words: 'Next.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass, 'Delete the beach and show me the rest');
+  const talk = await chat.answer(pass, true);
+  assert.deepEqual([talk.messages.at(-1).text, Boolean(talk.messages.at(-1).list), chat.ai.sent.length], ['The rest are below.', true, 1]);
+  await chat.said(pass, 'And now?');
+  assert.equal(chat.results(1).length, 2, 'both results go with the next question');
+}));
+
+test('the words go with the first list that is shown', () => withChat([{ words: 'Here.', calls: [listOf(), PLAYLISTS, PLAYLISTS] }, { words: 'Done.' }], async (chat) => {
+  const talk = await chat.said(await chat.ready(), 'Show me');
+  assert.deepEqual(talk.messages.filter((m) => m.list).map((m) => m.text), ['Here.', '']);
+}));
+
+test('an earlier picture doesn\'t move the page off a list', () => withChat([{ calls: [SEE] }, { calls: [PLAYLISTS] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass, 'What is on, and what is there?');
+  page.wake();
+  await until('the picture and the list show', () => ['Family'].every((t) => page.listed().some((e) => e.textContent === t)) && page.listed().some((e) => e.tag === 'canvas' && e.width));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(page.went.at(-1).className, 'm ai list');
+}));
 
 test('a list and its taps can be looked back at', () => withChat([{ calls: [PLAYLISTS] }, { words: 'On.' }], async (chat) => {
   const pass = await chat.ready();

@@ -76,6 +76,7 @@ const FORM_FIRST = 'Not done: the form comes first. Ask again once it is filled 
 const SENT = 'That form was already sent.';
 const CLOSED = 'That form is closed. Ask for it again.';
 const SHOWN = 'Shown. The person sees it, with its buttons.';
+const NOT_NOW = 'Finish the form first, or tap Not now.';
 const LIST_GONE = 'That list is gone. Ask for it again.';
 // Put before what a button on a list asks for.
 const TAPPED = '[Tapped on a list you showed before. It may be old: look at what is there now before you change anything.]';
@@ -513,6 +514,7 @@ function createChat({
   // waits for a Yes or a form, a list was the end of it, or the conversation
   // is over. `words`: what the AI said with them.
   async function runCalls(talk, calls, results, words = '') {
+    let unsaid = words; // until a list is shown with them
     for (const [i, call] of calls.entries()) {
       if (talk.over) return null;
       if (call.name === SHOW_FORM.name && !call.bad) {
@@ -524,7 +526,9 @@ function createChat({
         return null;
       }
       if (call.name === lists.SHOW_LIST.name) {
-        results.push(await showList(talk, call, calls.slice(0, i).some((c) => c.name === call.name) ? '' : words));
+        const result = await showList(talk, call, unsaid);
+        if (!result.error) unsaid = '';
+        results.push(result);
         // The list is the answer, unless something went wrong that the AI should say.
         if (i < calls.length - 1 || results.some((r) => r.error) || talk.over) continue;
         talk.owed = results;
@@ -555,7 +559,7 @@ function createChat({
           if (!seen.isError) pictures = keepPictures(talk, seen);
         }
         note(talk, { who: 'box', text: found.ask });
-        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i) };
+        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i), unsaid };
         return null;
       }
       results.push(await runTool(talk, call));
@@ -595,12 +599,13 @@ function createChat({
       talk.unanswered = [];
       if (talk.tokens > LONG) talk.full = true;
       if (got.end === 'done') return void tell(talk, { who: 'ai', text: got.words });
-      if (spent.answers >= MOST_ANSWERS) {
-        talk.owed = got.calls.map((c) => port.wordsResult(c.id, NOT_DONE));
-        return void say(talk, 'That took too many steps, so I stopped. Try asking for less at once.');
-      }
+      const tooMany = (owed) => { talk.owed = owed; say(talk, 'That took too many steps, so I stopped. Try asking for less at once.'); };
+      const most = spent.answers >= MOST_ANSWERS;
+      // A list ends an answer as words do, so there is room for one.
+      if (most && !(got.calls.length === 1 && got.calls[0].name === lists.SHOW_LIST.name)) return void tooMany(got.calls.map((c) => port.wordsResult(c.id, NOT_DONE)));
       const results = await runCalls(talk, got.calls, [], got.words);
       if (!results) return;
+      if (most) return void tooMany(results);
       next = { said: null, results };
       money = setAside(talk, next);
       if (money.why) return void stopShort(talk, results, money.why);
@@ -684,7 +689,10 @@ function createChat({
   function tap(talk, { id, button }, host) {
     const shown = talk.messages.find((m) => m.list && m.list.createSurface.surfaceId === id);
     const asks = shown && lists.asksOf(shown.list, button);
-    return asks ? ask(talk, { text: asks }, host, true) : fail(409, LIST_GONE);
+    if (!asks) return fail(409, LIST_GONE);
+    // One stray tap mustn't lose what was typed in a form.
+    if (talk.asking && talk.asking.form) return fail(409, NOT_NOW);
+    return ask(talk, { text: asks }, host, true);
   }
 
   // Yes or No to what the page asked about.
@@ -701,7 +709,7 @@ function createChat({
     return begin(talk, spent, async () => {
       const [call, ...rest] = asking.calls;
       const result = yes ? await runTool(talk, call) : port.wordsResult(call.id, 'The person said no, so this wasn\'t done.');
-      const results = await runCalls(talk, rest, [...asking.results, result]);
+      const results = await runCalls(talk, rest, [...asking.results, result], asking.unsaid);
       if (!results) return;
       const next = { said: null, results };
       const money = setAside(talk, next);

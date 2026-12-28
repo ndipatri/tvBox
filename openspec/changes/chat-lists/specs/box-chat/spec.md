@@ -75,6 +75,11 @@ A tap on a list's button SHALL do what typing the button's request would: the co
 - **WHEN** a phone sends a tap for a list or a button that its conversation doesn't have
 - **THEN** it is refused with `That list is gone. Ask for it again.`, and nothing is sent to the provider
 
+#### Scenario: a tap on a list doesn't lose an open form
+- **GIVEN** a list, and below it an open form
+- **WHEN** a button of the list is tapped
+- **THEN** the buttons of the list are off, a tap sent anyway is refused with `Finish the form first, or tap Not now.`, and the form is still there
+
 #### Scenario: a list's buttons wait while the box works
 - **GIVEN** a list with buttons, and a request being worked on
 - **WHEN** the page draws the conversation

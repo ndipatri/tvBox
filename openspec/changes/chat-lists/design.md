@@ -22,7 +22,7 @@ See proposal.md for why. The chat has one tool of its own, `show_form` (`chat-fo
 
 **The list is a message in `talk.messages`**, `{ who: 'box', text: '', list: <A2UI message> }`, with an id from the box and `As of <time>` as a caption. `GET /api/chat/talk` already gives those, so a reload brings it back, and it goes with its conversation.
 
-**A tap is `POST /api/chat/tap` with `{ id, button }`**, and never the words. The box finds the button in that conversation's own lists and passes its `asks` to `ask()`, so a tap has every limit and refusal a question has: the daily limit, one request at a time, 40 questions, a form left open. What the AI is sent has a note before it: `[Tapped on a list you showed before. It may be old: look at what is there now before you change anything.]`. The conversation shows only `asks`.
+**A tap is `POST /api/chat/tap` with `{ id, button }`**, and never the words. The box finds the button in that conversation's own lists and passes its `asks` to `ask()`, so a tap has every limit and refusal a question has: the daily limit, one request at a time, 40 questions. It differs in one thing: while a form is open a tap is refused, since one stray tap would lose what was typed. What the AI is sent has a note before it: `[Tapped on a list you showed before. It may be old: look at what is there now before you change anything.]`. The conversation shows only `asks`.
 
 **What a button would do can't be checked by the box**, since `asks` is words. It doesn't need to be. The person sees the words at once as their own, and every delete, replaced playlist and new website still goes through `FIRST`. `asks` is at most 200 letters, and `label` 20.
 

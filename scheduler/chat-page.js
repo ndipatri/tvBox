@@ -48,7 +48,7 @@ const STYLE = `
   .list .spaced > * { flex: 0 1 auto; }
   .list .spaced > .hint { flex: none; max-width: 50%; color: var(--accent); }
   .list .row { align-items: flex-start; }
-  .list .small { flex: none; width: 72px; min-height: 24px; }
+  .list .small { flex: none; width: 60px; min-height: 24px; }
   .list .small canvas { max-height: 96px; margin: 0; }
   .list .buttons { flex-wrap: wrap; gap: 8px; }
   .list button { flex: 1 1 auto; width: auto; margin: 0; padding: 11px 14px; font-size: 16px; }
@@ -211,7 +211,7 @@ const SCRIPT = `
   function buttons(id) {
     if (id) $(id).disabled = tapped.has(id);
     $('ask').disabled = tapped.has('ask') || Boolean(now && (now.doing || now.full));
-    for (const b of listButtons) b.disabled = tapped.has('list') || Boolean(now && (now.doing || now.full));
+    for (const b of listButtons) b.disabled = tapped.has('list') || Boolean(now && (now.form || now.doing || now.full));
     formButtons();
     for (const b of ['yes', 'no']) $(b).disabled = unread || tapped.has('yes') || tapped.has('no');
   }
@@ -284,6 +284,8 @@ const SCRIPT = `
 
   // ---- The conversation ----
 
+  // A list is the last thing said, and is read from its top.
+  const atList = () => Boolean(now && !now.asking && now.messages.length && now.messages[now.messages.length - 1].list);
   const down = () => $('text').scrollIntoView({ block: 'nearest' });
   // A picture, fetched with the pass and turned upright.
   async function picture({ at, id, turned }, into) {
@@ -302,7 +304,7 @@ const SCRIPT = `
       pen.translate(canvas.width / 2, canvas.height / 2);
       pen.rotate(-turned * Math.PI / 180);
       pen.drawImage(image, -image.width / 2, -image.height / 2);
-      if (!form) down(); // it is taller now
+      if (!form && !atList()) down(); // it is taller now
     } catch (e) { canvas.remove(); }
   }
   function clearTalk() { $('messages').replaceChildren(); drawn = 0; listButtons = []; }
@@ -335,7 +337,7 @@ const SCRIPT = `
     $('spent').textContent = now.today === null ? '' : 'About $' + now.today.toFixed(2) + ' of $' + now.limit.toFixed(2) + ' today · key …' + now.key;
     // A new form is read from its top, and then left where the person has it.
     if (drawForm(now.form, now.picked)) $('form').scrollIntoView({ block: 'start' });
-    else if (!form && !asking && more.length && more[more.length - 1].list) newest.scrollIntoView({ block: 'start' }); // so is a list
+    else if (!form && more.length && atList()) newest.scrollIntoView({ block: 'start' }); // so is a list
     else if (!form && (more.length || asking)) down();
   }
 
@@ -345,12 +347,15 @@ const SCRIPT = `
 
   let pictures = Promise.resolve(); // one after the other: the box makes few at once
   function smallPicture(url, name, into) {
+    const mine = talk;
+    const get = () => fetch(url, { signal: AbortSignal.timeout && AbortSignal.timeout(20000) });
     pictures = pictures.then(async () => {
+      if (talk !== mine) return; // started again since
       try {
-        let r = await fetch(url);
+        let r = await get();
         if (r.status === 503) { // busy
           await new Promise((done) => setTimeout(done, 1500));
-          r = await fetch(url);
+          r = await get();
         }
         if (!r.ok) return;
         const image = await createImageBitmap(await r.blob());
