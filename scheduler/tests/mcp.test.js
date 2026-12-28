@@ -636,6 +636,22 @@ test('an agent\'s new playlist goes to the top', () => withBox(async (box) => {
   assert.equal(data.version, await versionOf(box));
 }, own('Halloween', 'Christmas')));
 
+test('an agent is told what playing all the time turned off', () => withBox(async (box) => {
+  const always = (name, more) => filter(name, Object.assign({ schedule: [{ from: '01-01', to: '12-31' }] }, more));
+  await done(box, 'save_playlist', { playlist: always('Halloween'), version: await versionOf(box) });
+  const { data } = await done(box, 'save_playlist', { playlist: always('Christmas'), version: await versionOf(box) });
+  assert.equal(data.message, 'Saved Christmas. Only one playlist plays all the time, so Halloween is off now.');
+  assert.equal(data.version, await versionOf(box), 'and its version still works');
+  const off = async () => (await site(box, '/api/filters')).filters.filter((f) => f.off).map((f) => f.name);
+  assert.deepEqual(await off(), ['Halloween']);
+  const { text } = await done(box, 'switch_playlist', { name: 'Halloween', on: true });
+  assert.match(text, /Only one playlist plays all the time, so Christmas is off now\./);
+  assert.deepEqual(await off(), ['Christmas']);
+  for (const tool of (await toolList(box)).filter((t) => ['save_playlist', 'switch_playlist'].includes(t.name))) {
+    assert.match(tool.description, /Only one playlist plays all the time/, tool.name);
+  }
+}, own('Halloween', 'Christmas')));
+
 test('an agent puts a playlist above another', () => withBox(async (box) => {
   await done(box, 'save_playlist', { playlist: filter('Family'), above: 'Christmas', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Halloween', 'Family', 'Christmas']);

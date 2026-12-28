@@ -527,6 +527,18 @@ function createScheduler(io) {
     return e.wraps ? today >= f || today <= t : today >= f && today <= t;
   }
 
+  // Whether a filter, compiled or as written, is scheduled all day on every
+  // day of the year by one entry. A stop at 23:59 counts, as 24:00 can't be
+  // written. 2028 has every day there is, February 29 too.
+  function playsAllTheTime(f) {
+    const { entries } = f.entries ? f : checkFilters([f]).filters[0] || { entries: [] };
+    return entries.some((e) => {
+      if (!e.times.some((w) => w.start === 0 && w.stop >= 24 * 60 - 1)) return false;
+      for (let day = 1; day <= 366; day++) if (!dayCovered(e, new Date(2028, 0, day, 12))) return false;
+      return true;
+    });
+  }
+
   function scheduledName(filters, date) {
     const f = scheduledFilter(filters, date);
     return f ? f.name : null;
@@ -1288,7 +1300,7 @@ function createScheduler(io) {
     readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
     isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, hostedPage, findFilter, filterItems,
-    scheduledFilter, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, decideOverride, pickName, isItemPath, parseDay, parseWeekdays, formatTime,
+    scheduledFilter, playsAllTheTime, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, decideOverride, pickName, isItemPath, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,
   };
 }

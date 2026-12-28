@@ -182,7 +182,7 @@ async function changeFilters(box, version, change) {
   const { status, value } = await box.ask('POST', '/api/filters', { filters: now.filters, version });
   if (status === 409) refuse(STALE);
   if (status !== 200) refuse(value.error);
-  return facts({ message: said, order: value.filters.map((f) => f.name), version: value.version });
+  return facts({ message: said + (value.turned_off ? ' ' + value.turned_off : ''), order: value.filters.map((f) => f.name), version: value.version });
 }
 
 function putFilter({ playlist: filter, above, replaces, use_github: useGithub }, filters, github) {
@@ -540,7 +540,7 @@ const TOOLS = [
   {
     name: 'save_playlist',
     kind: CHANGE,
-    says: 'Adds one playlist, or replaces the one of that name, and leaves the others alone. A new one goes to the top of the list, where it wins over the rest. Ask the person first before you replace one that isn\'t theirs, such as one shared from GitHub. Keep what get_playlists gave before the change: it is the undo.',
+    says: 'Adds one playlist, or replaces the one of that name, and leaves the others alone. A new one goes to the top of the list, where it wins over the rest. Only one playlist plays all the time (all day, every day of the year): when this one starts to, the box turns off any other that does, and says so. Ask the person first before you replace one that isn\'t theirs, such as one shared from GitHub. Keep what get_playlists gave before the change: it is the undo.',
     takes: {
       playlist: PLAYLIST,
       version: VERSION,
@@ -578,7 +578,7 @@ const TOOLS = [
   {
     name: 'switch_playlist',
     kind: CHANGE,
-    says: 'Turns any playlist\'s schedule off on this box, or on. Ask the person first before you turn one off. Something picked by hand still goes first: back_to_schedule ends that.',
+    says: 'Turns any playlist\'s schedule off on this box, or on. Only one playlist plays all the time: turning one on that does turns off the other. Ask the person first before you turn one off. Something picked by hand still goes first: back_to_schedule ends that.',
     takes: { name: text('The playlist, as get_playlists gives it.'), on: flag('false turns it off on this box.') },
     needs: ['name', 'on'],
     uses: ['/api/github-filters'],

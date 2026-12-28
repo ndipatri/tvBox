@@ -649,9 +649,14 @@ echo "   $(post /api/github-filters '{"name":"Harbor","on":true}')"
 check "a playlist shows the sign" within 120 logged "Harbor: showing $sign_url"
 check "the sign is on the TV" within 10 hosted_shown
 check "it is on by its schedule, not picked" bash -c "test ! -e '$VIDEOS/override.json' && grep -q '^Harbor (scheduled' '$VIDEOS/status'"
-echo "   $(post /api/github-filters '{"name":"Harbor","on":false}')"
+switched_off() { node -e '
+  const f = JSON.parse(require("fs").readFileSync(process.argv[1])).filters.filter((x) => ["Rehearsal", "Harbor"].includes(x.name) && x.off);
+  process.exit(f.length === 1 && f[0].name === process.argv[2] ? 0 : 1);' "$VIDEOS/filters.json" "$1"; }
+check "only one plays all the time: the other is turned off" switched_off Rehearsal
+echo "   $(post /api/github-filters '{"name":"Rehearsal","on":true}')"
+check "and turning that on again turns the sign off" switched_off Harbor
 export before_sign VIDEOS
-check "turned off, the TV goes back to what it was" within 15 bash -c '[ "$(cat "$VIDEOS/status")" = "$before_sign" ]'
+check "the TV goes back to what it was" within 15 bash -c '[ "$(cat "$VIDEOS/status")" = "$before_sign" ]'
 check "copying the page takes all of it" bash -c "
   node '$REPO/scheduler/page-copy.js' save $SIGN/ '$E/sign-backup' && diff -r '$E/sign-backup' '$REPO/pages/espresso-station'"
 without_sign=$(curl -fsS $SITE/api/filters | node -e '
