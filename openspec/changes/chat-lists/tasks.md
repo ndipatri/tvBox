@@ -24,7 +24,10 @@
 - [x] 4.2 `node openspec/check-scenarios.js chat-lists`, and `openspec validate chat-lists --strict`.
 - [x] 4.3 Take the code back out, not the tests, and see each new test fail.
 - [x] 4.4 New checks in the rehearsal (see the design), and run it. Record its result. Result at f39130e: 225 passed, 0 failed.
-- [ ] 4.5 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost; the owner puts in the key. Show all playlists, photos and pages; delete, edit and play from a list; a short question that should stay a sentence. Record what each did, which buttons it had, its cost and its seconds.
+- [x] 4.5 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost; the owner puts in the key. Show all playlists, photos and pages; delete, edit and play from a list; a short question that should stay a sentence. Record what each did, which buttons it had, its cost and its seconds. Result with Opus 5.6, on made-up playlists, photos and pages: 15 of 15 as they should be, 2 to 12 seconds and $0.01 to $0.10 each, $0.88 for the day with one more question.
+  - Lists: 9 playlists (own: Play, Edit, Delete; GitHub: Play, Edit, Turn off, and Turn on once it was off), 4 uploads (Play, Edit, Delete, each with its picture) and 3 pages (Edit, Delete).
+  - Taps: Delete asked first each time, No kept a playlist, a photo and a page, and Yes deleted a playlist. Edit opened a form for a playlist, a photo and a page, the playlist's and the photo's filled in with what was there. Play and Turn off did so.
+  - Two short questions were answered in a sentence, with no list.
 - [x] 4.6 The implementation review, until nothing is blocking.
 
 ## Workflow follow-up
