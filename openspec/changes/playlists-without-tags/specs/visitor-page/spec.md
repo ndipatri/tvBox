@@ -1,0 +1,93 @@
+## MODIFIED Requirements
+
+### Requirement: The easy page goes back to the schedule
+The easy page SHALL have a **Back to the schedule** button below the card for adding pictures. A tap SHALL end what was picked, by a visitor or anyone else, and say `The TV is back to its schedule.` It SHALL delete no pictures. While pictures are being sent it SHALL be off, so the visit doesn't undo it.
+
+#### Scenario: the easy page has a way back to the schedule
+- **WHEN** a phone opens `/`
+- **THEN** the page has the button **Back to the schedule**
+
+#### Scenario: a visitor's pictures are stopped from the easy page
+- **GIVEN** `photos/00001-beach.jpg` in the guest playlist `Aunt Sue`, and that playing until cleared
+- **WHEN** **Back to the schedule** is tapped
+- **THEN** nothing is picked, the page says `The TV is back to its schedule.`, and the photo is still on the box
+
+#### Scenario: the way back waits while pictures are being sent
+- **GIVEN** the easy page sending two photos
+- **WHEN** they are still being sent
+- **THEN** **Back to the schedule** can't be tapped, and it can once they are done or refused
+
+#### Scenario: the easy page says when it couldn't go back
+- **GIVEN** a phone that has lost the box
+- **WHEN** **Back to the schedule** is tapped
+- **THEN** the page says `Couldn't reach the box.`
+
+## ADDED Requirements
+
+### Requirement: A guest's name becomes their playlist
+The box SHALL give what a guest adds a playlist called by their name, with no days and times, below the box's own: accents dropped, other characters than letters, digits and dashes a space, at most 30. The same name, whatever its capitals and spaces, SHALL be the same guest. The box SHALL refuse a name that is empty, that leaves no letters or digits, or that a playlist not made by a guest has, saying why, before anything is saved.
+
+#### Scenario: a guest's name becomes their playlist
+- **WHEN** `Beach.JPG` is sent by `Aunt Sue`, and `Lake.JPG` by `aunt  sue`
+- **THEN** both are in one playlist, `Aunt Sue`, below the box's own, that plays only when picked
+- **AND** one sent by `José María` is in `Jose Maria`
+- **AND** the log says `Uploaded photos/00001-beach.jpg (2.0 MB) for Aunt Sue`
+
+#### Scenario: a guest can't take the name of a playlist
+- **GIVEN** the playlists Christmas, from GitHub, and Family, the owner's
+- **WHEN** a guest called `christmas`, `family` or `Black` adds a photo
+- **THEN** it is refused with `That name is taken by the box. Try adding your last name.`, and nothing is saved
+
+#### Scenario: a name with no letters or numbers is refused
+- **WHEN** the name is `   ` or `!!!`
+- **THEN** it is refused with `Type your name first.` or `Use some letters or numbers in your name.`
+
+#### Scenario: a guest's playlist renamed by the owner is the owner's
+- **GIVEN** the guest playlist `Aunt Sue`, renamed `Beach trip`
+- **WHEN** `Aunt Sue` adds a photo again
+- **THEN** it is in a new playlist `Aunt Sue`, and `Beach trip` and its photos are as they were
+
+### Requirement: Put them on the TV plays the guest's pictures
+When a guest taps **Put them on the TV**, the page SHALL need a name and at least one file, and no PIN, and SHALL send the files. Only when every file was added SHALL the box delete what that guest sent before that is ticked in no other playlist, take it all out of the guest's playlist, and play that playlist until someone changes it, saying so.
+
+#### Scenario: the visitor's pictures play until changed
+- **GIVEN** the easy page with the name `Aunt Sue` and two photos picked
+- **WHEN** **Put them on the TV** is tapped
+- **THEN** both are sent, then only those two play, until cleared, and the page says `Done! Your pictures are on the TV now.`
+
+#### Scenario: a returning visitor's old pictures are replaced
+- **GIVEN** `photos/00001-old.jpg` and `photos/00002-kept.jpg` from `Aunt Sue`, the second ticked in Family too, and Ours, which takes all that is added
+- **AND** the owner's `photos/00003-mine.jpg`, ticked in the playlist `Aunt Sue`
+- **WHEN** `Aunt Sue` adds `new.jpg`
+- **THEN** `photos/00001-old.jpg` is deleted, logged `Removed photos/00001-old.jpg (Aunt Sue added new pictures)`
+- **AND** `photos/00002-kept.jpg` is still in Family, and `photos/00003-mine.jpg` still on the box and in `Aunt Sue`, beside the new one
+
+#### Scenario: the box keeps only a visitor's own new pictures
+- **GIVEN** `photos/00001-a.jpg` from `Aunt Sue` and `photos/00002-b.jpg` from `Bob`
+- **WHEN** the box is asked to keep, for `Aunt Sue`, `00002-b.jpg`, or nothing, or `missing.jpg`, or to keep for Christmas
+- **THEN** each is refused, and nothing is deleted or played
+
+#### Scenario: nothing plays when an upload is refused
+- **GIVEN** the easy page with two photos picked, and a box that refuses the first as too big
+- **WHEN** **Put them on the TV** is tapped
+- **THEN** the page says why, and sends no more
+- **AND** nothing is played, and no earlier pictures are deleted
+
+#### Scenario: the easy page needs a name and a file
+- **WHEN** **Put them on the TV** is tapped with no name or no files
+- **THEN** the page says `Type your name first.` or `Choose some photos or videos first.`
+- **AND** nothing is sent
+
+## REMOVED Requirements
+
+### Requirement: A visitor's name becomes their tag
+**Reason**: Tags are gone.
+**Migration**: A guest's name becomes their playlist.
+
+### Requirement: Visitor uploads are tagged with their name
+**Reason**: Tags are gone.
+**Migration**: A guest's name becomes their playlist.
+
+### Requirement: Put them on the TV plays the visitor's pictures
+**Reason**: Tags are gone.
+**Migration**: Put them on the TV plays the guest's pictures.
