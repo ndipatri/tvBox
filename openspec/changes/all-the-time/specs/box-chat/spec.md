@@ -2,7 +2,7 @@
 
 ### Requirement: A playlist's form asks when it plays
 
-The AI SHALL be told that the form for a new playlist or a change to one asks when it plays, with one choice of: all the time, on the days and times below, or only when picked by hand. It SHALL be told to start on what is so now, to save all the time as every day of the year with no times and no weekdays, to save only when picked as an empty schedule, that the box turns off any other that plays all the time, to say so when one hides those below it, and to ask about turning on one that is off, as a save leaves it off.
+The AI SHALL be told that the form for a new playlist or a change to one asks when it plays: all the time, on the days and times below, or only when picked by hand, starting on what is so now. It SHALL be told what each is saved as, that only one playlist plays all the time, and what to tell the person: which are hidden below it, and that one that is off stays off when saved.
 
 #### Scenario: the AI is told to offer All the time
 - **WHEN** something is asked
