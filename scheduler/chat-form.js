@@ -19,6 +19,7 @@ const SAYS = {
   DayPicker: '{ label, path, checks }, a day that comes every year, picked by month and day. It holds and gives MM-DD, or "" when none was picked. required is its only check. A day such as 11-4thu needs a TextField',
   PhotoPicker: '{ label, path, checks }, a photo from the phone. It starts empty, and gives a name for put_picture, or "" when none was picked. Put an Image of the present one beside it',
   FilePicker: '{ label, path, checks }, photos and videos from the phone to play on the TV, several at once. It starts empty, and gives a list of names for add_uploads',
+  UploadPicker: '{ label, path, tag, checks }, the photos and videos people added, all of them, as small pictures to tick. The box fills it in: with a tag, those that have it start ticked, and you get back which were newly ticked and which no longer are. Without a tag none is ticked, and you get the names of those ticked. One in a form',
   Button: '{ child: the id of a Text, event: { name, sends: [paths] }, variant: default, primary or borderless }. Without sends it sends every field',
 };
 

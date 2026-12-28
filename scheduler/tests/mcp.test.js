@@ -663,6 +663,19 @@ test('an agent renames and deletes a tag', () => withBox(async (box) => {
   assert.deepEqual(await uploads(box), ['photos/00001-a.jpg']);
 }, TAGGED));
 
+test('an agent tags many uploads at once', () => {
+  const all = Array.from({ length: 100 }, (x, i) => String(i + 1).padStart(5, '0') + '-a.jpg');
+  return withBox(async (box) => {
+    assert.match(await refused(box, 'tag_upload', { names: [...all, '00999-gone.jpg'], add: 'party' }), /No upload called 00999-gone\.jpg.*Nothing was changed/);
+    assert.ok(!(await tagsNow(box)).some((t) => t.name === 'party'));
+    assert.match((await done(box, 'tag_upload', { names: all, add: 'party' })).text, /Tagged 100 uploads party\./);
+    assert.equal((await tagsNow(box)).find((t) => t.name === 'party').items.length, 100);
+    assert.match((await done(box, 'tag_upload', { names: all.slice(1), remove: 'party' })).text, /Took party off 99 uploads\./);
+    assert.deepEqual((await tagsNow(box)).find((t) => t.name === 'party').items, ['photos/00001-a.jpg']);
+    await refused(box, 'tag_upload', { names: [], add: 'party' });
+  }, photos(...all));
+});
+
 test('an agent can\'t change a tag from GitHub', () => withBox(async (box) => {
   assert.equal(await refused(box, 'remove_tag', { name: 'christmas' }), 'The tag christmas comes from GitHub, so it can\'t be changed on this box.');
 }, TAGGED));
@@ -887,11 +900,11 @@ test('an agent can\'t see what isn\'t an upload', async () => {
 
 test('an agent tags an upload', () => withBox(async (box) => {
   const tags = async () => (await site(box, '/api/items')).items[0].boxTags;
-  await done(box, 'tag_upload', { name: 'photos/00001-beach.jpg', add: 'family' });
+  await done(box, 'tag_upload', { names: ['photos/00001-beach.jpg'], add: 'family' });
   assert.deepEqual(await tags(), ['family']);
-  await done(box, 'tag_upload', { name: '00001-beach.jpg', remove: 'family' });
+  await done(box, 'tag_upload', { names: ['00001-beach.jpg'], remove: 'family' });
   assert.deepEqual(await tags(), []);
-  for (const change of [{}, { add: 'a', remove: 'b' }]) await refused(box, 'tag_upload', Object.assign({ name: '00001-beach.jpg' }, change));
+  for (const change of [{}, { add: 'a', remove: 'b' }]) await refused(box, 'tag_upload', Object.assign({ names: ['00001-beach.jpg'] }, change));
 }, photos('00001-beach.jpg')));
 
 test('an agent removes the uploads it names', () => withBox(async (box) => {

@@ -388,7 +388,7 @@ async function addUploads(box, { files, tag }) {
   const note = (shape) => (!shape ? 'The box can\'t read it, so it won\'t show.'
     : shape !== 'square' && shape !== orientation ? 'It won\'t show while the TV faces ' + orientation + '.' : undefined);
   return facts({
-    message: value.message + ' A playlist with this tag puts them on a schedule: get_playlists says if there is one.',
+    message: value.message + (tag ? ' A playlist with this tag puts them on a schedule: get_playlists says if there is one.' : ''),
     uploads: value.added.map((name) => {
       const { kind, shape } = items.find((i) => i.path === name) || {};
       return { name, kind, shape, note: note(shape) };
@@ -614,31 +614,33 @@ const TOOLS = [
   {
     name: 'add_uploads',
     kind: CHANGE,
-    says: 'Adds photos and videos the person picked in a form of the box\'s chat to the uploads, with a tag, so a playlist can play them. It says which won\'t show the way the TV faces. Each can be added once. For a file from anywhere else, list_uploads says how to send it.',
+    says: 'Adds photos and videos the person picked in a form of the box\'s chat to the uploads, with a tag so a playlist can play them, or with none. It says which won\'t show the way the TV faces. Each can be added once. For a file from anywhere else, list_uploads says how to send it.',
     takes: {
       files: list('Their names, as the form gave them, in the order to play.', text('A name, such as chat-0123….')),
-      tag: text('The tag to give each: lowercase letters, digits and dashes. A playlist with this tag plays them.'),
+      tag: text('The tag to give each: lowercase letters, digits and dashes. A playlist with this tag plays them. Leave it out for none.'),
     },
-    needs: ['files', 'tag'],
+    needs: ['files'],
     uses: ['/api/uploads/add'],
     run: addUploads,
   },
   {
     name: 'tag_upload',
     kind: CHANGE,
-    says: 'Adds a tag to an upload, or takes one off. Playlists choose what plays by tag.',
+    says: 'Adds a tag to uploads, or takes one off them, all at once. Playlists choose what plays by tag.',
     takes: {
-      name: text('The upload, as list_uploads gives it.'),
+      names: list('The uploads, all in one call.', text('One, as list_uploads gives it.')),
       add: text('The tag to add: lowercase letters, digits and dashes.'),
       remove: text('The tag to take off.'),
     },
-    needs: ['name'],
+    needs: ['names'],
     uses: ['/api/tags'],
-    async run(box, { name, add, remove }) {
+    async run(box, { names, add, remove }) {
       if ((add === undefined) === (remove === undefined)) refuse('Give one tag, to add or to remove.');
-      const { items } = await box.get('/api/items');
-      if (!items.some((i) => i.path === uploadPath(name))) refuse('No upload called ' + name + '. list_uploads gives their names.');
-      return box.say('/api/tags', { path: uploadPath(name), add, remove });
+      if (!names.length) refuse('Name at least one upload.');
+      const has = new Set((await box.get('/api/items')).items.map((i) => i.path));
+      const gone = names.filter((n) => !has.has(uploadPath(n)));
+      if (gone.length) refuse('No upload called ' + gone.join(', ') + '. list_uploads gives their names. Nothing was changed.');
+      return box.say('/api/tags', { paths: names.map(uploadPath), add, remove });
     },
   },
   {

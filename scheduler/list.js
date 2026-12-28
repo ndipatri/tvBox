@@ -156,6 +156,7 @@ const FIND = {
     const p = pages.find((x) => same(x.name, name));
     return p ? { called: p.name, exact: p.name, buttons: ['Edit', 'Delete'].map((label) => ({ label, asks: label + ' the page ' + p.name })) } : null;
   },
+  // The form for `upload` adds photos and deletes them, so it has Edit too.
   tags({ tags }, name) {
     const t = tags.find((x) => same(x.name, name));
     if (!t) return null;
@@ -164,7 +165,7 @@ const FIND = {
       called: t.name,
       exact: t.name,
       buttons: [
-        t.suits_the_tv && Object.assign(button('Play'), { play: { tag: t.name, called: t.name } }), t.can_change && button('Edit'), t.can_change && button('Delete'),
+        t.suits_the_tv && Object.assign(button('Play'), { play: { tag: t.name, called: t.name } }), (t.can_change || t.name === 'upload') && button('Edit'), t.can_change && button('Delete'),
       ].filter(Boolean),
     };
   },

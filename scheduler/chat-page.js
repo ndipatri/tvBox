@@ -78,6 +78,13 @@ const STYLE = `
   input.several { color: transparent; }
   .tick { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--text); font-size: 18px; }
   .tick input { width: 24px; height: 24px; flex: none; margin: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  #form .tile { position: relative; display: block; aspect-ratio: 1; margin: 0; border: 3px solid #3a3a3a; border-radius: 12px; overflow: hidden; }
+  #form .tile.on { border-color: var(--accent); }
+  .tile input { position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; margin: 0; z-index: 1; }
+  .shows { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 13px; text-align: center; }
+  #form .tile canvas { width: 100%; height: 100%; max-height: none; object-fit: cover; margin: 0; border-radius: 0; }
+  .kind { position: absolute; right: 6px; bottom: 6px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 12px; }
   input[type=range] { padding: 0; }
   input[type=time] { -webkit-appearance: none; appearance: none; display: block; min-height: 56px; color-scheme: dark; }
   input[type=file] { font-size: 15px; padding: 10px; }
@@ -347,29 +354,46 @@ const SCRIPT = `
   // An A2UI message the box made (list.js). It is something said, so it stays
   // in the conversation, and a tap on it asks for something as typing does.
 
-  let pictures = Promise.resolve(); // one after the other: the box makes few at once
-  function smallPicture(url, name, into) {
+  // One after the other, as the box makes few at once: { url, name, into, still }.
+  const waiting = [];
+  let making = false;
+  // still(): for a picture in a form, whether it is wanted yet. Those go first.
+  // missed(): it didn't come.
+  function smallPicture(url, name, into, still, missed) {
     const mine = talk;
+    const one = { url, name, into, missed, inForm: Boolean(still), still: still || (() => talk === mine) }; // not started again since
+    const at = one.inForm ? waiting.findIndex((w) => !w.inForm) : -1;
+    waiting.splice(at < 0 ? waiting.length : at, 0, one);
+    makePictures();
+  }
+  async function makePictures() {
+    if (making) return;
+    making = true;
+    while (waiting.length) {
+      const one = waiting.shift();
+      if (one.still() && !(await getPicture(one)) && one.missed) one.missed();
+    }
+    making = false;
+  }
+  async function getPicture({ url, name, into }) {
     const get = () => fetch(url, { signal: AbortSignal.timeout && AbortSignal.timeout(20000) });
-    pictures = pictures.then(async () => {
-      if (talk !== mine) return; // started again since
-      try {
-        let r = await get();
-        if (r.status === 503) { // busy
-          await new Promise((done) => setTimeout(done, 1500));
-          r = await get();
-        }
-        if (!r.ok) return;
-        const image = await createImageBitmap(await r.blob());
-        const canvas = el('canvas');
-        canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', name);
-        canvas.width = image.width;
-        canvas.height = image.height;
-        canvas.getContext('2d').drawImage(image, 0, 0);
-        into.append(canvas);
-      } catch (e) { /* the list does without it */ }
-    });
+    try {
+      let r = await get();
+      if (r.status === 503) { // busy
+        await new Promise((done) => setTimeout(done, 1500));
+        r = await get();
+      }
+      if (!r.ok) return false;
+      const image = await createImageBitmap(await r.blob());
+      const canvas = el('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', name);
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      into.replaceChildren(canvas);
+      return true;
+    } catch (e) { return false; } // it does without
   }
   function drawList(m) {
     const { surfaceId, components } = m.list.createSurface;
@@ -511,6 +535,50 @@ const SCRIPT = `
       select.onchange = () => set(p, select.value ? [select.value] : []);
       return field(p, select);
     },
+    // Every upload as a small picture to tick. Its name shows until the
+    // picture is there. Only those in view are asked for.
+    UploadPicker: (p) => {
+      const mine = form;
+      const all = el('div', 'tiles');
+      const views = new Map(); // what is in view, by its tile
+      const ask = (tile) => {
+        const v = views.get(tile);
+        if (v.asked) return;
+        v.asked = true;
+        smallPicture('/api/uploads/picture?name=' + encodeURIComponent(v.option.value.replace(/^photos\\//, '')), v.option.label, v.into, () => {
+          v.asked = form === mine && v.inView; // asked for again when it is scrolled back to
+          return v.asked;
+        }, () => { v.asked = false; }); // so is one that didn't come
+      };
+      mine.watch = typeof IntersectionObserver === 'function' ? new IntersectionObserver((seen) => {
+        for (const { target, isIntersecting } of seen) {
+          views.get(target).inView = isIntersecting;
+          if (isIntersecting) ask(target);
+        }
+      }) : null;
+      for (const o of p.options) {
+        const tile = el('label', 'tile');
+        const input = el('input');
+        const into = el('div', 'shows');
+        const on = () => { tile.className = input.checked ? 'tile on' : 'tile'; };
+        input.type = 'checkbox';
+        input.checked = form.values[p.id].includes(o.value);
+        input.setAttribute('aria-label', o.label);
+        input.onchange = () => {
+          const rest = form.values[p.id].filter((v) => v !== o.value);
+          set(p, input.checked ? rest.concat(o.value) : rest);
+          on();
+        };
+        on();
+        into.append(el('span', '', o.label));
+        tile.append(input, into);
+        if (tvboxForm.kindOf(o.value) === 'video') tile.append(el('span', 'kind', 'Video'));
+        all.append(tile);
+        views.set(tile, { option: o, into, inView: !mine.watch, asked: false });
+        if (mine.watch) mine.watch.observe(tile); else ask(tile);
+      }
+      return field(p, all);
+    },
     Slider: (p) => {
       const input = el('input');
       const shows = el('span', 'hint', String(form.values[p.id]));
@@ -586,6 +654,7 @@ const SCRIPT = `
     const id = message && message.createSurface.surfaceId;
     if ((form && form.id) === (id || null)) return false;
     for (const line of (form && form.rows) || []) if (line.stop) line.stop();
+    if (form && form.watch) form.watch.disconnect();
     form = null;
     $('form').hidden = !message;
     $('parts').replaceChildren();
