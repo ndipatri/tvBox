@@ -23,7 +23,7 @@
 - [x] 4.1 Every test file, and `node --check` on every changed file.
 - [x] 4.2 `node openspec/check-scenarios.js chat-lists`, and `openspec validate chat-lists --strict`.
 - [x] 4.3 Take the code back out, not the tests, and see each new test fail.
-- [ ] 4.4 New checks in the rehearsal (see the design), and run it. Record its result.
+- [x] 4.4 New checks in the rehearsal (see the design), and run it. Record its result. Result at f39130e: 225 passed, 0 failed.
 - [ ] 4.5 The trial with Opus and a real key on a practice box, only after the owner's yes to its cost; the owner puts in the key. Show all playlists, photos and pages; delete, edit and play from a list; a short question that should stay a sentence. Record what each did, which buttons it had, its cost and its seconds.
 - [x] 4.6 The implementation review, until nothing is blocking.
 
