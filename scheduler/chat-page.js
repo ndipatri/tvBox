@@ -79,6 +79,7 @@ const STYLE = `
   .tick { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--text); font-size: 18px; }
   .tick input { width: 24px; height: 24px; flex: none; margin: 0; }
   input[type=range] { padding: 0; }
+  input[type=time] { -webkit-appearance: none; appearance: none; display: block; min-height: 56px; color-scheme: dark; }
   input[type=file] { font-size: 15px; padding: 10px; }
   .wrong { color: #ff6b6b; font-size: 15px; margin: 6px 0 0; }
   .bad { border-color: #ff6b6b; }
@@ -211,7 +212,8 @@ const SCRIPT = `
   function buttons(id) {
     if (id) $(id).disabled = tapped.has(id);
     $('ask').disabled = tapped.has('ask') || Boolean(now && (now.doing || now.full));
-    for (const b of listButtons) b.disabled = tapped.has('list') || Boolean(now && (now.form || now.doing || now.full));
+    // Play needs no AI, so it works in a conversation that is full.
+    for (const { button, plays } of listButtons) button.disabled = tapped.has('list') || Boolean(now && (now.form || now.doing || (now.full && !plays)));
     formButtons();
     for (const b of ['yes', 'no']) $(b).disabled = unread || tapped.has('yes') || tapped.has('no');
   }
@@ -386,7 +388,7 @@ const SCRIPT = `
         const label = partOf(p.child).text;
         const b = el('button', /^delete$/i.test(label) ? 'plain danger' : 'plain', label);
         b.onclick = () => tapList(surfaceId, p.id);
-        listButtons.push(b);
+        listButtons.push({ button: b, plays: p.action.event.name === 'play' });
         return b;
       },
     };
@@ -435,7 +437,9 @@ const SCRIPT = `
   }
   // What a text field holds is kept as it was typed; the rest as they are sent.
   const isTyped = (part) => part.component === 'TextField';
-  const valueNow = (part) => (isTyped(part) ? tvboxForm.valueOf(part, form.values[part.id]) : form.values[part.id]);
+  // A time with only its hour typed has an empty value, and the browser says so.
+  const halfTyped = ({ input }) => Boolean(input.validity && input.validity.badInput);
+  const valueNow = (part) => (part.component === 'DateTimeInput' && halfTyped(form.fields[part.id]) ? null : isTyped(part) ? tvboxForm.valueOf(part, form.values[part.id]) : form.values[part.id]);
 
   // A field with its label above, and room for what is wrong with it below.
   function field(part, input, ...more) {
@@ -517,6 +521,34 @@ const SCRIPT = `
       input.value = form.values[p.id];
       input.oninput = () => { set(p, Number(input.value)); shows.textContent = input.value; };
       return field(p, input, shows);
+    },
+    DateTimeInput: (p) => {
+      const input = el('input');
+      input.type = 'time';
+      input.value = form.values[p.id];
+      input.oninput = () => set(p, input.value);
+      return field(p, input);
+    },
+    // Its value is 'MM-DD', or 'MM-' until the day is picked too.
+    DayPicker: (p) => {
+      const month = el('select');
+      const day = el('select');
+      const two = (n) => String(n).padStart(2, '0');
+      const days = (chosen) => {
+        const [, most] = tvboxForm.MONTHS[Number(month.value) - 1] || ['', 0];
+        options(day, [{ id: '', label: 'Day' }, ...Array.from({ length: most }, (x, i) => ({ id: two(i + 1), label: String(i + 1) }))], chosen);
+      };
+      const [mm, dd] = form.values[p.id].split('-');
+      options(month, [{ id: '', label: 'Month' }, ...tvboxForm.MONTHS.map(([name], i) => ({ id: two(i + 1), label: name }))], mm);
+      days(dd);
+      const picked = () => set(p, month.value ? month.value + '-' + day.value : '');
+      month.onchange = () => { days(day.value); picked(); };
+      day.onchange = picked;
+      month.setAttribute('aria-label', p.label + ', month');
+      day.setAttribute('aria-label', p.label + ', day');
+      const both = el('div', 'row');
+      both.append(month, day);
+      return field(p, both);
     },
     PhotoPicker: (p) => {
       const input = el('input');

@@ -3,7 +3,8 @@
 // agent's, mcp.js), and says what came of it. It keeps to a daily limit, and
 // deletes or replaces nothing until the person taps Yes on the page. The AI can
 // also show a form there (form.js), and gets back what was filled in, or a
-// list (list.js), whose buttons ask for things as typed words do.
+// list (list.js), whose buttons ask for things as typed words do, but for Play,
+// which the box does at once with no AI.
 //
 // This knows no AI company: it speaks the Port (chat-port.js), and an adapter
 // for each company does the rest. website.js names the adapters.
@@ -53,9 +54,10 @@ const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
   'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
   'If they say filter, they mean a playlist, its old name. Say playlist yourself.',
-  'Three things or more go in a list with show_list, not in words.',
+  'When the answer would name three things or more, such as playlists, photos or web pages, show them with show_list, not in words, also when they only ask which there are.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
-  'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
+  'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
+  'To edit a playlist, ask in the form for all it has, filled in: its name, its tags, and for each part of its schedule the first and last day, the weekdays, and when it starts and stops.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
   'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
 ].join(' ');
@@ -75,11 +77,14 @@ const NOT_FILLED = 'The person closed the form. Nothing was done.';
 const FORM_FIRST = 'Not done: the form comes first. Ask again once it is filled in.';
 const SENT = 'That form was already sent.';
 const CLOSED = 'That form is closed. Ask for it again.';
-const SHOWN = 'Shown. The person sees it, with its buttons.';
+const SHOWN = 'Shown. The person sees it, with the buttons the box put on it.';
 const NOT_NOW = 'Finish the form first, or tap Not now.';
 const LIST_GONE = 'That list is gone. Ask for it again.';
-// Put before what a button on a list asks for.
-const TAPPED = '[Tapped on a list you showed before. It may be old: look at what is there now before you change anything.]';
+// Put before what a button on a list asks for. `on`: the thing it was on.
+const tappedOn = (on) => '[Tapped on a list you showed before. It was on ' + on + '. The list may be old: look at what is there now before you change anything.]';
+// Put before the next question, over what the box did itself.
+const DID = '[Since your last answer the person tapped Play on a list, and the box answered. You need do nothing about it.]';
+const MOST_DID = 5; // of those the AI is told of
 const TROUBLE = {
   unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
   key: (n) => n + ' no longer accepts the key. Put in a new one.',
@@ -185,7 +190,8 @@ const FIRST = {
     const { uploads } = await look('list_uploads');
     const missing = paths.filter((p) => !uploads.some((u) => u.name === p));
     if (missing.length) return { no: 'Not an upload on the box: ' + missing.join(', ') + '. Nothing was removed.' };
-    return { ask: 'Delete ' + paths.join(', ') + '? This can\'t be undone.', show: paths };
+    const { items } = await look('what_can_play'); // a list names it among all of these
+    return { ask: 'Delete ' + paths.map((name) => lists.calledOf({ name }, items)).join(', ') + '? This can\'t be undone.', show: paths };
   },
   async remove_playlist({ name }, look) {
     const { playlists: filters } = await look('get_playlists');
@@ -223,11 +229,12 @@ const FIRST = {
 //   a clock that only goes forward, clockIsSet(), file and spentFile (where
 //   the setup and the sums are kept), logDir (where what is said is kept,
 //   chat-log.js), pagePicture(page, file) -> { file, type,
-//   bytes } of a picture on a page the box hosts, or null, wait(ms, signal) -> promise }
+//   bytes } of a picture on a page the box hosts, or null, playNow({ playlist }
+//   or { item, called }) -> { until } or { no }, wait(ms, signal) -> promise }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
 }) {
   // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
@@ -308,7 +315,7 @@ function createChat({
   function newTalk() {
     return {
       id: crypto.randomBytes(8).toString('hex'), // so the page knows a new one
-      host: '', instructions: null, turns: [], owed: [], unanswered: [], messages: [], pictures: new Map(), asking: null, sent: new Set(), doing: null,
+      host: '', instructions: null, turns: [], owed: [], unanswered: [], did: [], messages: [], lists: new Map(), pictures: new Map(), asking: null, sent: new Set(), doing: null,
       asked: 0, changed: false, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
     };
   }
@@ -495,16 +502,19 @@ function createChat({
   async function showList(talk, call, words) {
     const no = (why) => port.wordsResult(call.id, why + ' Nothing was shown.');
     if (call.bad) return no('Those arguments can\'t be read. Send them again, as an object.');
-    const list = lists.read(call.args);
-    if (list.wrong) return no(list.wrong);
-    if (list.items.some((i) => i.picture)) {
-      let known;
-      try { known = (await look(talk, 'what_can_play')).items.map((i) => i.name); } catch (e) { return no('The box couldn\'t look for the pictures. Leave them out.'); }
-      const wrong = lists.picturesWrong(list, known);
-      if (wrong) return no(wrong);
+    const given = lists.read(call.args);
+    if (given.wrong) return no(given.wrong);
+    let has = null;
+    if (lists.LOOKS[given.of]) {
+      try { has = await look(talk, lists.LOOKS[given.of]); } catch (e) { return no('The box couldn\'t look these up. Say it in words.'); }
     }
+    const list = lists.fill(given, has);
+    if (list.wrong) return no(list.wrong);
     const when = 'As of ' + now().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    talk.messages.push({ who: 'ai', text: words, list: lists.message(crypto.randomBytes(16).toString('hex'), list, when) });
+    const id = crypto.randomBytes(16).toString('hex');
+    const { message, taps } = lists.message(id, list, when);
+    talk.lists.set(id, taps);
+    talk.messages.push({ who: 'ai', text: words, list: message });
     note(talk, { list: list.title, items: list.items.map((i) => i.name) });
     log('Chat: a list was shown.');
     return port.resultOf(call.id, { content: [{ type: 'text', text: SHOWN }] });
@@ -597,6 +607,7 @@ function createChat({
       for (const c of got.calls) note(talk, { tool: c.name, args: c.args });
       talk.owed = [];
       talk.unanswered = [];
+      talk.did = [];
       if (talk.tokens > LONG) talk.full = true;
       if (got.end === 'done') return void tell(talk, { who: 'ai', text: got.words });
       const tooMany = (owed) => { talk.owed = owed; say(talk, 'That took too many steps, so I stopped. Try asking for less at once.'); };
@@ -642,8 +653,9 @@ function createChat({
     return json(202, { message: 'Working on it.' });
   }
 
-  // What the person typed, or with `tapped`, what a button on a list asks for.
-  async function ask(talk, { text }, host, tapped = false) {
+  // What the person typed, or what a button on a list asks for: then `on` is
+  // the thing it was on.
+  async function ask(talk, { text }, host, on = null) {
     const said = typeof text === 'string' ? text.trim() : '';
     if (!said) return fail(400, 'Type what you\'d like first.');
     if (said.length > MOST_LETTERS) return fail(400, 'That\'s too long. Ask in fewer words.');
@@ -657,9 +669,10 @@ function createChat({
     let aside;
     const when = now();
     const day = when.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + (tapped ? TAPPED + '\n' : '') + said;
+    const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + (on ? tappedOn(on) + '\n' : '') + said;
     const before = talk.unanswered.length ? BEFORE + '\n' + talk.unanswered.join('\n\n') + '\n\n' + NOW + '\n' : '';
-    const turn = { said: before + asked, results: talk.asking ? leftOver(talk.asking) : talk.owed };
+    const did = talk.did.length ? DID + '\n' + talk.did.join('\n') + '\n\n' : '';
+    const turn = { said: did + before + asked, results: talk.asking ? leftOver(talk.asking) : talk.owed };
     try {
       if (talk.instructions === null) talk.instructions = await agents.introduce() + ' ' + RULES;
       aside = talk.over ? { why: 'over' } : setAside(talk, turn);
@@ -680,19 +693,36 @@ function createChat({
     talk.asked += 1;
     talk.changed = false; // by this question
     talk.messages.push({ who: 'you', text: said });
-    note(talk, { who: 'you', text: said, tapped: tapped || undefined });
+    note(talk, { who: 'you', text: said, tapped: on ? true : undefined });
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, aside, spent));
   }
 
   // A button on a list. What it asks for is read from the list the box showed.
   function tap(talk, { id, button }, host) {
-    const shown = talk.messages.find((m) => m.list && m.list.createSurface.surfaceId === id);
-    const asks = shown && lists.asksOf(shown.list, button);
-    if (!asks) return fail(409, LIST_GONE);
+    const tapped = talk.lists.has(id) && talk.lists.get(id).get(button);
+    if (!tapped) return fail(409, LIST_GONE);
     // One stray tap mustn't lose what was typed in a form.
     if (talk.asking && talk.asking.form) return fail(409, NOT_NOW);
-    return ask(talk, { text: asks }, host, true);
+    return tapped.play ? play(talk, tapped) : ask(talk, { text: tapped.asks }, host, tapped.on);
+  }
+  // Play on a list, done by the box itself: nothing is sent or spent, so it
+  // works at the daily limit, with no internet and in a conversation that is full.
+  function play(talk, { asks, play: what }) {
+    if (working) return fail(409, BUSY);
+    if (talk.asking) leave(talk, 'You didn\'t tap Yes, so that wasn\'t done.');
+    talk.last = tick();
+    talk.messages.push({ who: 'you', text: asks });
+    note(talk, { who: 'you', text: asks, tapped: true });
+    let done;
+    try { done = playNow(what); } catch (e) {
+      log('ERROR: Chat: couldn\'t play: ' + e.message);
+      done = { no: 'The box couldn\'t do that.' };
+    }
+    const said = done.no || 'Playing ' + what.called + ' until ' + done.until + '.';
+    say(talk, said);
+    talk.did = [...talk.did, asks + (what.item && what.item !== what.called ? ' (' + what.item + ')' : '') + '. The box: ' + said].slice(-MOST_DID);
+    return json(200, { message: said });
   }
 
   // Yes or No to what the page asked about.

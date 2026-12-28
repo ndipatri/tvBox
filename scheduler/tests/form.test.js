@@ -119,6 +119,38 @@ test('a button sends only what it names', () => {
   assert.deepEqual(form.answerOf('f1', m.components, form.tapped('f1', m.components, 'skip', { name: '' }, NOW), () => false), { button: 'skip', label: 'Skip', values: {}, photos: [], files: [], shown: [] });
 });
 
+const starts = { id: 'starts', component: 'DateTimeInput', label: 'Starts', path: '/starts' };
+const first = { id: 'first', component: 'DayPicker', label: 'First day', path: '/first' };
+const needed = (part) => Object.assign({}, part, { checks: [{ call: 'required' }] });
+
+test('a time and a day start as given, or empty', () => {
+  assert.deepEqual(fine([starts, first]).dataModel, { starts: '', first: '' });
+  assert.deepEqual(fine([starts, first], { starts: '9:00', first: '12-01' }).dataModel, { starts: '09:00', first: '12-01' });
+  const { components } = fine([starts, first]);
+  assert.deepEqual(components.find((c) => c.id === 'starts'), { id: 'starts', component: 'DateTimeInput', label: 'Starts', enableTime: true, value: { '@path': '/starts' } });
+  assert.equal(made([Object.assign({}, starts, { enableTime: true, enableDate: false })]).wrong, undefined, 'said as A2UI has it');
+  for (const [m, says] of [
+    [made([starts], { starts: '5 PM' }), /starts.*HH:MM/], [made([starts], { starts: 17 }), /starts.*HH:MM/], [made([starts], { starts: '24:00' }), /starts/],
+    [made([first], { first: '11-4thu' }), /first.*MM-DD.*TextField/], [made([first], { first: '02-29' }), /first/], [made([first], { first: '12-' }), /first/],
+    [made([Object.assign({}, starts, { enableDate: true })]), /starts.*enableDate/], [made([Object.assign({}, first, { checks: [{ call: 'length', min: 1 }] })]), /first.*checks/],
+  ]) assert.match(m.wrong || 'nothing wrong', says);
+});
+
+test('a time and a day are checked, and said as people say them', () => {
+  const [time, day] = fine([needed(starts), needed(first)]).components.filter((c) => c.value);
+  for (const v of ['00:00', '09:05', '23:59']) assert.equal(form.wrongWith(time, v), null, v);
+  for (const v of ['25:00', '5 PM', '9:00', '17:60', undefined, null, 17]) assert.equal(form.wrongWith(time, v), 'Pick the whole time.', String(v));
+  for (const v of ['01-31', '02-28', '04-30', '12-31']) assert.equal(form.wrongWith(day, v), null, v);
+  assert.equal(form.wrongWith(day, '02-'), 'Pick the day too.');
+  for (const v of ['04-31', '02-29', '00-01', '13-01', '12-00', '1-1', '13-', undefined, null, 5]) assert.equal(form.wrongWith(day, v), 'Pick a month and a day.', String(v));
+  assert.deepEqual([time, day].map((p) => form.wrongWith(p, '')), ['This is needed.', 'This is needed.']);
+  const m = fine([starts, first]);
+  const said = (a, b) => filled(m, { starts: a, first: b }).shown;
+  assert.deepEqual(said('17:00', '12-01'), ['Starts: 5:00 PM', 'First day: December 1']);
+  assert.deepEqual(said('00:05', '02-28'), ['Starts: 12:05 AM', 'First day: February 28']);
+  assert.deepEqual(said('12:30', ''), ['Starts: 12:30 PM', 'First day: (empty)']);
+});
+
 test('forms work the same in a page', () => {
   const page = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'form.js'), 'utf8'), page);

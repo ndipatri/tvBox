@@ -183,6 +183,11 @@ check "asked for a picture of a black TV, it says that it is black" bash -c "cur
 echo "   $(post /api/schedule '{}')"
 check "back to schedule removes the override" within 10 test ! -e "$VIDEOS/override.json"
 check "the status leaves the override" within 20 bash -c '! status | grep -q override'
+# What a tap on Play in the chat writes (it needs an AI to show the list), with a near end.
+now=$(date +%s%3N)
+echo "{\"tags\":[],\"filters\":[\"Christmas\"],\"setAt\":$now,\"expires\":$((now + 20000)),\"orSchedule\":true,\"untilCleared\":false}" > "$VIDEOS/override.json"
+check "a pick with two ends plays" within 10 bash -c 'status | grep -q "^Christmas (override"'
+check "and ends by itself at the first" within 40 bash -c '! status | grep -q override'
 
 echo "== An agent's tools (MCP)"
 agent() { # method params [curl options...] -> the box's answer
