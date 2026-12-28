@@ -18,7 +18,7 @@ Each group: the tests for its scenarios first, seen to fail.
 
 - [x] 3.1 The README and the tvbox-schedule skill.
 - [x] 3.2 Every test file, `check-scenarios.js`, and `openspec validate tag-lists --strict`.
-- [ ] 3.3 A step in the rehearsal: a tag renamed and deleted on the real box software. The whole rehearsal passes.
+- [x] 3.3 A step in the rehearsal: a tag renamed and deleted on the real box software. The whole rehearsal passes.
 - [x] 3.4 A review of the code.
 
 ## Workflow follow-up
