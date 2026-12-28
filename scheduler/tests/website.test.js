@@ -859,6 +859,17 @@ test('the website adds a box tag to an upload', async () => {
   assert.ok(logs.includes('Tags: photos/00001-a.jpg + favorites.'), logs.join('\n'));
 });
 
+test('the website tags many uploads in one save', async () => {
+  let changed = 0;
+  const s = site({ photos: ['00001-a.jpg', '00002-b.jpg'], christmas: ['tree.mp4'] }, { filtersChanged: async () => { changed++; } });
+  const paths = ['photos/00001-a.jpg', 'photos/00002-b.jpg'];
+  for (const more of ['photos/00009-gone.jpg', 'christmas/tree.mp4', 5]) assert.ok((await s.call('POST', '/api/tags', { paths: paths.concat(more), add: 'family' })).status >= 400);
+  assert.deepEqual([s.files[TAGS], changed], [undefined, 0]);
+  assert.equal((await s.call('POST', '/api/tags', { paths, add: 'family' })).status, 200);
+  assert.deepEqual(JSON.parse(s.files[TAGS]).tags, { 'photos/00001-a.jpg': ['family'], 'photos/00002-b.jpg': ['family'] });
+  assert.equal(changed, 1);
+});
+
 test('the website removes a box tag from an upload', async () => {
   const s = site({ photos: ['00001-a.jpg'] }, { tags: { 'photos/00001-a.jpg': ['favorites'] } });
   const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', remove: 'favorites' });

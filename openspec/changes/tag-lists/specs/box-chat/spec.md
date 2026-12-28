@@ -35,9 +35,9 @@ The box SHALL itself put on each item of a list the buttons for what can be done
 - **THEN** what is sent to the provider says when to show a list, to say what it is of, to name each thing as the tools do, and that the box adds the buttons and pictures
 
 #### Scenario: a list of tags has its buttons
-- **GIVEN** `babies` on an upload that shows, `wide` on one that doesn't, `upload`, `christmas` from GitHub, and `easter`, which only a GitHub playlist names
-- **WHEN** the AI asks for a list of the five by name alone
-- **THEN** `babies` has **Play**, **Edit** and **Delete**; `wide` **Edit** and **Delete**; `upload` and `christmas` **Play**; and `easter` none
+- **GIVEN** `babies` on an upload that shows, `wide` on one that doesn't, `christmas` from GitHub, and `easter`, which only a GitHub playlist names
+- **WHEN** the AI asks for a list of the four by name alone
+- **THEN** `babies` has **Play**, **Edit** and **Delete**; `wide` **Edit** and **Delete**; `christmas` **Play**; and `easter` none
 
 ## ADDED Requirements
 

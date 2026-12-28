@@ -216,30 +216,32 @@ function createWebsite(options) {
     return takenTag(tag) ? fail(TAKEN) : null;
   }
 
-  // POST /api/tags { path, add | remove }: a box tag on an upload, no PIN.
+  // POST /api/tags { path or paths, add | remove }: a box tag on uploads, no
+  // PIN. All of them, in one save, or none.
   async function changeTag(body) {
-    const rel = body && typeof body.path === 'string' ? body.path : '';
+    const paths = Array.isArray(body.paths) ? Array.from(new Set(body.paths)) : [body.path];
     const adding = typeof body.add === 'string';
     const tag = adding ? body.add : body.remove;
-    if (typeof tag !== 'string') return fail('Bad request.');
-    const item = logic.items().find((i) => i.path === rel);
-    if (!item) return json(404, { error: 'No item ' + (rel || '(none)') + ' on the box.' });
-    if (!isUpload(item)) return fail(rel + ' comes from GitHub: its tag comes from its folder there.');
+    if (typeof tag !== 'string' || !paths.length) return fail('Bad request.');
+    const all = new Map(logic.items().map((i) => [i.path, i]));
+    for (const rel of paths) {
+      const item = all.get(rel);
+      if (!item) return json(404, { error: 'No item ' + (typeof rel === 'string' && rel ? rel : '(none)') + ' on the box.' });
+      if (!isUpload(item)) return fail(rel + ' comes from GitHub: its tag comes from its folder there.');
+    }
     if (tag === logic.UPLOAD_TAG) return fail('upload is given to every upload by the box.');
     if (!logic.isTagName(tag)) return fail('Not a tag name: ' + JSON.stringify(tag) + '. Use lowercase letters, digits and dashes.');
     const tags = logic.readBoxTags();
-    const own = (Array.isArray(tags[rel]) ? tags[rel] : []).filter((t) => logic.isTagName(t));
-    if (adding) {
-      if (!own.includes(tag)) own.push(tag);
-    } else {
-      const at = own.indexOf(tag);
-      if (at !== -1) own.splice(at, 1);
+    for (const rel of paths) {
+      const own = (Array.isArray(tags[rel]) ? tags[rel] : []).filter((t) => logic.isTagName(t));
+      tags[rel] = own.filter((t) => t !== tag || adding);
+      if (adding && !own.includes(tag)) tags[rel].push(tag);
     }
-    tags[rel] = own;
     writeBoxTags(tags);
-    log('Tags: ' + rel + (adding ? ' + ' : ' - ') + tag + '.');
+    for (const rel of paths) log('Tags: ' + rel + (adding ? ' + ' : ' - ') + tag + '.');
     await filtersChanged();
-    return adding ? ok('Tagged ' + item.name + ' ' + tag + '.') : ok('Took ' + tag + ' off ' + item.name + '.');
+    const them = paths.length === 1 ? all.get(paths[0]).name : paths.length + ' uploads';
+    return adding ? ok('Tagged ' + them + ' ' + tag + '.') : ok('Took ' + tag + ' off ' + them + '.');
   }
 
   // GET /api/tags/all: every tag that something has or a filter names, in name
@@ -783,10 +785,11 @@ function createWebsite(options) {
 
   // POST /api/uploads/add { files, tag }: photos and videos picked in a form of
   // the chat, among the uploads in that order, each with the tag. All or none.
-  async function addPicked({ files, tag }) {
+  async function addPicked({ files, tag: given }) {
+    const tag = given === undefined ? '' : given; // none
     if (!Array.isArray(files) || !files.length || !files.every((f) => typeof f === 'string') || typeof tag !== 'string') return fail('Bad request.');
     if (tag === logic.UPLOAD_TAG) return fail('upload is given to every upload by the box.');
-    if (!logic.isTagName(tag)) return fail('Not a tag name: ' + JSON.stringify(tag) + '. Use lowercase letters, digits and dashes.');
+    if (tag && !logic.isTagName(tag)) return fail('Not a tag name: ' + JSON.stringify(tag) + '. Use lowercase letters, digits and dashes.');
     if (new Set(files).size !== files.length) return fail('Give each file once.');
     const picked = files.map((name) => (options.chatFile ? options.chatFile(name) : null));
     const gone = files.find((name, i) => !picked[i]);
@@ -799,18 +802,19 @@ function createWebsite(options) {
         const saved = numberIntoPlace(file, called, true);
         options.chatFileAdded(files[i]);
         added.push(logic.PHOTOS + '/' + saved);
-        log('Uploaded photos/' + saved + ' (' + (size / MB).toFixed(1) + ' MB) from the chat for ' + tag);
+        log('Uploaded photos/' + saved + ' (' + (size / MB).toFixed(1) + ' MB) from the chat' + (tag ? ' for ' + tag : ''));
       }
     } catch (e) {
       log("ERROR: Couldn't add a file from the chat: " + e.message);
       if (!added.length) return json(500, { error: "The box couldn't add those files." });
     }
     const tags = logic.readBoxTags();
-    for (const rel of added) tags[rel] = [tag];
+    for (const rel of added) tags[rel] = tag ? [tag] : [];
+    const tagged = tag ? ', tagged ' + tag : '';
     writeBoxTags(tags);
     await filtersChanged();
-    if (added.length < files.length) return json(500, { error: "The box couldn't add them all. These were added, tagged " + tag + ': ' + added.join(', ') + '. These can be tried again: ' + files.slice(added.length).join(', ') + '.' });
-    return json(200, { message: 'Added ' + added.length + (added.length === 1 ? ' upload' : ' uploads') + ', tagged ' + tag + '.', added });
+    if (added.length < files.length) return json(500, { error: "The box couldn't add them all. These were added" + tagged + ': ' + added.join(', ') + '. These can be tried again: ' + files.slice(added.length).join(', ') + '.' });
+    return json(200, { message: 'Added ' + added.length + (added.length === 1 ? ' upload' : ' uploads') + tagged + '.', added });
   }
 
   // Gives the part file the next number. A link never overwrites, so two
@@ -1510,7 +1514,7 @@ function startWebsite(options, port) {
 
     // A list of filters can be long, and so can an agent's or a form; anything else is small.
     const forAgents = urlPath === '/mcp';
-    const cap = forAgents ? mcp.MAX_LENGTH : urlPath === '/api/filters' ? 200000 : urlPath === '/api/chat/form' ? 40000 : 10000;
+    const cap = forAgents ? mcp.MAX_LENGTH : ['/api/filters', '/api/chat/form'].includes(urlPath) ? 200000 : 10000;
     let body = '';
     let tooLong = false;
     req.setEncoding('utf8');
