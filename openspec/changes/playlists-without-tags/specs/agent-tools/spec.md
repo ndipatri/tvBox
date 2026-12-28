@@ -172,13 +172,25 @@ The tool `add_uploads` SHALL put photos and videos picked in a form of the chat 
 - **AND** a playlist sent back to `save_playlist` as `get_playlists` gave it is taken, and changes nothing
 - **AND** after websites and times were added to Christmas, sending back what it gave before takes them off again
 
+### Requirement: An agent is told what a saved playlist names that isn't there
+`save_playlist` SHALL save photos, videos and folders that aren't on the box, as a video may be on its way from GitHub, and SHALL name them in its answer.
+
+#### Scenario: a playlist saved with what isn't on the box says so
+- **WHEN** `save_playlist` is called with a photo and a folder that aren't on the box
+- **THEN** it is saved, and the answer names both and says that they don't play
+
 ### Requirement: An agent changes what is in a playlist
-`change_playlist_items` SHALL put the items named in a playlist and take others out, up to 100 of each, in one save, or change nothing if a name is wrong. It SHALL say how many are in the playlist after, and which won't show the way the TV faces.
+`change_playlist_items` SHALL put the items named in a playlist and take others out, up to 100 of each, in one save, or change nothing if a name is wrong. Taking out an upload that was deleted meanwhile SHALL not count as wrong. It SHALL say how many are in the playlist after, and which won't show the way the TV faces.
 
 #### Scenario: an agent changes what is in a playlist
 - **GIVEN** Family with `photos/00001-beach.jpg`, and `photos/00002-cake.jpg` and `christmas/tree.mp4`
 - **WHEN** `change_playlist_items` is called with Family, adding the last two and taking out the first
 - **THEN** Family plays those two, and with a name that isn't on the box nothing changes
+
+#### Scenario: a photo deleted meanwhile doesn't refuse the rest of a change
+- **GIVEN** Family with a photo that is then deleted from the box
+- **WHEN** `change_playlist_items` is called to take that one out and put another in
+- **THEN** the other is in Family
 
 ### Requirement: An agent sets the orientation of uploads
 `set_orientation` SHALL set the uploads named, up to 100, to `portrait`, `landscape` or `automatic`, and say which then suit the way the TV faces. `list_uploads` and `what_can_play` SHALL give the orientation of each upload beside its shape.

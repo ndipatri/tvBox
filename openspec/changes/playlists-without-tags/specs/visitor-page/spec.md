@@ -62,6 +62,11 @@ When a guest taps **Put them on the TV**, the page SHALL need a name and at leas
 - **THEN** `photos/00001-old.jpg` is deleted, logged `Removed photos/00001-old.jpg (Aunt Sue added new pictures)`
 - **AND** `photos/00002-kept.jpg` is still in Family, and `photos/00003-mine.jpg` still on the box and in `Aunt Sue`, beside the new one
 
+#### Scenario: a photo put in a playlist while a visitor's are replaced stays
+- **GIVEN** two old pictures from `Aunt Sue`, which are being deleted
+- **WHEN** the owner puts the second in Family before its turn comes
+- **THEN** it stays on the box, in Family
+
 #### Scenario: the box keeps only a visitor's own new pictures
 - **GIVEN** `photos/00001-a.jpg` from `Aunt Sue` and `photos/00002-b.jpg` from `Bob`
 - **WHEN** the box is asked to keep, for `Aunt Sue`, `00002-b.jpg`, or nothing, or `missing.jpg`, or to keep for Christmas

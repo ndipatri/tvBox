@@ -124,7 +124,7 @@ The repo's GitHub playlists (`playlists/filters.json`; "the starting playlists" 
 - **AND** both items are `christmas/mochi.mp4`
 
 ### Requirement: The website refuses a playlist it can't use
-The website SHALL refuse a list with any playlist it can't use, naming the playlist and the problem and saving nothing: a bad, repeated or reserved name, a GitHub playlist's name on one of the box's own or another name on a GitHub one, a bad item or folder, or a bad day or time. This SHALL be reported before anything about the list being out of date.
+The website SHALL refuse a list with any playlist it can't use, naming the playlist and the problem and saving nothing: a bad, repeated or reserved name, a GitHub playlist's name on one of the box's own or another name on a GitHub one, a bad item or folder, or a bad day or time. This SHALL be reported before anything about the list being out of date. One the box has already that it can't use, sent by name alone, SHALL stay as it is.
 
 #### Scenario: the website refuses a playlist it can't use
 - **GIVEN** `filters.json` holding Late
@@ -142,6 +142,17 @@ The website SHALL refuse a list with any playlist it can't use, naming the playl
   - one whose times run from `25:00`
 - **THEN** each request is refused with a message naming the playlist and what is wrong
 - **AND** `filters.json` still holds only Late
+
+#### Scenario: a playlist with a mistake in it doesn't stop the others being saved
+- **GIVEN** `filters.json` holding Old, from when playlists named tags, with a mistake in them, and Family
+- **WHEN** the two are saved by name in another order
+- **THEN** they are in that order, and Old is as it was
+- **AND** once Old is saved with a photo, it plays that
+
+#### Scenario: a save can't take the place of a visitor's playlist
+- **GIVEN** Family and the guest's playlist `Aunt Sue`
+- **WHEN** a list with Family named `Aunt Sue`, and without the guest's, is saved
+- **THEN** it is refused, saying that a visitor's playlist is called that, and nothing is saved
 
 ## ADDED Requirements
 

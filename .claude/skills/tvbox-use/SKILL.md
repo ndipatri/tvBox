@@ -5,7 +5,7 @@ description: Use a tvBox (the Raspberry Pi that runs a TV) over the home Wi-Fi -
 
 # Using a tvBox
 
-Everything is plain HTTP on the same Wi‑Fi, with no password. Others may use it too: look, change one thing, check it.
+Everything is plain HTTP on the same Wi‑Fi, with no password. Others may use it: look, change one thing, check.
 
 ## Find the box
 
@@ -20,19 +20,19 @@ No answer? Ask the person for the address, such as `10.0.0.25`: the QR code in t
 
 ## Connect
 
-With MCP tools, connect once. In Claude Code, the person runs this and starts a new session:
+To use MCP tools, the person runs this once in Claude Code and starts a new session:
 
 ```bash
 claude mcp add --scope user --transport http tvbox http://10.0.0.25/mcp   # the box's own address
 ```
 
-Then use its tools: `see_tv` first and after every change. Ask first, as below. The curl commands are for without the tools.
+Then use its tools: `see_tv` first and after every change. Ask first, as below. The curl commands are for without them.
 
 ## See what's on
 
 - `GET /api/status`: what is on now and why, in words. `black (nothing scheduled …)` is normal outside the schedule.
 - `GET /api/tv`: a JPEG of what the box sends the TV. The `X-Turned` header says by how many degrees the picture is turned, so it may look sideways. 503 means no picture: with `black`, `error` says why the TV is dark; without, go by the status and log, and say so.
-- `GET /api/choices`: the tags and playlists to play. `GET /api/everything`: every video and photo. Look there before saying one isn't on the box.
+- `GET /api/choices`: the playlists to play. `GET /api/everything`: every video and photo. Look there before saying one isn't here.
 - `GET /api/log`: the last lines of the box's log. Also `?lines=200` or `?containing=sync:`.
 - `GET /api/box`: free space, last GitHub check, whether it needs an update.
 
@@ -49,13 +49,13 @@ curl -sS -X POST -d '{"filters":["Christmas"],"until":60}' http://$BOX/api/show 
 curl -sS -X POST -d '{}' http://$BOX/api/schedule                                 # back to the schedule
 ```
 
-`filters` and `tags` are names as `/api/choices` gives them, `items` single ones from `/api/everything`; give any. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
+`filters` are playlists' names as `/api/choices` gives them, `items` single photos and videos from `/api/everything`; give either or both. `until` is minutes, `"schedule"` (until the schedule next changes) or `"cleared"` (until someone goes back to the schedule). `{"target":"black","until":60}` shows nothing. Give an end unless they want it to stay.
 
-If something was already picked by hand (`override` in the status), say that you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick hides the schedule, and any playlist you add, until it ends: say so.
+If something was already picked (`override` in the status), say you're replacing it. When yours ends the box goes back to the **schedule**, not to that pick. A pick hides the schedule until it ends: say so.
 
 ## Change the schedule
 
-A **playlist** says what plays (`anyOf` tags, without the `except` tags, and `websites`) and when (`schedule`). Where two overlap, the one higher in the list wins. Outside them all, the TV is black.
+A **playlist** says what plays and when (`schedule`). It holds `items` (paths) and `websites`; what is in GitHub's `folders` and uploads after number `uploads_after` join by themselves, except `leave_out`. Where two overlap, the one higher in the list wins. Outside them all, the TV is black.
 
 `GET /api/filters` answers `{ filters, github, off, version }`. To change it, send the whole `filters` list back with its `version`, changing only what was asked:
 
@@ -65,8 +65,8 @@ curl -sS http://$BOX/api/filters > filters.json      # keep this: it is also you
 curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 ```
 
-- One of the box's own, on Fridays in December: `{"name":"Family","anyOf":["family"],"except":[],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any playlist on at the same time, such as Christmas, or it never shows.
-- A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without tags.
+- One of the box's own, on Fridays in December: `{"name":"Family","items":["photos/00001-beach.jpg"],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any playlist on at the same time, such as Christmas, or it never shows.
+- A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without `items`.
 - Leave `github` and `edited` as they came on playlists that have them: those come from the shared repo.
 - 409 means someone else changed the playlists: read them again and redo the change.
 - `POST /api/github-filters` with `{"name":"Christmas","on":false}` turns any playlist's schedule off on this box; `true` turns it on. Leave `off` and `was` as they came.
@@ -88,13 +88,13 @@ curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 curl -sS -X POST -H 'Content-Type: application/octet-stream' --data-binary @beach.jpg "http://$BOX/api/uploads?name=beach.jpg"
 ```
 
-JPEG, PNG, MP4, MOV or M4V, up to 1 GB. Use `-T beach.mp4` in place of `--data-binary` for a big one. Convert anything else first. `GET /api/items` lists uploads. Tag one for a playlist:
+JPEG, PNG, MP4, MOV or M4V, up to 1 GB. For a big one, use `-T beach.mp4` in place of `--data-binary`. `GET /api/items` lists uploads. Put some in a playlist:
 
 ```bash
-curl -sS -X POST -d '{"path":"photos/00001-beach.jpg","add":"family"}' http://$BOX/api/tags
+curl -sS -X POST -d '{"name":"Family","add":["photos/00001-beach.jpg"]}' http://$BOX/api/filters/items
 ```
 
-`"remove"` in place of `"add"` takes a tag off. An upload is removed for good with `POST /api/uploads/remove` and `{"name":"00001-beach.jpg"}`: there's no undo.
+`"remove"` takes them out. `POST /api/orientations` with `{"names":[…],"orientation":"portrait"}` (or `landscape`, `automatic`) sets which way the TV must face. An upload goes for good with `POST /api/uploads/remove` and `{"name":"00001-beach.jpg"}`.
 
 ## Pages
 

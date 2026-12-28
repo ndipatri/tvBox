@@ -1,4 +1,4 @@
-// The scheduler's logic: the items on the box and their tags, the box's
+// The scheduler's logic: the items on the box, the box's
 // filters and their schedules, overrides, and the queue in mpv.
 // Used by player.js and website.js on the box, and by the tests with fakes.
 'use strict';
@@ -46,11 +46,13 @@ function createScheduler(io) {
   const OVERRIDE_PATH = videoRoot + '/override.json';
   // One line saying what's on screen and why; the website shows it.
   const STATUS_PATH = videoRoot + '/status';
-  // A filter here is what people read as a playlist: tags or websites, and when
-  // they play. Playlist in this code is the queue of what plays now, and mpv's own.
+  // A filter here is what people read as a playlist: photos, videos and websites,
+  // and when they play. Playlist in this code is the queue of what plays now, and mpv's own.
   // The box's custom filters, in order, with their schedules (edited on the website).
   const FILTERS_PATH = videoRoot + '/filters.json';
-  // The box's own tags on items, by path: { "tags": { "photos/00001-a.jpg": ["favorites"] } }.
+  // The uploads whose orientation is set, by path: { "photos/00002-wide.jpg": "portrait" }.
+  const ORIENTATION_PATH = videoRoot + '/orientation.json';
+  // The box's tags on uploads, from before a filter held its own items (withoutTags).
   const TAGS_PATH = videoRoot + '/tags.json';
   // The GitHub filters, copied by sync from the repo's playlists/filters.json.
   const GITHUB_FILTERS_PATH = videoRoot + '/github-filters.json';
@@ -80,9 +82,8 @@ function createScheduler(io) {
   const QUEUE_AHEAD = 3;
   const MAX_WEBSITES = 10; // websites in one filter
 
-  // The uploads from the website live here, and are all tagged `upload`.
+  // The uploads from the website live here.
   const PHOTOS = 'photos';
-  const UPLOAD_TAG = 'upload';
 
   const once = {}; // messages logged once, by key (cleared when they stop applying)
   function logOnce(key, message) {
@@ -92,76 +93,80 @@ function createScheduler(io) {
   }
   function forget(key) { delete once[key]; }
 
-  // ---------- Items and tags ----------
+  // ---------- Items ----------
 
-  // A tag: 1 to 30 lowercase letters, digits and dashes, not starting or
-  // ending with a dash.
-  function isTagName(value) {
+  // A folder's name in a filter: 1 to 30 lowercase letters, digits and dashes,
+  // not starting or ending with a dash.
+  function isFolderName(value) {
     return typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(value);
   }
 
   // 'halloween/kid' -> 'halloween-kid', 'Easter Eggs' -> 'easter-eggs'.
-  function tagFromFolder(rel) {
+  function folderName(rel) {
     return rel.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
   }
 
-  // 'halloween/kid' -> 'Halloween / Kid'.
-  function groupLabel(rel) {
-    return rel.split('/').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' / ');
-  }
-
-  // The box's own tags: { path: [tags] }. A missing file is none; a bad one
-  // is none, logged once.
-  function readBoxTags() {
-    const text = readText(TAGS_PATH);
-    if (text === null) return {};
+  // A JSON file's object: { value }, {} when there is no file, or { bad: why }
+  // when it can't be read, so that nobody saves over it.
+  function readJson(path) {
+    let text;
+    try { text = readText(path); } catch (e) { return { bad: e.message }; }
+    if (text === null) {
+      const at = path.lastIndexOf('/');
+      return (listFolder(path.slice(0, at)) || []).includes(path.slice(at + 1)) ? { bad: "it can't be opened" } : {};
+    }
     try {
-      const o = JSON.parse(text);
-      if (!o || typeof o.tags !== 'object' || o.tags === null || Array.isArray(o.tags)) throw new Error('no "tags"');
-      forget('tags');
-      // Only lists of tag names count; anything else in a hand-edited file is skipped.
-      const out = {};
-      for (const [p, list] of Object.entries(o.tags)) {
-        if (Array.isArray(list)) out[p] = list.filter((t) => typeof t === 'string');
-      }
-      return out;
+      const value = JSON.parse(text);
+      return value && typeof value === 'object' && !Array.isArray(value) ? { value } : { bad: 'not an object' };
     } catch (e) {
-      logOnce('tags', 'ERROR: Ignoring ' + TAGS_PATH + ': ' + e.message + '.');
-      return {};
+      return { bad: e.message };
     }
   }
 
-  // Every item on the box: { path (relative), file (absolute), name,
-  // folderTags, boxTags, group, kind }. Videos in each top folder (other
-  // than photos) and its subfolders, folders in name order and files in name
-  // order within them, then the uploads in upload order.
+  // The orientations set for uploads: { value: { path: 'portrait' | 'landscape' }, bad }.
+  // From the shape tags while a box still has those.
+  function readOrientations() {
+    const { value, bad } = readJson(ORIENTATION_PATH);
+    if (bad) logOnce('orientation', 'ERROR: Ignoring ' + ORIENTATION_PATH + ': ' + bad + '.');
+    else forget('orientation');
+    const out = Object.fromEntries(Object.entries(value || {}).filter(([path, o]) => path.startsWith(PHOTOS + '/') && ORIENTATIONS.includes(o)));
+    if (!readCustom().done) {
+      for (const [path, tags] of Object.entries(readTags().value)) {
+        const said = ORIENTATIONS.filter((o) => tags.includes(o));
+        if (said.length === 1 && out[path] === undefined) out[path] = said[0];
+      }
+    }
+    return { value: out, bad };
+  }
+
+  // Every item on the box: { path (relative), file (absolute), name, folder,
+  // number, kind, orientation }. Videos in each top folder (other than photos)
+  // and its subfolders, folders in name order and files in name order within
+  // them, then the uploads in upload order. `folder` is null for an upload,
+  // and `number` for anything else (0 for one copied in by hand).
   function items() {
-    const boxTags = readBoxTags();
+    const orientations = readOrientations().value;
+    return allFiles().map((i) => Object.assign(i, { orientation: orientations[i.path] || null }));
+  }
+  function allFiles() {
     const out = [];
     const visible = (n) => !n.startsWith('.');
     const isFolder = (rel) => listFolder(videoRoot + '/' + rel) !== null;
-    const add = (folder, tag, group, withPhotos) => {
-      const names = (listFolder(videoRoot + '/' + folder) || [])
-        .filter((n) => isVideoFile(n, withPhotos)).sort(compareNames);
+    const add = (at, folder) => {
+      const names = (listFolder(videoRoot + '/' + at) || [])
+        .filter((n) => isVideoFile(n, folder === null)).sort(compareNames);
       for (const name of names) {
-        const rel = folder + '/' + name;
-        // Only uploads have box tags: a video from GitHub has just its folder's tag.
-        const own = withPhotos && Array.isArray(boxTags[rel]) ? boxTags[rel] : [];
-        const extra = [];
-        for (const t of own) if (isTagName(t) && t !== tag && t !== UPLOAD_TAG && !extra.includes(t)) extra.push(t);
-        out.push({
-          path: rel, file: videoRoot + '/' + rel, name, folderTags: [tag], boxTags: extra, group,
-          kind: CONFIG.photoExtensions.includes(name.split('.').pop().toLowerCase()) ? 'photo' : 'video',
-        });
+        const number = folder === null ? Number((/^(\d+)-/.exec(name) || [0, 0])[1]) : null;
+        out.push({ path: at + '/' + name, file: videoRoot + '/' + at + '/' + name, name, folder, number, kind: isPhotoFile(name) ? 'photo' : 'video' });
       }
     };
     const folder = (rel) => {
-      const tag = tagFromFolder(rel);
-      if (!isTagName(tag)) {
-        logOnce('folder:' + rel, 'Leaving out ' + rel + ": its name doesn't make a tag (at most 30 letters, digits and dashes).");
+      const name = folderName(rel);
+      if (!isFolderName(name)) {
+        logOnce('folder:' + rel, 'Leaving out ' + rel + ": a playlist can't use its name (at most 30 letters, digits and dashes).");
         return;
       }
-      add(rel, tag, groupLabel(rel), false);
+      add(rel, name);
     };
     const tops = (listFolder(videoRoot) || []).filter(visible).sort(compareNames);
     for (const top of tops) {
@@ -170,15 +175,130 @@ function createScheduler(io) {
       const subs = (listFolder(videoRoot + '/' + top) || []).filter(visible).sort(compareNames);
       for (const sub of subs) if (isFolder(top + '/' + sub)) folder(top + '/' + sub);
     }
-    add(PHOTOS, UPLOAD_TAG, 'Uploads', true);
+    add(PHOTOS, null);
     return out;
   }
 
-  // Every tag on some item, in name order.
-  function tagsInUse(list) {
-    const all = new Set();
-    for (const i of list) i.folderTags.concat(i.boxTags).forEach((t) => all.add(t));
-    return Array.from(all).sort(compareNames);
+  // ---------- From tags to what a filter holds ----------
+  // Until 2026-12 an upload had tags, a video had its folder's, and a filter
+  // said which it plays ("anyOf", but none of "except"). GitHub's filters.json
+  // still says so, of folders. A box's own filters are turned here whenever
+  // they are read, so what plays doesn't depend on whether the result could be
+  // saved (see changeOver in website.js).
+
+  const UPLOAD_TAG = 'upload'; // every upload had it
+  const isTagList = (v) => v === undefined || (Array.isArray(v) && v.every(isFolderName));
+  const hasSites = (f) => f.website !== undefined || (Array.isArray(f.websites) && f.websites.length > 0);
+  const HOLDS = ['items', 'folders', 'leave_out', 'uploads_after'];
+  // Whether a filter from then has its tags right: one that hasn't is left as
+  // it is, to be skipped as it was.
+  const goodTags = (f) => isTagList(f.anyOf) && isTagList(f.except) &&
+    ((f.anyOf || []).length > 0 || (hasSites(f) && !(f.except || []).length));
+  const isTagged = (f) => !!f && typeof f === 'object' && !Array.isArray(f) && (f.anyOf !== undefined || f.except !== undefined);
+
+  // The box's tags on uploads: { value: { path: [tags] }, bad, there }.
+  function readTags() {
+    const { value, bad } = readJson(TAGS_PATH);
+    if (bad) return { value: {}, bad, there: true };
+    if (!value) return { value: {}, there: false };
+    if (!value.tags || typeof value.tags !== 'object' || Array.isArray(value.tags)) return { value: {}, bad: 'no "tags"', there: true };
+    const out = {};
+    for (const [path, list] of Object.entries(value.tags)) {
+      if (path.startsWith(PHOTOS + '/') && Array.isArray(list)) out[path] = list.filter((t) => isFolderName(t) && t !== UPLOAD_TAG);
+    }
+    return { value: out, there: true };
+  }
+
+  // One filter with tags as one that holds what they picked. `files` are the
+  // items on the box, `tags` those of its uploads, and `folderTags` the tags
+  // GitHub names, which are folders, here already or not.
+  function untagged(f, files = [], tags = {}, folderTags = new Set()) {
+    if (!isTagged(f) || !goodTags(f)) return f;
+    const { anyOf = [], except = [], ...out } = f;
+    const own = new Set(files.filter((i) => i.folder === null).flatMap((i) => tags[i.path] || []));
+    const folders = new Set(files.map((i) => i.folder));
+    out.folders = anyOf.filter((t) => !except.includes(t) && t !== UPLOAD_TAG && !ORIENTATIONS.includes(t) && t !== 'square' && (folders.has(t) || folderTags.has(t) || !own.has(t)));
+    if (anyOf.includes(UPLOAD_TAG) && !except.includes(UPLOAD_TAG)) out.uploads_after = 0;
+    out.items = [];
+    out.leave_out = [];
+    for (const i of files.filter((x) => x.folder === null)) {
+      const has = [UPLOAD_TAG].concat(tags[i.path] || []);
+      const plays = anyOf.some((t) => has.includes(t)) && !except.some((t) => has.includes(t));
+      if (plays && out.uploads_after === undefined) out.items.push(i.path);
+      if (!plays && out.uploads_after !== undefined) out.leave_out.push(i.path);
+    }
+    for (const k of ['folders', 'items', 'leave_out']) if (!out[k].length) delete out[k];
+    return out;
+  }
+
+  // The box's own filters, from before, without tags: every filter holds what
+  // it played, and each tag of an upload that no filter named is one of its own,
+  // last, that plays only when picked.
+  function withoutTags(custom, github, files, tags) {
+    const oldMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && ['anyOf', 'website', 'websites'].concat(HOLDS).every((k) => e[k] === undefined);
+    const nothing = (e) => !!e && typeof e === 'object' && !Array.isArray(e) && !hasSites(e) && ['anyOf'].concat(HOLDS).every((k) => e[k] === undefined);
+    const named = new Set();
+    const name = (e) => { if (isTagged(e) && goodTags(e)) (e.anyOf || []).concat(e.except || []).forEach((t) => named.add(t)); };
+    let list = custom.slice();
+    // GitHub's as GitHub has them: one that plays an upload by its tag is the
+    // box's own version now, in the same place.
+    const theirs = github.filter((f) => f && typeof f.name === 'string');
+    const folderTags = new Set(theirs.filter((f) => isTagged(f) && goodTags(f)).flatMap((f) => (f.anyOf || []).concat(f.except || [])));
+    const now = (f) => untagged(f, files, tags, folderTags);
+    // The box's version of one, unless a mistake in it leaves GitHub's playing.
+    const edits = list.filter((e) => e && typeof e.github === 'string' && !oldMarker(e) && !nothing(e) && !filterError(now(e))).map((e) => e.github.toLowerCase());
+    const placed = edits.concat(list.filter(oldMarker).map((e) => e.github.toLowerCase()));
+    const taking = (f) => { const n = now(f); return (n.items || []).length > 0 || (n.leave_out || []).length > 0; };
+    if (theirs.some((f) => !placed.includes(f.name.toLowerCase()) && taking(f))) {
+      list = list.concat(theirs.filter((f) => !placed.includes(f.name.toLowerCase())).map((f) => ({ github: f.name })));
+    }
+    theirs.filter((f) => !edits.includes(f.name.toLowerCase())).forEach(name);
+    list = list.map((e) => {
+      if (oldMarker(e)) {
+        const f = theirs.find((x) => x.name.toLowerCase() === e.github.toLowerCase());
+        return f && taking(f) ? Object.assign({}, now(f), { github: f.name }) : { github: e.github };
+      }
+      name(e);
+      // With nothing to play at all it was skipped, and still is.
+      return nothing(e) ? Object.assign({}, e, { anyOf: [] }) : now(e);
+    });
+    const taken = new Set(list.concat(theirs).map((f) => f && String(f.name || f.github).toLowerCase()));
+    const uploads = files.filter((i) => i.folder === null);
+    const left = new Set(uploads.flatMap((i) => tags[i.path] || []).filter((t) => !named.has(t) && !ORIENTATIONS.includes(t) && t !== 'square'));
+    for (const tag of Array.from(left).sort(compareNames)) {
+      const called = freeName(tag, 'photos', (n) => taken.has(n.toLowerCase()));
+      taken.add(called.toLowerCase());
+      list.push({ name: called, items: uploads.filter((i) => (tags[i.path] || []).includes(tag)).map((i) => i.path), schedule: [] });
+    }
+    return list;
+  }
+
+  // `wanted` as a filter's name nobody has: cut to fit, with `word`, then
+  // `word` and a number, when it is taken or not allowed.
+  function freeName(wanted, word, isTaken) {
+    for (let n = 0; ; n++) {
+      const end = n === 0 ? '' : ' ' + word + (n === 1 ? '' : ' ' + n);
+      const tried = wanted.slice(0, 30 - end.length).trim() + end;
+      if (isFilterName(tried) && !isTaken(tried)) return tried;
+    }
+  }
+
+  // The box's own filters, without tags: { list, bad: why the file can't be
+  // read, done: whether the box has changed over, pending: whether there is
+  // something to change }.
+  function readCustom() {
+    const { value, bad } = readJson(FILTERS_PATH);
+    if (bad || (value && !Array.isArray(value.filters))) return { list: [], bad: bad || 'not a list of playlists', done: false, pending: false };
+    const list = value ? value.filters : [];
+    const there = readText(TAGS_PATH) !== null;
+    const done = !!value && value.without_tags === true;
+    if (done || (!there && !list.some(isTagged))) return { list: list.map((f) => untagged(f)), done, pending: false };
+    return { list: withoutTags(list, readGithub(), allFiles(), readTags().value), done: false, pending: true };
+  }
+  // GitHub's filters as written, their tags read as folders.
+  function readGithub() {
+    const { value } = readJson(GITHUB_FILTERS_PATH);
+    return value && Array.isArray(value.filters) ? value.filters : [];
   }
 
   // ---------- Filters ----------
@@ -190,6 +310,11 @@ function createScheduler(io) {
       !['black', 'off'].includes(value.toLowerCase());
   }
 
+  // Whether a filter can hold it: a path of a file in a folder of the video folder.
+  function isItemName(p) {
+    return typeof p === 'string' && p.length <= 400 && p.includes('/') && p.split('/').every((part) => part && !part.startsWith('.'));
+  }
+
   // What is wrong with one filter (raw, as in filters.json), or null.
   function filterError(f) {
     if (!f || typeof f !== 'object') return 'it is not a playlist';
@@ -197,7 +322,6 @@ function createScheduler(io) {
       return "a name is 1 to 30 letters, digits, spaces, - or '";
     }
     if (['black', 'off'].includes(f.name.toLowerCase())) return f.name + ' is kept for the Black button';
-    // A filter shows tagged items, websites, or both: at least one of them.
     if (f.website !== undefined && f.websites !== undefined) return 'a playlist has "websites" or "website", not both';
     const sites = rawWebsites(f);
     if (!Array.isArray(sites)) return 'its websites should be a list of { url, refreshMinutes }';
@@ -209,14 +333,20 @@ function createScheduler(io) {
       if (seenUrls.has(site.url)) return 'it has the website ' + site.url.slice(0, 100) + ' twice';
       seenUrls.add(site.url);
     }
-    const noTags = !Array.isArray(f.anyOf) || f.anyOf.length === 0;
-    if ((f.anyOf !== undefined && !Array.isArray(f.anyOf)) || (noTags && !sites.length)) return 'it has no "any of" tags';
-    if (Array.isArray(f.except) && f.except.length && noTags) return '"except" tags need "any of" tags';
-    for (const list of [f.anyOf || [], f.except || []]) {
-      if (!Array.isArray(list)) return '"except" should be a list of tags';
-      const bad = list.find((t) => !isTagName(t));
-      if (bad !== undefined) return 'not a tag name: ' + JSON.stringify(bad);
+    if (isTagged(f)) {
+      return f.except === undefined && Array.isArray(f.anyOf) && !f.anyOf.length ? 'it has nothing to play'
+        : 'it names tags, and playlists hold photos and videos themselves now';
     }
+    if (f.guest !== undefined && !(f.guest && typeof f.guest.id === 'string' && Array.isArray(f.guest.sent))) return 'bad "guest"';
+    for (const [k, what] of [['items', 'photos and videos'], ['leave_out', 'photos and videos to leave out']]) {
+      if (f[k] !== undefined && !Array.isArray(f[k])) return 'its ' + what + ' should be a list';
+      const bad = (f[k] || []).find((p) => !isItemName(p));
+      if (bad !== undefined) return 'not a photo or video on the box: ' + String(JSON.stringify(bad)).slice(0, 100);
+    }
+    if (f.folders !== undefined && !Array.isArray(f.folders)) return 'its folders should be a list';
+    const folder = (f.folders || []).find((x) => !isFolderName(x));
+    if (folder !== undefined) return 'not a folder: ' + String(JSON.stringify(folder)).slice(0, 100);
+    if (f.uploads_after !== undefined && !(Number.isInteger(f.uploads_after) && f.uploads_after >= 0)) return '"uploads_after" should be a number';
     if (f.schedule !== undefined && !Array.isArray(f.schedule)) return 'its schedule should be a list';
     // No entries is fine: the filter plays only when picked by hand.
     for (const [i, e] of (f.schedule || []).entries()) {
@@ -296,8 +426,11 @@ function createScheduler(io) {
   function compileFilter(f) {
     return {
       name: f.name,
-      anyOf: (f.anyOf || []).slice(),
-      except: (f.except || []).slice(),
+      items: new Set(f.items || []),
+      folders: (f.folders || []).slice(),
+      uploadsAfter: f.uploads_after === undefined ? null : f.uploads_after,
+      leaveOut: new Set(f.leave_out || []),
+      guest: f.guest || null,
       websites: websitesOf(f),
       entries: (f.schedule || []).map((e) => ({
         fromDay: e.from ? parseDay(e.from, false) : null,
@@ -324,28 +457,26 @@ function createScheduler(io) {
   // GitHub filter's name is left out. Reread when either file changes;
   // what's wrong is logged once per version of them.
   let filtersCache = { key: undefined, filters: [], clean: true };
-  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && e.anyOf === undefined && e.website === undefined && e.websites === undefined;
+  const isMarker = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && Object.keys(e).length === 1;
   const isGithubEdit = (e) => !!e && typeof e === 'object' && typeof e.github === 'string' && !isMarker(e);
   function readFilters() {
     const customText = readText(FILTERS_PATH);
     const githubText = readText(GITHUB_FILTERS_PATH);
     const off = readGithubOff();
-    const key = JSON.stringify([customText, githubText, off]);
+    // While tags are still being read, the uploads and theirs count too.
+    const { pending } = customText === null && readText(TAGS_PATH) === null ? { pending: false } : readCustom();
+    const key = JSON.stringify([customText, githubText, off, pending && [readText(TAGS_PATH), allFiles().map((i) => i.path)]]);
     if (key === filtersCache.key) return filtersCache.filters;
     let clean = true;
-    // A file's list of filters, or [] (logged) when it isn't one.
-    const list = (text, path) => {
-      if (text === null) return [];
-      let raw;
-      try { raw = JSON.parse(text); } catch (e) { raw = null; }
-      if (!raw || !Array.isArray(raw.filters)) {
-        log('ERROR: Ignoring ' + path + ': not a list of playlists.');
-        clean = false;
-        return [];
-      }
-      return raw.filters;
+    const ignore = (path) => {
+      log('ERROR: Ignoring ' + path + ': not a list of playlists.');
+      clean = false;
     };
-    const checkedGithub = checkFilters(list(githubText, GITHUB_FILTERS_PATH));
+    const custom = readCustom();
+    if (custom.bad) ignore(FILTERS_PATH);
+    const theirs = readJson(GITHUB_FILTERS_PATH);
+    if (theirs.bad || (theirs.value && !Array.isArray(theirs.value.filters))) ignore(GITHUB_FILTERS_PATH);
+    const checkedGithub = checkFilters(githubFull());
     for (const e of checkedGithub.errors) {
       log('ERROR: Ignoring GitHub playlist ' + (e.index + 1) + (e.name ? ' (' + e.name + ')' : '') + ': ' + e.error + '.');
       clean = false;
@@ -354,7 +485,7 @@ function createScheduler(io) {
     const githubByName = new Map(github.map((f) => [f.name.toLowerCase(), f]));
     const filters = [];
     const seen = new Set();
-    list(customText, FILTERS_PATH).forEach((e, i) => {
+    custom.list.forEach((e, i) => {
       const skip = (name, error) => {
         log('ERROR: Ignoring playlist ' + (i + 1) + (name ? ' (' + name + ')' : '') + ': ' + error + '.');
         clean = false;
@@ -378,7 +509,7 @@ function createScheduler(io) {
       filters.push(f);
     });
     for (const f of github) if (!seen.has(f.name.toLowerCase())) filters.push(f);
-    if (customText === null && githubText === null) {
+    if (customText === null && githubText === null && !filters.length) {
       log('No playlists on this box yet, so nothing is scheduled. Get the videos from GitHub, or add a playlist.');
     }
     filtersCache = { key, filters, clean };
@@ -444,31 +575,34 @@ function createScheduler(io) {
     return u.pathname.split('/')[1] || null;
   }
 
-  // The raw filters as saved (for the website): { custom, github }.
+  // GitHub's filters in full, their tags read as folders. One with nothing to
+  // play is a mistake there, and is left to be skipped.
+  function githubFull() {
+    return readGithub().map((f) => (f && typeof f === 'object' && !isTagged(f) && !hasSites(f) && HOLDS.every((k) => f[k] === undefined)
+      ? Object.assign({}, f, { anyOf: [] }) : untagged(f)));
+  }
+
+  // The raw filters as saved, without tags (for the website): { custom, github, off }.
   function readRawFilters() {
-    const raw = (path) => {
-      try {
-        const o = JSON.parse(readText(path));
-        return o && Array.isArray(o.filters) ? o.filters : [];
-      } catch (e) {
-        return [];
-      }
-    };
-    return { custom: raw(FILTERS_PATH), github: raw(GITHUB_FILTERS_PATH), off: readGithubOff() };
+    return { custom: readCustom().list, github: githubFull(), off: readGithubOff() };
   }
 
   function findFilter(filters, name) {
     return filters.find((f) => f.name === name) || null;
   }
 
+  // Whether an item joins a filter by itself: a video of one of its folders,
+  // or an upload added since the filter took new ones (0: all there are).
+  function joins(filter, item) {
+    if (item.folder !== null) return filter.folders.includes(item.folder);
+    return filter.uploadsAfter !== null && (filter.uploadsAfter === 0 || item.number > filter.uploadsAfter);
+  }
+
   // The filter's items, in play order: name order (numbers as numbers),
   // then path.
   function filterItems(filter, list) {
     return (list || items())
-      .filter((i) => {
-        const tags = i.folderTags.concat(i.boxTags);
-        return filter.anyOf.some((t) => tags.includes(t)) && !filter.except.some((t) => tags.includes(t));
-      })
+      .filter((i) => (filter.items.has(i.path) || joins(filter, i)) && !filter.leaveOut.has(i.path))
       .sort((a, b) => compareNames(a.name, b.name) || compareNames(a.path, b.path));
   }
 
@@ -531,7 +665,7 @@ function createScheduler(io) {
   // day of the year by one entry. A stop at 23:59 counts, as 24:00 can't be
   // written. 2028 has every day there is, February 29 too.
   function playsAllTheTime(f) {
-    const { entries } = f.entries ? f : checkFilters([f]).filters[0] || { entries: [] };
+    const { entries } = f.entries ? f : checkFilters([{ name: 'It', schedule: f.schedule }]).filters[0] || { entries: [] }; // whatever else it has
     return entries.some((e) => {
       if (!e.times.some((w) => w.start === 0 && w.stop >= 24 * 60 - 1)) return false;
       for (let day = 1; day <= 366; day++) if (!dayCovered(e, new Date(2028, 0, day, 12))) return false;
@@ -675,13 +809,13 @@ function createScheduler(io) {
   }
 
   // Whether text can name an item in a pick: a path in the video folder. No
-  // tag or filter name has a '/', and ' + ' joins the parts of a pick's name.
+  // filter name has a '/', and ' + ' joins the parts of a pick's name.
   function isItemPath(value) {
     return typeof value === 'string' && value.includes('/') && !value.includes(' + ');
   }
 
   // Reads the override file. Ends an override whose time is up, whose
-  // filter is gone, or from before filters, by deleting the file. Returns
+  // filter is gone, or that names a tag, by deleting the file. Returns
   // { filter, until } while one is in force, else null.
   function currentOverride(filters, now, state) {
     const text = readText(OVERRIDE_PATH);
@@ -695,7 +829,7 @@ function createScheduler(io) {
 
     const parsed = parseOverride(text);
     if (!parsed.ok) {
-      if (parsed.old) return end('Ending an override from before tags could be played (' + parsed.old + ').');
+      if (parsed.old) return end('Ending an override that names a tag (' + parsed.old + '): the box has none now.');
       if (state.warnedText !== text) {
         state.warnedText = text;
         log('ERROR: Ignoring ' + OVERRIDE_PATH + ': ' + parsed.error);
@@ -705,17 +839,17 @@ function createScheduler(io) {
     const o = parsed.value;
     // A filter missing from a file with mistakes in it may come back when
     // they are fixed, so its override is only ended when the files are clean.
-    const gone = o.tags === null ? undefined : o.filters.find((name) => !findFilter(filters, name));
+    const gone = o.filters.find((name) => !findFilter(filters, name));
     if (gone !== undefined && filtersCache.clean) {
       return end('Ending the override: there is no playlist called ' + gone + ' any more.');
     }
-    if (o.items.length && !o.tags.length && !o.filters.length) {
+    if (o.items.length && !o.filters.length) {
       const there = new Set(items().map((i) => i.path));
       if (!o.items.some((p) => there.has(p))) {
         return end('Ending the override: ' + o.items.join(', ') + (o.items.length === 1 ? " isn't" : " aren't") + ' on the box any more.');
       }
     }
-    const name = o.tags === null ? null : pickName(o.tags, o.filters, o.items);
+    const name = o.black ? null : pickName(o.filters, o.items);
 
     const decision = decideOverride(o, filters, now);
     if (!decision.active) {
@@ -730,16 +864,15 @@ function createScheduler(io) {
   }
 
   // Override file, as written by the website:
-  //   { "tags": ["favorites"] | null, "filters": ["Halloween kid"],
-  //     "items": ["christmas/tree.mp4"], "setAt": <ms>,
-  //     "expires": <ms> | null, "untilCleared": true | false }
-  // tags null means black. Otherwise it plays everything with any of the tags,
-  // plus everything each filter picks, plus the items themselves. With no `expires` and untilCleared
+  //   { "filters": ["Halloween kid"], "items": ["christmas/tree.mp4"],
+  //     "setAt": <ms>, "expires": <ms> | null, "untilCleared": true | false }
+  // or with "black": true in place of the first two. It plays everything each
+  // filter does, plus the items themselves. With no `expires` and untilCleared
   // false, it lasts until the schedule next changes after `setAt`. With
   // `expires` and "orSchedule": true it ends at whichever is first, looking a
-  // day ahead. A file
-  // from before tags could be played ({ "filter": ... } or { "playlist": ... })
-  // is { ok: false, old: <what it named> }.
+  // day ahead. Until 2026-12 a pick had "tags" too, null for black. One that
+  // names a tag, or older still ({ "filter": ... } or { "playlist": ... }), is
+  // { ok: false, old: <what it named> }.
   function parseOverride(text) {
     let o;
     try {
@@ -748,23 +881,22 @@ function createScheduler(io) {
       return { ok: false, error: 'not valid JSON' };
     }
     if (o === null || typeof o !== 'object') return { ok: false, error: 'not an object' };
-    if (!('tags' in o) && ('filter' in o || 'playlist' in o)) {
+    if (Array.isArray(o.tags) && o.tags.length && o.tags.every(isFolderName)) {
+      return { ok: false, old: o.tags.join(', '), error: 'it names a tag' };
+    }
+    if (!('tags' in o) && !('filters' in o) && ('filter' in o || 'playlist' in o)) {
       const old = 'filter' in o ? o.filter : o.playlist;
       return { ok: false, old: old === null ? 'black' : String(old), error: 'from before tags could be played' };
     }
-    let tags = null;
-    let filters = [];
-    let single = [];
-    if (o.tags !== null) {
-      if (!Array.isArray(o.tags) || !o.tags.every(isTagName)) return { ok: false, error: 'bad "tags"' };
-      if (o.filters !== undefined && (!Array.isArray(o.filters) || !o.filters.every(isFilterName))) {
-        return { ok: false, error: 'bad "filters"' };
-      }
-      tags = o.tags;
-      filters = o.filters || [];
-      if (o.items !== undefined && (!Array.isArray(o.items) || !o.items.every(isItemPath))) return { ok: false, error: 'bad "items"' };
-      single = o.items || [];
-      if (tags.length + filters.length + single.length === 0) return { ok: false, error: 'no tags, playlists or items' };
+    if (o.tags !== undefined && o.tags !== null && !(Array.isArray(o.tags) && !o.tags.length)) return { ok: false, error: 'bad "tags"' };
+    if (o.black !== undefined && o.black !== true) return { ok: false, error: 'bad "black"' };
+    const black = o.black === true || o.tags === null;
+    if (o.filters !== undefined && (!Array.isArray(o.filters) || !o.filters.every(isFilterName))) return { ok: false, error: 'bad "filters"' };
+    if (o.items !== undefined && (!Array.isArray(o.items) || !o.items.every(isItemPath))) return { ok: false, error: 'bad "items"' };
+    const filters = o.filters || [];
+    const single = o.items || [];
+    if (black !== (filters.length + single.length === 0)) {
+      return { ok: false, error: black ? 'black and something else' : 'no playlists or items' };
     }
     if (typeof o.setAt !== 'number') return { ok: false, error: 'bad "setAt"' };
     if (o.expires !== null && o.expires !== undefined && typeof o.expires !== 'number') {
@@ -773,7 +905,7 @@ function createScheduler(io) {
     return {
       ok: true,
       value: {
-        tags,
+        black,
         filters,
         items: single,
         setAt: o.setAt,
@@ -784,10 +916,10 @@ function createScheduler(io) {
     };
   }
 
-  // What a pick of tags, filters and items is called on screen and in the log:
-  // '#favorites + Halloween kid + christmas/tree.mp4'. Also the key of its playlist.
-  function pickName(tags, filters, single = []) {
-    return tags.map((t) => '#' + t).concat(filters, single).join(' + ');
+  // What a pick of filters and items is called on screen and in the log:
+  // 'Halloween kid + christmas/tree.mp4'. Also the key of its playlist.
+  function pickName(filters, single = []) {
+    return filters.concat(single).join(' + ');
   }
 
   // { active: true, endsAt: Date | null, atScheduleChange } or
@@ -947,20 +1079,18 @@ function createScheduler(io) {
     return photoFilters(sizeOf(path));
   }
 
-  // An item's shape for choosing what plays: the tag `portrait` or
-  // `landscape` when it has exactly one of them (set on the website, to
-  // override what's measured), otherwise its measured shape.
-  function itemShape(path, tags) {
-    const said = ORIENTATIONS.filter((o) => (tags || []).includes(o));
-    return said.length === 1 ? said[0] : shapeOf(path);
+  // An item's shape for choosing what plays: the orientation set for it, or
+  // else its measured shape.
+  function itemShape(item) {
+    return item.orientation || shapeOf(item.file);
   }
 
   // Whether an item plays on a TV facing that way: when it's the TV's
-  // shape, or square. One that can't be measured (and has no shape tag)
+  // shape, or square. One that can't be measured (and has no orientation set)
   // never plays.
-  function suitsScreen(path, orientation, tags) {
-    const shape = itemShape(path, tags);
-    return shape === 'square' || shape === orientation;
+  function suitsScreen(item, facing) {
+    const shape = itemShape(item);
+    return shape === 'square' || shape === facing;
   }
 
   // Whether a photo fills a screen facing that way: only when it's the
@@ -988,37 +1118,31 @@ function createScheduler(io) {
   }
 
   // What a playlist plays, from its name: a filter's name (on its schedule),
-  // or a pick by hand ('#favorites + Halloween kid': tags with
-  // '#', filters, and items by their path). { known, items: [{ name, path (absolute) }], none }:
+  // or a pick by hand ('Halloween kid + christmas/tree.mp4': filters, and items
+  // by their path). { known, items: [{ name, path (absolute) }], none }:
   // known is false when it names nothing playable (a filter that's gone);
-  // none is what to say when nothing has those tags yet.
+  // none is what to say when there is nothing in it yet.
   function playlistItems(playlist) {
     const filters = readFilters();
     const parts = playlist.name.split(' + ');
     const single = parts.filter(isItemPath);
-    const tags = parts.filter((p) => p.startsWith('#') && !isItemPath(p)).map((p) => p.slice(1));
-    const names = parts.filter((p) => !p.startsWith('#') && !isItemPath(p));
-    const picked = names.map((n) => findFilter(filters, n)).filter(Boolean);
-    if (!tags.length && !picked.length && !single.length) return { known: false, items: [], none: '' };
+    const picked = parts.filter((p) => !isItemPath(p)).map((n) => findFilter(filters, n)).filter(Boolean);
+    if (!picked.length && !single.length) return { known: false, items: [], none: '' };
     const all = items();
-    const chosen = new Set();
-    for (const i of all) {
-      const has = i.folderTags.concat(i.boxTags);
-      if (single.includes(i.path) || tags.some((t) => has.includes(t))) chosen.add(i);
-    }
+    const chosen = new Set(all.filter((i) => single.includes(i.path)));
     for (const f of picked) filterItems(f, all).forEach((i) => chosen.add(i));
     let list = Array.from(chosen)
       .sort((a, b) => compareNames(a.name, b.name) || compareNames(a.path, b.path))
-      .map((i) => ({ name: i.name, path: i.file, tags: i.folderTags.concat(i.boxTags) }));
+      .map((i) => ({ name: i.name, path: i.file, file: i.file, orientation: i.orientation }));
     // Only the items the TV's shape play; with none, nothing (black).
     const orientation = readScreen();
     for (const i of list) {
-      if (itemShape(i.path, i.tags) === null) {
+      if (itemShape(i) === null) {
         warnOnce(playlist, 'unmeasured:' + i.path, 'WARNING: Leaving out ' + i.name + ' in ' + playlist.name +
-          ": it can't be measured. Tag it portrait or landscape to play it.");
+          ": it can't be measured. Set its orientation to play it.");
       }
     }
-    const suiting = list.filter((i) => suitsScreen(i.path, orientation, i.tags));
+    const suiting = list.filter((i) => suitsScreen(i, orientation));
     const sites = sitesOf(playlist);
     if (sites.length) {
       // Its websites take turns with the items: each one with a picture,
@@ -1034,12 +1158,8 @@ function createScheduler(io) {
         '. Showing black until something is, or the TV is turned back.' };
     }
     list = suiting;
-    let none;
-    if (single.length) none = 'Nothing in ' + playlist.name + ' is on the box. Showing black until something is.';
-    else if (!names.length) none = 'Nothing tagged ' + tags.join(', ') + ' yet. Showing black until something is.';
-    else if (!tags.length && names.length === 1 && picked.length === 1) {
-      none = 'Nothing in ' + picked[0].name + ' yet (any of ' + picked[0].anyOf.join(', ') + '). Showing black until something is tagged.';
-    } else none = 'Nothing in ' + playlist.name + ' yet. Showing black until something is tagged.';
+    const none = single.length ? 'Nothing in ' + playlist.name + ' is on the box. Showing black until something is.'
+      : 'Nothing in ' + playlist.name + ' yet. Showing black until something is.';
     return { known: true, items: list.map(withKey), none };
   }
   // An item's key, its place in the round: its path (a website's is
@@ -1074,7 +1194,6 @@ function createScheduler(io) {
     const filters = readFilters();
     const out = [];
     for (const part of playlist.name.split(' + ')) {
-      if (part.startsWith('#')) continue;
       const f = findFilter(filters, part);
       for (const site of (f && f.websites) || []) {
         // One entry per address; it hides the address code if any filter showing it does.
@@ -1296,9 +1415,9 @@ function createScheduler(io) {
   }
 
   return {
-    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, POWER_PATH, MOST_POWER, OVERLAY_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS, UPLOAD_TAG,
+    CONFIG, videoRoot, OVERRIDE_PATH, STATUS_PATH, FILTERS_PATH, GITHUB_FILTERS_PATH, GITHUB_OFF_PATH, TAGS_PATH, ORIENTATION_PATH, SCREEN_PATH, ADDRESS_CODE_PATH, FLIP_PATH, TILT_PATH, POWER_PATH, MOST_POWER, OVERLAY_PATH, ORIENTATIONS, QUEUE_AHEAD, PHOTOS,
     readScreen, addressCodeOn, addressCodeOnDark, readOverlay, readFlip, readTilt, readPower, isThreshold, rotationFor, photoFills, suitsScreen, shapeOf, itemShape, isPhotoFile,
-    isTagName, tagFromFolder, readBoxTags, items, tagsInUse,
+    items, readOrientations, readTags, readCustom, freeName, joins,
     isFilterName, checkFilters, readFilters, readRawFilters, listFilters, isMarker, isGithubEdit, readGithubOff, hostedPage, findFilter, filterItems,
     scheduledFilter, playsAllTheTime, nextScheduleChange, whatToShow, whatToShowWithoutClock, parseOverride, decideOverride, pickName, isItemPath, parseDay, parseWeekdays, formatTime,
     createPlaylist, playlistItems, sitesOf, withSites, keyOf, nextVideo, keepPlaying, setAside, compareNames, compareVideos, isVideoFile,

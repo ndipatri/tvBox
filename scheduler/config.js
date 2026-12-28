@@ -3,19 +3,18 @@
 'use strict';
 
 module.exports = {
-  // What plays when is no longer set here: filters (tags to play, and days
-  // and times) come from the repo's playlists/filters.json (copied to each box
+  // What plays when is not set here: filters (what they hold, and days and
+  // times) come from the repo's playlists/filters.json (copied to each box
   // by sync), plus each box's own custom filters, changed through its
-  // tools (~/video-scheduler/filters.json). Videos get a tag from their folder in
-  // playlists/ (halloween/kid -> halloween-kid).
+  // tools (~/video-scheduler/filters.json). A filter names a folder of
+  // playlists/ in one word (halloween/kid -> halloween-kid).
 
   videoExtensions: ['mp4', 'm4v', 'mov'],
   checkSeconds: 1,
 
   // Photos and videos added from a phone on the website. They live in
-  // ~/video-scheduler/photos on the box (never in the repo), are all tagged
-  // `upload`, and play when that tag is picked, or in any
-  // filter with one of their tags. A repo folder called photos is left alone by sync.
+  // ~/video-scheduler/photos on the box (never in the repo), and play in the
+  // filters that hold them. A repo folder called photos is left alone by sync.
   photoSeconds: 10, // how long each photo stays on screen
   photoExtensions: ['jpg', 'jpeg', 'png'], // photo files, which only uploads can be
   uploads: {

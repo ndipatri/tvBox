@@ -66,7 +66,7 @@ Each tag on uploads that no playlist names becomes a playlist, below the box's o
 
 A pick by hand of playlists or black goes on. One that names a tag ends.
 
-**Going back:** put the files back from the copy and check out the version before.
+**Going back:** put the files back from the copy, delete `orientation.json`, move the copy away, and check out the version before. With `orientation.json` or the copy still there, changing over again would keep the old ones.
 
 ## Not in this change
 

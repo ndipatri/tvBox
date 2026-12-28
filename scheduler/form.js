@@ -2,7 +2,7 @@
 // fits it. An AI describes a form with the tool show_form (chat-form.js), and
 // this makes it a message in the A2UI 1.0 format (https://a2ui.org), with a
 // catalog of the box's own: fewer of A2UI's parts, and some it doesn't have, to
-// pick a photo, files for the TV, uploads by their pictures, or a day of the year.
+// pick a photo, files for the TV, what is on the box by its pictures, or a day of the year.
 //
 // The box and the chat's page both use this, so it has no DOM and no Node in
 // it. The page's checks are only for the person: the box does its own.
@@ -12,7 +12,7 @@
   const CATALOG = 'tvbox:form-1';
   const MOST_PARTS = 60;
   const MOST_LETTERS = 500; // in any one text
-  const MOST_OPTIONS = 30;
+  const MOST_OPTIONS = 100; // a playlist each, guests' too
   const MOST_PHOTOS = 8;
   // Photos and videos for the TV, picked with a FilePicker.
   const MB = 1024 * 1024;
@@ -76,9 +76,8 @@
     is: (v) => Array.isArray(v) && v.length > 0 && v.length <= MOST_OPTIONS && v.every(isOption) && new Set(v.map((o) => o.value)).size === v.length,
     must: '1 to ' + MOST_OPTIONS + ' options, each { label, value }, no two values the same',
   };
-  // An upload's name on the box, and a tag one can be given.
-  const isUpload = (v) => /^photos\/\d{5,}-/.test(v);
-  const TAG = { is: (v) => typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/.test(v) && v !== 'upload', must: 'a tag, of lowercase letters, digits and dashes, and not upload, which all have. Without one, none starts ticked' };
+  // A photo's or video's name on the box: an upload's, or GitHub's, all videos.
+  const isMedia = (v) => /^photos\/\d{5,}-/.test(v) || kindOf(v) === 'video';
   const EVENT = {
     is: (v) => isPlain(v) && isId(v.name) && Object.keys(v).every((k) => ['name', 'sends'].includes(k)) && (v.sends === undefined || (Array.isArray(v.sends) && v.sends.every(isPath))),
     must: '{ name, sends }, with a name of letters, digits and _, and sends a list of paths',
@@ -98,7 +97,7 @@
     DayPicker: { needs: { label: WORDS, path: PATH }, may: { checks: NEEDED } },
     PhotoPicker: { needs: { label: WORDS, path: PATH }, may: { checks: CHECKS } },
     FilePicker: { needs: { label: WORDS, path: PATH }, may: { checks: CHECKS } },
-    UploadPicker: { needs: { label: WORDS, path: PATH }, may: { tag: TAG, checks: CHECKS } },
+    MediaPicker: { needs: { label: WORDS, path: PATH }, may: { playlist: WORDS, only: oneOf('uploads'), checks: CHECKS } },
     Button: { needs: { child: CHILD, event: EVENT }, may: { variant: oneOf('default', 'primary', 'borderless') } },
   };
   const pathOf = (part) => (part.value ? part.value['@path'] : null); // of a part once it is A2UI's
@@ -112,14 +111,15 @@
 
   // What the AI gave show_form, { components, data }, as { components,
   // dataModel } in A2UI's words, or { wrong } saying which part and why.
-  // `uploads`: those on the box, { name, called, tags }, for an UploadPicker.
-  function read(given, uploads = []) {
-    try { return readAll(given, uploads); } catch (e) {
+  // `media`, for a MediaPicker: the box's photos and videos in the order to show
+  // them, { name, called, playlists: those it is in }, and all the playlists' names.
+  function read(given, media = { items: [], playlists: [] }) {
+    try { return readAll(given, media); } catch (e) {
       if (e instanceof Wrong) return { wrong: e.message };
       throw e;
     }
   }
-  function readAll(given, uploads) {
+  function readAll(given, media) {
     if (!isPlain(given)) refuse('show_form takes components and data.');
     const { components, data = {}, ...strange } = given;
     if (Object.keys(strange).length) refuse('show_form has no ' + Object.keys(strange)[0] + '.');
@@ -141,9 +141,12 @@
 
     const inputs = components.filter((p) => p.path !== undefined);
     if (inputs.filter((p) => p.component === 'PhotoPicker' && (p.checks || []).some((c) => c.call === 'required')).length > MOST_PHOTOS) refuse('A form can take at most ' + MOST_PHOTOS + ' photos.');
-    const pickers = components.filter((p) => p.component === 'UploadPicker');
-    if (pickers.length > 1) refuse('A form can have one UploadPicker.');
-    if (pickers.length && !uploads.length) refuse('There are no photos or videos people added to pick from.');
+    const pickers = components.filter((p) => p.component === 'MediaPicker');
+    if (pickers.length > 1) refuse('A form can have one MediaPicker.');
+    for (const p of pickers) {
+      if (!shownBy(p, media).length) refuse(p.id + ': there are no photos or videos ' + (p.only ? 'people added ' : 'on the box ') + 'to pick from.');
+      if (p.playlist !== undefined && !media.playlists.some((name) => same(name, p.playlist))) refuse(p.id + ': there is no playlist called ' + p.playlist + ' on the box. For a new one, leave playlist out.');
+    }
     const buttons = components.filter((p) => p.component === 'Button');
     if (!buttons.length) refuse('A form needs a Button, or it can\'t be sent.');
     const paths = inputs.map((p) => p.path);
@@ -165,10 +168,10 @@
     if (strays.length) refuse('data has ' + strays[0] + ', which no part shows. Check the paths.');
 
     const dataModel = {};
-    const made = components.map((p) => inA2ui(p, inputs, uploads));
+    const made = components.map((p) => inA2ui(p, inputs, media));
     for (const part of made) {
       const path = pathOf(part);
-      if (path) put(dataModel, path, startOf(part, at(data, path), uploads));
+      if (path) put(dataModel, path, startOf(part, at(data, path), media));
     }
     return { components: made, dataModel };
   }
@@ -183,7 +186,7 @@
       if (!rule.is(v)) refuse(id + ': its ' + k + ' must be ' + rule.must + '.');
     }
     for (const k of Object.keys(needs)) if (!has(rest, k)) refuse(id + ': a ' + component + ' needs ' + k + '.');
-    if (component === 'ChoicePicker' && part.options.some((o) => isUpload(o.value))) refuse(id + ': use an UploadPicker to pick from the uploads. The box fills it in, with pictures. For just one, give it the check { call: length, max: 1 }.');
+    if (component === 'ChoicePicker' && part.options.some((o) => isMedia(o.value))) refuse(id + ': use a MediaPicker to pick photos and videos. The box fills it in, with pictures. For just one, give it the check { call: length, max: 1 }.');
     if (component === 'Slider' && !(part.max > (part.min || 0))) refuse(id + ': its max must be more than its min.');
   }
 
@@ -204,11 +207,15 @@
     for (const id of byId.keys()) if (!seen.has(id)) refuse(id + ' isn\'t in the form: name it in another part\'s children.');
   }
 
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  // What a MediaPicker shows.
+  const shownBy = (part, { items }) => items.filter((i) => part.only !== 'uploads' || i.name.startsWith('photos/'));
+
   // A part in A2UI's words.
-  function inA2ui({ path, checks, event, ...same }, inputs, uploads) {
+  function inA2ui({ path, checks, event, ...rest }, inputs, media) {
     const value = path && { '@path': path };
-    return Object.assign(same, same.component === 'DateTimeInput' ? { enableTime: true } : {},
-      same.component === 'UploadPicker' ? { options: uploads.map((u) => ({ label: u.called, value: u.name })) } : {}, value ? { value } : {}, checks ? {
+    return Object.assign(rest, rest.component === 'DateTimeInput' ? { enableTime: true } : {},
+      rest.component === 'MediaPicker' ? { options: shownBy(rest, media).map((u) => ({ label: u.called, value: u.name })) } : {}, value ? { value } : {}, checks ? {
       '@checks': checks.map(({ call, message, ...limits }) => Object.assign({ condition: { '@call': call, args: Object.assign({ value }, limits) } }, message ? { message } : {})),
     } : {}, event ? {
       action: { event: { name: event.name, context: Object.fromEntries((event.sends || inputs.map((p) => p.path)).map((p) => [keyOf(p), { '@path': p }])) } },
@@ -216,7 +223,7 @@
   }
 
   // What a part holds at first, from what the AI put in data.
-  function startOf(part, given, uploads) {
+  function startOf(part, given, media) {
     const none = given === undefined || given === null;
     let start;
     if (part.component === 'CheckBox') start = none ? false : given;
@@ -227,9 +234,9 @@
     } else if (part.component === 'PhotoPicker') {
       if (!none && given !== '') refuse(part.id + ': a PhotoPicker starts empty. Leave it out of data, and show the picture there is now with an Image.');
       start = '';
-    } else if (part.component === 'UploadPicker') {
-      if (!none) refuse(part.id + ': leave it out of data. The box fills it in, and ticks those that have its tag.');
-      start = uploads.filter((u) => part.tag !== undefined && u.tags.includes(part.tag)).map((u) => u.name);
+    } else if (part.component === 'MediaPicker') {
+      if (!none) refuse(part.id + ': leave it out of data. The box fills it in, and ticks what its playlist plays.');
+      start = part.playlist === undefined ? [] : shownBy(part, media).filter((i) => i.playlists.some((name) => same(name, part.playlist))).map((i) => i.name);
     } else if (part.component === 'FilePicker') {
       if (!none && given !== '' && !(Array.isArray(given) && !given.length)) refuse(part.id + ': a FilePicker starts empty. Leave it out of data.');
       start = [];
@@ -282,9 +289,10 @@
       return value.length <= MOST_FILES ? null : 'Pick at most ' + MOST_FILES + '.';
     }
     if (part.component === 'Slider') return isNumber(value) && value >= (part.min || 0) && value <= part.max ? null : range(part.min || 0, part.max);
-    if (part.component === 'ChoicePicker' || part.component === 'UploadPicker') {
-      const known = Array.isArray(value) && new Set(value).size === value.length && value.every((v) => part.options.some((o) => o.value === v));
-      return known && (part.component === 'UploadPicker' || part.variant === 'multipleSelection' || value.length < 2) ? null : 'Pick from the list.';
+    if (part.component === 'ChoicePicker' || part.component === 'MediaPicker') {
+      const options = new Set(part.options.map((o) => o.value));
+      const known = Array.isArray(value) && new Set(value).size === value.length && value.every((v) => options.has(v));
+      return known && (part.component === 'MediaPicker' || part.variant === 'multipleSelection' || value.length < 2) ? null : 'Pick from the list.';
     }
     if (part.component === 'DateTimeInput') return value === '' || (typeof value === 'string' && TIME.test(value)) ? null : 'Pick the whole time.';
     if (part.component === 'DayPicker') {
@@ -378,7 +386,7 @@
     if (part.component === 'PhotoPicker') return value ? 'a new photo' : 'no new photo';
     if (part.component === 'CheckBox') return value ? 'yes' : 'no';
     if (part.component === 'ChoicePicker') return part.options.filter((o) => value.includes(o.value)).map((o) => o.label).join(', ') || 'none';
-    if (part.component === 'UploadPicker') return kindsInWords(value.map(kindOf)) || 'none';
+    if (part.component === 'MediaPicker') return kindsInWords(value.map(kindOf)) || 'none';
     if (value === '') return '(empty)';
     if (part.component === 'DateTimeInput') return (Number(value.slice(0, 2)) % 12 || 12) + value.slice(2) + (value < '12' ? ' AM' : ' PM');
     if (part.component === 'DayPicker') return monthOf(value)[0] + ' ' + Number(value.slice(3));

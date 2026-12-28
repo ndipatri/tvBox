@@ -67,8 +67,15 @@ function site(dirs = {}, extra = {}) {
       if (n.includes('square')) return { width: 100, height: 100 };
       return { width: 96, height: 160 };
     },
+    // As on the box, but in `files`: whole or not at all, and never over one.
+    keepCopy: (at, paths) => {
+      if (Object.keys(files).some((p) => p.startsWith(at + '/'))) return;
+      if (extra.cantWrite && extra.cantWrite(at)) throw new Error('ENOSPC');
+      for (const p of paths) if (p in files) files[at + p.slice(ROOT.length)] = files[p];
+    },
     log: extra.log,
     filtersChanged: extra.filtersChanged,
+    beforeRemove: extra.beforeRemove,
     readAddress: 'address' in extra ? () => extra.address : () => '10.0.0.25',
     snapshot: extra.snapshot,
     powerReading: extra.powerReading,
@@ -81,7 +88,7 @@ function site(dirs = {}, extra = {}) {
     return Object.assign({}, r, { json: r.type === 'application/json' ? JSON.parse(r.body) : null });
   };
   const override = () => (OVERRIDE in files ? JSON.parse(files[OVERRIDE]) : null);
-  return { files, call, override, sync };
+  return { files, folders, call, override, sync };
 }
 
 const show = (s, body) => s.call('POST', '/api/show', body);
@@ -110,50 +117,33 @@ test('the website says when the box has not started yet', async () => {
   assert.equal(r.json.status, null);
 });
 
-// ---- Shows tags for a while ----
+// ---- Shows filters for a while ----
 
-// A box with something for each tag and starting filter.
+// A box with something for each starting filter, and for Family.
 const FULL = { halloween: ['fuzzy.mp4'], 'halloween/grownup': ['jump.mp4'], thanksgiving: ['dusk.mp4'], photos: ['00001-a.jpg'] };
-const fullSite = (extra) => site(FULL, Object.assign({ tags: { 'photos/00001-a.jpg': ['favorites'] } }, extra));
+const FAMILY = { name: 'Family', items: ['photos/00001-a.jpg'], schedule: [] };
+const fullSite = (extra) => site(FULL, Object.assign({ filters: [FAMILY], github: JSON.parse(STARTING).filters }, extra));
 
-test('the website shows tags until the schedule changes', async () => {
+test('the website shows a playlist until the schedule changes', async () => {
   const s = fullSite();
-  const r = await show(s, { tags: ['halloween-grownup'], until: 'schedule' });
+  const r = await show(s, { filters: ['Halloween grownup'], until: 'schedule' });
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual(s.override(), { tags: ['halloween-grownup'], filters: [], setAt: +SIX_PM, expires: null, untilCleared: false });
-  assert.equal(r.json.message, 'Showing #halloween-grownup until the schedule next changes.');
+  assert.deepEqual(s.override(), { filters: ['Halloween grownup'], setAt: +SIX_PM, expires: null, untilCleared: false });
+  assert.equal(r.json.message, 'Showing Halloween grownup until the schedule next changes.');
 });
 
-test('the website shows tags for a number of minutes', async () => {
+test('the website shows playlists for a number of minutes', async () => {
   const s = fullSite();
-  const r = await show(s, { tags: ['favorites'], until: 30 });
+  const r = await show(s, { filters: ['Halloween kid', 'Thanksgiving', 'Halloween kid'], until: 30 });
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual(s.override().tags, ['favorites']);
-  assert.equal(s.override().expires, +SIX_PM + 30 * 60 * 1000);
-  assert.equal(r.json.message, 'Showing #favorites until 6:30 PM, then back to the schedule.');
-});
-
-test('the website shows several tags until switched back', async () => {
-  const s = fullSite();
-  const r = await show(s, { tags: ['halloween', 'thanksgiving'], until: 'cleared' });
-  assert.equal(r.status, 200, r.body);
-  assert.deepEqual(s.override().tags, ['halloween', 'thanksgiving']);
-  assert.equal(s.override().untilCleared, true);
-  assert.equal(r.json.message, 'Showing #halloween + #thanksgiving until someone goes back to the schedule.');
-});
-
-test('the website shows a tag and a playlist together', async () => {
-  const s = fullSite();
-  const r = await show(s, { tags: ['favorites', 'favorites'], filters: ['Halloween kid', 'Halloween kid'], until: 'cleared' });
-  assert.equal(r.status, 200, r.body);
-  assert.deepEqual([s.override().tags, s.override().filters, s.override().untilCleared], [['favorites'], ['Halloween kid'], true]);
-  assert.equal(r.json.message, 'Showing #favorites + Halloween kid until someone goes back to the schedule.');
+  assert.deepEqual([s.override().filters, s.override().expires], [['Halloween kid', 'Thanksgiving'], +SIX_PM + 30 * 60 * 1000]);
+  assert.equal(r.json.message, 'Showing Halloween kid + Thanksgiving until 6:30 PM, then back to the schedule.');
 });
 
 test('the website turns the screen black', async () => {
   const s = fullSite();
   const r = await show(s, { target: 'black', until: 'schedule' });
-  assert.equal(s.override().tags, null);
+  assert.equal(s.override().black, true);
   assert.equal(r.json.message, 'Showing black until the schedule next changes.');
 });
 
@@ -161,24 +151,13 @@ test('the website turns the screen black', async () => {
 
 test('the website goes back to the schedule', async () => {
   const s = fullSite();
-  s.files[OVERRIDE] = JSON.stringify({ tags: ['favorites'], filters: [], setAt: +SIX_PM, expires: null, untilCleared: true });
+  s.files[OVERRIDE] = JSON.stringify({ filters: ['Family'], setAt: +SIX_PM, expires: null, untilCleared: true });
   const r = await s.call('POST', '/api/schedule');
   assert.equal(s.override(), null);
   assert.equal(r.json.message, 'Override cancelled. Following the schedule.');
 });
 
-// ---- Refuses bad choices of tags ----
-
-test('the website refuses a tag no item has', async () => {
-  const s = fullSite();
-  for (const tags of [['halloween', 'easter'], ['../x']]) {
-    const r = await show(s, { tags });
-    assert.equal(r.status, 400, r.body);
-    const bad = tags[tags.length - 1];
-    assert.ok(r.json.error.startsWith('No tag called') && r.json.error.includes(bad), r.json.error);
-  }
-  assert.equal(s.override(), null);
-});
+// ---- Refuses bad choices ----
 
 test("the website refuses a playlist it doesn't have", async () => {
   const s = fullSite();
@@ -188,18 +167,21 @@ test("the website refuses a playlist it doesn't have", async () => {
   assert.equal(s.override(), null);
 });
 
-test('the website refuses to show no tags', async () => {
+test('the website refuses to show nothing', async () => {
   const s = fullSite();
-  const r = await show(s, { tags: [], filters: [] });
-  assert.equal(r.status, 400, r.body);
-  assert.equal(r.json.error, 'Pick one or more tags or playlists to play.');
+  for (const body of [{ filters: [] }, { filters: [], items: [] }, {}, { tags: ['halloween'] }]) {
+    const r = await show(s, body);
+    assert.deepEqual([r.status, r.json.error], [400, 'Pick one or more playlists, photos or videos to play.'], JSON.stringify(body));
+  }
+  // A tag beside a playlist isn't passed over in silence.
+  assert.match((await show(s, { tags: ['halloween'], filters: ['Family'] })).json.error, /^The box has no tags now/);
   assert.equal(s.override(), null);
 });
 
 test("the website refuses minutes that aren't a whole number above zero", async () => {
   const s = fullSite();
   for (const until of [0, -5, 2.5, 'soon']) {
-    const r = await show(s, { tags: ['halloween'], until });
+    const r = await show(s, { filters: ['Halloween kid'], until });
     assert.equal(r.status, 400, String(until));
     assert.ok(r.json.error.startsWith('Not a number of minutes'), r.json.error);
   }
@@ -208,12 +190,9 @@ test("the website refuses minutes that aren't a whole number above zero", async 
 
 // ---- Lists what can be played ----
 
-test('the website lists the tags as choices', async () => {
-  const s = site({ halloween: ['fuzzy.mp4'], 'halloween/grownup': ['jump.mp4'], thanksgiving: ['dusk.mp4'], christmas: ['tree.mp4'], photos: ['00001-a.jpg'] },
-    { tags: { 'photos/00001-a.jpg': ['favorites'] }, github: JSON.parse(STARTING).filters });
-  const r = await s.call('GET', '/api/choices');
-  assert.deepEqual(r.json.tags, ['favorites', 'upload']);
-  assert.deepEqual(r.json.filters, ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
+test('the website lists the playlists as choices', async () => {
+  const r = await fullSite().call('GET', '/api/choices');
+  assert.deepEqual(r.json, { filters: ['Family', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas'] });
 });
 
 // ---- A picture of the TV ----
@@ -387,12 +366,12 @@ test('the website turns a GitHub playlist off and on', async () => {
 });
 
 const allYear = [{ from: '01-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
-const ownFilter = (name, more = {}) => Object.assign({ name, anyOf: ['halloween'], except: [], schedule: allYear }, more);
+const ownFilter = (name, more = {}) => Object.assign({ name, folders: ['halloween'], schedule: allYear }, more);
 const savedOn = (s) => JSON.parse(s.files[FILTERS]).filters;
 
 test("the website turns one of the box's own playlists off and on", async () => {
   const logs = [];
-  const broken = { name: 'Broken', anyOf: [], extra: 1 };
+  const broken = { name: 'Broken', folders: 'x', extra: 1 };
   const s = site({}, { filters: [broken, ownFilter('Party')], github: JSON.parse(STARTING).filters, log: (m) => logs.push(m) });
   const off = await s.call('POST', '/api/github-filters', { name: 'Party', on: false });
   assert.equal(off.status, 200, off.body);
@@ -436,7 +415,7 @@ const onIn = async (s) => {
 
 test('saving a playlist to play all the time turns off the one that did', async () => {
   const logs = [];
-  const s = site({}, { filters: [always('Cafe'), ownFilter('Party'), ownFilter('Snow')], log: (m) => logs.push(m) });
+  const s = site({ halloween: ['fuzzy.mp4'], christmas: ['tree.mp4'] }, { filters: [always('Cafe'), ownFilter('Party'), ownFilter('Snow')], log: (m) => logs.push(m) });
   const r = await save(s, [always('Cafe'), ownFilter('Party'), always('Snow')]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(await onIn(s), ['Party', 'Snow'], 'the one with hours stays on');
@@ -447,7 +426,7 @@ test('saving a playlist to play all the time turns off the one that did', async 
 });
 
 test('a new playlist that plays all the time turns off the others that do', async () => {
-  const s = site({}, { filters: [always('Cafe')], github: [{ name: 'Village', anyOf: ['christmas'], except: [], schedule: ALWAYS }] });
+  const s = site({ halloween: ['fuzzy.mp4'], christmas: ['tree.mp4'] }, { filters: [always('Cafe')], github: [{ name: 'Village', folders: ['christmas'], schedule: ALWAYS }] });
   const r = await save(s, [always('Snow'), always('Cafe'), { github: 'Village' }]);
   assert.deepEqual(await onIn(s), ['Snow']);
   assert.deepEqual(JSON.parse(s.files[ROOT + '/github-filters-off.json']), { off: ['Village'] });
@@ -464,7 +443,7 @@ test('of several made to play all the time at once, the highest stays on', async
 });
 
 test('turning on a playlist that plays all the time turns off the one that did', async () => {
-  const s = site({}, { filters: [always('Cafe'), always('Snow', { off: true }), ownFilter('Party')], github: [{ name: 'Village', anyOf: ['christmas'], except: [], schedule: ALWAYS }] });
+  const s = site({}, { filters: [always('Cafe'), always('Snow', { off: true }), ownFilter('Party')], github: [{ name: 'Village', folders: ['christmas'], schedule: ALWAYS }] });
   await s.call('POST', '/api/github-filters', { name: 'Village', on: false });
   assert.deepEqual(await onIn(s), ['Cafe', 'Party']);
   const r = await s.call('POST', '/api/github-filters', { name: 'Snow', on: true });
@@ -478,8 +457,8 @@ test('turning on a playlist that plays all the time turns off the one that did',
 
 test("a change to another playlist doesn't turn off any that play all the time", async () => {
   // Two that did before this rule, as a box may have.
-  const s = site({}, { filters: [always('Cafe'), always('Snow'), ownFilter('Party')] });
-  const r = await save(s, [ownFilter('Party', { except: ['christmas'] }), always('Snow'), Object.assign(always('Nick'), { was: 'Cafe' })]);
+  const s = site({ halloween: ['fuzzy.mp4'], christmas: ['tree.mp4'] }, { filters: [always('Cafe'), always('Snow'), ownFilter('Party')] });
+  const r = await save(s, [ownFilter('Party', { folders: ['christmas'] }), always('Snow'), Object.assign(always('Nick'), { was: 'Cafe' })]);
   assert.equal(r.json.message, 'Saved 3 playlists.');
   assert.deepEqual(await onIn(s), ['Party', 'Snow', 'Nick'], 'moved, renamed and changed, and all still on');
   await s.call('POST', '/api/github-filters', { name: 'Party', on: true });
@@ -504,176 +483,12 @@ test('what counts as all the time', async () => {
   }
 });
 
-// ---- A tag, everywhere at once ----
-
-const plays = (name, anyOf, more = {}) => ownFilter(name, Object.assign({ anyOf }, more));
-const BABIES = { 'photos/00001-a.jpg': ['babies', 'cake'], 'photos/00002-wide.jpg': ['babies'] };
-const XMAS = { name: 'Christmas', anyOf: ['christmas'], except: ['easter'], schedule: allYear };
-const tagSite = (filters, extra = {}) => site({ photos: ['00001-a.jpg', '00002-wide.jpg'], christmas: ['tree.mp4'] }, Object.assign({ tags: BABIES, filters, github: [XMAS] }, extra));
-const tagsOf = async (s) => Object.fromEntries((await s.call('GET', '/api/tags/all')).json.tags.map(({ name, ...t }) => [name, t]));
-const boxTagsOn = (s) => JSON.parse(s.files[TAGS]).tags;
-const renames = (s, tag, to) => s.call('POST', '/api/tags/rename', { tag, to });
-const deletes = (s, tag) => s.call('POST', '/api/tags/remove', { tag });
-
-test('every tag is given with what has it', async () => {
-  const s = tagSite([plays('Party', ['babies'], { except: ['dull'] })]);
-  const { tags } = (await s.call('GET', '/api/tags/all')).json;
-  assert.deepEqual(tags.map((t) => t.name), ['babies', 'cake', 'christmas', 'dull', 'easter', 'upload']);
-  const by = await tagsOf(s);
-  assert.deepEqual(by.babies, { items: ['photos/00001-a.jpg', 'photos/00002-wide.jpg'], playlists: ['Party'], left_out_by: [], suits_the_tv: true, can_change: true });
-  assert.deepEqual(by.dull, { items: [], playlists: [], left_out_by: ['Party'], suits_the_tv: false, can_change: true });
-  assert.deepEqual(by.christmas, { items: ['christmas/tree.mp4'], playlists: ['Christmas'], left_out_by: [], suits_the_tv: true, can_change: false });
-  assert.deepEqual([by.easter.can_change, by.upload.can_change, by.upload.items.length], [false, false, 2]);
-});
-
-test('renaming a tag changes the uploads and the playlists', async () => {
-  const logs = [];
-  let changed = 0;
-  const broken = { name: 'Broken', anyOf: 'babies' };
-  const s = tagSite([plays('Party', ['babies', 'cake']), broken, plays('Quiet', ['cake'], { except: ['babies'], off: true }), Object.assign({}, XMAS, { anyOf: ['christmas', 'babies'], github: 'Christmas' })],
-    { log: (m) => logs.push(m), filtersChanged: async () => { changed++; } });
-  const r = await renames(s, 'babies', 'twins');
-  assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, 'Renamed the tag babies to twins, on 2 photos and videos and in the playlists Party, Quiet and Christmas.');
-  assert.deepEqual(boxTagsOn(s), { 'photos/00001-a.jpg': ['twins', 'cake'], 'photos/00002-wide.jpg': ['twins'] });
-  assert.deepEqual(savedOn(s), [plays('Party', ['twins', 'cake']), broken, plays('Quiet', ['cake'], { except: ['twins'], off: true }), Object.assign({}, XMAS, { anyOf: ['christmas', 'twins'], github: 'Christmas' })]);
-  assert.equal(changed, 1);
-  assert.ok(logs.includes('Tags: babies is now twins.'), logs.join('\n'));
-});
-
-test("a tag that can't be renamed is refused", async () => {
-  const s = tagSite([plays('Party', ['babies'])], { tags: Object.assign({ 'photos/00002-wide.jpg': ['landscape'] }, { 'photos/00001-a.jpg': ['babies'] }) });
-  const before = JSON.stringify(s.files);
-  for (const [tag, to, why] of [
-    ['upload', 'mine', 'The box gives every upload the tag upload, so it can\'t be changed.'],
-    ['landscape', 'wide', 'The box uses the tag landscape to tell what shape a picture is, so it can\'t be changed. Take it off a picture instead.'],
-    ['christmas', 'xmas', 'The tag christmas comes from GitHub, so it can\'t be changed on this box.'],
-    ['easter', 'eggs', 'The tag easter comes from GitHub, so it can\'t be changed on this box.'],
-    ['nothing', 'x', 'No tag called nothing on the box.'], [undefined, 'x', 'Bad request.'],
-    ['babies', 'Two Words', 'Not a tag name: "Two Words". Use lowercase letters, digits and dashes.'],
-    ['babies', undefined, 'Bad request.'], ['babies', 'babies', 'There is a tag called babies already.'],
-    ['babies', 'christmas', 'There is a tag called christmas already.'], ['babies', 'portrait', 'The box keeps the tag portrait for itself. Pick another name.'],
-    ['babies', 'square', 'The box keeps the tag square for itself. Pick another name.'],
-  ]) {
-    const r = await renames(s, tag, to);
-    assert.deepEqual([r.status >= 400, r.json.error], [true, why], tag + ' to ' + to);
-  }
-  for (const tag of ['upload', 'landscape', 'christmas', 'easter', 'nothing', undefined]) assert.ok((await deletes(s, tag)).status >= 400, tag);
-  assert.equal(JSON.stringify(s.files), before, 'nothing is saved');
-});
-
-test("a change of tags on a file that can't be read or saved changes nothing", async () => {
-  for (const [file, text, what] of [[FILTERS, '{"filters": [', 'playlists'], [TAGS, '{"tags": {"photos/00001-a.jpg": ["babies"]}', 'tags']]) {
-    const s = tagSite([plays('Party', ['babies', 'cake'])]);
-    s.files[file] = text;
-    const before = JSON.stringify(s.files);
-    for (const r of [await renames(s, 'babies', 'twins'), await deletes(s, 'babies')]) {
-      assert.deepEqual([r.status, r.json.error], [500, "The box can't read its file of " + what + ', so nothing was changed.']);
-    }
-    assert.equal(JSON.stringify(s.files), before);
-  }
-  // The card is full once the playlists are saved.
-  let full = false;
-  const s = tagSite([plays('Party', ['babies', 'cake'])], { cantWrite: (p) => full && p === TAGS });
-  await show(s, { tags: ['babies'], until: 60 });
-  const before = JSON.stringify(s.files);
-  full = true;
-  const r = await renames(s, 'babies', 'twins');
-  assert.deepEqual([r.status, r.json.error], [500, "The box couldn't save that, so nothing was changed."]);
-  assert.equal(JSON.stringify(s.files), before);
-  full = false;
-  assert.equal((await renames(s, 'babies', 'twins')).status, 200, 'and it can be tried again');
-});
-
-test('a tag that is on now is renamed on the TV too', async () => {
-  const s = tagSite([]);
-  await show(s, { tags: ['cake', 'babies'], until: 60 });
-  const was = s.override();
-  await renames(s, 'babies', 'twins');
-  assert.deepEqual(s.override(), Object.assign({}, was, { tags: ['cake', 'twins'] }));
-});
-
-test('deleting a tag leaves the photos', async () => {
-  const s = tagSite([plays('Party', ['babies', 'cake']), plays('Quiet', ['cake'], { except: ['babies'] }),
-    plays('Sign', ['babies'], { except: ['cake'], websites: [{ url: 'http://example.com/', refreshMinutes: 60 }] })]);
-  const r = await deletes(s, 'babies');
-  assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, 'Deleted the tag babies. It came off 2 photos and videos, which are still on the box, and out of the playlists Party, Quiet and Sign.');
-  assert.deepEqual(boxTagsOn(s), { 'photos/00001-a.jpg': ['cake'] });
-  assert.equal((await s.call('GET', '/api/items')).json.items.length, 2);
-  const [party, quiet, sign] = savedOn(s);
-  assert.deepEqual([party.anyOf, quiet.anyOf, quiet.except], [['cake'], ['cake'], []]);
-  assert.ok(!('anyOf' in sign) && !('except' in sign) && sign.websites.length === 1, JSON.stringify(sign));
-  assert.equal((await tagsOf(s)).babies, undefined);
-  assert.deepEqual((await s.call('GET', '/api/filters')).json.filters.map((f) => f.name), ['Party', 'Quiet', 'Sign', 'Christmas'], 'all still good playlists');
-});
-
-test('a tag of GitHub\'s is kept, whatever this box\'s own version says', async () => {
-  // GitHub's Christmas names winter; this box's edit of it doesn't.
-  const github = [Object.assign({}, XMAS, { anyOf: ['winter'] })];
-  const s = tagSite([plays('Christmas', ['cake'], { github: 'Christmas' })], { github });
-  assert.equal((await renames(s, 'babies', 'winter')).json.error, 'The tag winter comes from GitHub. Pick another name.');
-  // A folder's tag that no playlist names.
-  const folder = site({ photos: ['00001-a.jpg'], autumn: ['leaf.mp4'] }, { tags: {}, filters: [], github: [] });
-  assert.equal((await tagsOf(folder)).autumn.can_change, false);
-  assert.match((await deletes(folder, 'autumn')).json.error, /comes from GitHub/);
-});
-
-test('a playlist with a mistake in it doesn\'t stop a change of tags', async () => {
-  const odd = { name: 'Odd', anyOf: 'x', except: ['babies'] };
-  const s = tagSite([odd, null, { anyOf: ['babies', 'cake'] }]);
-  assert.equal((await renames(s, 'babies', 'twins')).status, 200);
-  assert.deepEqual(savedOn(s), [Object.assign({}, odd, { except: ['twins'] }), null, { anyOf: ['twins', 'cake'] }]);
-  const r = await deletes(s, 'twins');
-  assert.equal(r.json.message, 'Deleted the tag twins. It came off 2 photos and videos, which are still on the box, and out of the playlist Odd.');
-});
-
-test('a playlist that is GitHub\'s again after a delete follows GitHub again', async () => {
-  let changed = 0;
-  const s = tagSite([Object.assign({}, XMAS, { anyOf: ['christmas', 'babies'], github: 'Christmas' })], { filtersChanged: async () => { changed++; } });
-  assert.equal((await deletes(s, 'babies')).status, 200);
-  assert.deepEqual(savedOn(s), [{ github: 'Christmas' }]);
-  assert.equal(changed, 1);
-});
-
-test('deleting a tag leaves the rest of what is picked', async () => {
-  const s = tagSite([plays('Party', ['cake'])]);
-  await show(s, { tags: ['babies'], filters: ['Party'], until: 'cleared' });
-  await deletes(s, 'babies');
-  assert.deepEqual([s.override().tags, s.override().filters], [[], ['Party']]);
-  const dark = tagSite([]);
-  await show(dark, { target: 'black', until: 'cleared' });
-  const was = dark.files[OVERRIDE];
-  assert.equal((await deletes(dark, 'babies')).status, 200);
-  assert.equal(dark.files[OVERRIDE], was);
-});
-
-test('deleting a tag that is all a playlist plays is refused', async () => {
-  const s = tagSite([plays('Family', ['babies']), plays('Party', ['babies', 'cake'])]);
-  const before = JSON.stringify(s.files);
-  const r = await deletes(s, 'babies');
-  assert.equal(r.status, 400);
-  assert.equal(r.json.error, 'The playlist Family plays only the tag babies. Delete it or give it another tag first.');
-  assert.equal(JSON.stringify(s.files), before);
-});
-
-test('deleting a tag that is on now ends the pick', async () => {
-  const s = tagSite([]);
-  await show(s, { tags: ['babies'], until: 'cleared' });
-  await deletes(s, 'babies');
-  assert.equal(s.override(), null);
-  const both = tagSite([]);
-  await show(both, { tags: ['babies', 'cake'], until: 'cleared' });
-  await deletes(both, 'babies');
-  assert.deepEqual(both.override().tags, ['cake']);
-});
-
 // ---- A save keeps the switches ----
 
 test('a save from before a playlist was switched keeps the switch', async () => {
   const s = site({}, { filters: [ownFilter('Late', { off: true })] });
   const page = (await s.call('GET', '/api/filters')).json;
-  assert.deepEqual(page.filters, [ownFilter('Late', { off: true, was: 'Late' })]);
+  assert.deepEqual(page.filters, [whole(ownFilter('Late', { off: true }))]);
   await s.call('POST', '/api/github-filters', { name: 'Late', on: true });
   const r = await s.call('POST', '/api/filters', { filters: page.filters.concat([ownFilter('Party')]), version: page.version });
   assert.equal(r.status, 200, r.body);
@@ -843,158 +658,27 @@ test('a place that can\'t be found is refused', async () => {
   assert.equal(down.files[OVERLAY], undefined);
 });
 
-// ---- Tags ----
-
-test('the website adds a box tag to an upload', async () => {
-  const logs = [];
-  let changed = 0;
-  const s = site({ photos: ['00001-a.jpg'] }, { log: (m) => logs.push(m), filtersChanged: async () => { changed++; } });
-  const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', add: 'favorites' });
-  assert.equal(r.status, 200, r.body);
-  assert.equal(changed, 1, 'the player is told');
-  assert.equal(r.json.message, 'Tagged 00001-a.jpg favorites.');
-  assert.deepEqual(JSON.parse(s.files[TAGS]).tags['photos/00001-a.jpg'], ['favorites']);
-  const item = (await s.call('GET', '/api/items')).json.items.find((i) => i.path === 'photos/00001-a.jpg');
-  assert.deepEqual(item.folderTags.concat(item.boxTags), ['upload', 'favorites']);
-  assert.ok(logs.includes('Tags: photos/00001-a.jpg + favorites.'), logs.join('\n'));
-});
-
-test('the website tags many uploads in one save', async () => {
-  let changed = 0;
-  const s = site({ photos: ['00001-a.jpg', '00002-b.jpg'], christmas: ['tree.mp4'] }, { filtersChanged: async () => { changed++; } });
-  const paths = ['photos/00001-a.jpg', 'photos/00002-b.jpg'];
-  for (const more of ['photos/00009-gone.jpg', 'christmas/tree.mp4', 5]) assert.ok((await s.call('POST', '/api/tags', { paths: paths.concat(more), add: 'family' })).status >= 400);
-  assert.deepEqual([s.files[TAGS], changed], [undefined, 0]);
-  assert.equal((await s.call('POST', '/api/tags', { paths, add: 'family' })).status, 200);
-  assert.deepEqual(JSON.parse(s.files[TAGS]).tags, { 'photos/00001-a.jpg': ['family'], 'photos/00002-b.jpg': ['family'] });
-  assert.equal(changed, 1);
-});
-
-test('the website removes a box tag from an upload', async () => {
-  const s = site({ photos: ['00001-a.jpg'] }, { tags: { 'photos/00001-a.jpg': ['favorites'] } });
-  const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', remove: 'favorites' });
-  assert.equal(r.status, 200, r.body);
-  assert.equal(r.json.message, 'Took favorites off 00001-a.jpg.');
-  const item = (await s.call('GET', '/api/items')).json.items.find((i) => i.path === 'photos/00001-a.jpg');
-  assert.deepEqual(item.folderTags.concat(item.boxTags), ['upload']);
-});
-
-test('a box tag can repeat a folder tag', async () => {
-  const s = site({ halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg'] });
-  const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', add: 'halloween' });
-  assert.equal(r.status, 200, r.body);
-  const item = (await s.call('GET', '/api/items')).json.items.find((i) => i.path === 'photos/00001-a.jpg');
-  assert.deepEqual(item.folderTags.concat(item.boxTags), ['upload', 'halloween']);
-});
-
-test("the website refuses a tag name it can't use", async () => {
-  const s = site({ photos: ['00001-a.jpg'] });
-  for (const bad of ['Fav Orites', '', '-x', 'a'.repeat(31)]) {
-    const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', add: bad });
-    assert.equal(r.status, 400, JSON.stringify(bad));
-    assert.ok(r.json.error.startsWith('Not a tag name:') && r.json.error.endsWith('Use lowercase letters, digits and dashes.'), r.json.error);
-  }
-  for (const change of [{ add: 'upload' }, { remove: 'upload' }]) {
-    const u = await s.call('POST', '/api/tags', Object.assign({ path: 'photos/00001-a.jpg' }, change));
-    assert.equal(u.json.error, 'upload is given to every upload by the box.');
-  }
-  assert.ok(!(TAGS in s.files), 'nothing saved');
-});
-
-test('the website refuses to tag a video from GitHub', async () => {
-  const s = site({ halloween: ['fuzzy.mp4'] });
-  for (const change of [{ add: 'favorites' }, { remove: 'halloween' }]) {
-    const r = await s.call('POST', '/api/tags', Object.assign({ path: 'halloween/fuzzy.mp4' }, change));
-    assert.equal(r.status, 400, r.body);
-    assert.equal(r.json.error, 'halloween/fuzzy.mp4 comes from GitHub: its tag comes from its folder there.');
-  }
-  assert.ok(!(TAGS in s.files), 'nothing saved');
-});
-
-test("the website refuses to tag something that isn't an item", async () => {
-  const s = site({ halloween: ['poster.jpg'], photos: ['00001-a.jpg'] });
-  s.files[ROOT + '/status'] = 'x\n';
-  for (const p of ['../status', 'halloween/poster.jpg', 'photos/missing.jpg']) {
-    const r = await s.call('POST', '/api/tags', { path: p, add: 'favorites' });
-    assert.equal(r.status, 404, p);
-    assert.ok(r.json.error.startsWith('No item') && r.json.error.includes(p), r.json.error);
-  }
-  assert.ok(!(TAGS in s.files));
-});
-
-test('the website lists the uploads and their tags', async () => {
-  const s = site({ halloween: ['fuzzy.mp4'], 'halloween/kid': ['x.mp4'], photos: ['00001-a.jpg', '00002-b.mov'] },
-    { tags: { 'photos/00001-a.jpg': ['family'] } });
-  const r = await s.call('GET', '/api/items');
-  assert.deepEqual(r.json.items.map((i) => [i.path, i.folderTags.join(), i.boxTags.join()]), [
-    ['photos/00001-a.jpg', 'upload', 'family'],
-    ['photos/00002-b.mov', 'upload', ''],
-  ]);
-  assert.deepEqual(r.json.tags, ['family', 'halloween', 'halloween-kid', 'upload']);
-});
-
-test('the website says each upload\'s measured shape', async () => {
-  const s = site({ photos: ['00001-tall.jpg', '00002-wide.mp4', '00003-square.png', '00004-broken.jpg'] },
-    { tags: { 'photos/00002-wide.mp4': ['portrait'] } });
-  const r = await s.call('GET', '/api/items');
-  assert.deepEqual(r.json.items.map((i) => i.shape), ['portrait', 'landscape', 'square', null]);
-});
-
-test('box tags of an item no longer on the box are left out', async () => {
-  const s = site({ photos: ['00001-a.jpg'] }, { tags: { 'photos/00009-gone.jpg': ['family'] } });
-  const r = await s.call('GET', '/api/items');
-  assert.ok(!r.json.items.some((i) => i.path === 'photos/00009-gone.jpg'));
-  assert.ok(!r.json.tags.includes('family'));
-});
-
-test('box tags on a video from GitHub are ignored and dropped', async () => {
-  const s = site({ halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg'] },
-    { tags: { 'halloween/fuzzy.mp4': ['favorites'], 'photos/00001-a.jpg': ['favorites'] } });
-  // With only the GitHub video tagged, nothing is tagged favorites.
-  const onlyRepo = site({ halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg'] }, { tags: { 'halloween/fuzzy.mp4': ['favorites'] } });
-  const refused = await show(onlyRepo, { tags: ['favorites'], until: 'cleared' });
-  assert.equal(refused.status, 400, refused.body);
-  const show1 = await show(s, { tags: ['favorites'], until: 'cleared' });
-  assert.equal(show1.status, 200, show1.body);
-  const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', add: 'family' });
-  assert.equal(r.status, 200, r.body);
-  const tags = JSON.parse(s.files[TAGS]).tags;
-  assert.ok(!('halloween/fuzzy.mp4' in tags), JSON.stringify(tags));
-  assert.deepEqual(tags['photos/00001-a.jpg'], ['favorites', 'family']);
-});
-
-test('the box turns the old picks into favorites', async () => {
-  const logs = [];
-  const s = site({ halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg'] }, {
-    log: (m) => logs.push(m),
-    files: { [ROOT + '/picks.json']: JSON.stringify({ picks: ['halloween/fuzzy.mp4', 'photos/00001-a.jpg', 'photos/00009-gone.jpg'] }) },
-  });
-  const tags = JSON.parse(s.files[TAGS] || '{"tags":{}}').tags;
-  assert.deepEqual(tags['photos/00001-a.jpg'], ['favorites']);
-  assert.ok(!('halloween/fuzzy.mp4' in tags), JSON.stringify(tags));
-  assert.ok(!(ROOT + '/picks.json' in s.files), 'picks.json is gone');
-  assert.ok(logs.includes('My picks are now tagged favorites (1).'), logs.join('\n'));
-});
-
 // ---- Filters ----
 
-const christmas = { name: 'Christmas', anyOf: ['christmas'], except: [],
+const christmas = { name: 'Christmas', folders: ['christmas'],
   schedule: [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }] };
-const late = { name: 'Late', anyOf: ['halloween'], except: [],
+const late = { name: 'Late', folders: ['halloween'],
   schedule: [{ from: '01-01', to: '12-31', weekdays: ['fri'], times: [{ start: '22:00', stop: '01:00' }] }] };
-const filterSite = (extra = {}) => site({}, Object.assign({ filters: [late] }, extra));
+const filterSite = (extra = {}) => site({ halloween: ['fuzzy.mp4'], christmas: ['tree.mp4'] }, Object.assign({ filters: [late] }, extra));
 const saved = (s) => JSON.parse(s.files[FILTERS]).filters;
+// A filter as the website gives it: with everything it can have, empty or not.
+const whole = (f) => Object.assign({ items: [], folders: [], uploads_after: null, leave_out: [], websites: [], schedule: [] }, f, f.github === undefined ? { was: f.name } : {});
 
 test('the website lists the playlists', async () => {
-  const late = { name: 'Late', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const kid = { name: 'Halloween kid', anyOf: ['halloween', 'halloween-kid'], except: [],
+  const late = { name: 'Late', folders: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
+  const party = { name: 'Party', folders: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
+  const kid = { name: 'Halloween kid', folders: ['halloween', 'halloween-kid'],
     schedule: [{ from: '10-01', to: '10-31', times: [{ start: '05:00', stop: '07:00' }] }] };
-  const thanks = { name: 'Thanksgiving', anyOf: ['thanksgiving'], except: [], schedule: [{ from: '11-01', to: '11-30' }] };
+  const thanks = { name: 'Thanksgiving', folders: ['thanksgiving'], schedule: [{ from: '11-01', to: '11-30' }] };
   const s = site({}, { filters: [late, { github: 'Thanksgiving' }, party], github: [kid, thanks] });
   const r = await s.call('GET', '/api/filters');
   const gh = (f) => Object.assign({}, f, { github: f.name, edited: false });
-  assert.deepEqual(r.json.filters, [{ ...late, was: 'Late' }, gh(thanks), { ...party, was: 'Party' }, gh(kid)]);
+  assert.deepEqual(r.json.filters, [late, gh(thanks), party, gh(kid)].map(whole));
   assert.deepEqual(r.json.github, [kid, thanks]);
 });
 
@@ -1028,18 +712,18 @@ test('a list of playlists that is too long is refused', () => withBox(async (box
 }, { files: { 'filters.json': JSON.stringify({ filters: [late] }) } }));
 
 test("the website refuses a playlist it can't use", async () => {
-  const s = filterSite({ github: [{ name: 'Halloween kid', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }] });
+  const s = filterSite({ github: [{ name: 'Halloween kid', folders: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }] });
   const f = (o) => Object.assign({}, christmas, o);
   const bad = [
     [[f({ name: '' })], 'Playlist 1'],
     [[f({ name: 'Black' })], 'Black'],
     [[f({ name: 'Kid' }), f({ name: 'kid' })], 'kid'],
     [[f({ name: 'halloween KID' })], 'halloween KID'],
-    [[{ name: 'Kid', github: 'Halloween kid', anyOf: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }], 'Kid'],
+    [[{ name: 'Kid', github: 'Halloween kid', folders: ['halloween'], schedule: [{ from: '10-01', to: '10-31' }] }], 'Kid'],
     [[f({ name: 'Kid (old)' })], 'Kid (old)'],
-    [[f({ anyOf: [] })], 'Christmas'],
+    [[f({ items: ['../status'] })], 'Christmas'],
     [[f({ schedule: [{ times: [{ start: '17:00', stop: '23:00' }] }] })], 'Christmas'], // an entry still needs days
-    [[f({ anyOf: ['Fav Orites'] })], 'Christmas'],
+    [[f({ folders: ['Fav Orites'] })], 'Christmas'],
     [[f({ schedule: [{ from: '13-01', to: '12-31' }] })], 'Christmas'],
     [[f({ schedule: [{ from: '12-01', to: '12-31', times: [{ start: '25:00', stop: '23:00' }] }] })], 'Christmas'],
   ];
@@ -1056,14 +740,14 @@ test("the website saves a GitHub playlist as GitHub's or the box's", async () =>
   const s = site({}, { log: (m) => logs.push(m), filters: [late], github: JSON.parse(STARTING).filters });
   const githubBefore = s.files[GITHUB];
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
-  const asGithub = Object.assign({}, theirs, { github: 'Christmas', edited: false });
+  const asGithub = (await s.call('GET', '/api/filters')).json.filters.find((f) => f.name === 'Christmas');
   let r = await save(s, [late, asGithub]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(saved(s)[1], { github: 'Christmas' }, 'a marker: it follows GitHub');
   const fridays = Object.assign({}, asGithub, { edited: true, schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'], times: [{ start: '17:00', stop: '23:00' }] }] });
   r = await save(s, [fridays, late]);
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual(saved(s)[0], { name: 'Christmas', anyOf: theirs.anyOf, except: theirs.except, schedule: fridays.schedule, github: 'Christmas' });
+  assert.deepEqual(saved(s)[0], { name: 'Christmas', folders: theirs.anyOf, schedule: fridays.schedule, github: 'Christmas' });
   assert.equal(saved(s)[1].name, 'Late');
   assert.ok(logs.includes('Playlists changed: Christmas, Late.'), logs.join('\n'));
   assert.equal(s.files[GITHUB], githubBefore, 'github-filters.json unchanged');
@@ -1226,6 +910,9 @@ function uploads({ free = 20 * GB } = {}) {
     method, path: p, headers: {},
     body: body === undefined ? '' : JSON.stringify(body),
   }));
+  u.setFilters = (filters) => fs.writeFileSync(root + '/filters.json', JSON.stringify({ without_tags: true, filters }));
+  u.filters = () => (fs.existsSync(root + '/filters.json') ? JSON.parse(fs.readFileSync(root + '/filters.json', 'utf8')).filters : []);
+  u.pick = () => { const o = JSON.parse(fs.readFileSync(root + '/override.json', 'utf8')); return [o.filters, o.untilCleared]; };
   // Everything in photos/, hidden part files included, but not the counter.
   u.photos = () => (fs.existsSync(root + '/photos')
     ? fs.readdirSync(root + '/photos').filter((n) => n !== '.last-number').sort() : []);
@@ -1406,15 +1093,15 @@ test('the website removes an upload with no PIN', async () => {
   assert.deepEqual(u.removed, [u.root + '/photos/00001-a.jpg']);
 });
 
-test('removing an upload drops its box tags', async () => {
+test('removing an upload takes it out of the playlists', async () => {
   const u = uploads();
   u.put('00001-a.jpg');
-  fs.writeFileSync(u.root + '/tags.json', JSON.stringify({ tags: { 'photos/00001-a.jpg': ['family'], 'halloween/fuzzy.mp4': ['favorites'] } }));
+  const party = { name: 'Party', uploads_after: 0, schedule: [] };
+  u.setFilters([{ name: 'Family', items: ['photos/00001-a.jpg'], schedule: [] }, Object.assign({ leave_out: ['photos/00001-a.jpg'] }, party)]);
   const r = await u.call('POST', '/api/uploads/remove', { name: '00001-a.jpg' });
   assert.equal(r.status, 200, r.body);
-  const tags = JSON.parse(fs.readFileSync(u.root + '/tags.json', 'utf8')).tags;
-  assert.ok(!('photos/00001-a.jpg' in tags), JSON.stringify(tags));
-  assert.ok(!('halloween/fuzzy.mp4' in tags), 'box tags on a video from GitHub are dropped too');
+  assert.ok(!JSON.stringify(u.filters()).includes('00001'), JSON.stringify(u.filters()));
+  assert.deepEqual((await u.call('GET', '/api/filters')).json.filters.map((f) => [f.name, f.items]), [['Family', []], ['Party', []]]);
   assert.equal(u.filtersChanged, 1, 'the player is told');
 });
 
@@ -1503,53 +1190,17 @@ test("the website won't show a folder inside photos", async () => {
   assert.ok(!fs.existsSync(u.root + '/override.json'));
 });
 
-// ---- Tags and filters on odd boxes ----
+// ---- Filters on odd boxes ----
 
-test("a picks file that can't be read is kept, and logged", async () => {
-  const logs = [];
-  const s = site({ halloween: ['fuzzy.mp4'] }, { log: (m) => logs.push(m), files: { [ROOT + '/picks.json']: '{not json' } });
-  assert.ok(ROOT + '/picks.json' in s.files, 'picks.json is kept');
-  assert.ok(logs.some((l) => l.startsWith("ERROR: Couldn't turn the old My picks")), logs.join('\n'));
-});
-
-test('tagging still works with a bad entry in tags.json', async () => {
-  const s = site({ photos: ['00001-a.jpg'] }, { files: { [TAGS]: JSON.stringify({ tags: { 'photos/00009-x.jpg': null } }) } });
-  const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', add: 'favorites' });
-  assert.equal(r.status, 200, r.body);
-});
-
-test('a video from GitHub is refused before its tag is even checked', async () => {
-  const s = site({ halloween: ['fuzzy.mp4'] });
-  for (const change of [{ add: 'upload' }, { add: 'Bad Name' }]) {
-    const r = await s.call('POST', '/api/tags', Object.assign({ path: 'halloween/fuzzy.mp4' }, change));
-    assert.equal(r.json.error, 'halloween/fuzzy.mp4 comes from GitHub: its tag comes from its folder there.');
-  }
-});
-
-test('with no uploads the website lists no items, but still every tag in use', async () => {
-  const r = await site({ halloween: ['fuzzy.mp4'] }).call('GET', '/api/items');
-  assert.deepEqual(r.json.items, []);
-  assert.deepEqual(r.json.tags, ['halloween']);
-});
-
-test('a GitHub folder named upload is still not an upload', async () => {
-  const s = site({ upload: ['x.mp4'] });
-  const r = await s.call('POST', '/api/tags', { path: 'upload/x.mp4', add: 'favorites' });
-  assert.equal(r.status, 400, r.body);
-  assert.deepEqual((await s.call('GET', '/api/items')).json.items, []);
-});
-
-test("adding upload's own tag again is refused, not stored", async () => {
-  const s = site({ photos: ['00001-a.jpg'] });
-  const r = await s.call('POST', '/api/tags', { path: 'photos/00001-a.jpg', add: 'upload' });
-  assert.equal(r.status, 400);
+test('with no uploads the website lists no items', async () => {
+  assert.deepEqual((await site({ halloween: ['fuzzy.mp4'], upload: ['x.mp4'] }).call('GET', '/api/items')).json.items, [], 'nor a GitHub folder named upload');
 });
 
 test('custom copies of the GitHub playlists are dropped when the website starts', async () => {
   const logs = [];
   const raw = JSON.parse(STARTING).filters;
-  const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const edited = Object.assign({}, raw[3], { github: 'Christmas', schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
+  const party = { name: 'Party', folders: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
+  const edited = ({ name: 'Christmas', folders: ['christmas'], github: 'Christmas', schedule: [{ from: '12-01', to: '12-31', weekdays: ['fri'] }] });
   const s = site({}, { log: (m) => logs.push(m), github: raw, filters: [raw[0], party, raw[2], edited] });
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [party, edited], 'Party and the edited Christmas stay');
   for (const name of ['Halloween kid', 'Thanksgiving']) {
@@ -1560,7 +1211,7 @@ test('custom copies of the GitHub playlists are dropped when the website starts'
 test('the website saves a playlist without days and times', async () => {
   const logs = [];
   const s = site({}, { log: (m) => logs.push(m), github: JSON.parse(STARTING).filters, filters: [] });
-  const r = await save(s, [{ name: 'Party', anyOf: ['halloween'] }]);
+  const r = await save(s, [{ name: 'Party', folders: ['halloween'] }]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const saved = () => JSON.parse(s.files[FILTERS]).filters.find((f) => f.name === 'Party');
   assert.deepEqual(saved().schedule, []);
@@ -1570,38 +1221,473 @@ test('the website saves a playlist without days and times', async () => {
   assert.ok(!logs.some((l) => l.startsWith('Dropping')), logs.join('\n'));
 });
 
-test('the choices list custom playlists before the GitHub ones', async () => {
-  const s = site({}, { filters: [{ name: 'Party', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }], github: JSON.parse(STARTING).filters });
-  const r = await s.call('GET', '/api/choices');
-  assert.deepEqual(r.json.filters, ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
-});
-
 test('custom copies are only dropped once, so a later clash keeps the custom playlist', async () => {
-  const party = { name: 'Party', anyOf: ['halloween'], except: [], schedule: [{ from: '12-01', to: '12-31' }] };
-  const s = site({}, { github: [{ name: 'Halloween kid', anyOf: ['halloween'] }], filters: [party],
+  const party = { name: 'Party', folders: ['halloween'], schedule: [{ from: '12-01', to: '12-31' }] };
+  const s = site({}, { github: [{ name: 'Halloween kid', folders: ['halloween'] }], filters: [party],
     files: { [ROOT + '/.custom-copies-dropped']: 'done\n' } });
   // GitHub now has a Party too: the custom one is kept in the file (skipped, not deleted).
-  const s2 = site({}, { github: [{ name: 'Party', anyOf: ['x'] }], filters: [party],
+  const s2 = site({}, { github: [{ name: 'Party', folders: ['x'] }], filters: [party],
     files: { [ROOT + '/.custom-copies-dropped']: 'done\n' } });
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters.map((f) => f.name), ['Party']);
   assert.deepEqual(JSON.parse(s2.files[FILTERS]).filters.map((f) => f.name), ['Party']);
 });
 
+// ---- What a filter holds ----
+
+const upload = (n, name = 'a') => 'photos/' + String(n).padStart(5, '0') + '-' + name + '.jpg';
+const listOf = async (s) => (await s.call('GET', '/api/filters')).json;
+// What each filter plays with the TV facing the way given, by name.
+async function playsFacing(s, facing) {
+  s.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: facing });
+  return (await listOf(s)).plays_now;
+}
+const change = (s, name, body) => s.call('POST', '/api/filters/items', Object.assign({ name }, body));
+// Saves the filter `name` with `more`, and leaves the others.
+const saveOne = async (s, name, more) => {
+  const { filters, version } = await listOf(s);
+  return s.call('POST', '/api/filters', { version, filters: filters.map((f) => Object.assign({ name: f.name, github: f.github }, f.name === name ? more : {})) });
+};
+const FAMILY_OF = (...items) => ({ name: 'Family', items, schedule: [] });
+
+test('one photo is in two playlists', async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [FAMILY_OF(upload(1)), { name: 'Party', items: [upload(1)], schedule: [] }] });
+  assert.equal((await change(s, 'Party', { remove: [upload(1)] })).status, 200);
+  assert.deepEqual((await listOf(s)).plays_now, { Family: [upload(1)], Party: [] });
+});
+
+test('what people add joins a playlist that takes it', async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [FAMILY_OF(), { name: 'Party', items: [], schedule: [] }] });
+  assert.equal((await saveOne(s, 'Family', { uploads_after: true })).status, 200);
+  assert.deepEqual((await listOf(s)).plays_now.Family, [], 'not those there already');
+  s.folders[ROOT + '/photos'].push('00002-b.jpg');
+  assert.deepEqual((await listOf(s)).plays_now, { Family: [upload(2, 'b')], Party: [] });
+  await saveOne(s, 'Family', { uploads_after: true });
+  assert.deepEqual((await listOf(s)).plays_now.Family, [upload(2, 'b')], 'asked again, it goes on from where it did');
+});
+
+test('turning off what joins keeps what had joined', async () => {
+  const s = site({ photos: ['00001-a.jpg', '00002-a.jpg', '00003-a.jpg'], christmas: ['tree.mp4'] },
+    { filters: [Object.assign(FAMILY_OF(), { uploads_after: 0, folders: ['christmas'], leave_out: [upload(2)] })] });
+  const before = (await listOf(s)).plays_now.Family;
+  assert.deepEqual(before, [upload(1), upload(3), 'christmas/tree.mp4']);
+  assert.equal((await saveOne(s, 'Family', { uploads_after: null, folders: [] })).status, 200);
+  s.folders[ROOT + '/photos'].push('00004-a.jpg');
+  s.folders[ROOT + '/christmas'].push('new.mp4');
+  assert.deepEqual((await listOf(s)).plays_now.Family, before);
+});
+
+test('items are put in and taken out in one save', async () => {
+  const names = Array.from({ length: 101 }, (_, i) => upload(i + 1).slice(7));
+  let saves = 0;
+  const s = site({ photos: names, christmas: ['sleigh.mp4', 'tree.mp4'] }, {
+    filters: [Object.assign(FAMILY_OF(upload(1)), { folders: ['christmas'] })], cantWrite: (p) => { if (p === FILTERS) saves++; },
+  });
+  const hundred = names.slice(1).map((n) => 'photos/' + n);
+  const r = await change(s, 'Family', { add: hundred, remove: [upload(1), 'christmas/tree.mp4'] });
+  assert.equal(r.status, 200, r.body);
+  assert.equal(r.json.message, 'Family has 101 photos and videos now.');
+  assert.equal(saves, 1);
+  assert.deepEqual((await listOf(s)).plays_now.Family, hundred.concat('christmas/sleigh.mp4'));
+  await change(s, 'Family', { add: ['christmas/tree.mp4'] });
+  s.folders[ROOT + '/christmas'].push('zebra.mp4');
+  assert.deepEqual((await listOf(s)).plays_now.Family.slice(100), ['christmas/sleigh.mp4', 'christmas/tree.mp4', 'christmas/zebra.mp4']);
+  assert.equal((await change(s, 'Family', { add: hundred.concat(upload(1)) })).status, 400, 'at most 100');
+});
+
+test('a wrong name changes nothing in a playlist', async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [FAMILY_OF()] });
+  const before = s.files[FILTERS];
+  for (const [name, body, says] of [['Family', { add: [upload(1), upload(9)] }, upload(9)], ['Family', { add: [upload(1)], remove: [upload(9)] }, upload(9)],
+    ['Family', { add: [upload(1), 5] }, 'Not on the box'], ['Easter', { add: [upload(1)] }, 'No playlist called Easter on the box.'],
+    ['Family', { add: [upload(1)], remove: [upload(1)] }, upload(1)], ['Family', {}, 'Name something'], ['Family', { add: 'x' }, 'at most 100']]) {
+    const r = await change(s, name, body);
+    assert.ok(r.status >= 400 && r.json.error.includes(says), r.body);
+  }
+  assert.equal(s.files[FILTERS], before);
+});
+
+test('a change to a GitHub playlist is kept on this box', async () => {
+  const s = site({ photos: ['00001-a.jpg'], christmas: ['tree.mp4'] }, { filters: [], github: JSON.parse(STARTING).filters });
+  assert.equal((await change(s, 'Christmas', { add: [upload(1)] })).status, 200);
+  s.folders[ROOT + '/christmas'].push('sleigh.mp4');
+  const { filters, plays_now: plays } = await listOf(s);
+  assert.deepEqual(plays.Christmas, [upload(1), 'christmas/sleigh.mp4', 'christmas/tree.mp4']);
+  assert.deepEqual(filters.map((f) => [f.name, f.edited]), [['Halloween kid', false], ['Halloween grownup', false], ['Thanksgiving', false], ['Christmas', true]], 'and in its place');
+  await change(s, 'Christmas', { remove: [upload(1)] });
+  assert.deepEqual(saved(s)[3], { github: 'Christmas' }, "GitHub's again once it is the same");
+});
+
+test('a GitHub playlist emptied on the box stays empty', async () => {
+  const s = site({ christmas: ['tree.mp4'] }, { filters: [], github: JSON.parse(STARTING).filters });
+  const r = await saveOne(s, 'Christmas', { items: [], folders: [] });
+  assert.equal(r.status, 200, r.body);
+  assert.match(r.json.black, /^Christmas has nothing in it, so the TV is black when it is on\.$/);
+  s.folders[ROOT + '/christmas'].push('sleigh.mp4');
+  assert.deepEqual((await listOf(s)).plays_now.Christmas, []);
+  await saveOne(s, 'Christmas', { use_github: true });
+  assert.deepEqual((await listOf(s)).plays_now.Christmas, ['christmas/sleigh.mp4', 'christmas/tree.mp4']);
+});
+
+test('an empty playlist is kept', async () => {
+  const s = site({}, { filters: [] });
+  const r = await save(s, [FAMILY_OF()]);
+  assert.deepEqual([r.status, r.json.message, r.json.black], [200, 'Saved 1 playlist.', undefined]);
+  const logs = [];
+  const logic = require('../logic.js').createScheduler({ config, videoRoot: ROOT, readText: (p) => (p in s.files ? s.files[p] : null), listFolder: () => null, log: (m) => logs.push(m) });
+  assert.deepEqual(logic.readFilters().map((f) => f.name), ['Family']);
+  assert.ok(!logs.some((l) => l.startsWith('ERROR')), logs.join('\n'));
+  const timed = await saveOne(s, 'Family', { schedule: allYear });
+  assert.equal(timed.json.black, 'Family has nothing in it, so the TV is black when it is on.');
+});
+
+test('what is given back undoes what was done since', async () => {
+  const s = site({ photos: ['00001-a.jpg', '00002-a.jpg'], christmas: ['tree.mp4'] }, { filters: [Object.assign(FAMILY_OF(upload(1)), { folders: ['christmas'] })] });
+  const before = (await listOf(s)).filters[0];
+  await change(s, 'Family', { add: [upload(2)], remove: ['christmas/tree.mp4'] });
+  await saveOne(s, 'Family', { uploads_after: true });
+  await saveOne(s, 'Family', before);
+  assert.deepEqual((await listOf(s)).filters[0], before);
+});
+
+test('a photo put in meanwhile is not lost by a save of something else', async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [FAMILY_OF()] });
+  const { version } = await listOf(s);
+  await change(s, 'Family', { add: [upload(1)] });
+  const r = await s.call('POST', '/api/filters', { version, filters: [{ name: 'Family', schedule: allYear }] });
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual([saved(s)[0].items, saved(s)[0].schedule], [[upload(1)], allYear]);
+});
+
+test("a guest's playlist made meanwhile is not lost by a save", async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [FAMILY_OF()] });
+  const { version } = await listOf(s);
+  const sue = { name: 'Aunt Sue', items: [upload(1)], schedule: [], guest: { id: 'aunt-sue', sent: [upload(1)] } };
+  s.files[FILTERS] = JSON.stringify({ filters: [FAMILY_OF(), sue] });
+  assert.equal((await s.call('POST', '/api/filters', { version, filters: [{ name: 'Family', schedule: allYear }] })).status, 200);
+  assert.deepEqual(saved(s)[1], sue);
+});
+
+test('the website lists the uploads and their playlists', async () => {
+  const s = site({ halloween: ['fuzzy.mp4'], photos: ['00001-tall.jpg', '00002-wide.mp4', '00003-broken.jpg'] },
+    { filters: [FAMILY_OF('photos/00001-tall.jpg'), { name: 'Party', items: ['photos/00001-tall.jpg'], schedule: [] }] });
+  const item = (path, kind, shape, playlists) => ({ path: 'photos/' + path, kind, shape, orientation: 'automatic', playlists });
+  assert.deepEqual((await s.call('GET', '/api/items')).json, { items: [
+    item('00001-tall.jpg', 'photo', 'portrait', ['Family', 'Party']), item('00002-wide.mp4', 'video', 'landscape', []), item('00003-broken.jpg', 'photo', null, []),
+  ] });
+});
+
+test('deleting a playlist deletes only uploads ticked in it', async () => {
+  const s = site({ photos: ['00001-a.jpg', '00002-a.jpg', '00003-a.jpg'], christmas: ['tree.mp4'] },
+    { filters: [{ name: 'Party', items: [upload(1), upload(2), 'christmas/tree.mp4'], uploads_after: 0, schedule: [] }, FAMILY_OF(upload(1))], github: JSON.parse(STARTING).filters });
+  const removes = (name, uploads) => s.call('POST', '/api/filters/remove', { name, uploads });
+  assert.match((await removes('Christmas', [])).json.error, /comes from GitHub/);
+  assert.equal((await removes('Easter', [])).status, 404);
+  const r = await removes('Party', [upload(1), upload(3), 'christmas/tree.mp4']);
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(r.json.removed, [upload(1)], 'not one that only joined, nor a video from GitHub');
+  assert.ok(!s.files[FILTERS].includes('00001') && !s.files[FILTERS].includes('Party'), s.files[FILTERS]);
+});
+
+// ---- Orientations ----
+
+const ORIENTATION = ROOT + '/orientation.json';
+const orient = (s, names, orientation) => s.call('POST', '/api/orientations', { names, orientation });
+const WIDE = 'photos/00001-wide.jpg';
+
+test('an orientation is set and taken back', async () => {
+  let changed = 0;
+  const s = site({ photos: ['00001-wide.jpg'] }, { filters: [FAMILY_OF(WIDE), { name: 'Party', items: [WIDE], schedule: [] }], filtersChanged: async () => { changed++; } });
+  assert.deepEqual((await listOf(s)).plays_now, { Family: [], Party: [] });
+  const r = await orient(s, [WIDE], 'portrait');
+  assert.equal(r.json.message, WIDE + ' is portrait now. It shows while the TV is portrait, as it is now.');
+  assert.deepEqual([(await listOf(s)).plays_now, changed], [{ Family: [WIDE], Party: [WIDE] }, 1]);
+  assert.equal((await s.call('GET', '/api/items')).json.items[0].orientation, 'portrait');
+  const back = await orient(s, [WIDE], 'automatic');
+  assert.equal(back.json.message, WIDE + " is automatic now. It doesn't show while the TV is portrait, as it is now.");
+  assert.deepEqual([(await listOf(s)).plays_now, JSON.parse(s.files[ORIENTATION])], [{ Family: [], Party: [] }, {}]);
+});
+
+test('a wrong name or orientation sets nothing', async () => {
+  const s = site({ photos: ['00001-wide.jpg'], christmas: ['tree.mp4'] }, { filters: [] });
+  for (const [names, way] of [[[WIDE, upload(9)], 'portrait'], [[WIDE, 'christmas/tree.mp4'], 'portrait'], [[WIDE], 'sideways'], [[], 'portrait'], [WIDE, 'portrait']]) {
+    const r = await orient(s, names, way);
+    assert.ok(r.status >= 400 && r.json.error, r.body);
+  }
+  assert.ok(!(ORIENTATION in s.files));
+});
+
+test('an orientation goes with its upload', async () => {
+  const u = uploads();
+  u.put('00001-a.jpg');
+  await u.call('POST', '/api/orientations', { names: [upload(1)], orientation: 'portrait' });
+  const read = () => JSON.parse(fs.readFileSync(u.root + '/orientation.json', 'utf8'));
+  assert.deepEqual(read(), { [upload(1)]: 'portrait' });
+  await u.call('POST', '/api/uploads/remove', { name: '00001-a.jpg' });
+  assert.deepEqual(read(), {});
+});
+
+test('a damaged orientation file is not written over', async () => {
+  const s = site({ photos: ['00001-wide.jpg', '00002-tall.jpg'] }, { filters: [{ name: 'Ours', uploads_after: 0, schedule: [] }], files: { [ORIENTATION]: '{"photos/00001-wi' } });
+  const r = await orient(s, [WIDE], 'portrait');
+  assert.deepEqual([r.status, s.files[ORIENTATION]], [500, '{"photos/00001-wi']);
+  assert.deepEqual((await listOf(s)).plays_now.Ours, ['photos/00002-tall.jpg']);
+});
+
+// ---- A box with tags changes over ----
+
+const KEPT = ROOT + '/.before-playlists-without-tags';
+const MARK = '"without_tags": true';
+// A box from then. Its uploads: 1 family, 2 scary, 3 halloween, 4 thanksgiving, 5 nothing,
+// 6 a wide one tagged portrait, 7 a tall one tagged landscape, 8 a wide one tagged both, 9 family and scary.
+const OLD_DIRS = { christmas: ['mochi.mp4', 'wide.mp4'], 'christmas/village': ['snow.mp4'], halloween: ['fuzzy.mp4'], thanksgiving: ['dusk.mp4'],
+  photos: ['00001-a.jpg', '00002-a.jpg', '00003-wide.jpg', '00004-a.jpg', '00005-a.jpg', '00006-wide.jpg', '00007-a.jpg', '00008-wide.jpg', '00009-a.jpg'] };
+const OLD_TAGS = { [upload(1)]: ['family'], [upload(2)]: ['scary'], [upload(3, 'wide')]: ['halloween'], [upload(4)]: ['thanksgiving'], [upload(6, 'wide')]: ['portrait', 'family'],
+  [upload(7)]: ['landscape'], [upload(8, 'wide')]: ['portrait', 'landscape'], [upload(9)]: ['family', 'scary'] };
+const OLD = [
+  { name: 'Mochi Cafe', anyOf: ['christmas-village'], except: [], websites: [{ url: 'http://tvbox.local:8090/mochi-cafe/', refreshMinutes: 60 }], schedule: [{ from: '01-01', to: '12-31' }], off: true },
+  { name: 'Christmas no village', anyOf: ['christmas'], except: ['christmas-village'], schedule: [{ from: '12-01', to: '12-31' }] },
+  { name: 'Ours', anyOf: ['upload'], except: ['scary'], schedule: [] },
+  { name: 'Mixed', anyOf: ['family', 'halloween'], except: [], schedule: [{ from: '06-01', to: '06-30', weekdays: ['fri'], times: [{ start: '17:00', stop: '23:00' }] }] },
+  { name: 'Later', anyOf: ['easter'], schedule: [] },
+  { name: 'Bad', anyOf: ['family'], schedule: [{ from: '01-01', to: '12-31', times: [{ start: '5pm', stop: '23:00' }] }] },
+  { name: 'Christmas', github: 'Christmas', anyOf: ['christmas', 'family'], except: [], schedule: [{ from: '12-20', to: '12-26' }] },
+];
+const oldSite = (extra = {}, dirs = OLD_DIRS) => site(dirs, Object.assign({ filters: OLD, tags: OLD_TAGS, github: JSON.parse(STARTING).filters }, extra));
+// What a box with tags played: the items with any of the tags and none of the others, that suit the TV.
+function playedWithTags(f, facing, dirs = OLD_DIRS, tags = OLD_TAGS) {
+  const out = [];
+  for (const [dir, names] of Object.entries(dirs)) {
+    for (const n of names) {
+      const path = dir + '/' + n;
+      const has = dir === 'photos' ? ['upload'].concat(tags[path] || []) : [dir.replace('/', '-')];
+      const shapes = ['portrait', 'landscape'].filter((o) => has.includes(o));
+      const shape = shapes.length === 1 ? shapes[0] : n.includes('wide') ? 'landscape' : 'portrait';
+      if (f.anyOf.some((t) => has.includes(t)) && !(f.except || []).some((t) => has.includes(t)) && shape === facing) out.push(path);
+    }
+  }
+  return out.sort();
+}
+const GOOD_OLD = OLD.filter((f) => f.name !== 'Bad').concat(JSON.parse(STARTING).filters.filter((f) => f.name !== 'Christmas'));
+async function playsAsBefore(s, why) {
+  for (const facing of ['portrait', 'landscape']) {
+    const plays = await playsFacing(s, facing);
+    for (const f of GOOD_OLD) assert.deepEqual((plays[f.name] || ['(gone)']).slice().sort(), playedWithTags(f, facing), [why, f.name, facing].join(' '));
+  }
+}
+
+test("a box's playlists play the same without tags", async () => {
+  const logs = [];
+  const s = oldSite({ log: (m) => logs.push(m) });
+  assert.ok(s.files[FILTERS].includes(MARK) && !(TAGS in s.files), 'changed over');
+  assert.ok(logs.some((l) => l.startsWith('Playlists: they hold their photos and videos themselves now')), logs.join('\n'));
+  await playsAsBefore(s, 'after');
+  const { filters } = await listOf(s);
+  assert.deepEqual(filters.map((f) => f.name), ['Mochi Cafe', 'Christmas no village', 'Ours', 'Mixed', 'Later', 'Bad', 'Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  for (const f of OLD) {
+    const now = filters.find((x) => x.name === f.name);
+    assert.deepEqual([now.schedule, now.off, now.websites.length], [f.schedule, f.off, (f.websites || []).length], f.name);
+  }
+  s.folders[ROOT + '/christmas'].push('new.mp4');
+  s.folders[ROOT].push('easter');
+  s.folders[ROOT + '/easter'] = ['egg.mp4'];
+  s.folders[ROOT + '/photos'].push('00010-a.jpg');
+  const plays = await playsFacing(s, 'portrait');
+  assert.ok(plays['Christmas no village'].includes('christmas/new.mp4'));
+  assert.ok(plays.Ours.includes(upload(10)) && !plays.Mixed.includes(upload(10)));
+  assert.deepEqual(plays.Later, ['easter/egg.mp4']);
+});
+
+test('a tag no playlist uses becomes a playlist', async () => {
+  const thirty = 'a'.repeat(30);
+  const s = site({ photos: ['00001-a.jpg', '00002-a.jpg'] }, {
+    filters: [{ name: 'Late', anyOf: ['x'], schedule: [] }, { name: thirty.toUpperCase(), anyOf: ['x'], schedule: [] }], github: JSON.parse(STARTING).filters,
+    tags: { [upload(1)]: ['babies', 'black', 'portrait'], [upload(2)]: ['babies', thirty] },
+  });
+  const { filters } = await listOf(s);
+  const made = filters.filter((f) => f.items.length);
+  assert.deepEqual(made.map((f) => [f.name, f.items, f.schedule]), [
+    ['a'.repeat(23) + ' photos', [upload(2)], []], ['babies', [upload(1), upload(2)], []], ['black photos', [upload(1)], []],
+  ]);
+  assert.deepEqual(filters.slice(0, 2).map((f) => f.name), ['Late', thirty.toUpperCase()], "below the box's own");
+});
+
+test('changing over minds what GitHub\'s playlists name', async () => {
+  const github = (...filters) => filters.map((f) => ({ schedule: allYear, ...f }));
+  // Its folder is empty yet, and an upload has the tag.
+  const easter = site({ photos: ['00001-a.jpg'] }, { filters: [], github: github({ name: 'Easter', anyOf: ['easter'] }), tags: { [upload(1)]: ['easter'] } });
+  easter.folders[ROOT].push('easter');
+  easter.folders[ROOT + '/easter'] = ['egg.mp4'];
+  assert.deepEqual((await listOf(easter)).plays_now.Easter.sort(), ['easter/egg.mp4', upload(1)]);
+  // Only GitHub's version names the tag, and this box has its own.
+  const own = site({ photos: ['00001-a.jpg'] }, { filters: [{ name: 'Christmas', github: 'Christmas', anyOf: ['christmas-village'], schedule: [] }],
+    github: github({ name: 'Christmas', anyOf: ['christmas'] }), tags: { [upload(1)]: ['christmas'] } });
+  assert.deepEqual((await listOf(own)).filters.map((f) => [f.name, f.items]), [['Christmas', []], ['christmas photos', [upload(1)]]]);
+  // An upload left out by its tag.
+  const but = site({ photos: ['00001-a.jpg', '00002-a.jpg'] }, { filters: [], github: github({ name: 'All', anyOf: ['upload'], except: ['scary'] }), tags: { [upload(1)]: ['scary'] } });
+  assert.deepEqual((await listOf(but)).plays_now.All, [upload(2)]);
+  // A mistake in the box's version: GitHub's plays, in GitHub's place.
+  const broken = site({ photos: ['00001-a.jpg'], christmas: ['tree.mp4'] }, {
+    filters: [{ name: 'Christmas', github: 'Christmas', anyOf: ['christmas'], schedule: [{ from: '13-01', to: '12-31' }] }],
+    github: github({ name: 'Christmas', anyOf: ['christmas'] }, { name: 'Halloween', anyOf: ['scary'] }), tags: { [upload(1)]: ['scary'] } });
+  const logic = require('../logic.js').createScheduler({ config, videoRoot: ROOT, readText: (p) => (p in broken.files ? broken.files[p] : null), listFolder: (p) => broken.folders[p] || null, log: () => {} });
+  assert.deepEqual(logic.readFilters().map((f) => f.name), ['Christmas', 'Halloween']);
+});
+
+test('a playlist with a mistake in it doesn\'t stop the others being saved', async () => {
+  const bad = { name: 'Old', anyOf: ['Fav Orites'], schedule: allYear };
+  const s = site({ photos: ['00001-a.jpg'] }, { files: { [FILTERS]: JSON.stringify({ filters: [bad, FAMILY_OF()] }) } });
+  const order = await save(s, [{ name: 'Family', was: 'Family' }, { name: 'Old', was: 'Old' }]);
+  assert.equal(order.status, 200, order.body);
+  assert.deepEqual(JSON.parse(s.files[FILTERS]).filters.map((f) => [f.name, f.anyOf]), [['Family', undefined], ['Old', bad.anyOf]]);
+  const mended = await save(s, [{ name: 'Family', was: 'Family' }, { name: 'Old', was: 'Old', items: [upload(1)] }]);
+  assert.equal(mended.status, 200, mended.body);
+  assert.deepEqual((await listOf(s)).plays_now.Old, [upload(1)]);
+});
+
+test('items go in the playlist that plays, not one it hides', async () => {
+  const s = site({ photos: ['00001-a.jpg'] }, { files: { [ROOT + '/.custom-copies-dropped']: 'done\n' }, filters: [{ name: 'Easter', items: [], schedule: [] }], github: [{ name: 'Easter', anyOf: ['easter'], schedule: allYear }] });
+  assert.equal((await change(s, 'Easter', { add: [upload(1)] })).status, 200);
+  assert.deepEqual((await listOf(s)).plays_now.Easter, [upload(1)]);
+});
+
+test('a save can\'t take the place of a visitor\'s playlist', async () => {
+  const sue = { name: 'Aunt Sue', items: [upload(1)], schedule: [], guest: { id: 'aunt-sue', sent: [upload(1)] } };
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [FAMILY_OF(), sue] });
+  const before = s.files[FILTERS];
+  const r = await save(s, [{ name: 'Aunt Sue', was: 'Family' }]);
+  assert.deepEqual([r.status, r.json.error], [400, 'Aunt Sue: a visitor\'s playlist is called that; pick another name.']);
+  assert.equal(s.files[FILTERS], before);
+});
+
+test('a photo put in a playlist while a visitor\'s are replaced stays', async () => {
+  const sent = [upload(1), upload(2), upload(3)];
+  const s = site({ photos: ['00001-a.jpg', '00002-a.jpg', '00003-a.jpg'] }, {
+    filters: [FAMILY_OF(), { name: 'Aunt Sue', items: sent, schedule: [], guest: { id: 'aunt-sue', sent } }],
+    beforeRemove: async (file) => { if (file.endsWith(upload(1))) await change(s, 'Family', { add: [upload(2)] }); },
+  });
+  assert.equal((await s.call('POST', '/api/visitor/play', { guest: 'Aunt Sue', keep: ['00003-a.jpg'] })).status, 200);
+  assert.deepEqual((await listOf(s)).filters.map((f) => f.items), [[upload(2)], [upload(3)]]);
+});
+
+test('a pick that names a tag ends', async () => {
+  const pick = (o) => JSON.stringify(Object.assign({ setAt: +SIX_PM, expires: null, untilCleared: true }, o));
+  const after = (o) => {
+    const logs = [];
+    const s = oldSite({ files: { [OVERRIDE]: pick(o) } });
+    const logic = require('../logic.js').createScheduler({ config, videoRoot: ROOT, readText: (p) => (p in s.files ? s.files[p] : null),
+      writeText: () => {}, removeFile: (p) => { delete s.files[p]; }, listFolder: (p) => s.folders[p] || null, log: (m) => logs.push(m) });
+    const { status } = logic.whatToShow(logic.readFilters(), SIX_PM, { warnedText: null });
+    return [status, OVERRIDE in s.files, logs.filter((l) => l.startsWith('Ending')).length];
+  };
+  assert.deepEqual(after({ tags: ['babies'], filters: [] }), ['Halloween kid (scheduled until 7:30 PM)', false, 1]);
+  assert.deepEqual(after({ tags: null, filters: [] }), ['black (override until cleared)', true, 0]);
+  assert.deepEqual(after({ tags: [], filters: ['Mixed'] }), ['Mixed (override until cleared)', true, 0]);
+});
+
+test('the box keeps a copy of its tags', async () => {
+  const s = oldSite();
+  assert.deepEqual([JSON.parse(s.files[KEPT + '/filters.json']), JSON.parse(s.files[KEPT + '/tags.json'])], [{ filters: OLD }, { tags: OLD_TAGS }]);
+  assert.ok(!(TAGS in s.files));
+  const before = JSON.stringify(s.files);
+  const again = site(OLD_DIRS, { files: Object.assign({}, s.files) });
+  again.files[GITHUB] = s.files[GITHUB];
+  assert.equal(JSON.stringify(again.files), before);
+  const none = site(OLD_DIRS, { filters: [FAMILY_OF()] });
+  assert.ok(!Object.keys(none.files).some((p) => p.startsWith(KEPT)), 'no copy on a box with no tags');
+});
+
+test("a full card doesn't turn the TV black", async () => {
+  for (const at of [KEPT, FILTERS, ORIENTATION]) {
+    const logs = [];
+    const s = oldSite({ cantWrite: (p) => p === at, log: (m) => logs.push(m) });
+    await playsAsBefore(s, at);
+    assert.deepEqual([JSON.parse(s.files[FILTERS]), JSON.parse(s.files[TAGS])], [{ filters: OLD }, { tags: OLD_TAGS }], at);
+    assert.ok(logs.some((l) => l.startsWith("ERROR: Couldn't change the playlists over from tags")), logs.join('\n'));
+    for (const r of [await change(s, 'Ours', { remove: [upload(1)] }), await saveOne(s, 'Ours', { items: [] }), await orient(s, [upload(1)], 'landscape'),
+      await s.call('POST', '/api/github-filters', { name: 'Ours', on: false }), await s.call('POST', '/api/filters/remove', { name: 'Ours' })]) {
+      assert.equal(r.status, 500, r.body);
+      assert.match(r.json.error, /couldn't change its playlists over from tags yet/);
+    }
+    assert.equal((await show(s, { filters: ['Ours'] })).status, 200, 'it can still be played');
+  }
+});
+
+test('a change that is cut off starts over', async () => {
+  // On a real folder: cut off in the middle of the copy, before tags.json went, or before the save.
+  for (const cut of ['copy', 'tags', 'save']) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tvbox-over-')) + '/v';
+    for (const [dir, names] of Object.entries(OLD_DIRS)) {
+      fs.mkdirSync(root + '/' + dir, { recursive: true });
+      for (const n of names) fs.writeFileSync(root + '/' + dir + '/' + n, 'x');
+    }
+    const put = (name, value) => fs.writeFileSync(root + '/' + name, JSON.stringify(value));
+    put('filters.json', { filters: OLD }); put('tags.json', { tags: OLD_TAGS }); fs.writeFileSync(root + '/github-filters.json', STARTING);
+    const mediaSize = (p) => (p.includes('wide') ? { width: 160, height: 96 } : { width: 96, height: 160 });
+    const start = (more = {}) => createWebsite(Object.assign(realIo(), { config, videoRoot: root, now: () => SIX_PM, startSync: () => true, log() {}, mediaSize }, more));
+    const kept = root + '/.before-playlists-without-tags';
+    if (cut === 'copy') {
+      fs.mkdirSync(kept + '.part');
+      fs.writeFileSync(kept + '.part/filters.json', '{"filt');
+    } else {
+      const io = realIo();
+      start(cut === 'tags' ? { removeFile: () => { throw new Error('power cut'); } } : { writeText: (p, t) => { if (p === root + '/filters.json') throw new Error('power cut'); io.writeText(p, t); } });
+      assert.ok(fs.existsSync(root + '/tags.json') && fs.existsSync(kept));
+    }
+    const w = start();
+    const get = async (p) => JSON.parse((await w.handle({ method: 'GET', path: p, headers: {}, body: '' })).body);
+    for (const facing of ['portrait', 'landscape']) {
+      put('screen.json', { orientation: facing });
+      const { plays_now: plays, filters } = await get('/api/filters');
+      for (const f of GOOD_OLD) assert.deepEqual(plays[f.name].slice().sort(), playedWithTags(f, facing), cut + ' ' + f.name);
+      assert.equal(new Set(filters.map((f) => f.name)).size, filters.length);
+    }
+    assert.deepEqual(['filters.json', 'tags.json'].map((n) => JSON.parse(fs.readFileSync(kept + '/' + n, 'utf8'))), [{ filters: OLD }, { tags: OLD_TAGS }], cut);
+    assert.ok(!fs.existsSync(kept + '.part') && !fs.existsSync(root + '/tags.json'), cut);
+  }
+});
+
+test('a photo tagged with a shape plays as it did', async () => {
+  const s = oldSite();
+  assert.deepEqual(JSON.parse(s.files[ORIENTATION]), { [upload(6, 'wide')]: 'portrait', [upload(7)]: 'landscape' });
+  const { items } = (await s.call('GET', '/api/items')).json;
+  assert.deepEqual([6, 7, 8].map((n) => items[n - 1].orientation), ['portrait', 'landscape', 'automatic']);
+  assert.ok((await playsFacing(s, 'portrait')).Ours.includes(upload(6, 'wide')));
+  assert.ok((await playsFacing(s, 'landscape')).Ours.includes(upload(7)));
+});
+
+test('a damaged playlists file is not written over', async () => {
+  const cut = '{"filters": [{"name": "Family", "items": ["photos/000';
+  const u = uploads();
+  u.put('00001-a.jpg');
+  const file = u.root + '/filters.json';
+  fs.writeFileSync(file, cut);
+  const guest = await u.w.receiveUpload({ name: 'b.jpg', length: 1, stream: Readable.from([Buffer.from('x')]), guest: 'Aunt Sue' });
+  for (const r of [guest, await u.call('POST', '/api/uploads/check', { name: 'Aunt Sue', files: [{ name: 'b.jpg', bytes: 1 }] }),
+    await u.call('POST', '/api/uploads/remove', { name: '00001-a.jpg' }), await u.call('POST', '/api/filters', { filters: [FAMILY_OF()], version: 'x' }),
+    await u.call('POST', '/api/filters/items', { name: 'Family', add: [upload(1)] }), await u.call('POST', '/api/filters/remove', { name: 'Family' })]) {
+    assert.equal(r.status, 500, r.body);
+    assert.match(JSON.parse(r.body).error, /can't read its file of playlists/);
+  }
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), u.photos()], [cut, ['00001-a.jpg']]);
+  assert.ok(u.logs.some((l) => l.includes(file + " can't be read")), u.logs.join('\n'));
+  const s = oldSite({ filters: undefined, files: { [FILTERS]: cut } });
+  assert.deepEqual([s.files[FILTERS], TAGS in s.files], [cut, true], 'nor when the website starts');
+});
+
 // ---- The easy page ----
 
-// An uploads box with a GitHub folder tagged halloween.
+// An uploads box where Christmas is GitHub's, and Family the owner's.
 function visitorBox() {
   const u = uploads();
-  fs.mkdirSync(u.root + '/halloween', { recursive: true });
-  fs.writeFileSync(u.root + '/halloween/ghost.mp4', 'x');
+  fs.writeFileSync(u.root + '/github-filters.json', JSON.stringify({ filters: [{ name: 'Christmas', anyOf: ['christmas'], schedule: [] }] }));
+  u.setFilters([{ name: 'Family', items: [], schedule: [] }]);
+  // What a guest's filter holds, and what the box knows they sent.
+  u.of = (name) => { const f = u.filters().find((x) => x.name === name); return f && [f.items, f.guest && f.guest.sent]; };
   u.check = (name, files = [{ name: 'a.jpg', bytes: 10 }]) => u.call('POST', '/api/uploads/check', { name, files });
-  u.sendFor = async (name, tag, bytes = 1000) => {
+  u.sendFor = async (name, guest, bytes = 1000) => {
     const data = Buffer.isBuffer(bytes) ? bytes : Buffer.alloc(bytes, 7);
-    const r = await u.w.receiveUpload({ name, length: data.length, stream: Readable.from([data]), tag });
+    const r = await u.w.receiveUpload({ name, length: data.length, stream: Readable.from([data]), guest });
     return Object.assign({}, r, { json: JSON.parse(r.body) });
-  };
-  u.tags = () => {
-    try { return JSON.parse(fs.readFileSync(u.root + '/tags.json', 'utf8')).tags; } catch (e) { return {}; }
   };
   return u;
 }
@@ -1616,9 +1702,9 @@ async function visitFlow(form, answers = {}) {
   const calls = [];
   const said = [];
   const api = {
-    check: async (files, name) => { calls.push(['check', files.map((f) => f.name), name]); return answers.check || { ok: true, tag: 'aunt-sue' }; },
-    upload: async (file, tag, onProgress) => { calls.push(['upload', file.name, tag]); onProgress(100); return (answers.upload && answers.upload(file)) || { ok: true, saved: '0000' + (calls.length) + '-' + file.name }; },
-    play: async (tag, keep) => { calls.push(['play', tag, keep]); return { ok: true }; },
+    check: async (files, name) => { calls.push(['check', files.map((f) => f.name), name]); return answers.check || { ok: true, guest: 'Aunt Sue' }; },
+    upload: async (file, guest, onProgress) => { calls.push(['upload', file.name, guest]); onProgress(100); return (answers.upload && answers.upload(file)) || { ok: true, saved: '0000' + (calls.length) + '-' + file.name }; },
+    play: async (guest, keep) => { calls.push(['play', guest, keep]); return { ok: true }; },
   };
   const ui = {
     say: (text, error) => said.push([text, Boolean(error)]),
@@ -1657,56 +1743,53 @@ test('the address code opens the easy page', async () => {
   assert.ok(r.body.includes('>Put them on the TV<'));
 });
 
-test('a visitor\'s name becomes their tag', async () => {
+test("a guest's name becomes their playlist", async () => {
   const u = visitorBox();
-  const tagFor = async (name) => { const r = await u.check(name); assert.equal(r.status, 200, r.body); return r.json.tag; };
-  assert.equal(await tagFor('Aunt Sue'), 'aunt-sue');
-  assert.equal(await tagFor('José María'), 'jose-maria');
-  assert.equal(await tagFor('  Bob  O\'Brien!! '), 'bob-o-brien');
+  const called = async (name) => { const r = await u.check(name); assert.equal(r.status, 200, r.body); return r.json.guest; };
+  assert.deepEqual([await called(' Aunt  Sue '), await called('José María'), await called("Bob  O'Brien!!")], ['Aunt Sue', 'Jose Maria', 'Bob O Brien']);
   const long = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmn';
-  assert.equal(await tagFor(long), long.slice(0, 30));
-  // Without a name, check is as before: no tag.
-  const plain = await u.call('POST', '/api/uploads/check', { files: [{ name: 'a.jpg', bytes: 10 }] });
-  assert.equal(plain.status, 200);
-  assert.equal(plain.json.tag, undefined);
+  assert.equal(await called(long), long.slice(0, 30));
+  assert.equal((await u.call('POST', '/api/uploads/check', { files: [{ name: 'a.jpg', bytes: 10 }] })).json.guest, undefined, 'with no name');
+  assert.equal(u.filters().length, 1, 'nothing is made by asking');
+
+  assert.equal((await u.sendFor('Beach.JPG', 'Aunt Sue', 2 * MB)).status, 200);
+  assert.equal((await u.sendFor('Lake.JPG', 'aunt  sue')).status, 200);
+  await u.sendFor('Sea.jpg', 'José María');
+  assert.deepEqual((await u.call('GET', '/api/filters')).json.filters.map((f) => [f.name, f.items, f.schedule]), [
+    ['Family', [], []], ['Aunt Sue', ['photos/00001-beach.jpg', 'photos/00002-lake.jpg'], []], ['Jose Maria', ['photos/00003-sea.jpg'], []], ['Christmas', [], []],
+  ]);
+  assert.ok(u.logs.includes('Uploaded photos/00001-beach.jpg (2.0 MB) for Aunt Sue'), u.logs.join('\n'));
+  assert.equal(u.filtersChanged, 3, 'the player is told');
 });
 
-test('a name the box uses is refused', async () => {
+test("a guest can't take the name of a playlist", async () => {
   const u = visitorBox();
-  for (const name of ['Halloween', 'Upload', 'portrait']) {
-    const r = await u.check(name);
-    assert.equal(r.status, 400, name);
-    assert.equal(r.json.error, 'That name is taken by the box. Try adding your last name.');
+  const before = JSON.stringify(u.filters());
+  for (const name of ['christmas', 'family', 'Black']) {
+    for (const r of [await u.check(name), await u.sendFor('Beach.JPG', name)]) {
+      assert.deepEqual([r.status, r.json.error], [400, 'That name is taken by the box. Try adding your last name.'], name);
+    }
   }
+  assert.deepEqual([u.photos(), JSON.stringify(u.filters())], [[], before]);
+});
+
+test("a guest's playlist renamed by the owner is the owner's", async () => {
+  const u = visitorBox();
+  await u.sendFor('a.jpg', 'Aunt Sue');
+  const { filters, version } = (await u.call('GET', '/api/filters')).json;
+  const r = await u.call('POST', '/api/filters', { version, filters: filters.map((f) => (f.name === 'Aunt Sue' ? Object.assign(f, { name: 'Beach trip' }) : f)) });
+  assert.equal(r.status, 200, r.body);
+  const b = (await u.sendFor('b.jpg', 'Aunt Sue')).json.saved;
+  assert.equal((await u.call('POST', '/api/visitor/play', { guest: 'Aunt Sue', keep: [b] })).status, 200);
+  assert.deepEqual([u.of('Beach trip'), u.of('Aunt Sue')], [[['photos/00001-a.jpg'], undefined], [['photos/00002-b.jpg'], ['photos/00002-b.jpg']]]);
+  assert.deepEqual(u.photos(), ['00001-a.jpg', '00002-b.jpg']);
 });
 
 test('a name with no letters or numbers is refused', async () => {
   const u = visitorBox();
   assert.equal((await u.check('   ')).json.error, 'Type your name first.');
   assert.equal((await u.check('!!!')).json.error, 'Use some letters or numbers in your name.');
-});
-
-test('each visitor upload is tagged with their name', async () => {
-  const u = visitorBox();
-  const r = await u.sendFor('Beach.JPG', 'aunt-sue', Buffer.alloc(2 * MB, 3));
-  assert.equal(r.status, 200, r.body);
-  assert.deepEqual(u.photos(), ['00001-beach.jpg']);
-  assert.deepEqual(u.tags(), { 'photos/00001-beach.jpg': ['aunt-sue'] });
-  assert.ok(u.logs.includes('Uploaded photos/00001-beach.jpg (2.0 MB) for aunt-sue'), u.logs.join('\n'));
-  assert.equal(u.filtersChanged, 1, 'the player is told');
-  // It plays: aunt-sue is a tag in use.
-  assert.equal((await u.call('POST', '/api/show', { tags: ['aunt-sue'], until: 'cleared' })).status, 200);
-});
-
-test('a visitor upload with a tag the box uses is refused', async () => {
-  const u = visitorBox();
-  for (const tag of ['halloween', 'upload']) {
-    const r = await u.sendFor('Beach.JPG', tag);
-    assert.equal(r.status, 400);
-    assert.equal(r.json.error, 'That name is taken by the box. Try adding your last name.');
-  }
-  assert.equal((await u.sendFor('Beach.JPG', 'Not A Tag')).status, 400);
-  assert.deepEqual(u.photos(), []);
+  assert.equal((await u.sendFor('a.jpg', '!!!')).json.error, 'Use some letters or numbers in your name.');
 });
 
 test('the visitor\'s pictures play until changed', async () => {
@@ -1715,20 +1798,19 @@ test('the visitor\'s pictures play until changed', async () => {
   assert.deepEqual(f.calls, [
     ['check', ['a.jpg', 'b.mp4'], 'Aunt Sue'],
     ['remember', 'Aunt Sue'],
-    ['upload', 'a.jpg', 'aunt-sue'],
-    ['upload', 'b.mp4', 'aunt-sue'],
-    ['play', 'aunt-sue', ['00003-a.jpg', '00004-b.mp4']],
+    ['upload', 'a.jpg', 'Aunt Sue'],
+    ['upload', 'b.mp4', 'Aunt Sue'],
+    ['play', 'Aunt Sue', ['00003-a.jpg', '00004-b.mp4']],
   ]);
   assert.deepEqual(f.said.pop(), ['Done! Your pictures are on the TV now.', false]);
-  // The box keeps just those two under aunt-sue and plays it until cleared.
+  // The box keeps just those two in Aunt Sue's playlist and plays it until cleared.
   const u = visitorBox();
-  const a = await u.sendFor('a.jpg', 'aunt-sue');
-  const b = await u.sendFor('b.mp4', 'aunt-sue');
+  const a = await u.sendFor('a.jpg', 'Aunt Sue');
+  const b = await u.sendFor('b.mp4', 'Aunt Sue');
   assert.deepEqual([a.json.saved, b.json.saved], ['00001-a.jpg', '00002-b.mp4']);
-  const played = await u.call('POST', '/api/visitor/play', { tag: 'aunt-sue', keep: [a.json.saved, b.json.saved] });
+  const played = await u.call('POST', '/api/visitor/play', { guest: 'Aunt Sue', keep: [a.json.saved, b.json.saved] });
   assert.equal(played.status, 200, played.body);
-  const o = JSON.parse(fs.readFileSync(u.root + '/override.json', 'utf8'));
-  assert.deepEqual([o.tags, o.untilCleared], [['aunt-sue'], true]);
+  assert.deepEqual(u.pick(), [['Aunt Sue'], true]);
 });
 
 test('nothing plays when an upload is refused', async () => {
@@ -1761,38 +1843,33 @@ test('the easy page needs a name and a file', async () => {
 
 test('a returning visitor\'s old pictures are replaced', async () => {
   const u = visitorBox();
-  u.put('00001-old.jpg', 5);
-  u.put('00002-other.jpg', 5);
-  fs.writeFileSync(u.root + '/tags.json', JSON.stringify({ tags: {
-    'photos/00001-old.jpg': ['aunt-sue', 'favorites'], 'photos/00002-other.jpg': ['bob'] } }));
-  const tag = (await u.check('Aunt Sue')).json.tag;
-  const n1 = (await u.sendFor('new.jpg', tag)).json.saved;
-  const n2 = (await u.sendFor('new2.jpg', tag)).json.saved;
-  assert.deepEqual([n1, n2], ['00003-new.jpg', '00004-new2.jpg']);
+  const [old, kept, mine] = ['photos/00001-old.jpg', 'photos/00002-kept.jpg', 'photos/00003-mine.jpg'];
+  for (const p of [old, kept, mine]) u.put(p.slice(7), 5);
+  u.setFilters([{ name: 'Family', items: [kept], schedule: [] }, { name: 'Ours', uploads_after: 0, schedule: [] },
+    { name: 'Aunt Sue', items: [old, kept, mine], schedule: [], guest: { id: 'aunt-sue', sent: [old, kept] } }]);
+  const n1 = (await u.sendFor('new.jpg', 'Aunt Sue')).json.saved;
+  assert.equal(n1, '00004-new.jpg');
   assert.ok(u.photos().includes('00001-old.jpg'), 'nothing old goes until the batch is done');
-  const r = await u.call('POST', '/api/visitor/play', { tag, keep: [n1, n2] });
+  const r = await u.call('POST', '/api/visitor/play', { guest: 'Aunt Sue', keep: [n1] });
   assert.equal(r.status, 200, r.body);
-  assert.deepEqual(u.photos(), ['00002-other.jpg', '00003-new.jpg', '00004-new2.jpg']);
-  assert.deepEqual(u.tags(), {
-    'photos/00002-other.jpg': ['bob'], 'photos/00003-new.jpg': ['aunt-sue'], 'photos/00004-new2.jpg': ['aunt-sue'],
-  });
-  assert.ok(u.logs.includes('Removed photos/00001-old.jpg (aunt-sue added new pictures)'), u.logs.join('\n'));
+  assert.deepEqual(u.photos(), ['00002-kept.jpg', '00003-mine.jpg', '00004-new.jpg']);
+  assert.deepEqual([u.of('Aunt Sue'), u.of('Family')], [[[mine, 'photos/00004-new.jpg'], ['photos/00004-new.jpg']], [[kept], undefined]]);
+  assert.ok(u.logs.includes('Removed photos/00001-old.jpg (Aunt Sue added new pictures)'), u.logs.join('\n'));
   assert.deepEqual(u.removed, [u.root + '/photos/00001-old.jpg'], 'taken off mpv first');
-  const o = JSON.parse(fs.readFileSync(u.root + '/override.json', 'utf8'));
-  assert.deepEqual([o.tags, o.untilCleared], [['aunt-sue'], true]);
+  assert.deepEqual(u.pick(), [['Aunt Sue'], true]);
 });
 
 test('the box keeps only a visitor\'s own new pictures', async () => {
   const u = visitorBox();
-  u.put('00001-a.jpg', 5);
-  u.put('00002-b.jpg', 5);
-  fs.writeFileSync(u.root + '/tags.json', JSON.stringify({ tags: { 'photos/00001-a.jpg': ['aunt-sue'], 'photos/00002-b.jpg': ['bob'] } }));
-  for (const body of [{ tag: 'aunt-sue', keep: ['00002-b.jpg'] }, { tag: 'aunt-sue', keep: [] }, { tag: 'aunt-sue' },
-    { tag: 'aunt-sue', keep: ['missing.jpg'] }, { tag: 'halloween', keep: ['00001-a.jpg'] }, { keep: ['00001-a.jpg'] }]) {
+  await u.sendFor('a.jpg', 'Aunt Sue');
+  await u.sendFor('b.jpg', 'Bob');
+  const before = JSON.stringify(u.filters());
+  for (const body of [{ guest: 'Aunt Sue', keep: ['00002-b.jpg'] }, { guest: 'Aunt Sue', keep: [] }, { guest: 'Aunt Sue' },
+    { guest: 'Aunt Sue', keep: ['missing.jpg'] }, { guest: 'Christmas', keep: ['00001-a.jpg'] }, { keep: ['00001-a.jpg'] }]) {
     const r = await u.call('POST', '/api/visitor/play', body);
     assert.equal(r.status, 400, JSON.stringify(body));
   }
-  assert.deepEqual(u.photos(), ['00001-a.jpg', '00002-b.jpg']);
+  assert.deepEqual([u.photos(), JSON.stringify(u.filters())], [['00001-a.jpg', '00002-b.jpg'], before]);
   assert.ok(!fs.existsSync(u.root + '/override.json'), 'nothing played');
 });
 
@@ -1872,8 +1949,8 @@ test("a visitor's pictures are stopped from the easy page", async () => {
   assert.deepEqual([asked, said], [['schedule'], [['The TV is back to its schedule.', false]]]);
   // What it posts ends the pick and deletes no pictures.
   const u = visitorBox();
-  const up = await u.sendFor('a.jpg', 'aunt-sue');
-  assert.equal((await u.call('POST', '/api/visitor/play', { tag: 'aunt-sue', keep: [up.json.saved] })).status, 200);
+  const up = await u.sendFor('a.jpg', 'Aunt Sue');
+  assert.equal((await u.call('POST', '/api/visitor/play', { guest: 'Aunt Sue', keep: [up.json.saved] })).status, 200);
   assert.ok(fs.existsSync(u.root + '/override.json'));
   assert.equal((await u.call('POST', '/api/schedule', {})).status, 200);
   assert.ok(!fs.existsSync(u.root + '/override.json'), 'nothing is picked');
@@ -1909,7 +1986,7 @@ test('the way back waits while pictures are being sent', async () => {
   waiting['/api/schedule']({ message: 'ok' });
   await back;
   assert.equal($('back').disabled, true, 'the slow one coming back leaves it off');
-  waiting['/api/uploads/check']({ tag: 'aunt-sue' });
+  waiting['/api/uploads/check']({ guest: 'Aunt Sue' });
   await settle();
   assert.equal($('back').disabled, true, 'while a file is sent');
   waiting.upload();
@@ -1933,15 +2010,15 @@ const WEATHER_URL = 'https://example.com/weather';
 const ABC = 'https://abcnews.go.com/';
 const DAILY = [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }];
 const WEATHER = { name: 'Weather', websites: [{ url: WEATHER_URL, refreshMinutes: 5 }, { url: ABC, refreshMinutes: 1 }], schedule: DAILY };
-const MORNING = { name: 'Morning', anyOf: ['photos'], except: [], websites: WEATHER.websites, schedule: DAILY };
+const MORNING = { name: 'Morning', uploads_after: 0, websites: WEATHER.websites, schedule: DAILY };
 
 test('the website saves a website playlist', async () => {
   const s = site({}, { filters: [], github: [] });
   const r = await save(s, [WEATHER, MORNING]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING]);
-  // As the editor sends a filter of only websites (no tags ticked): saved without tags.
-  const fromEditor = Object.assign({ anyOf: [], except: [] }, WEATHER);
+  // As it is given, with nothing in it: saved without that.
+  const fromEditor = Object.assign({ items: [], folders: [] }, WEATHER);
   assert.equal((await save(s, [fromEditor, MORNING])).status, 200);
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters, [WEATHER, MORNING]);
   // An old single website is saved as a list of one.
@@ -1970,14 +2047,14 @@ test("a website's hide setting is true or left out", async () => {
 test("a GitHub playlist edited to show only websites stays the box's edit", async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
-  const edit = { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas', edited: true };
+  const edit = { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas', edited: true, folders: [] };
   const r = await save(s, [edit]);
   assert.equal(r.status, 200, r.body);
   assert.deepEqual(JSON.parse(s.files[FILTERS]).filters[0],
     { name: 'Christmas', websites: [{ url: WEATHER_URL, refreshMinutes: 1 }], schedule: theirs.schedule, github: 'Christmas' });
   const listed = (await s.call('GET', '/api/filters')).json.filters.find((f) => f.name === 'Christmas');
   assert.deepEqual(listed.websites, [{ url: WEATHER_URL, refreshMinutes: 1 }], 'read as the box\'s edit, not GitHub\'s');
-  assert.ok(!(listed.anyOf || []).length, 'with no tags');
+  assert.deepEqual([listed.items, listed.folders], [[], []]);
   // Saved again as the page does, from what it was given: still the box's edit.
   const all = (await s.call('GET', '/api/filters')).json.filters;
   assert.equal((await save(s, all)).status, 200);
@@ -1986,14 +2063,10 @@ test("a GitHub playlist edited to show only websites stays the box's edit", asyn
 });
 
 test('the website plays a playlist with websites together with other picks', async () => {
-  const s = site({ photos: ['00001-a.jpg'] }, { filters: [WEATHER], github: JSON.parse(STARTING).filters, tags: { 'photos/00001-a.jpg': ['favorites'] } });
-  const choices = (await s.call('GET', '/api/choices')).json;
-  assert.ok(choices.tags.includes('favorites') && choices.filters.includes('Weather'), JSON.stringify(choices));
-  assert.equal(choices.websites, undefined, 'no list of playlists that play on their own');
-  const r = await s.call('POST', '/api/show', { tags: ['favorites'], filters: ['Weather'] });
+  const s = site({ photos: ['00001-a.jpg'] }, { filters: [WEATHER], github: JSON.parse(STARTING).filters });
+  const r = await s.call('POST', '/api/show', { items: ['photos/00001-a.jpg'], filters: ['Weather'] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.deepEqual(s.override().filters, ['Weather']);
-  assert.deepEqual(s.override().tags, ['favorites']);
+  assert.deepEqual([s.override().filters, s.override().items], [['Weather'], ['photos/00001-a.jpg']]);
 });
 
 test('the website saves a website that hides the address code', async () => {

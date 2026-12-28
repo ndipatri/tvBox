@@ -41,6 +41,7 @@ const MOST_ANSWERS = 15; // from the AI, for one question
 const MOST_QUESTIONS = 40; // in a conversation
 const LONG = 60000; // tokens: a conversation this long takes no more questions
 const TOO_LONG = 90000; // and no request that could be this long is sent
+const MOST_SHOWN = 8; // pictures with a question
 const PICTURE_TOKENS = 5000; // the most one picture counts as
 const MOST_PICTURES = 20; // kept for the page to show, in a conversation
 // Photos picked in forms are kept in memory, until their conversation ends.
@@ -52,17 +53,18 @@ const MOST_ON_PAGE = 8 * MB; // a picture a form shows from a page
 
 const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
-  'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
+  'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first. For a playlist with photos in it, the page also asks whether they go too, so leave uploads out of remove_playlist.',
   'If they say filter, they mean a playlist, its old name. Say playlist yourself.',
   'When the answer would name three things or more, such as playlists, photos or web pages, show them with show_list, not in words, also when they only ask which there are.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
-  'To make or edit a playlist, ask in the form for all it has, filled in: its name, its tags, and When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand. Start it on what is so now. Under it, for each part of its schedule, ask the first and last day, the weekdays, and when it starts and stops.',
+  'To make or edit a playlist, ask in the form for all it has, filled in: its name, a MediaPicker for that playlist with the photos and videos in it, its websites, whether new photos join it by themselves, and When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand. Start it on what is so now. Under it, for each part of its schedule, ask the first and last day, the weekdays, and when it starts and stops.',
+  'Then use change_playlist_items once with all that were newly ticked and all no longer ticked, at most 100 of each in a call, and save_playlist with only what else changed, if anything did. For a new playlist leave playlist out of the MediaPicker, and give save_playlist what was ticked as its items.',
   'All the time is saved as one entry from 01-01 to 12-31 with no weekdays and no times, and Only when picked by hand as an empty schedule, whatever the parts below hold. Only one playlist plays all the time: the box turns off any other that does. It also hides those below it in the list while it is on, so say so if there are any. A playlist that is off stays off when it is saved: ask if they want it on, then use switch_playlist.',
-  'To edit a tag, ask in the form for its name and, with an UploadPicker for that tag, which uploads have it. Don\'t use list_uploads for it. Then use tag_upload once with all that were newly ticked, once with all no longer ticked, at most 100 in a call, and rename_tag last if the name changed.',
-  'To edit the tag upload, which every upload has and keeps, use a form with a FilePicker for new ones, a tag for those that may be left empty, and an UploadPicker with no tag for those to delete. Then use add_uploads if any were picked, and remove_uploads if any were ticked.',
+  'To edit a photo or video people added, ask in the form which playlists it is in, a ChoicePicker with those on the box, and its orientation, a ChoicePicker with one answer: Automatic, with the shape the box measured, Portrait or Landscape, which is the way the TV must face for it to play. Then use change_playlist_items for each playlist that changed, and set_orientation if that did.',
+  'To add to the photos on the box or delete some, use a form with a FilePicker for new ones, which playlists they go in, and a MediaPicker with only uploads and no playlist for those to delete. Then use add_uploads if any were picked, and remove_uploads if any were ticked.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
-  'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
+  'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it which of the playlists on the box they go in, or the name of a new one and when it plays. Use add_uploads first, with the playlists that were picked. For a new one, then use save_playlist with the names add_uploads gave as its items. Tell the person of any that won\'t show.',
 ].join(' ');
 
 const BUSY = 'The box is busy with another request. Try again in a moment.';
@@ -167,12 +169,20 @@ const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.t
 const inWords = (names) => names.join(', ').replace(/, (?=[^,]*$)/, ' and ');
 const uploadPath = (name) => (name.startsWith('photos/') ? name : 'photos/' + name);
 
-// What saving `next` over the playlist `old` would change, as a question, or
-// null when nothing would.
-function changeInWords(old, next) {
+// Which parts of the playlist `old` would change if `next` were saved over it.
+function changedParts(old, next) {
   const sorted = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
-  const what = (f) => sorted([[...new Set(f.anyOf)].sort(), [...new Set(f.except)].sort(), sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true])]);
-  const parts = [what(old) !== what(next) && 'what', sorted(old.schedule || []) !== sorted(next.schedule || []) && 'when'].filter(Boolean);
+  const set = (l) => [...new Set(l)].sort();
+  // The number it would be saved with: true keeps the one it has.
+  const joins = (f) => (Number.isInteger(f.uploads_after) ? f.uploads_after : f.uploads_after !== true ? null : Number.isInteger(old.uploads_after) ? old.uploads_after : true);
+  const holds = (f) => sorted([set(f.items), set(f.folders), set(f.leave_out), joins(f)]);
+  const sites = (f) => sorted(sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true]));
+  return { holds: holds(old) !== holds(next), sites: sites(old) !== sites(next), when: sorted(old.schedule || []) !== sorted(next.schedule || []) };
+}
+// Those changes as a question, or null when there are none.
+function changeInWords(old, next) {
+  const { holds, sites, when } = changedParts(old, next);
+  const parts = [(holds || sites) && 'what', when && 'when'].filter(Boolean);
   // One from GitHub keeps GitHub's capitals.
   if (old.name !== next.name && !(old.github !== undefined && sameName(old.name, next.name))) {
     const more = { what: ', and change what it plays', when: ', and change when it plays', 'what,when': ', and change what it plays and when' }[parts] || '';
@@ -180,6 +190,13 @@ function changeInWords(old, next) {
   }
   if (!parts.length) return null;
   return 'Change ' + parts[0] + ' the playlist ' + old.name + ' plays' + (parts.length > 1 ? ', and when?' : '?');
+}
+// What was `said` of the playlist `old`, without the parts that are as they are
+// now: the question doesn't name those, and they can change until it is answered.
+function onlyChanges(old, said) {
+  const { holds, sites, when } = changedParts(old, withSaid(old, said));
+  const same = [...(holds ? [] : ['items', 'folders', 'leave_out', 'uploads_after']), ...(sites ? [] : ['website', 'websites']), ...(when ? [] : ['schedule'])];
+  return Object.fromEntries(Object.entries(said).filter(([k]) => !same.includes(k)));
 }
 // Which playlists the box turns off once `next` plays all the time, as it
 // lets only one: those that do and are on. None when `old`, the playlist it
@@ -190,10 +207,15 @@ function turnsOff(next, old, { playlists, off }, always) {
   return playlists.filter((f) => f !== old && isOn(f) && always(f)).map((f) => f.name);
 }
 const ONLY_ONE = 'Only one playlist can play all the time';
+// The playlist `old` with what is `said` of it: the rest stays, as when the box saves it.
+const withSaid = (old, said) => Object.assign({}, old, said, said.websites || said.website ? { websites: sitesIn(said), website: undefined } : {});
+// '2 photos and 1 video', of names.
+const kindsOf = (names) => forms.kindsInWords(names.map(forms.kindOf));
 const sitesIn = (f) => [...(f.websites || []), ...(f.website ? [f.website] : [])];
 
 // For each tool that needs a Yes: what the box has of what it names, and the
-// words. `look(name, args)` runs a tool that only looks, and `always(playlist)`
+// words. A question can have pictures to `show`, and `uploads`, those that can be deleted too.
+// `look(name, args)` runs a tool that only looks, and `always(playlist)`
 // says whether one plays all the time. Each gives { ask } to
 // ask, { no } to tell the AI why not, or null to go ahead. A tool that deletes
 // and isn't here is refused, and one that is here is never run without a Yes.
@@ -212,32 +234,25 @@ const FIRST = {
     const found = filters.find((f) => sameName(f.name, name) && f.github === undefined) || filters.find((f) => sameName(f.name, name));
     if (!found) return { no: 'No playlist called ' + name + ' on the box.' };
     if (found.github !== undefined) return { no: found.name + ' comes from GitHub. Turn it off on this box with switch_playlist.' };
-    return { ask: 'Delete the playlist ' + found.name + '? This can\'t be undone.' };
+    const ask = 'Delete the playlist ' + found.name + '? This can\'t be undone.';
+    const { items } = await look('what_can_play');
+    const uploads = items.filter((i) => i.from === 'upload' && found.items.includes(i.name));
+    if (!uploads.length) return { ask };
+    const n = uploads.length;
+    const shared = uploads.map((u) => u.playlists.filter((p) => p !== found.name)).filter((others) => others.length);
+    const them = n === 1 ? 'it' : 'them';
+    const names = uploads.map((u) => u.name);
+    return {
+      ask: ask + ' ' + kindsOf(names) + (n === 1 ? ' is' : ' are') + ' in it. Delete ' + them + ' too, or keep ' + them + ' on the box?' +
+        (shared.length ? (n === 1 ? ' It is' : ' ' + shared.length + ' of them ' + (shared.length === 1 ? 'is' : 'are')) + ' also in ' + inWords([...new Set(shared.flat())]) + '.' : ''),
+      show: names,
+      uploads: names,
+    };
   },
   async remove_page({ name }, look) {
     const { pages } = await look('list_pages');
     if (!pages.some((p) => p.name === name)) return { no: 'No page called ' + name + ' on the box.' };
     return { ask: 'Take the page ' + name + ' off the box? It can be put back for 30 days.' };
-  },
-  async remove_tag({ name }, look) {
-    const tag = (await look('list_tags')).tags.find((t) => t.name === name);
-    if (!tag) return { no: 'No tag called ' + name + ' on the box.' };
-    if (!tag.can_change) return { no: 'The tag ' + name + ' can\'t be deleted: it comes from GitHub, or the box uses it itself.' };
-    const { playlists } = await look('get_playlists');
-    const only = playlists.filter((f) => !(f.github && !f.edited) && Array.isArray(f.anyOf) && f.anyOf.length && f.anyOf.every((t) => t === name) && !sitesIn(f).length).map((f) => f.name);
-    if (only.length) return { no: 'Not deleted: it is all that ' + inWords(only) + ' would play. Delete or change that first.' };
-    const n = tag.items.length;
-    // With nothing tagged, a playlist that leaves it out has nothing new to show.
-    const hides = n ? tag.left_out_by : [];
-    const out = n ? tag.playlists : Array.from(new Set(tag.playlists.concat(tag.left_out_by)));
-    const off = [
-      n && 'off ' + (n === 1 ? '1 photo or video, which stays' : n + ' photos and videos, which stay') + ' on the box',
-      out.length && 'out of the playlist' + (out.length > 1 ? 's ' : ' ') + inWords(out),
-    ].filter(Boolean);
-    return {
-      ask: 'Delete the tag ' + name + '?' + (off.length ? ' It comes ' + off.join(', and ') + '.' : '') +
-        (hides.length ? ' ' + inWords(hides) + (hides.length > 1 ? ' leave' : ' leaves') + ' out what has it now, and may show it after.' : ''),
-    };
   },
   async switch_playlist({ name, on }, look, always) {
     if (!on) return null;
@@ -246,11 +261,13 @@ const FIRST = {
     const others = found ? turnsOff(Object.assign({}, found, { off: false }), undefined, box, always).filter((n) => n !== name) : [];
     return others.length ? { ask: 'Turn off ' + others.join(' and ') + '? ' + ONLY_ONE + ', and ' + name + ' will.' } : null;
   },
-  async save_playlist({ playlist: filter, replaces, use_github: useGithub }, look, always) {
+  async save_playlist(args, look, always) {
+    const { playlist: said, replaces, use_github: useGithub } = args;
     const box = await look('get_playlists');
     const filters = box.playlists;
     // The one this takes the place of. With none, the box adds it, or says why not.
-    const old = filters.find((f) => sameName(f.name, replaces === undefined ? filter.name : replaces));
+    const old = filters.find((f) => sameName(f.name, replaces === undefined ? said.name : replaces));
+    const filter = old ? withSaid(old, said) : said;
     if (useGithub) return old && old.edited ? { ask: 'Put the playlist ' + old.name + ' back as GitHub has it? This box\'s own changes to it would go.' } : null;
     const sites = (f) => sitesIn(f).map((w) => w.url);
     const known = old ? sites(old) : [];
@@ -265,7 +282,7 @@ const FIRST = {
     if (strange.length) asks.push('Show ' + (strange.length > 1 ? 'these websites' : 'this website') + ' on the TV? ' + strange.join(' '));
     const others = turnsOff(filter, old, box, always).join(' and ');
     if (others) asks.push('Turn off ' + others + (asks.length ? ' too? ' + ONLY_ONE + '.' : '? ' + ONLY_ONE + ', and ' + filter.name + ' will.'));
-    return asks.length ? { ask: asks.join(' ') } : null;
+    return asks.length ? { ask: asks.join(' '), args: old ? Object.assign({}, args, { playlist: onlyChanges(old, said) }) : args } : null;
   },
 };
 
@@ -273,8 +290,8 @@ const FIRST = {
 //   a clock that only goes forward, clockIsSet(), file and spentFile (where
 //   the setup and the sums are kept), logDir (where what is said is kept,
 //   chat-log.js), pagePicture(page, file) -> { file, type,
-//   bytes } of a picture on a page the box hosts, or null, playNow({ playlist },
-//   { item } or { tag }, each with called) -> { until } or { no }, playsAllTheTime(playlist) ->
+//   bytes } of a picture on a page the box hosts, or null, playNow({ playlist }
+//   or { item }, each with called) -> { until } or { no }, playsAllTheTime(playlist) ->
 //   whether it is scheduled so, wait(ms, signal) -> promise }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
@@ -565,13 +582,16 @@ function createChat({
     return port.resultOf(call.id, { content: [{ type: 'text', text: SHOWN }] });
   }
 
-  // Every upload for a form to show, newest first: { name, called, tags }.
-  async function uploadsToPick(talk) {
-    const { uploads } = await look(talk, 'list_uploads');
-    const names = new Map(); // how many are called that on a phone
-    const plain = (u) => u.name.replace(/^photos\/\d+-/, '');
-    for (const u of uploads) names.set(plain(u), (names.get(plain(u)) || 0) + 1);
-    return uploads.map((u) => ({ name: u.name, called: names.get(plain(u)) === 1 ? plain(u) : u.name.replace('photos/', ''), tags: u.tags })).reverse();
+  // The photos and videos for a form to show, uploads first and the newest of
+  // those first, and the playlists: form.js's `media`.
+  async function mediaToPick(talk) {
+    const { items, playlists } = await look(talk, 'what_can_play');
+    const called = lists.calledIn(items);
+    const uploads = items.filter((i) => i.from === 'upload').reverse();
+    return {
+      items: uploads.concat(items.filter((i) => i.from !== 'upload')).map((i) => ({ name: i.name, called: called.get(i.name), playlists: i.playlists })),
+      playlists,
+    };
   }
 
   // Does an answer's calls in order. Gives their results, or null when one
@@ -582,15 +602,15 @@ function createChat({
     for (const [i, call] of calls.entries()) {
       if (talk.over) return null;
       if (call.name === SHOW_FORM.name && !call.bad) {
-        let uploads;
-        if (Array.isArray(call.args.components) && call.args.components.some((c) => c && c.component === 'UploadPicker')) {
-          try { uploads = await uploadsToPick(talk); } catch (e) {
-            results.push(port.wordsResult(call.id, 'The box couldn\'t look up the uploads. Nothing was shown.'));
+        let media;
+        if (Array.isArray(call.args.components) && call.args.components.some((c) => c && c.component === 'MediaPicker')) {
+          try { media = await mediaToPick(talk); } catch (e) {
+            results.push(port.wordsResult(call.id, 'The box couldn\'t look up the photos and videos. Nothing was shown.'));
             continue;
           }
           if (talk.over) return null;
         }
-        const form = forms.read(call.args, uploads);
+        const form = forms.read(call.args, media);
         // What comes after was asked for before anything was filled in.
         if (form.wrong) return [...results, port.wordsResult(call.id, form.wrong + ' Nothing was shown.'), ...calls.slice(i + 1).map((c) => port.wordsResult(c.id, FORM_FIRST))];
         talk.asking = { id: crypto.randomBytes(16).toString('hex'), form, results, calls: calls.slice(i) };
@@ -626,12 +646,14 @@ function createChat({
       if (found) {
         let pictures = [];
         if (found.show) {
-          const seen = await use(talk, 'see_uploads', { names: found.show.slice(0, 8) });
+          const seen = await use(talk, 'see_uploads', { names: found.show.slice(0, MOST_SHOWN) });
           if (talk.over) return null;
           if (!seen.isError) pictures = keepPictures(talk, seen);
         }
+        const shown = pictures.length;
+        if (found.uploads && shown && shown < found.uploads.length) found.ask += ' Here ' + (shown === 1 ? 'is 1' : 'are ' + shown) + ' of them.';
         note(talk, { who: 'box', text: found.ask });
-        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i), unsaid };
+        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, uploads: found.uploads || [], since: tick(), results, calls: [Object.assign({}, call, { args: found.args || call.args }), ...calls.slice(i + 1)], unsaid };
         return null;
       }
       results.push(await runTool(talk, call));
@@ -787,19 +809,26 @@ function createChat({
     return json(200, { message: said });
   }
 
-  // Yes or No to what the page asked about.
-  function answer(talk, { id, yes }) {
+  // The button that deletes a playlist's uploads with it. An open page from
+  // before there was one has only Yes, for the playlist alone.
+  const alsoOf = (asking) => (asking.uploads.length ? { only: 'Only the playlist', both: 'The playlist and ' + kindsOf(asking.uploads) } : null);
+  // Yes or No to what the page asked about, and with `uploads` true, those too.
+  function answer(talk, { id, yes, uploads = false }) {
     const { asking } = talk;
     if (!asking || asking.form || typeof id !== 'string' || !same(sha(id), sha(asking.id))) return fail(409, 'That was already answered.');
-    if (typeof yes !== 'boolean') return fail(400, 'Bad request.');
+    const also = alsoOf(asking);
+    if (typeof yes !== 'boolean' || typeof uploads !== 'boolean' || (uploads && !(yes && also))) return fail(400, 'Bad request.');
     if (working) return fail(409, BUSY);
     talk.asking = null; // so a second tap finds nothing
     working = talk;
     talk.messages.push({ who: 'box', text: asking.words, pictures: asking.pictures }); // noted when it was asked
-    tell(talk, { who: 'you', text: yes ? 'Yes' : 'No' });
+    tell(talk, { who: 'you', text: !yes ? 'No' : !also ? 'Yes' : uploads ? also.both : also.only });
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, async () => {
-      const [call, ...rest] = asking.calls;
+      const [asked, ...rest] = asking.calls;
+      // Which uploads go is the person's to say, not the AI's.
+      const deletes = asked.name === 'remove_playlist';
+      const call = deletes ? Object.assign({}, asked, { args: Object.assign({}, asked.args, { uploads: uploads ? asking.uploads : [] }) }) : asked;
       const result = yes ? await runTool(talk, call) : port.wordsResult(call.id, 'The person said no, so this wasn\'t done.');
       const results = await runCalls(talk, rest, [...asking.results, result], asking.unsaid);
       if (!results) return;
@@ -808,7 +837,7 @@ function createChat({
       if (money.why === 'limit') {
         talk.owed = results;
         noteResults(talk, results);
-        const went = result.error && yes ? result.parts[0].text : yes ? 'Done.' : 'Nothing was changed.';
+        const went = result.error && yes ? result.parts[0].text : yes ? (deletes ? JSON.parse(result.parts[0].text).message : 'Done.') : 'Nothing was changed.';
         say(talk, went + ' Not enough is left of today\'s ' + dollars(saved.limit) + ' to say more.');
         return;
       }
@@ -837,9 +866,9 @@ function createChat({
     const filled = forms.answerOf(id, asking.form.components, message, kindSent);
     if (filled.wrong) return fail(400, filled.wrong);
     const [call, ...rest] = asking.calls;
-    // Of a tag's uploads, only what changed: all of them could be hundreds.
+    // Of what a playlist plays, only what changed: all of them could be hundreds.
     const values = Object.assign({}, filled.values);
-    for (const part of asking.form.components.filter((c) => c.component === 'UploadPicker' && c.tag !== undefined)) {
+    for (const part of asking.form.components.filter((c) => c.component === 'MediaPicker' && c.playlist !== undefined)) {
       const at = forms.pathOf(part).slice(1).split('/').join('.');
       if (!Object.hasOwn(values, at)) continue; // the button doesn't send it
       const [had, has] = [forms.at(asking.form.dataModel, forms.pathOf(part)), values[at]];
@@ -1114,7 +1143,7 @@ function createChat({
       id: talk.id,
       messages: talk.messages,
       doing: working === talk ? talk.doing || 'Thinking…' : null,
-      asking: asking && !asking.form ? { id: asking.id, words: asking.words, pictures: asking.pictures } : null,
+      asking: asking && !asking.form ? Object.assign({ id: asking.id, words: asking.words, pictures: asking.pictures }, alsoOf(asking)) : null,
       form: asking && asking.form ? forms.message(asking.id, asking.form) : null,
       picked: asking && asking.form ? [...photos].filter(([, p]) => p.file && !p.coming && p.talk === talk && p.form === asking.id).map(([name, p]) => ({ name, part: p.part, called: p.called })) : [],
       full: talk.full,

@@ -115,7 +115,7 @@ The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name
 | "Different hours" | The playlist's times (`save_playlist`) |
 | "Turn the sign off for a while" | `switch_playlist` off, and on to bring it back. Something picked by hand still goes first, and one picked until the schedule changes stays on while an all-day playlist is on: `back_to_schedule` ends it |
 | "Keep it on late tonight" | `play` the cafe's playlist for the minutes they need. It then goes back to the schedule by itself |
-| "Show our photos too" | They add them at `http://tvbox.local/` under a name, which becomes their tag. Add that tag to the cafe's playlist, then `back_to_schedule`: the sign takes turns with them |
+| "Show our photos too" | They add them at `http://tvbox.local/` under a name, which becomes a playlist. Put its photos in the cafe's playlist (`change_playlist_items`), then `back_to_schedule`: the sign takes turns with them |
 | "Back it up" | `node scheduler/page-copy.js save http://$BOX:8090/$PAGE/ ~/tvbox-backups/$PAGE-$(date +%Y-%m-%d-%H%M)`. A new folder each time, outside any repo. Offer one after setting up, after a big change, and before an update |
 | "Put a backup back" | The `put` line from step 3, with the backup's folder instead of `pages/espresso-station`. On a new card, make the page first |
 | "Get the newest sign" | A backup, `git pull`, then the `put` line from step 3. It never touches their coffees, name or pictures: those files aren't in `pages/espresso-station/` |

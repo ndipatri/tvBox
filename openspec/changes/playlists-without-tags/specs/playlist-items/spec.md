@@ -53,6 +53,11 @@ The website SHALL put items in a playlist and take others out in one save, or ch
 - **THEN** Family plays the 100 and the rest of `christmas`, and `filters.json` was saved once
 - **AND** once `christmas/tree.mp4` is put in again, a new video in `christmas` still joins
 
+#### Scenario: items go in the playlist that plays, not one it hides
+- **GIVEN** the box's own Easter, which isn't played since GitHub has an Easter
+- **WHEN** a photo is put in Easter
+- **THEN** GitHub's Easter plays it on this box
+
 #### Scenario: a wrong name changes nothing in a playlist
 - **WHEN** one of the items isn't on the box, or the playlist isn't
 - **THEN** it is refused, naming it, and `filters.json` is as it was
@@ -93,6 +98,13 @@ When a box has tags, the website SHALL change its playlists to hold the same thi
 - **WHEN** the website starts
 - **THEN** there is a playlist `babies` with the two, below the box's own, that plays only when picked
 - **AND** so for a tag `black` or one of 30 letters whose name is taken, each under a name a playlist can have, but not for `portrait`
+
+#### Scenario: changing over minds what GitHub's playlists name
+- **GIVEN** a tag that a GitHub playlist names, on an upload
+- **WHEN** the website starts
+- **THEN** the playlist plays the upload, and GitHub's videos in the folder of that name when they come
+- **AND** where only GitHub's version names the tag, and this box has its own version, the upload is in a playlist made for the tag
+- **AND** an upload that a GitHub playlist leaves out by its tag stays left out, and one with a mistake in this box's version keeps GitHub's place
 
 #### Scenario: a pick that names a tag ends
 - **GIVEN** the tag `babies` playing until cleared

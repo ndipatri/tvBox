@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The question about a playlist says what would change
-Before a playlist the box has is replaced, the question SHALL say what would change: its name, what it plays, or when. A playlist saved as it is SHALL ask nothing.
+Before a playlist the box has is replaced, the question SHALL say what would change: its name, what it plays, or when. A playlist saved as it is SHALL ask nothing. **Yes** SHALL change only what the question said.
 
 #### Scenario: replacing a playlist waits for Yes
 - **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
@@ -24,6 +24,16 @@ Before a playlist the box has is replaced, the question SHALL say what would cha
 - **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with the same name, photos and times, or with less said of it
 - **WHEN** something is asked
 - **THEN** the page asks nothing, and the playlist is as it was
+
+#### Scenario: changing which new photos join is asked about
+- **GIVEN** the playlist `Ours`, which every new photo joins, and an AI that asks for `save_playlist` so that they don't, or only those after another number
+- **WHEN** something is asked
+- **THEN** the page shows `Change what the playlist Ours plays?`
+
+#### Scenario: a Yes changes only what the question said
+- **GIVEN** the question `Change when the playlist Family plays?`, for a save that also names the photos in it
+- **WHEN** a photo is put in Family on another phone, and then **Yes** is tapped
+- **THEN** the times are changed, and the photo is still in Family
 
 #### Scenario: putting GitHub's version back waits for Yes
 - **GIVEN** the GitHub playlist `Christmas`, changed on this box, and an AI that asks for `save_playlist` with `use_github`

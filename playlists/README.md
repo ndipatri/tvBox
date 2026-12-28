@@ -1,17 +1,17 @@
 # Playlists
 
-One folder per season (`halloween`, `thanksgiving`, `christmas`, …). Each folder gives its videos a tag: `halloween/` → `halloween`, `halloween/grownup/` → `halloween-grownup`.
+One folder per season (`halloween`, `thanksgiving`, `christmas`, …). Playlists name a folder in one word: `halloween/` is `halloween`, `halloween/grownup/` is `halloween-grownup`. A folder doesn't include the ones inside it.
 
 ```
-halloween/            tag: halloween
-└── grownup/          tag: halloween-grownup
-christmas/            tag: christmas
-└── village/          tag: christmas-village (the snowy village, so a box can leave it out)
+halloween/            named: halloween
+└── grownup/          named: halloween-grownup
+christmas/            named: christmas
+└── village/          named: christmas-village (the snowy village, so a box can leave it out)
 videos.json           what each video is called, what it shows and how long it is, so it can be asked for
-filters.json          the playlists every box shares: which tags play on which days and at which times
+filters.json          the playlists every box shares: which folders play on which days and at which times
 ```
 
-`filters.json` holds the shared playlists (Halloween kid, Halloween grownup, Thanksgiving, Christmas). Each one names the tags it plays (`anyOf`, and optionally `except`) and its days and times, which every playlist needs (any tag can also be picked by hand at any time); see the tvbox-schedule skill for the format. A change here reaches every box with its next sync. Each box can also have its own custom playlists. Where two overlap, the one higher in the box's list wins.
+`filters.json` holds the shared playlists (Halloween kid, Halloween grownup, Thanksgiving, Christmas). Each one names the folders it plays (`anyOf`, and optionally `except`) and its days and times, which every playlist needs; see the tvbox-schedule skill for the format. A change here reaches every box with its next sync. Each box can also have its own custom playlists. Where two overlap, the one higher in the box's list wins.
 
 The box copies these into `~/video-scheduler/` a minute after it starts and then every hour. This folder is the master copy: once a season folder exists here, videos in that season on the box that aren't in it are moved to `~/video-scheduler/.removed/`.
 

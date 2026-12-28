@@ -83,13 +83,13 @@ const picked = (box) => {
 // ---- Boxes to start from ----
 
 const evening = [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
-const filter = (name, more = {}) => Object.assign({ name, anyOf: [name.toLowerCase()], except: [], schedule: evening }, more);
+const filter = (name, more = {}) => Object.assign({ name, folders: [name.toLowerCase()], schedule: evening }, more);
 const filterFiles = (own, github = []) => ({
   'filters.json': JSON.stringify({ filters: own }),
   'github-filters.json': JSON.stringify({ filters: github }),
 });
 // Christmas comes from GitHub; Mochi Cafe is the box's own.
-const CAFE = filterFiles([filter('Mochi Cafe', { anyOf: ['christmas'], schedule: [] })], [filter('Christmas')]);
+const CAFE = filterFiles([filter('Mochi Cafe', { folders: ['christmas'], schedule: [] })], [filter('Christmas')]);
 const VIDEOS = { 'christmas/tree.mp4': 'x' };
 const cafe = (more = {}) => Object.assign({ files: Object.assign({}, VIDEOS, CAFE) }, more);
 const own = (...names) => ({ files: filterFiles(names.map((n) => filter(n))) });
@@ -305,10 +305,10 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 // ---- The tools ----
 
-const LOOK = ['list_tags', 'see_tv', 'what_can_play', 'get_playlists', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
+const LOOK = ['see_tv', 'what_can_play', 'get_playlists', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
   'about_box', 'read_guide', 'read_log', 'see_page'];
-const DELETE = ['remove_tag', 'remove_playlist', 'remove_uploads', 'remove_page'];
-const CHANGE = ['play', 'back_to_schedule', 'save_playlist', 'move_playlist', 'switch_playlist', 'add_uploads', 'tag_upload', 'rename_tag', 'set_tv_setting',
+const DELETE = ['remove_playlist', 'remove_uploads', 'remove_page'];
+const CHANGE = ['play', 'back_to_schedule', 'save_playlist', 'move_playlist', 'switch_playlist', 'add_uploads', 'change_playlist_items', 'set_orientation', 'set_tv_setting',
   'make_page', 'change_page_data', 'put_picture', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
@@ -409,6 +409,7 @@ test('an old tool name says the new one', () => withBox(async (box) => {
 
 test('a box keeps its playlists when the word changes', async () => {
   // As a box had them on 2026-12-26, written by the version before.
+  const filter = (name, more = {}) => Object.assign({ name, anyOf: [name.toLowerCase()], except: [], schedule: evening }, more);
   const files = Object.assign({}, VIDEOS, {
     'filters.json': JSON.stringify({ filters: [filter('Family'), Object.assign(filter('Party'), { off: true }),
       Object.assign(filter('Christmas', { schedule: [{ from: '12-01', to: '12-31' }] }), { github: 'Christmas' }), { github: 'Halloween' }] }),
@@ -422,7 +423,7 @@ test('a box keeps its playlists when the word changes', async () => {
       [['Family', false, false], ['Party', true, false], ['Christmas', false, true], ['Halloween', false, false]]);
     assert.deepEqual(data.off, ['Halloween']);
     assert.deepEqual(picked(box).filters, ['Christmas']);
-    for (const [file, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(box.root, file), 'utf8'), text, file);
+    for (const [file, text] of Object.entries(files).filter(([f]) => f !== 'filters.json')) assert.equal(fs.readFileSync(path.join(box.root, file), 'utf8'), text, file);
   }, { files });
   // The player reads them as it did.
   const { createScheduler } = require('../logic.js');
@@ -447,7 +448,7 @@ test('a whole number sent as text is taken', async () => {
     assert.ok(log.includes('Agent: play {"playlists":["Christmas"],"until":60}'), log.join('\n'));
     // Inside lists and objects too.
     const { version } = (await done(box, 'get_playlists')).data;
-    const menu = filter('Menu', { anyOf: undefined, websites: [{ url: 'http://example.com/', refreshMinutes: '5' }] });
+    const menu = filter('Menu', { folders: [], websites: [{ url: 'http://example.com/', refreshMinutes: '5' }] });
     await done(box, 'save_playlist', { playlist: menu, version });
     const saved = (await done(box, 'get_playlists')).data.playlists.find((f) => f.name === 'Menu');
     assert.equal(saved.websites[0].refreshMinutes, 5);
@@ -554,55 +555,41 @@ test('an agent isn\'t told of buttons it doesn\'t have', () => withBox(async (bo
 
 test('an agent goes back to the schedule', () => withBox(async (box) => {
   await done(box, 'play', { black: true, until: 'cleared' });
-  assert.equal(picked(box).tags, null, 'black is picked');
+  assert.equal(picked(box).black, true, 'black is picked');
   await done(box, 'back_to_schedule');
   assert.equal(picked(box), null);
 }, cafe()));
 
 // ---- Filters ----
 
-test('an agent reads the playlists with every tag in use', () => withBox(async (box) => {
-  const { data } = await done(box, 'get_playlists');
-  assert.deepEqual(data.playlists.map((f) => f.name), ['Halloween']);
-  assert.equal(data.version, (await site(box, '/api/filters')).version);
-  assert.deepEqual(data.off, []);
-  for (const tag of ['halloween-kid', 'family']) assert.ok(data.tags.includes(tag), data.tags.join(', '));
-}, {
-  files: Object.assign({ 'halloween/kid/ghost.mp4': 'x', 'photos/00001-us.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us.jpg":["family"]}}' },
-    filterFiles([], [filter('Halloween', { anyOf: ['halloween-kid'] })])),
-}));
-
 test('an agent can play part of a GitHub playlist', () => withBox(async (box) => {
-  const { data } = await done(box, 'what_can_play');
-  assert.deepEqual([data.tags, data.playlists, data.github_tags], [['family', 'upload'], ['Christmas'], ['christmas', 'christmas-village']]);
-  assert.match((await done(box, 'play', { tags: ['christmas-village'], until: 10 })).text, /christmas-village/);
-}, {
-  files: Object.assign({ 'christmas/santa.mp4': 'x', 'christmas/village/snow.mp4': 'x', 'photos/00001-us.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us.jpg":["family"]}}' },
-    filterFiles([], [filter('Christmas', { anyOf: ['christmas', 'christmas-village'] })])),
-}));
+  assert.match((await done(box, 'play', { items: ['christmas/village/snow.mp4'], until: 10 })).text, /^Showing christmas\/village\/snow\.mp4 until 6:10 PM/);
+  assert.deepEqual([picked(box).filters, picked(box).items], [[], ['christmas/village/snow.mp4']]);
+}, { files: Object.assign({ 'christmas/tree.mp4': 'x', 'christmas/village/snow.mp4': 'x' }, filterFiles([], [filter('Christmas', { anyOf: ['christmas', 'christmas-village'], folders: undefined })])), mediaSize: () => ({ width: 1080, height: 1920 }) }));
 
 // Sizes by what is in the test's file name; one with "odd" can't be measured.
 const shaped = { mediaSize: (p) => (/odd/.test(p) ? null : /wide/.test(p) ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 }) };
 
 test('an agent finds a video from GitHub by what it shows', () => withBox(async (box) => {
   const { data } = await done(box, 'what_can_play');
+  assert.deepEqual(data.playlists, ['Family', 'Christmas']);
   assert.deepEqual(data.items, [
-    { name: 'christmas/new.mp4', from: 'GitHub', kind: 'video', tags: ['christmas'], shape: 'portrait', suits_the_tv: true },
-    { name: 'christmas/santa.mp4', from: 'GitHub', kind: 'video', tags: ['christmas'], shape: 'portrait', suits_the_tv: true,
+    { name: 'christmas/new.mp4', from: 'GitHub', kind: 'video', folder: 'christmas', playlists: ['Christmas'], shape: 'portrait', suits_the_tv: true },
+    { name: 'christmas/santa.mp4', from: 'GitHub', kind: 'video', folder: 'christmas', playlists: ['Christmas'], shape: 'portrait', suits_the_tv: true,
       title: "Mochi, Santa's helper", shows: 'A small white dog in a Santa hat.', length: '0:20' },
-    { name: 'photos/00001-us-wide.jpg', from: 'upload', kind: 'photo', tags: ['upload', 'family'], shape: 'landscape', suits_the_tv: false },
+    { name: 'photos/00001-us-wide.jpg', from: 'upload', kind: 'photo', orientation: 'automatic', playlists: ['Family'], shape: 'landscape', suits_the_tv: false },
   ]);
 }, Object.assign({
-  files: {
-    'christmas/santa.mp4': 'x', 'christmas/new.mp4': 'x', 'photos/00001-us-wide.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-us-wide.jpg":["family"]}}',
+  files: Object.assign({
+    'christmas/santa.mp4': 'x', 'christmas/new.mp4': 'x', 'photos/00001-us-wide.jpg': 'x',
     'github-videos.json': JSON.stringify({ 'christmas/santa.mp4': { title: "Mochi, Santa's helper", shows: 'A small white dog in a Santa hat.', length: '0:20' } }),
-  },
+  }, filterFiles([{ name: 'Family', items: ['photos/00001-us-wide.jpg'], schedule: [] }, filter('Christmas')])),
 }, shaped)));
 
 test('an agent plays one video by itself', () => withBox(async (box) => {
   assert.match((await done(box, 'play', { items: ['christmas/santa.mp4'], until: 10 })).text, /^Showing christmas\/santa\.mp4 until 6:10 PM/);
-  const { tags, filters, items } = picked(box);
-  assert.deepEqual([tags, filters, items], [[], [], ['christmas/santa.mp4']]);
+  const { filters, items } = picked(box);
+  assert.deepEqual([filters, items], [[], ['christmas/santa.mp4']]);
   // An upload, with or without its folder.
   await done(box, 'play', { items: ['00001-us.jpg'], until: 10 });
   assert.deepEqual(picked(box).items, ['photos/00001-us.jpg']);
@@ -612,7 +599,7 @@ test('an agent plays one video by itself', () => withBox(async (box) => {
 test('an item that wouldn\'t show is refused', () => withBox(async (box) => {
   const no = (item) => refused(box, 'play', { items: [item], until: 10 });
   assert.equal(await no('christmas/wide.mp4'), "christmas/wide.mp4 is landscape and the TV is portrait, so it wouldn't show.");
-  assert.equal(await no('photos/00001-odd.jpg'), "The box can't tell the shape of photos/00001-odd.jpg, so it wouldn't show. Tag it portrait or landscape first.");
+  assert.equal(await no('photos/00001-odd.jpg'), "The box can't tell the shape of photos/00001-odd.jpg, so it wouldn't show. Set its orientation first.");
   assert.equal(await no('christmas/none.mp4'), 'Nothing called christmas/none.mp4 on the box.');
   assert.equal(picked(box), null);
 }, Object.assign({ files: { 'christmas/wide.mp4': 'x', 'photos/00001-odd.jpg': 'x' } }, shaped)));
@@ -624,14 +611,95 @@ test('an agent looks before it says something isn\'t there', () => withBox(async
 test('an agent reads what each playlist plays', () => withBox(async (box) => {
   const { data } = await done(box, 'get_playlists');
   assert.deepEqual(data.plays_now, { Christmas: ['christmas/santa.mp4'], Sign: [] });
-  await done(box, 'save_playlist', { playlist: data.playlists.find((f) => f.name === 'Christmas'), version: data.version });
+  assert.deepEqual(data.dont_suit_the_tv, { Christmas: 1, Sign: 0 });
+  assert.equal(data.version, (await site(box, '/api/filters')).version);
+  const [before] = data.playlists;
+  const save = async (playlist) => done(box, 'save_playlist', { playlist, version: await versionOf(box) });
+  const file = () => JSON.parse(fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8')).filters;
+  await save(before);
+  const as = file();
+  assert.deepEqual(as.map((f) => f.name), ['Christmas', 'Sign']);
+  await save({ name: 'Christmas', websites: [{ url: 'http://example.com/' }], schedule: LATER });
+  assert.notDeepEqual(file(), as);
+  assert.deepEqual(file()[0].folders, ['christmas'], 'what is not said stays');
+  await save(before);
+  assert.deepEqual(file(), as, 'sent back as it was, it is as it was');
 }, Object.assign({
   files: Object.assign({ 'christmas/santa.mp4': 'x', 'christmas/wide.mp4': 'x' },
     filterFiles([filter('Christmas'), { name: 'Sign', websites: [{ url: 'http://example.com/' }], schedule: evening }])),
 }, shaped)));
 
+const readFilter = async (box, name) => (await done(box, 'get_playlists')).data.playlists.find((f) => f.name === name);
+const plays = async (box, name) => (await done(box, 'get_playlists')).data.plays_now[name];
+const family = (...items) => ({ name: 'Family', items, schedule: [] });
+
+test('an agent changes what is in a playlist', () => withBox(async (box) => {
+  const { data } = await done(box, 'change_playlist_items', { name: 'family', add: ['00002-cake.jpg', 'christmas/tree.mp4'], remove: ['photos/00001-beach.jpg'] });
+  assert.equal(data.message, 'Family has 2 photos and videos now.');
+  const both = ['photos/00002-cake.jpg', 'christmas/tree.mp4'];
+  assert.deepEqual((await plays(box, 'Family')).sort(), both.slice().sort());
+  assert.match(await refused(box, 'change_playlist_items', { name: 'Family', add: ['00001-beach.jpg', '00009-gone.jpg'] }), /Not on the box: photos\/00009-gone\.jpg.*Nothing was changed/);
+  assert.deepEqual((await plays(box, 'Family')).sort(), both.slice().sort());
+}, { files: Object.assign({}, VIDEOS, photos('00001-beach.jpg', '00002-cake.jpg').files, filterFiles([family('photos/00001-beach.jpg')])), mediaSize: () => ({ width: 1080, height: 1920 }) }));
+
+test('an agent makes a wide photo play on a portrait TV', () => withBox(async (box) => {
+  const wide = 'photos/00001-wide.jpg';
+  assert.match(await refused(box, 'play', { items: [wide], until: 10 }), /is landscape/);
+  const { data } = await done(box, 'set_orientation', { names: ['00001-wide.jpg'], orientation: 'portrait' });
+  assert.match(data.message, /It shows while the TV is portrait, as it is now\./);
+  const [u] = (await done(box, 'list_uploads')).data.uploads;
+  assert.deepEqual([u.shape, u.orientation], ['landscape', 'portrait']);
+  assert.equal((await done(box, 'what_can_play')).data.items[0].orientation, 'portrait');
+  await done(box, 'play', { items: [wide], until: 10 });
+  assert.match(await refused(box, 'set_orientation', { names: [wide], orientation: 'sideways' }), /orientation/);
+}, Object.assign(photos('00001-wide.jpg'), shaped)));
+
+test("a guest's photo doesn't refuse the owner's change", () => withBox(async (box) => {
+  const version = await versionOf(box);
+  const sent = await fetch(box.site + '/api/uploads?name=sea.jpg&guest=Aunt%20Sue', { method: 'POST', body: 'x' });
+  assert.ok(sent.ok, await sent.text());
+  await done(box, 'change_playlist_items', { name: 'Family', add: ['photos/00001-us.jpg'] });
+  await done(box, 'save_playlist', { playlist: { name: 'Family', schedule: LATER }, version });
+  const now = await readFilter(box, 'Family');
+  assert.deepEqual([now.items, now.schedule], [['photos/00001-us.jpg'], LATER]);
+  const guest = await readFilter(box, 'Aunt Sue');
+  assert.deepEqual([guest.items, guest.by_a_guest, guest.guest], [['photos/00002-sea.jpg'], true, undefined]);
+}, { files: Object.assign({}, photos('00001-us.jpg').files, filterFiles([family()])) }));
+
+test('a playlist is removed with uploads named', async () => {
+  const [a, b, c] = ['photos/00001-a.jpg', 'photos/00002-b.jpg', 'photos/00003-c.jpg'];
+  const party = () => ({ files: Object.assign({}, photos('00001-a.jpg', '00002-b.jpg', '00003-c.jpg').files, filterFiles([{ name: 'Party', items: [a, b], schedule: [] }, family(a)])) });
+  await withBox(async (box) => {
+    const { data } = await done(box, 'remove_playlist', { name: 'Party', uploads: [a, '00002-b.jpg', c], version: await versionOf(box) });
+    assert.deepEqual(data.removed_uploads, [a, b]);
+    assert.deepEqual([await names(box), await uploads(box), (await readFilter(box, 'Family')).items], [['Family'], [c], []]);
+    assert.equal(data.version, await versionOf(box));
+  }, party());
+  await withBox(async (box) => {
+    await done(box, 'remove_playlist', { name: 'Party', version: await versionOf(box) });
+    assert.deepEqual([await names(box), await uploads(box)], [['Family'], [a, b, c]]);
+  }, party());
+});
+
+test('an agent that still uses tags is told', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  const before = fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8');
+  for (const [name, args, instead] of [['save_playlist', { playlist: { name: 'New', anyOf: ['family'] }, version }, 'items or folders'],
+    ['save_playlist', { playlist: { name: 'New', except: ['family'] }, version }, 'leave_out'],
+    ['play', { tags: ['family'], until: 10 }, 'playlists or items'], ['add_uploads', { files: ['picked-1.jpg'], tag: 'family' }, 'playlists']]) {
+    const said = await refused(box, name, args);
+    assert.ok(said.includes('tags are gone') && said.includes('Give ' + instead + ' in its place'), said);
+  }
+  for (const [old, now] of Object.entries({ tag_upload: 'change_playlist_items', list_tags: 'get_playlists', rename_tag: 'save_playlist', remove_tag: 'remove_playlist' })) {
+    const r = await send(box, callOf(old, {}));
+    assert.ok(r.json.error.message.includes('tags are gone') && r.json.error.message.includes('Use ' + now), r.text);
+  }
+  assert.equal(picked(box), null);
+  assert.equal(fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8'), before);
+}, { files: filterFiles([family()]) }));
+
 test('an agent\'s new playlist goes to the top', () => withBox(async (box) => {
-  const { data } = await done(box, 'save_playlist', { playlist: filter('Family'), version: await versionOf(box) });
+  const { data } = await done(box, 'save_playlist', { playlist: family('photos/00001-us.jpg'), version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Family', 'Halloween', 'Christmas']);
   assert.equal(data.version, await versionOf(box));
 }, own('Halloween', 'Christmas')));
@@ -650,35 +718,7 @@ test('an agent is told what playing all the time turned off', () => withBox(asyn
   for (const tool of (await toolList(box)).filter((t) => ['save_playlist', 'switch_playlist'].includes(t.name))) {
     assert.match(tool.description, /Only one playlist plays all the time/, tool.name);
   }
-}, own('Halloween', 'Christmas')));
-
-const TAGGED = { files: Object.assign({}, VIDEOS, CAFE, photos('00001-a.jpg').files, { 'tags.json': JSON.stringify({ tags: { 'photos/00001-a.jpg': ['babies'] } }) }) };
-const tagsNow = async (box) => (await done(box, 'list_tags')).data.tags;
-test('an agent renames and deletes a tag', () => withBox(async (box) => {
-  assert.deepEqual((await tagsNow(box)).find((t) => t.name === 'babies').items, ['photos/00001-a.jpg']);
-  assert.match((await done(box, 'rename_tag', { name: 'babies', to: 'twins' })).text, /Renamed the tag babies to twins, on 1 photo or video\./);
-  assert.deepEqual((await tagsNow(box)).map((t) => t.name).filter((n) => ['babies', 'twins'].includes(n)), ['twins']);
-  assert.match((await done(box, 'remove_tag', { name: 'twins' })).text, /Deleted the tag twins\. It came off 1 photo or video, which is still on the box\./);
-  assert.ok(!(await tagsNow(box)).some((t) => t.name === 'twins'));
-  assert.deepEqual(await uploads(box), ['photos/00001-a.jpg']);
-}, TAGGED));
-
-test('an agent tags many uploads at once', () => {
-  const all = Array.from({ length: 100 }, (x, i) => String(i + 1).padStart(5, '0') + '-a.jpg');
-  return withBox(async (box) => {
-    assert.match(await refused(box, 'tag_upload', { names: [...all, '00999-gone.jpg'], add: 'party' }), /No upload called 00999-gone\.jpg.*Nothing was changed/);
-    assert.ok(!(await tagsNow(box)).some((t) => t.name === 'party'));
-    assert.match((await done(box, 'tag_upload', { names: all, add: 'party' })).text, /Tagged 100 uploads party\./);
-    assert.equal((await tagsNow(box)).find((t) => t.name === 'party').items.length, 100);
-    assert.match((await done(box, 'tag_upload', { names: all.slice(1), remove: 'party' })).text, /Took party off 99 uploads\./);
-    assert.deepEqual((await tagsNow(box)).find((t) => t.name === 'party').items, ['photos/00001-a.jpg']);
-    await refused(box, 'tag_upload', { names: [], add: 'party' });
-  }, photos(...all));
-});
-
-test('an agent can\'t change a tag from GitHub', () => withBox(async (box) => {
-  assert.equal(await refused(box, 'remove_tag', { name: 'christmas' }), 'The tag christmas comes from GitHub, so it can\'t be changed on this box.');
-}, TAGGED));
+}, { files: Object.assign({ 'halloween/ghost.mp4': 'x' }, VIDEOS, own('Halloween', 'Christmas').files) }));
 
 test('an agent puts a playlist above another', () => withBox(async (box) => {
   await done(box, 'save_playlist', { playlist: filter('Family'), above: 'Christmas', version: await versionOf(box) });
@@ -690,16 +730,17 @@ test('an agent puts a playlist above another', () => withBox(async (box) => {
 test('an agent changes a playlist in place', () => withBox(async (box) => {
   const before = (await site(box, '/api/filters')).filters;
   const times = [{ weekdays: ['fri'], from: '12-01', to: '12-31', times: [{ start: '18:00', stop: '20:00' }] }];
-  await done(box, 'save_playlist', { playlist: filter('family', { schedule: times }), version: await versionOf(box) });
+  await done(box, 'save_playlist', { playlist: { name: 'family', schedule: times }, version: await versionOf(box) });
   const after = (await site(box, '/api/filters')).filters;
   assert.deepEqual(after.map((f) => f.name), ['Halloween', 'family', 'Christmas'], 'any capitals');
   assert.deepEqual(after[1].schedule[0].times, [{ start: '18:00', stop: '20:00' }]);
   assert.deepEqual(after[1].schedule[0].weekdays, ['fri']);
+  assert.deepEqual(after[1].folders, ['family'], 'and what is in it stays');
   assert.deepEqual([after[0], after[2]], [before[0], before[2]]);
 }, own('Halloween', 'Family', 'Christmas')));
 
 test('an agent renames a playlist', () => withBox(async (box) => {
-  await done(box, 'save_playlist', { playlist: filter('Our family', { anyOf: ['family'] }), replaces: 'Family', version: await versionOf(box) });
+  await done(box, 'save_playlist', { playlist: { name: 'Our family' }, replaces: 'Family', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Halloween', 'Our family', 'Christmas']);
 }, own('Halloween', 'Family', 'Christmas')));
 
@@ -777,7 +818,7 @@ test('a misspelled part of a playlist is refused', () => withBox(async (box) => 
 test('a part of a playlist of the wrong kind is refused', () => withBox(async (box) => {
   const version = await versionOf(box);
   const bad = { weekdays: filter('Family', { schedule: [{ from: '12-01', to: '12-31', weekdays: null }] }),
-    schedule: filter('Family', { schedule: null }), anyOf: filter('Family', { anyOf: 'family' }) };
+    schedule: filter('Family', { schedule: null }), folders: filter('Family', { folders: 'family' }) };
   for (const [part, f] of Object.entries(bad)) assert.match(await refused(box, 'save_playlist', { playlist: f, version }), new RegExp(part + ' must be a list'));
   assert.deepEqual(await names(box), ['Halloween']);
 }, own('Halloween')));
@@ -815,10 +856,34 @@ test('an agent turns a shared playlist off', () => withBox(async (box) => {
 
 test('an agent adds a playlist that is off', () => withBox(async (box) => {
   const { data } = await done(box, 'save_playlist', { playlist: filter('Party', { off: true }), version: await versionOf(box) });
-  assert.equal(data.message, 'Added Party, off.');
+  assert.equal(data.message, 'Added Party, off. Not on the box, so it doesn\'t play: the folder party.');
   const { playlists } = (await done(box, 'get_playlists')).data;
   assert.deepEqual([playlists[0].name, playlists[0].off, playlists[0].was], ['Party', true, undefined]);
 }, own('Christmas')));
+
+test('a playlist saved with what isn\'t on the box says so', () => withBox(async (box) => {
+  const { data } = await done(box, 'save_playlist', { playlist: { name: 'New', items: ['photos/00002-cakes.jpg', '00001-beach.jpg'], folders: ['chrismas'] }, version: await versionOf(box) });
+  assert.equal(data.message, 'Added New. Not on the box, so they don\'t play: photos/00002-cakes.jpg, the folder chrismas.');
+  assert.deepEqual((await site(box, '/api/filters')).filters[0].items, ['photos/00002-cakes.jpg', 'photos/00001-beach.jpg']);
+}, { files: { ...filterFiles([]), 'photos/00001-beach.jpg': 'x' } }));
+
+test('an agent is told why a photo can\'t be set or won\'t show', () => withBox(async (box) => {
+  assert.match(await refused(box, 'set_orientation', { names: ['christmas/tree.mp4'], orientation: 'portrait' }), /christmas\/tree\.mp4 comes from GitHub: the box goes by its shape/);
+  const { data } = await done(box, 'set_orientation', { names: ['00001-beach.jpg'], orientation: 'automatic' });
+  assert.equal(data.message, 'photos/00001-beach.jpg is automatic now. The box can\'t tell the shape of photos/00001-beach.jpg, so it won\'t show unless an orientation is set.');
+}, { mediaSize: () => null, files: { 'photos/00001-beach.jpg': 'x', 'christmas/tree.mp4': 'x' } }));
+
+test('a photo deleted meanwhile doesn\'t refuse the rest of a change', () => withBox(async (box) => {
+  await done(box, 'remove_uploads', { names: ['photos/00001-beach.jpg'] });
+  await done(box, 'change_playlist_items', { name: 'Family', add: ['photos/00002-cake.jpg'], remove: ['photos/00001-beach.jpg'] });
+  assert.deepEqual((await site(box, '/api/filters')).filters[0].items, ['photos/00002-cake.jpg']);
+}, { files: { ...filterFiles([{ name: 'Family', items: ['photos/00001-beach.jpg'], schedule: [] }]), 'photos/00001-beach.jpg': 'x', 'photos/00002-cake.jpg': 'x' } }));
+
+test('the first photo put in a shared playlist doesn\'t refuse an earlier version', () => withBox(async (box) => {
+  const version = await versionOf(box);
+  await done(box, 'change_playlist_items', { name: 'Snow', add: ['photos/00001-beach.jpg'] });
+  assert.equal(await versionOf(box), version);
+}, { files: { ...filterFiles([], [{ name: 'Snow', websites: [{ url: 'http://a.test/' }] }]), 'photos/00001-beach.jpg': 'x' } }));
 
 const offFilter = async (box, name) => (await site(box, '/api/filters')).filters.find((f) => f.name === name).off === true;
 
@@ -847,11 +912,11 @@ test('an agent learns how to send a photo', () => withBox(async (box) => {
   const r = await done(box, 'list_uploads', {}, { Host: '10.0.0.25' });
   const [u] = r.data.uploads;
   assert.equal(u.name, 'photos/00001-beach.jpg');
-  assert.deepEqual(u.tags, ['upload', 'family']);
+  assert.deepEqual([u.playlists, u.orientation], [['Family'], 'automatic']);
   assert.equal(u.address, 'http://10.0.0.25/photos/00001-beach.jpg');
   assert.ok('shape' in u);
   assert.ok(r.text.includes('POST http://10.0.0.25/api/uploads?name='), r.text);
-}, { files: { 'photos/00001-beach.jpg': 'x', 'tags.json': '{"tags":{"photos/00001-beach.jpg":["family"]}}' } }));
+}, { files: Object.assign({ 'photos/00001-beach.jpg': 'x' }, filterFiles([family('photos/00001-beach.jpg')])) }));
 
 const small = (more = {}) => Object.assign(photos('00001-a.jpg', '00002-b.mp4', '00003-bad.jpg'), {
   smallPicture: async (file) => {
@@ -898,22 +963,13 @@ test('an agent can\'t see what isn\'t an upload', async () => {
   }, small({ smallPicture: async () => { made++; return Buffer.from('x'); } }));
 });
 
-test('an agent tags an upload', () => withBox(async (box) => {
-  const tags = async () => (await site(box, '/api/items')).items[0].boxTags;
-  await done(box, 'tag_upload', { names: ['photos/00001-beach.jpg'], add: 'family' });
-  assert.deepEqual(await tags(), ['family']);
-  await done(box, 'tag_upload', { names: ['00001-beach.jpg'], remove: 'family' });
-  assert.deepEqual(await tags(), []);
-  for (const change of [{}, { add: 'a', remove: 'b' }]) await refused(box, 'tag_upload', Object.assign({ names: ['00001-beach.jpg'] }, change));
-}, photos('00001-beach.jpg')));
-
 test('an agent removes the uploads it names', () => withBox(async (box) => {
   await done(box, 'remove_uploads', { names: ['00001-a.jpg', 'photos/00002-b.jpg', '00001-a.jpg'] });
   assert.deepEqual(await uploads(box), ['photos/00003-c.jpg']);
 }, photos('00001-a.jpg', '00002-b.jpg', '00003-c.jpg')).then(() => withBox(async (box) => {
   // The card fails at the second: what has gone for good is said.
   const said = await refused(box, 'remove_uploads', { names: ['00001-a.jpg', '00002-b.jpg'] });
-  assert.match(said, /went wrong.*Removed before it: photos\/00001-a\.jpg\./);
+  assert.match(said, /couldn't delete 00002-b\.jpg.*Removed before it: photos\/00001-a\.jpg\./);
   assert.deepEqual(await uploads(box), ['photos/00002-b.jpg']);
 }, Object.assign(photos('00001-a.jpg', '00002-b.jpg'), {
   removeFile: (p) => { if (p.includes('00002')) throw new Error('the card is read-only'); fs.rmSync(p, { force: true }); },
