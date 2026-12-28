@@ -7,6 +7,7 @@
 //   node ~/tvBox/scheduler/chat-log.js 2026-12-27  that day
 //   node ~/tvBox/scheduler/chat-log.js all         every day kept
 //
+// `full` at the end shows what the tools answered whole, not its start only.
 // One file a day, <date>.jsonl, a line for each thing said or done. Only the
 // box's own user can read them. No web address and no tool gives them:
 // anyone on the Wi-Fi can use those. Pictures and keys aren't kept.
@@ -18,6 +19,7 @@ const path = require('path');
 const DAYS = 90;
 const MOST_BYTES = 50 * 1024 * 1024; // all the days together
 const LONGEST = 4000; // letters of one text: a tool can answer with a whole page
+const START = 200; // letters of a tool's answer, when it is read
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
 const ANY_KEY = /\bsk-[A-Za-z0-9_-]{16,}/g; // one typed in the chat by mistake
 
@@ -71,7 +73,7 @@ function createChatLog({ dir, now, log }) {
 // ---- Reading it ----
 
 // The lines of a day as text, one conversation after the other.
-function inWords(lines) {
+function inWords(lines, full) {
   const talks = new Map();
   for (const line of lines) {
     let one;
@@ -79,9 +81,13 @@ function inWords(lines) {
     if (!talks.has(one.talk)) talks.set(one.talk, []);
     talks.get(one.talk).push(one);
   }
+  const start = (text) => {
+    const flat = text.replace(/\s+/g, ' ');
+    return full ? text : flat.length > START ? flat.slice(0, START) + '…' : flat;
+  };
   const said = (o) => {
     if (o.tool) return 'AI used ' + o.tool + ' ' + JSON.stringify(o.args);
-    if (o.answered !== undefined) return (o.wrong ? 'The box refused: ' : 'The box answered: ') + o.answered;
+    if (o.answered !== undefined) return (o.wrong ? 'The box refused: ' : 'The box answered: ') + start(o.answered);
     if (o.cost !== undefined) return '(' + o.model + ', ' + o.answers + (o.answers === 1 ? ' answer' : ' answers') + ', $' + o.cost.toFixed(4) + ', ' + o.seconds + ' s)';
     if (o.trouble) return '(' + o.trouble + ')';
     return { you: 'Person: ', ai: 'AI: ', box: 'Box: ' }[o.who] + o.text + (o.pictures ? ' [' + o.pictures + (o.pictures === 1 ? ' picture]' : ' pictures]') : '');
@@ -93,11 +99,13 @@ function inWords(lines) {
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
 
-function main([which], dir = path.join(os.homedir(), 'video-scheduler', 'chat-log')) {
+function main(asked, dir = path.join(os.homedir(), 'video-scheduler', 'chat-log')) {
+  const full = asked.includes('full');
+  const [which] = asked.filter((a) => a !== 'full');
   const days = daysIn(dir);
   const picked = which === 'all' ? days : which ? days.filter((f) => f === which + '.jsonl') : days.slice(-1);
   if (!picked.length) return 'No conversations ' + (which && which !== 'all' ? 'on ' + which : 'kept') + '.';
-  return inWords(picked.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean)));
+  return inWords(picked.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean)), full);
 }
 
 module.exports = { createChatLog, main };

@@ -2370,7 +2370,7 @@ test('a form\'s answers aren\'t in the log', () => withChat([{ calls: [COFFEE] }
 
 const { main: readChats } = require('../chat-log.js');
 const logOf = (chat, day = MONDAY) => chat.text('chat-log/' + day + '.jsonl').trim().split('\n').map((l) => JSON.parse(l));
-const readAll = (chat, which) => readChats(which ? [which] : [], path.join(chat.box.root, 'chat-log'));
+const readAll = (chat, ...asked) => readChats(asked, path.join(chat.box.root, 'chat-log'));
 
 test('a conversation is kept for the owner', () => withChat([{ calls: [PLAY] }, { words: 'Christmas is on.' }, { calls: [BEACH] }, { words: 'I left it.' }], async (chat) => {
   const pass = await chat.ready();
@@ -2387,6 +2387,13 @@ test('a conversation is kept for the owner', () => withChat([{ calls: [PLAY] }, 
   assert.ok(kept.some((l) => l.model === OPUS.id && l.answers === 2 && l.cost > 0));
   const read = readAll(chat);
   for (const w of ['Person: Play Christmas for an hour', 'AI used play {"playlists":["Christmas"],"until":60}', 'AI: Christmas is on.', 'Box: ' + BEACH_ASK, 'Person: No']) assert.ok(read.includes(w), w + '\n' + read);
+}));
+
+test('a tool\'s long answer is shown short, or whole when asked', () => withChat([{ calls: [['get_playlists', {}]] }, { words: 'Two.' }], async (chat) => {
+  await chat.said(await chat.ready(), 'What is there?');
+  const answered = (text) => text.split('The box answered: ')[1].split(/\n\d+:\d+:\d+ .M  AI/)[0];
+  assert.match(answered(readAll(chat)), /^\{[^\n]{199}…$/);
+  assert.deepEqual(JSON.parse(answered(readAll(chat, MONDAY, 'full'))).playlists.map((f) => f.name), ['Family', 'Christmas']);
 }));
 
 test('what went wrong is kept too', () => withChat([{ trouble: 'credit' }], async (chat) => {
