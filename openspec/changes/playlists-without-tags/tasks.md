@@ -38,7 +38,7 @@ Each group: the tests for its scenarios first, seen to fail. All on one branch: 
 - [x] 6.1 The README, `playlists/README.md`, comments, and every skill that explains tags: `tvbox-use`, `tvbox-schedule`, `tvbox-video`, `tvbox-emulator` and `espresso-station`.
 - [x] 6.2 Look at the forms and the question at a phone's size, with made-up pictures.
 - [x] 6.3 Every test file, `check-scenarios.js`, and `openspec validate playlists-without-tags --strict`.
-- [ ] 6.4 A review of the code, and the whole rehearsal, starting from a box with tags.
+- [x] 6.4 A review of the code, and the whole rehearsal, starting from a box with tags.
 - [ ] 6.5 Try the everyday requests with the real AI on the practice box, if the owner agrees to the cost.
 
 ## Workflow follow-up
