@@ -89,6 +89,8 @@ function inWords(lines, full) {
     if (o.tool) return 'AI used ' + o.tool + ' ' + JSON.stringify(o.args);
     if (o.answered !== undefined) return (o.wrong ? 'The box refused: ' : 'The box answered: ') + start(o.answered);
     if (o.cost !== undefined) return '(' + o.model + ', ' + o.answers + (o.answers === 1 ? ' answer' : ' answers') + ', $' + o.cost.toFixed(4) + ', ' + o.seconds + ' s)';
+    if (o.list) return 'Box showed a list: ' + o.list + ': ' + o.items.join(', ');
+    if (o.tapped) return 'Person tapped: ' + o.text;
     if (o.trouble) return '(' + o.trouble + ')';
     return { you: 'Person: ', ai: 'AI: ', box: 'Box: ' }[o.who] + o.text + (o.pictures ? ' [' + o.pictures + (o.pictures === 1 ? ' picture]' : ' pictures]') : '');
   };

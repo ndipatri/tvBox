@@ -294,6 +294,16 @@ To keep it as an app, with its own icon and named after the box (such as **Ask t
 
 The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
+**It can show you a list.** Ask "Show me all playlists" or "What photos are on the box?", and you get a list with buttons on each thing:
+
+<img src="docs/images/chat-list.jpg" width="320" alt="The chat on a phone: a list of playlists. Family, playing now, and Party each have Play, Edit and Delete. Halloween kid, from GitHub, has Play, Edit and Turn off">
+
+- **Play** puts it on the TV.
+- **Edit** opens a form with what it is now, so you can change it: a playlist's name and hours, a photo's tags, or what a page says.
+- **Delete** takes it off the box, after you tap **Yes**. A playlist from GitHub can't be deleted, so it has **Turn off** instead. A video from GitHub has only **Play**.
+
+A tap is the same as typing the request, so it takes a few seconds and costs about as much. A list says when it was made, and doesn't change by itself: ask again for a new one.
+
 **It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
 
 **It can add photos and videos.** Ask "Add pictures of the party and play them on Saturday evening". The form has a button to pick them from your phone, several at once, up to 20. Keep the page open while they go. Beside each it says if the picture is the wrong shape for the way your TV faces, and **Take out** drops one. Tap **Save**, and the box adds them and makes the playlist.

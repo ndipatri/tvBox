@@ -2,7 +2,8 @@
 // The box sends the words to an AI, runs the tools it asks for (the same as an
 // agent's, mcp.js), and says what came of it. It keeps to a daily limit, and
 // deletes or replaces nothing until the person taps Yes on the page. The AI can
-// also show a form there (form.js), and gets back what was filled in.
+// also show a form there (form.js), and gets back what was filled in, or a
+// list (list.js), whose buttons ask for things as typed words do.
 //
 // This knows no AI company: it speaks the Port (chat-port.js), and an adapter
 // for each company does the rest. website.js names the adapters.
@@ -16,6 +17,7 @@ const { setTimeout: pause } = require('timers/promises');
 const port = require('./chat-port.js');
 const forms = require('./form.js');
 const { SHOW_FORM } = require('./chat-form.js');
+const lists = require('./list.js');
 const { createChatLog } = require('./chat-log.js');
 
 const LIMIT = { start: 2, least: 0.5, most: 50 }; // dollars a day
@@ -51,6 +53,7 @@ const RULES = [
   'You are talking with the person through a small chat page on their phone. Answer in one to three short, plain sentences, with no Markdown.',
   'The page itself asks the person before anything is deleted, a playlist is replaced, or a new website is shown, and that counts as asking them: call the tool at once, and don\'t ask in words first.',
   'If they say filter, they mean a playlist, its old name. Say playlist yourself.',
+  'Three things or more go in a list with show_list, not in words.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
@@ -72,6 +75,11 @@ const NOT_FILLED = 'The person closed the form. Nothing was done.';
 const FORM_FIRST = 'Not done: the form comes first. Ask again once it is filled in.';
 const SENT = 'That form was already sent.';
 const CLOSED = 'That form is closed. Ask for it again.';
+const SHOWN = 'Shown. The person sees it, with its buttons.';
+const NOT_NOW = 'Finish the form first, or tap Not now.';
+const LIST_GONE = 'That list is gone. Ask for it again.';
+// Put before what a button on a list asks for.
+const TAPPED = '[Tapped on a list you showed before. It may be old: look at what is there now before you change anything.]';
 const TROUBLE = {
   unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
   key: (n) => n + ' no longer accepts the key. Put in a new one.',
@@ -229,7 +237,7 @@ function createChat({
     saved = null;
   }
   const spending = createSpending({ file: spentFile, now, log });
-  const tools = [...agents.tools, SHOW_FORM];
+  const tools = [...agents.tools, SHOW_FORM, lists.SHOW_LIST];
   const note = createChatLog({ dir: logDir, now, log });
   const adapterOf = (id) => adapters.find((a) => a.id === id);
   const modelOf = (adapter, id) => adapter && adapter.models.find((m) => m.id === id && priced(m));
@@ -483,9 +491,30 @@ function createChat({
     return port.resultOf(call.id, r);
   }
 
+  // Shows a list, below the words that came with it. Gives the AI's result.
+  async function showList(talk, call, words) {
+    const no = (why) => port.wordsResult(call.id, why + ' Nothing was shown.');
+    if (call.bad) return no('Those arguments can\'t be read. Send them again, as an object.');
+    const list = lists.read(call.args);
+    if (list.wrong) return no(list.wrong);
+    if (list.items.some((i) => i.picture)) {
+      let known;
+      try { known = (await look(talk, 'what_can_play')).items.map((i) => i.name); } catch (e) { return no('The box couldn\'t look for the pictures. Leave them out.'); }
+      const wrong = lists.picturesWrong(list, known);
+      if (wrong) return no(wrong);
+    }
+    const when = 'As of ' + now().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    talk.messages.push({ who: 'ai', text: words, list: lists.message(crypto.randomBytes(16).toString('hex'), list, when) });
+    note(talk, { list: list.title, items: list.items.map((i) => i.name) });
+    log('Chat: a list was shown.');
+    return port.resultOf(call.id, { content: [{ type: 'text', text: SHOWN }] });
+  }
+
   // Does an answer's calls in order. Gives their results, or null when one
-  // waits for a Yes or a form, or the conversation is over.
-  async function runCalls(talk, calls, results) {
+  // waits for a Yes or a form, a list was the end of it, or the conversation
+  // is over. `words`: what the AI said with them.
+  async function runCalls(talk, calls, results, words = '') {
+    let unsaid = words; // until a list is shown with them
     for (const [i, call] of calls.entries()) {
       if (talk.over) return null;
       if (call.name === SHOW_FORM.name && !call.bad) {
@@ -494,6 +523,16 @@ function createChat({
         if (form.wrong) return [...results, port.wordsResult(call.id, form.wrong + ' Nothing was shown.'), ...calls.slice(i + 1).map((c) => port.wordsResult(c.id, FORM_FIRST))];
         talk.asking = { id: crypto.randomBytes(16).toString('hex'), form, results, calls: calls.slice(i) };
         log('Chat: a form was shown.');
+        return null;
+      }
+      if (call.name === lists.SHOW_LIST.name) {
+        const result = await showList(talk, call, unsaid);
+        if (!result.error) unsaid = '';
+        results.push(result);
+        // The list is the answer, unless something went wrong that the AI should say.
+        if (i < calls.length - 1 || results.some((r) => r.error) || talk.over) continue;
+        talk.owed = results;
+        noteResults(talk, results);
         return null;
       }
       const why = call.bad ? 'Those arguments can\'t be read. Send them again, as an object.' : agents.wrong(call.name, call.args);
@@ -520,7 +559,7 @@ function createChat({
           if (!seen.isError) pictures = keepPictures(talk, seen);
         }
         note(talk, { who: 'box', text: found.ask });
-        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i) };
+        talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i), unsaid };
         return null;
       }
       results.push(await runTool(talk, call));
@@ -560,12 +599,13 @@ function createChat({
       talk.unanswered = [];
       if (talk.tokens > LONG) talk.full = true;
       if (got.end === 'done') return void tell(talk, { who: 'ai', text: got.words });
-      if (spent.answers >= MOST_ANSWERS) {
-        talk.owed = got.calls.map((c) => port.wordsResult(c.id, NOT_DONE));
-        return void say(talk, 'That took too many steps, so I stopped. Try asking for less at once.');
-      }
-      const results = await runCalls(talk, got.calls, []);
+      const tooMany = (owed) => { talk.owed = owed; say(talk, 'That took too many steps, so I stopped. Try asking for less at once.'); };
+      const most = spent.answers >= MOST_ANSWERS;
+      // A list ends an answer as words do, so there is room for one.
+      if (most && !(got.calls.length === 1 && got.calls[0].name === lists.SHOW_LIST.name)) return void tooMany(got.calls.map((c) => port.wordsResult(c.id, NOT_DONE)));
+      const results = await runCalls(talk, got.calls, [], got.words);
       if (!results) return;
+      if (most) return void tooMany(results);
       next = { said: null, results };
       money = setAside(talk, next);
       if (money.why) return void stopShort(talk, results, money.why);
@@ -602,7 +642,8 @@ function createChat({
     return json(202, { message: 'Working on it.' });
   }
 
-  async function ask(talk, { text }, host) {
+  // What the person typed, or with `tapped`, what a button on a list asks for.
+  async function ask(talk, { text }, host, tapped = false) {
     const said = typeof text === 'string' ? text.trim() : '';
     if (!said) return fail(400, 'Type what you\'d like first.');
     if (said.length > MOST_LETTERS) return fail(400, 'That\'s too long. Ask in fewer words.');
@@ -616,7 +657,7 @@ function createChat({
     let aside;
     const when = now();
     const day = when.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + said;
+    const asked = '[' + day + ', ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ']\n' + (tapped ? TAPPED + '\n' : '') + said;
     const before = talk.unanswered.length ? BEFORE + '\n' + talk.unanswered.join('\n\n') + '\n\n' + NOW + '\n' : '';
     const turn = { said: before + asked, results: talk.asking ? leftOver(talk.asking) : talk.owed };
     try {
@@ -638,9 +679,20 @@ function createChat({
     talk.unanswered.push(asked); // until it is answered
     talk.asked += 1;
     talk.changed = false; // by this question
-    tell(talk, { who: 'you', text: said });
+    talk.messages.push({ who: 'you', text: said });
+    note(talk, { who: 'you', text: said, tapped: tapped || undefined });
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, aside, spent));
+  }
+
+  // A button on a list. What it asks for is read from the list the box showed.
+  function tap(talk, { id, button }, host) {
+    const shown = talk.messages.find((m) => m.list && m.list.createSurface.surfaceId === id);
+    const asks = shown && lists.asksOf(shown.list, button);
+    if (!asks) return fail(409, LIST_GONE);
+    // One stray tap mustn't lose what was typed in a form.
+    if (talk.asking && talk.asking.form) return fail(409, NOT_NOW);
+    return ask(talk, { text: asks }, host, true);
   }
 
   // Yes or No to what the page asked about.
@@ -657,7 +709,7 @@ function createChat({
     return begin(talk, spent, async () => {
       const [call, ...rest] = asking.calls;
       const result = yes ? await runTool(talk, call) : port.wordsResult(call.id, 'The person said no, so this wasn\'t done.');
-      const results = await runCalls(talk, rest, [...asking.results, result]);
+      const results = await runCalls(talk, rest, [...asking.results, result], asking.unsaid);
       if (!results) return;
       const next = { said: null, results };
       const money = setAside(talk, next);
@@ -992,6 +1044,7 @@ function createChat({
       'POST /api/chat/setup': (given) => (saved && !hash ? noPass() : setup(given, hash)),
       'POST /api/chat/pin': givePin,
       'POST /api/chat/ask': (given) => (hash ? ask(talkOf(hash), given, headers.host) : noPass()),
+      'POST /api/chat/tap': (given) => (hash ? tap(talkOf(hash), given, headers.host) : noPass()),
       'POST /api/chat/answer': (given) => (hash ? answer(talkOf(hash), given) : noPass()),
       'POST /api/chat/form': (given) => (hash ? sendForm(talkOf(hash), given) : noPass()),
       'POST /api/chat/form/close': (given) => (hash ? closeForm(talkOf(hash), given) : noPass()),

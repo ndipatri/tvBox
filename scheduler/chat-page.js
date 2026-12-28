@@ -1,5 +1,5 @@
 // The chat's page, at http://<box>/chat: setting it up, the PIN, the
-// conversation and its forms. What it asks the box for is in chat.js. Everything from the
+// conversation with its lists, and its forms. What it asks the box for is in chat.js. Everything from the
 // box, the AI or the person goes in as text, never as HTML.
 'use strict';
 const crypto = require('crypto');
@@ -36,6 +36,23 @@ const STYLE = `
   .m.you { align-self: flex-end; background: #4a3113; }
   .m.box { color: var(--dim); }
   canvas { display: block; max-width: 100%; max-height: 60vh; border-radius: 8px; margin-top: 8px; }
+  .m.list { max-width: 100%; width: 100%; padding: 14px; scroll-margin-top: 12px; }
+  .list p { margin: 0; }
+  .list > .words { margin-bottom: 12px; }
+  .list .column { gap: 8px; }
+  .list .all { gap: 10px; }
+  .list .inner { background: #262626; padding: 12px; }
+  .list .hint { overflow-wrap: anywhere; }
+  .list .name { font-weight: 600; }
+  .list .spaced { justify-content: space-between; align-items: baseline; }
+  .list .spaced > * { flex: 0 1 auto; }
+  .list .spaced > .hint { flex: none; max-width: 50%; color: var(--accent); }
+  .list .row { align-items: flex-start; }
+  .list .small { flex: none; width: 60px; min-height: 24px; }
+  .list .small canvas { max-height: 96px; margin: 0; }
+  .list .buttons { flex-wrap: wrap; gap: 8px; }
+  .list button { flex: 1 1 auto; width: auto; margin: 0; padding: 11px 14px; font-size: 16px; }
+  .list button.danger { color: #ff6b6b; border-color: #7a3a3a; }
   #doing { color: var(--dim); min-height: 1.4em; margin: 0 0 10px; }
   #asking { border: 2px solid var(--accent); margin-bottom: 16px; overflow-wrap: anywhere; }
   #shown { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
@@ -154,6 +171,7 @@ const SCRIPT = `
   let asked = null;      // the id of the question on the page
   let form = null;       // the form on the page: { id, components, fields, values, sending }
   let unread = false;    // it has only just come: a second tap on the one before mustn't answer it
+  let listButtons = [];  // the buttons of the lists on the page
   const tapped = new Set(); // the buttons whose work isn't done
 
   function say(text, error) { $('said').textContent = text; $('said').className = error ? 'error' : ''; }
@@ -193,6 +211,7 @@ const SCRIPT = `
   function buttons(id) {
     if (id) $(id).disabled = tapped.has(id);
     $('ask').disabled = tapped.has('ask') || Boolean(now && (now.doing || now.full));
+    for (const b of listButtons) b.disabled = tapped.has('list') || Boolean(now && (now.form || now.doing || now.full));
     formButtons();
     for (const b of ['yes', 'no']) $(b).disabled = unread || tapped.has('yes') || tapped.has('no');
   }
@@ -265,6 +284,8 @@ const SCRIPT = `
 
   // ---- The conversation ----
 
+  // A list is the last thing said, and is read from its top.
+  const atList = () => Boolean(now && !now.asking && now.messages.length && now.messages[now.messages.length - 1].list);
   const down = () => $('text').scrollIntoView({ block: 'nearest' });
   // A picture, fetched with the pass and turned upright.
   async function picture({ at, id, turned }, into) {
@@ -283,20 +304,23 @@ const SCRIPT = `
       pen.translate(canvas.width / 2, canvas.height / 2);
       pen.rotate(-turned * Math.PI / 180);
       pen.drawImage(image, -image.width / 2, -image.height / 2);
-      if (!form) down(); // it is taller now
+      if (!form && !atList()) down(); // it is taller now
     } catch (e) { canvas.remove(); }
   }
+  function clearTalk() { $('messages').replaceChildren(); drawn = 0; listButtons = []; }
   function draw(m) {
+    if (m.list) return drawList(m);
     const at = document.createElement('div');
     at.className = 'm ' + m.who;
     at.textContent = m.text;
     for (const p of m.pictures || []) picture(p, at);
     $('messages').append(at);
+    return at;
   }
   function drawTalk() {
-    if (now.id !== talk) { $('messages').replaceChildren(); drawn = 0; talk = now.id; }
+    if (now.id !== talk) { clearTalk(); talk = now.id; }
     const more = now.messages.slice(drawn);
-    more.forEach(draw);
+    const newest = more.map(draw).pop();
     drawn = now.messages.length;
     const { asking } = now;
     $('asking').hidden = !asking;
@@ -313,7 +337,73 @@ const SCRIPT = `
     $('spent').textContent = now.today === null ? '' : 'About $' + now.today.toFixed(2) + ' of $' + now.limit.toFixed(2) + ' today · key …' + now.key;
     // A new form is read from its top, and then left where the person has it.
     if (drawForm(now.form, now.picked)) $('form').scrollIntoView({ block: 'start' });
+    else if (!form && more.length && atList()) newest.scrollIntoView({ block: 'start' }); // so is a list
     else if (!form && (more.length || asking)) down();
+  }
+
+  // ---- Lists ----
+  // An A2UI message the box made (list.js). It is something said, so it stays
+  // in the conversation, and a tap on it asks for something as typing does.
+
+  let pictures = Promise.resolve(); // one after the other: the box makes few at once
+  function smallPicture(url, name, into) {
+    const mine = talk;
+    const get = () => fetch(url, { signal: AbortSignal.timeout && AbortSignal.timeout(20000) });
+    pictures = pictures.then(async () => {
+      if (talk !== mine) return; // started again since
+      try {
+        let r = await get();
+        if (r.status === 503) { // busy
+          await new Promise((done) => setTimeout(done, 1500));
+          r = await get();
+        }
+        if (!r.ok) return;
+        const image = await createImageBitmap(await r.blob());
+        const canvas = el('canvas');
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', name);
+        canvas.width = image.width;
+        canvas.height = image.height;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        into.append(canvas);
+      } catch (e) { /* the list does without it */ }
+    });
+  }
+  function drawList(m) {
+    const { surfaceId, components } = m.list.createSurface;
+    const box = el('div', 'm ' + m.who + ' list');
+    if (m.text) box.append(el('p', 'words', m.text));
+    const partOf = (id) => components.find((c) => c.id === id);
+    const all = (part, className) => { const e = el('div', className); e.append(...part.children.map(drawOne)); return e; };
+    const LIST = {
+      Column: (p) => all(p, 'column'),
+      List: (p) => all(p, 'column all'),
+      Row: (p) => all(p, 'row' + (p.justify === 'spaceBetween' ? ' spaced' : partOf(p.children[0]).component === 'Button' ? ' buttons' : '')),
+      Card: (p) => { const e = el('div', 'inner'); e.append(drawOne(p.child)); return e; },
+      Text: (p) => el('p', p.variant === 'caption' ? 'hint' : 'name', p.text),
+      Image: (p) => { const e = el('div', 'small'); smallPicture(p.url, p.description, e); return e; },
+      Button: (p) => {
+        const label = partOf(p.child).text;
+        const b = el('button', /^delete$/i.test(label) ? 'plain danger' : 'plain', label);
+        b.onclick = () => tapList(surfaceId, p.id);
+        listButtons.push(b);
+        return b;
+      },
+    };
+    function drawOne(id) { const p = partOf(id); return LIST[p.component](p); }
+    box.append(drawOne('root'));
+    $('messages').append(box);
+    return box;
+  }
+  async function tapList(id, button) {
+    if (tapped.has('list')) return;
+    tapped.add('list');
+    buttons();
+    say('');
+    try { await box('/tap', { id, button }); } catch (e) { say(e.message, true); down(); }
+    await read();
+    tapped.delete('list');
+    buttons();
   }
 
   // ---- Forms ----
@@ -749,7 +839,7 @@ const SCRIPT = `
     const { ready, allowed, providers: given } = await box('');
     providers = given;
     begun = true;
-    if (!allowed) { now = null; talk = null; drawn = 0; asked = null; drawForm(null); $('messages').replaceChildren(); }
+    if (!allowed) { now = null; talk = null; asked = null; drawForm(null); clearTalk(); }
     if (!ready) { keep(null); return setup(); }
     if (!allowed) { keep(null); return show('enter'); }
     show('talk');
