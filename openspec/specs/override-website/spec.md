@@ -42,66 +42,6 @@ The website SHALL show the box's current status line, and say when the box has n
 - **WHEN** the website is asked for the status
 - **THEN** it answers with no status line
 
-### Requirement: Shows tags for a while
-The website SHALL write an override for one or more tags in use and playlists the box has, or black, lasting until the schedule changes, for a number of minutes, or until switched back (until the schedule changes when no duration is given), and SHALL say in plain words what it did, naming the tags with `#`, then the playlists.
-
-#### Scenario: the website shows tags until the schedule changes
-- **GIVEN** `halloween/grownup/jump.mp4`, at 6:00 PM on Oct 20, 2026
-- **WHEN** the website is asked to show the tag `halloween-grownup` until the schedule changes
-- **THEN** the override file asks for the tags `halloween-grownup`, set at 6:00 PM, with no end time and not until cleared
-- **AND** the website answers `Showing #halloween-grownup until the schedule next changes.`
-
-#### Scenario: the website shows tags for a number of minutes
-- **GIVEN** `photos/00001-a.jpg` tagged `favorites`, at 6:00 PM on Oct 20, 2026
-- **WHEN** the website is asked to show the tag `favorites` for 30 minutes
-- **THEN** the override file asks for `favorites` ending at 6:30 PM
-- **AND** the website answers `Showing #favorites until 6:30 PM, then back to the schedule.`
-
-#### Scenario: the website shows several tags until switched back
-- **GIVEN** `halloween/fuzzy.mp4` and `thanksgiving/dusk.mp4`, at 6:00 PM on Oct 20, 2026
-- **WHEN** the website is asked to show the tags `halloween` and `thanksgiving` until switched back
-- **THEN** the override file asks for `halloween` and `thanksgiving` until cleared
-- **AND** the website answers `Showing #halloween + #thanksgiving until someone goes back to the schedule.`
-
-#### Scenario: the website turns the screen black
-- **GIVEN** it is 6:00 PM on Oct 20, 2026
-- **WHEN** the website is asked to show black until the schedule changes
-- **THEN** the override file asks for no tags
-- **AND** the website answers `Showing black until the schedule next changes.`
-
-#### Scenario: the website shows a tag and a playlist together
-- **GIVEN** the starting playlists, and `photos/00001-a.jpg` tagged `favorites`, at 6:00 PM on Oct 20, 2026
-- **WHEN** the website is asked to show the tag `favorites` and the playlist Halloween kid until switched back
-- **THEN** the override file asks for the tag `favorites` and the playlist Halloween kid until cleared
-- **AND** the website answers `Showing #favorites + Halloween kid until someone goes back to the schedule.`
-
-### Requirement: Refuses bad choices of tags
-The website SHALL refuse, without writing an override, a tag no item has, a playlist the box doesn't have, nothing picked at all, and a number of minutes that is not a whole number above zero.
-
-#### Scenario: the website refuses a tag no item has
-- **GIVEN** `halloween/fuzzy.mp4` and no override file
-- **WHEN** the website is asked to show the tags `halloween` and `easter`, then `../x`
-- **THEN** each request is refused with `No tag called` and the tag
-- **AND** no override file is written
-
-#### Scenario: the website refuses a playlist it doesn't have
-- **GIVEN** the starting playlists and no override file
-- **WHEN** the website is asked to show the playlist Easter
-- **THEN** it is refused with `No playlist called Easter on the box.`
-- **AND** no override file is written
-
-#### Scenario: the website refuses to show no tags
-- **GIVEN** no override file
-- **WHEN** the website is asked to show no tags and no playlists
-- **THEN** it is refused with `Pick one or more tags or playlists to play.`
-- **AND** no override file is written
-
-#### Scenario: the website refuses minutes that aren't a whole number above zero
-- **GIVEN** `halloween/fuzzy.mp4` and no override file
-- **WHEN** the website is asked to show the tag `halloween` for 0, then -5, then 2.5, then `soon` minutes
-- **THEN** each request is refused with `Not a number of minutes`
-- **AND** no override file is written
-
 ### Requirement: Only the box's own address changes the box
 The website SHALL refuse any request other than `GET` or `HEAD`, uploads included, with 403 `Open the box by its own address to change it.` and nothing changed, unless its `Host` is one of the box's own kinds of address and its `Origin`, when it has one, is that same host and port. The kinds are those hosted pages use: an IP address, `localhost`, a name with no dot, and a name ending in `.local`, `.lan`, `.localdomain`, `.home`, `.home.arpa` or `.internal`.
 
@@ -158,15 +98,6 @@ The website SHALL give the last 20 lines of the box's log, oldest first, and no 
 - **GIVEN** no log file
 - **WHEN** the website is asked for the recent activity
 - **THEN** it answers with no lines
-
-### Requirement: Lists what can be played
-The website SHALL list, as what can be picked, every tag in use that no GitHub playlist names (in its any of or except), in name order, and every playlist, custom then GitHub.
-
-#### Scenario: the website lists the tags as choices
-- **GIVEN** the starting GitHub playlists, `halloween/fuzzy.mp4`, `halloween/grownup/jump.mp4`, `thanksgiving/dusk.mp4`, `christmas/tree.mp4`, and `photos/00001-a.jpg` tagged `favorites`
-- **WHEN** the website is asked for its choices
-- **THEN** the tags are `christmas`, `favorites` and `upload`, leaving out the tags the GitHub playlists name
-- **AND** the playlists are Halloween kid, Halloween grownup and Thanksgiving
 
 ### Requirement: Is told which way the TV faces
 The website SHALL let anyone on the home network say, without the PIN, whether the TV is now portrait or landscape. It SHALL save the choice on the box, log it, and give the one saved (portrait when nothing is).
@@ -306,3 +237,44 @@ The website SHALL let anyone on the home network, without the PIN, switch roboPo
 - **WHEN** someone gets `/api/power`
 - **THEN** the answer includes the reading 1712, 3 seconds old, and that it is above the threshold
 - **AND** with no reading yet, or one 10 seconds old, the reading is null and not above the threshold
+
+### Requirement: Shows playlists for a while
+The website SHALL write an override for one or more playlists or single items the box has, or black, lasting until the schedule changes, for a number of minutes, or until switched back (until the schedule changes when no duration is given), and SHALL say in plain words what it did.
+
+#### Scenario: the website shows a playlist until the schedule changes
+- **GIVEN** the starting playlists, at 6:00 PM on Oct 20, 2026
+- **WHEN** the website is asked to show Halloween grownup until the schedule changes
+- **THEN** the override file asks for it, with no end time and not until cleared, and the website answers `Showing Halloween grownup until the schedule next changes.`
+
+#### Scenario: the website shows playlists for a number of minutes
+- **GIVEN** the same
+- **WHEN** it is asked to show Halloween kid and Thanksgiving for 30 minutes
+- **THEN** the override file asks for both, ending at 6:30 PM, and the website answers `Showing Halloween kid + Thanksgiving until 6:30 PM, then back to the schedule.`
+
+#### Scenario: the website turns the screen black
+- **GIVEN** it is 6:00 PM on Oct 20, 2026
+- **WHEN** the website is asked to show black until the schedule changes
+- **THEN** the override file asks for black, and the website answers `Showing black until the schedule next changes.`
+
+### Requirement: Refuses bad choices of what to play
+The website SHALL refuse, without writing an override, a playlist or item the box doesn't have, nothing picked at all, a tag, and a number of minutes that is not a whole number above zero.
+
+#### Scenario: the website refuses a playlist it doesn't have
+- **WHEN** the website is asked to show the playlist Easter
+- **THEN** it is refused with `No playlist called Easter on the box.`, and no override file is written
+
+#### Scenario: the website refuses to show nothing
+- **WHEN** the website is asked to show no playlists and no items, or only the tag `halloween`
+- **THEN** it is refused with `Pick one or more playlists, photos or videos to play.`, and no override file is written
+
+#### Scenario: the website refuses minutes that aren't a whole number above zero
+- **WHEN** the website is asked to show Halloween kid for 0, then -5, then 2.5, then `soon` minutes
+- **THEN** each request is refused with `Not a number of minutes`, and no override file is written
+
+### Requirement: Lists the playlists to pick from
+The website SHALL list every playlist, in the box's order, as what can be picked.
+
+#### Scenario: the website lists the playlists as choices
+- **GIVEN** the playlist Family and the starting GitHub playlists
+- **WHEN** the website is asked for its choices
+- **THEN** they are Family, Halloween kid, Halloween grownup, Thanksgiving and Christmas
