@@ -305,10 +305,10 @@ test('another site can\'t use the box\'s tools', () => withBox(async (box) => {
 
 // ---- The tools ----
 
-const LOOK = ['see_tv', 'what_can_play', 'get_playlists', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
+const LOOK = ['list_tags', 'see_tv', 'what_can_play', 'get_playlists', 'list_uploads', 'see_uploads', 'get_tv_settings', 'list_pages', 'read_page',
   'about_box', 'read_guide', 'read_log', 'see_page'];
-const DELETE = ['remove_playlist', 'remove_uploads', 'remove_page'];
-const CHANGE = ['play', 'back_to_schedule', 'save_playlist', 'move_playlist', 'switch_playlist', 'add_uploads', 'tag_upload', 'set_tv_setting',
+const DELETE = ['remove_tag', 'remove_playlist', 'remove_uploads', 'remove_page'];
+const CHANGE = ['play', 'back_to_schedule', 'save_playlist', 'move_playlist', 'switch_playlist', 'add_uploads', 'tag_upload', 'rename_tag', 'set_tv_setting',
   'make_page', 'change_page_data', 'put_picture', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
@@ -651,6 +651,21 @@ test('an agent is told what playing all the time turned off', () => withBox(asyn
     assert.match(tool.description, /Only one playlist plays all the time/, tool.name);
   }
 }, own('Halloween', 'Christmas')));
+
+const TAGGED = { files: Object.assign({}, VIDEOS, CAFE, photos('00001-a.jpg').files, { 'tags.json': JSON.stringify({ tags: { 'photos/00001-a.jpg': ['babies'] } }) }) };
+const tagsNow = async (box) => (await done(box, 'list_tags')).data.tags;
+test('an agent renames and deletes a tag', () => withBox(async (box) => {
+  assert.deepEqual((await tagsNow(box)).find((t) => t.name === 'babies').items, ['photos/00001-a.jpg']);
+  assert.match((await done(box, 'rename_tag', { name: 'babies', to: 'twins' })).text, /Renamed the tag babies to twins, on 1 photo or video\./);
+  assert.deepEqual((await tagsNow(box)).map((t) => t.name).filter((n) => ['babies', 'twins'].includes(n)), ['twins']);
+  assert.match((await done(box, 'remove_tag', { name: 'twins' })).text, /Deleted the tag twins\. It came off 1 photo or video, which is still on the box\./);
+  assert.ok(!(await tagsNow(box)).some((t) => t.name === 'twins'));
+  assert.deepEqual(await uploads(box), ['photos/00001-a.jpg']);
+}, TAGGED));
+
+test('an agent can\'t change a tag from GitHub', () => withBox(async (box) => {
+  assert.equal(await refused(box, 'remove_tag', { name: 'christmas' }), 'The tag christmas comes from GitHub, so it can\'t be changed on this box.');
+}, TAGGED));
 
 test('an agent puts a playlist above another', () => withBox(async (box) => {
   await done(box, 'save_playlist', { playlist: filter('Family'), above: 'Christmas', version: await versionOf(box) });

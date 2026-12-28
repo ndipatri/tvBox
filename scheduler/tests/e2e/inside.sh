@@ -389,6 +389,13 @@ check "a lone photo is held on screen, not reloaded (the same single mpv entry 1
 echo "   $(post /api/show '{"tags":["favorites"],"filters":["Halloween grownup"],"until":"cleared"}')"
 check "a tag and a playlist play together" within 20 bash -c '[ "$(status)" = "#favorites + Halloween grownup (override until cleared)" ]'
 check "the mix plays the playlist's video too" within 60 logged "#favorites + Halloween grownup: playing c.mp4"
+# The tag everywhere at once, while it is on.
+echo "   $(post /api/tags/rename '{"tag":"favorites","to":"best"}')"
+check "a tag that is on is renamed on the TV too" within 20 bash -c '[ "$(status)" = "#best + Halloween grownup (override until cleared)" ]'
+check "and on the upload" bash -c "grep -q '\"best\"' '$VIDEOS/tags.json' && ! grep -q favorites '$VIDEOS/tags.json'"
+echo "   $(post /api/tags/remove '{"tag":"best"}')"
+check "a deleted tag leaves the pick" within 20 bash -c '[ "$(status)" = "Halloween grownup (override until cleared)" ]'
+check "and the photos stay" test -s "$VIDEOS/photos/$up1" -a -s "$VIDEOS/photos/$up2"
 echo "   $(post /api/schedule '{}')"
 filters_version="$(curl -fsS $SITE/api/filters | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
 saved="$(curl -sS -X POST -H 'Content-Type: application/json' \

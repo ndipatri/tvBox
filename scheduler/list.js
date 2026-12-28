@@ -12,16 +12,16 @@ const MOST = { items: 30, lines: 2 };
 const LETTERS = { title: 80, name: 120, about: 200, note: 40 };
 // What a list can be of, and the tool that says what the box has of it. A list
 // of something else has no buttons.
-const LOOKS = { playlists: 'get_playlists', photos_and_videos: 'what_can_play', pages: 'list_pages' };
+const LOOKS = { playlists: 'get_playlists', photos_and_videos: 'what_can_play', pages: 'list_pages', tags: 'list_tags' };
 const OF = [...Object.keys(LOOKS), 'something_else'];
 const ITSELF = 'The box adds the buttons and pictures itself.';
 
 const text = (description, most) => ({ type: 'string', description: description + ' At most ' + most + ' letters.' });
 const SHOW_LIST = {
   name: 'show_list',
-  description: 'Shows the person a list in the chat. Use it whenever you would name three things or more, such as playlists, photos, videos or pages, and answer in words when it is fewer. ' +
+  description: 'Shows the person a list in the chat. Use it whenever you would name three things or more, such as playlists, photos, videos, pages or tags, and answer in words when it is fewer. ' +
     'Say what it is of and name each thing. ' + ITSELF + ' They are Play, Edit, Delete, Turn on and Turn off, each where it can be done. ' +
-    'A list of playlists, photos and videos, or pages has only things of that kind that are on the box. Use something_else for anything else, such as the coffees on a sign: it has no buttons. ' +
+    'A list of playlists, photos and videos, pages or tags has only things of that kind that are on the box. Use something_else for anything else, such as the coffees on a sign: it has no buttons. ' +
     'Ask for it last, once you know everything in it. It ends your answer, so add nothing about it in words: what must be said goes in the title. Over ' + MOST.items + ' things, show the first and say so in the title. ' +
     'about is for what matters most, such as what a playlist plays and when. note is for how it is now, such as Playing now or Turned off. ' +
     'The box does Play by itself, and tells you with the next question. Any other button asks you for it in words: look at what is there now first. Edit means show_form, filled in with what is there now.',
@@ -156,8 +156,20 @@ const FIND = {
     const p = pages.find((x) => same(x.name, name));
     return p ? { called: p.name, exact: p.name, buttons: ['Edit', 'Delete'].map((label) => ({ label, asks: label + ' the page ' + p.name })) } : null;
   },
+  tags({ tags }, name) {
+    const t = tags.find((x) => same(x.name, name));
+    if (!t) return null;
+    const button = (label) => ({ label, asks: label + ' the tag ' + t.name });
+    return {
+      called: t.name,
+      exact: t.name,
+      buttons: [
+        t.suits_the_tv && Object.assign(button('Play'), { play: { tag: t.name, called: t.name } }), t.can_change && button('Edit'), t.can_change && button('Delete'),
+      ].filter(Boolean),
+    };
+  },
 };
-const KIND = { playlists: 'playlist', photos_and_videos: 'photo or video', pages: 'page' };
+const KIND = { playlists: 'playlist', photos_and_videos: 'photo or video', pages: 'page', tags: 'tag' };
 
 // A list that was read, with what the box has of each thing on it, or
 // { wrong }. `has`: what the tool in LOOKS answered.
