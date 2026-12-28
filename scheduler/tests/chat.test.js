@@ -2864,7 +2864,7 @@ test('the tag upload can be edited in a list', () => withChat([{ calls: [tagList
 test('the AI is told how tags are edited with pictures', () => withChat([], async (chat) => {
   await chat.said(await chat.ready());
   const { instructions } = chat.ai.sent[0].read;
-  assert.match(instructions, /with an UploadPicker for that tag, which uploads have it\. Don't use list_uploads for it.*tag_upload once with all that were newly ticked, once with all no longer ticked/);
+  assert.match(instructions, /with an UploadPicker for that tag, which uploads have it\. Don't use list_uploads for it.*tag_upload once with all that were newly ticked, once with all no longer ticked, at most 100 in a call/);
   assert.match(instructions, /To edit the tag upload, .*FilePicker for new ones.*UploadPicker with no tag for those to delete.*add_uploads.*remove_uploads/);
 }));
 
@@ -2882,6 +2882,9 @@ const sendTicks = async (chat, pass, ticks, id = 'have') => {
   return chat.call('/api/chat/form', { id: surfaceId, message: forms.tapped(surfaceId, components, 'save', { [id]: ticks }, new Date()) }, pass);
 };
 
+// What the AI was told was filled in, by the parts' paths.
+const toldOf = (chat) => JSON.parse(/filled in: (\{.*\})/.exec(chat.results()[0].parts[0])[1]).values;
+
 test('a tag\'s uploads are ticked in the form', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
   const pass = await chat.ready();
   await chat.said(pass);
@@ -2895,8 +2898,7 @@ test('the AI is told what changed in the ticks', () => withChat([{ calls: [formO
   await chat.said(pass);
   assert.equal((await sendTicks(chat, pass, ['photos/00002-cake.jpg'])).status, 202);
   const talk = await chat.rest(pass);
-  const [{ parts }] = chat.results();
-  assert.deepEqual(JSON.parse(/filled in: (\{.*?\}\})/.exec(parts[0])[1] + '}').values.have,
+  assert.deepEqual(toldOf(chat).have,
     { ticked: 1, newly_ticked: ['photos/00002-cake.jpg'], no_longer_ticked: ['photos/00001-beach.jpg'] });
   assert.match(words(talk).join('\n'), /Photos with this tag: 1 photo$/m);
 }, PICK_BOX));
@@ -2907,7 +2909,7 @@ test('uploads ticked to delete wait for Yes', () => withChat([{ calls: [formOf([
   assert.deepEqual((await pickerIn(chat, pass, 'drop')).ticked, []);
   await sendTicks(chat, pass, ['photos/00002-cake.jpg'], 'drop');
   const talk = await chat.rest(pass);
-  assert.match(JSON.stringify(chat.results()), /photos\/00002-cake\.jpg/);
+  assert.deepEqual(toldOf(chat), { drop: ['photos/00002-cake.jpg'] });
   assert.equal(talk.asking.words, 'Delete cake.jpg? This can\'t be undone.');
   assert.ok(chat.on('photos/00002-cake.jpg'));
   await chat.answer(pass, true);
@@ -2929,6 +2931,57 @@ test('the AI can\'t fill in the uploads itself', async () => {
   await none(formOf([choice('photos/00001-beach.jpg')]), /c: .*UploadPicker/);
   await none(formOf([PICK]), /no photos or videos/, PICK_BOX, (chat) => fs.rmSync(path.join(chat.box.root, 'photos'), { recursive: true }));
 });
+
+test('a button that saves sends the ticks', async () => {
+  const two = (sends, more = []) => button('save', 'Save').map((p) => (p.id === 'save' ? { ...p, variant: 'primary', event: { name: 'save', ...sends } } : p)).concat(more);
+  const skip = button('skip', 'Skip').map((p) => (p.id === 'skip' ? { ...p, event: { name: 'skip', sends: [] } } : p));
+  const N = { id: 'n', component: 'TextField', label: 'Name', path: '/n' };
+  for (const buttons of [two({ sends: ['/n'] }), skip]) {
+    await withChat([{ calls: [formOf([N, PICK], {}, buttons)] }], async (chat) => {
+      const pass = await chat.ready();
+      assert.ok(!(await chat.said(pass)).form);
+      assert.match(chat.results()[0].parts[0], /have: .*must send \/have/);
+    }, PICK_BOX);
+  }
+  // One beside it may leave them out, whatever the path is called.
+  await withChat([{ calls: [formOf([N, { ...PICK, path: '/constructor' }], {}, two({}, skip))] }, { words: 'Fine.' }], async (chat) => {
+    const pass = await chat.ready();
+    await chat.said(pass);
+    const { surfaceId, components } = await pickerIn(chat, pass);
+    const r = await chat.call('/api/chat/form', { id: surfaceId, message: forms.tapped(surfaceId, components, 'skip', {}, new Date()) }, pass);
+    assert.equal(r.status, 202, JSON.stringify(r.json));
+    await chat.rest(pass);
+    assert.deepEqual(toldOf(chat), {});
+  }, PICK_BOX);
+});
+
+test('two uploads called the same can be told apart', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  assert.deepEqual((await pickerIn(chat, pass)).part.options.map((o) => o.label), ['00004-cake.jpg', 'party.mp4', '00002-cake.jpg', 'beach.jpg']);
+}, { files: { ...PICK_BOX.files, 'photos/00004-cake.jpg': 'x' } }));
+
+test('a picture that was missed is asked for again', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
+  const asked = [];
+  const views = [];
+  const { pass, page } = await pageOf(chat, { views, fetch_: async (at, options) => {
+    if (!at.includes('/uploads/picture')) return fetch(at, options);
+    asked.push(at);
+    if (asked.length === 1) throw new Error('the Wi-Fi dropped');
+    return fetch(at, options);
+  } });
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => tilesOf(page).length === 3);
+  const [view] = views;
+  // The second is scrolled past while the first is on its way, then back to.
+  view.see(0, true); view.see(1, true); view.see(1, false);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(asked.length, 1);
+  for (const n of [0, 1]) { view.see(n, false); view.see(n, true); }
+  await until('both show', () => tilesOf(page).filter((t) => t.picture).length === 2);
+  assert.equal(asked.length, 3);
+}, PICK_BOX));
 
 test('an upload the form didn\'t show is refused', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
   const pass = await chat.ready();
@@ -2964,12 +3017,14 @@ test('uploads to pick from show as pictures', () => withChat([{ calls: [formOf([
   page.wake();
   await until('the pictures show', () => tilesOf(page).filter((t) => t.picture).length === 2);
   assert.deepEqual(tilesOf(page).map((t) => [t.picture, t.input.checked, t.says]), [[true, false, ['Video']], [false, false, ['cake.jpg']], [true, true, []]]);
-  const [party] = tilesOf(page);
-  party.input.checked = true;
-  party.input.onchange();
+  const [party, cake, beach] = tilesOf(page);
+  for (const [tile, on] of [[party, true], [cake, true], [cake, false], [beach, false], [beach, true]]) {
+    tile.input.checked = on;
+    tile.input.onchange();
+  }
   await page.press('Save');
   await chat.rest(pass);
-  assert.match(JSON.stringify(chat.results()[0].parts), /newly_ticked[^\]]*00003-party\.mp4/);
+  assert.deepEqual(toldOf(chat), { have: { ticked: 2, newly_ticked: ['photos/00003-party.mp4'], no_longer_ticked: [] } });
 }, PICK_BOX));
 
 test('only the pictures in view are made', () => {

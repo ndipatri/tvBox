@@ -358,9 +358,10 @@ const SCRIPT = `
   const waiting = [];
   let making = false;
   // still(): for a picture in a form, whether it is wanted yet. Those go first.
-  function smallPicture(url, name, into, still) {
+  // missed(): it didn't come.
+  function smallPicture(url, name, into, still, missed) {
     const mine = talk;
-    const one = { url, name, into, inForm: Boolean(still), still: still || (() => talk === mine) }; // not started again since
+    const one = { url, name, into, missed, inForm: Boolean(still), still: still || (() => talk === mine) }; // not started again since
     const at = one.inForm ? waiting.findIndex((w) => !w.inForm) : -1;
     waiting.splice(at < 0 ? waiting.length : at, 0, one);
     makePictures();
@@ -370,7 +371,7 @@ const SCRIPT = `
     making = true;
     while (waiting.length) {
       const one = waiting.shift();
-      if (one.still()) await getPicture(one);
+      if (one.still() && !(await getPicture(one)) && one.missed) one.missed();
     }
     making = false;
   }
@@ -382,7 +383,7 @@ const SCRIPT = `
         await new Promise((done) => setTimeout(done, 1500));
         r = await get();
       }
-      if (!r.ok) return;
+      if (!r.ok) return false;
       const image = await createImageBitmap(await r.blob());
       const canvas = el('canvas');
       canvas.setAttribute('role', 'img');
@@ -391,7 +392,8 @@ const SCRIPT = `
       canvas.height = image.height;
       canvas.getContext('2d').drawImage(image, 0, 0);
       into.replaceChildren(canvas);
-    } catch (e) { /* it does without */ }
+      return true;
+    } catch (e) { return false; } // it does without
   }
   function drawList(m) {
     const { surfaceId, components } = m.list.createSurface;
@@ -546,7 +548,7 @@ const SCRIPT = `
         smallPicture('/api/uploads/picture?name=' + encodeURIComponent(v.option.value.replace(/^photos\\//, '')), v.option.label, v.into, () => {
           v.asked = form === mine && v.inView; // asked for again when it is scrolled back to
           return v.asked;
-        });
+        }, () => { v.asked = false; }); // so is one that didn't come
       };
       mine.watch = typeof IntersectionObserver === 'function' ? new IntersectionObserver((seen) => {
         for (const { target, isIntersecting } of seen) {

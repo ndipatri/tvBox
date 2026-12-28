@@ -68,6 +68,16 @@ A form SHALL be able to have a field that shows every upload, newest first, as a
 - **WHEN** some of its uploads are in view
 - **THEN** their pictures come before the rest of the list's, those out of view aren't asked for, and none are once the form is closed
 
+#### Scenario: a picture that was missed is asked for again
+- **GIVEN** a picture that didn't come, or was scrolled past before it was made
+- **WHEN** it is scrolled back into view
+- **THEN** it is asked for again
+
+#### Scenario: a button that saves sends the ticks
+- **GIVEN** a form with that field, whose main button leaves the field out, or where no button sends it
+- **WHEN** the AI asks for it
+- **THEN** it is refused, saying the button must send it
+
 #### Scenario: more uploads than a choice can have
 - **GIVEN** 1,000 uploads with long names
 - **WHEN** a form with that field is shown, all are ticked and it is sent

@@ -59,7 +59,7 @@ const RULES = [
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
   'To make or edit a playlist, ask in the form for all it has, filled in: its name, its tags, and When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand. Start it on what is so now. Under it, for each part of its schedule, ask the first and last day, the weekdays, and when it starts and stops.',
   'All the time is saved as one entry from 01-01 to 12-31 with no weekdays and no times, and Only when picked by hand as an empty schedule, whatever the parts below hold. Only one playlist plays all the time: the box turns off any other that does. It also hides those below it in the list while it is on, so say so if there are any. A playlist that is off stays off when it is saved: ask if they want it on, then use switch_playlist.',
-  'To edit a tag, ask in the form for its name and, with an UploadPicker for that tag, which uploads have it. Don\'t use list_uploads for it. Then use tag_upload once with all that were newly ticked, once with all no longer ticked, and rename_tag last if the name changed.',
+  'To edit a tag, ask in the form for its name and, with an UploadPicker for that tag, which uploads have it. Don\'t use list_uploads for it. Then use tag_upload once with all that were newly ticked, once with all no longer ticked, at most 100 in a call, and rename_tag last if the name changed.',
   'To edit the tag upload, which every upload has and keeps, use a form with a FilePicker for new ones, a tag for those that may be left empty, and an UploadPicker with no tag for those to delete. Then use add_uploads if any were picked, and remove_uploads if any were ticked.',
   'Once a form comes back, do all of it: put_picture for each new photo, then change_page_data with was from what you read before. Leave alone what the person left as it was. Then look with see_page, and fix what is wrong. Don\'t put a page on the TV, or turn its playlist on, unless they asked for that.',
   'For new photos or videos to play on the TV, use a form with a FilePicker, and ask in it for what else you need, such as a playlist\'s name and when it plays. Then add_uploads with a tag nothing else has, unless they should join what plays already, and save_playlist for that tag. Tell the person of any that won\'t show.',
@@ -841,7 +841,7 @@ function createChat({
     const values = Object.assign({}, filled.values);
     for (const part of asking.form.components.filter((c) => c.component === 'UploadPicker' && c.tag !== undefined)) {
       const at = forms.pathOf(part).slice(1).split('/').join('.');
-      if (!values[at]) continue; // the button doesn't send it
+      if (!Object.hasOwn(values, at)) continue; // the button doesn't send it
       const [had, has] = [forms.at(asking.form.dataModel, forms.pathOf(part)), values[at]];
       const less = (a, b) => { const those = new Set(b); return a.filter((x) => !those.has(x)); };
       values[at] = { ticked: has.length, newly_ticked: less(has, had), no_longer_ticked: less(had, has) };

@@ -156,6 +156,11 @@
       const gone = (b.event.sends || []).find((path) => !paths.includes(path));
       if (gone) refuse(b.id + ': it sends ' + gone + ', which no part has.');
     }
+    // Ticks left out without a word would look saved.
+    for (const p of pickers) {
+      const sends = (b) => !b.event.sends || b.event.sends.includes(p.path);
+      if (!buttons.some(sends) || buttons.some((b) => b.variant === 'primary' && !sends(b))) refuse(p.id + ': the button that saves must send ' + p.path + '. Leave out its sends to send every field.');
+    }
     const strays = leaves(data).filter((path) => !paths.includes(path));
     if (strays.length) refuse('data has ' + strays[0] + ', which no part shows. Check the paths.');
 

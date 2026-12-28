@@ -36,6 +36,8 @@ A form's `ChoicePicker` has at most 30 options, all written by the AI, with word
 
 One blocking point, taken: tagging one upload in a call would have stopped partway through many. Also taken: the size of what is sent back, refusing `tag: upload`, the pictures' order, `add_uploads` with an empty tag and when it fails partway, one field in a form, and changing the requirement for a list's buttons, not adding beside it. That requirement is copied from `tag-lists`, so `tag-lists` is archived first.
 
+A review of the code found five smaller points, all taken: a picture that didn't come is asked for again, a form whose main button would drop the ticks is refused, at most 100 names go in one call as an answer has a limit, a path called `constructor`, and gaps in the tests.
+
 ## Getting it onto the box
 
 Setup on both boxes. Going back is setup on the commit before.
