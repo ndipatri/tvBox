@@ -116,7 +116,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** the result has the status line, `The TV is black: nothing is on now.` and that nothing is wrong with the box, and no picture
 
 ### Requirement: An agent plays something for a while
-`play` SHALL take tags, playlists, single items, or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the playlists, the tags, and apart from those the tags of the videos shared from GitHub, so that part of a playlist can be played, and every video and photo on the box: its name, tags, kind and shape, whether it suits the way the TV faces, and for a video from GitHub what it shows and its length. `play` SHALL refuse an item that isn't on the box or wouldn't show, and say why. How long SHALL be required. `back_to_schedule` SHALL end any pick.
+`play` SHALL take playlists, single items, or black, as `what_can_play` names them, and how long: a number of minutes, `schedule` or `cleared`. `what_can_play` SHALL give the playlists, and every video and photo on the box: its name, the playlists it is in, kind and shape, whether it suits the way the TV faces, and for a video from GitHub what it shows and its length. `play` SHALL refuse an item that isn't on the box or wouldn't show, and say why. How long SHALL be required. `back_to_schedule` SHALL end any pick.
 
 #### Scenario: an agent plays a playlist for an hour
 - **GIVEN** it is Monday, December 21, 2026 at 6:00 PM
@@ -124,10 +124,9 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** Christmas is picked until 7:00 PM, and the result says so
 
 #### Scenario: an agent can play part of a GitHub playlist
-- **GIVEN** the GitHub playlist Christmas with the tags `christmas` and `christmas-village`, each with a video, and an upload tagged `family`
-- **WHEN** `what_can_play` is called, then `play` with the tag `christmas-village` for 10 minutes
-- **THEN** the first gives `family` and `upload` as tags, and `christmas` and `christmas-village` as those from GitHub
-- **AND** only `christmas-village` is picked
+- **GIVEN** the GitHub playlist Christmas with `christmas/tree.mp4` and `christmas/village/snow.mp4`
+- **WHEN** `play` is called with the item `christmas/village/snow.mp4` for 10 minutes
+- **THEN** only that is picked
 
 #### Scenario: an agent must say how long to play
 - **WHEN** `play` is called with the playlist `Christmas` and nothing else
@@ -147,9 +146,9 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** nothing is picked
 
 #### Scenario: an agent finds a video from GitHub by what it shows
-- **GIVEN** the video `christmas/santa.mp4`, which GitHub describes as `Mochi, Santa's helper`, and the upload `photos/00001-us.jpg` tagged `family`
+- **GIVEN** the video `christmas/santa.mp4`, which GitHub describes as `Mochi, Santa's helper`, and the upload `photos/00001-us.jpg`, in Family
 - **WHEN** `what_can_play` is called
-- **THEN** it has both, the first with that description, its length and the tag `christmas`, the second with the tags `upload` and `family`, each with its shape and whether it suits the TV
+- **THEN** it has both, the first with that description, its length and the playlist Christmas, the second with the playlist Family, each with its shape and whether it suits the TV
 
 #### Scenario: an agent plays one video by itself
 - **GIVEN** the videos `christmas/santa.mp4` and `christmas/snow.mp4`
@@ -165,26 +164,12 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **WHEN** an agent connects
 - **THEN** its instructions say to look for a video or photo in `what_can_play`, by what it shows, before saying it isn't there
 
-### Requirement: An agent reads the playlists and every tag
-`get_playlists` SHALL give the box's playlists in order, GitHub's own, those off on this box, every tag in use, what each playlist plays now by name, and a version. An item that doesn't suit the way the TV faces SHALL be left out of what a playlist plays.
-
-#### Scenario: an agent reads the playlists with every tag in use
-- **GIVEN** a video tagged `halloween-kid`, named by a GitHub playlist, and an upload tagged `family`
-- **WHEN** `get_playlists` is called
-- **THEN** the result has the playlists, the version, and both tags
-
-#### Scenario: an agent reads what each playlist plays
-- **GIVEN** the playlist Christmas with a portrait and a landscape video, on a portrait TV, and the playlist Sign with only a web page
-- **WHEN** `get_playlists` is called
-- **THEN** Christmas plays the portrait one, and Sign no items
-- **AND** a playlist sent back to `save_playlist` as `get_playlists` gave it is taken
-
 ### Requirement: An agent changes one playlist at a time
-`save_playlist` SHALL add or replace the one playlist it is given and leave the others and their order alone. A new one SHALL go to the top, or just above the playlist named in `above`. With `replaces`, it SHALL take the place of the playlist named there, which is how one is renamed. It, `move_playlist` and `remove_playlist` SHALL need the `version` that `get_playlists` gave, and answer with the new one.
+`save_playlist` SHALL add or replace the one playlist it is given and leave the others and their order alone. What it isn't given of a playlist SHALL stay as it is. A new one SHALL go to the top, or just above the playlist named in `above`. With `replaces`, it SHALL take the place of the playlist named there, which is how one is renamed. It, `move_playlist` and `remove_playlist` SHALL need the `version` that `get_playlists` gave, and answer with the new one.
 
 #### Scenario: an agent's new playlist goes to the top
 - **GIVEN** the playlists Halloween and Christmas
-- **WHEN** `save_playlist` is called with a playlist `Family` for the tag `family`
+- **WHEN** `save_playlist` is called with a playlist `Family` with the item `photos/00001-us.jpg`
 - **THEN** the playlists are Family, Halloween, Christmas, and the result gives the new version
 
 #### Scenario: an agent puts a playlist above another
@@ -194,8 +179,8 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 
 #### Scenario: an agent changes a playlist in place
 - **GIVEN** the playlists Halloween, Family and Christmas
-- **WHEN** `save_playlist` is called with `Family` and new times
-- **THEN** Family has the new times and is still second, and the others are as they were
+- **WHEN** `save_playlist` is called with `Family` and new times, and nothing on what is in it
+- **THEN** Family has the new times and what it had in it, and is still second, and the others are as they were
 
 #### Scenario: an agent renames a playlist
 - **GIVEN** the playlists Halloween, Family and Christmas
@@ -264,38 +249,6 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 #### Scenario: an agent turns a shared playlist off
 - **WHEN** `switch_playlist` is called with `Christmas`, off
 - **THEN** Christmas is off on this box
-
-### Requirement: An agent looks after the uploads
-`list_uploads` SHALL give each upload with its tags, its shape and an address to view it, and how to send a new one. `tag_upload` SHALL add one tag to the uploads named, or take one off them, in one save, and SHALL change none if any name isn't an upload. `remove_uploads` SHALL delete the ones named, and SHALL delete none if any name isn't an upload. Both SHALL take a name with or without `photos/` in front.
-
-#### Scenario: an agent learns how to send a photo
-- **GIVEN** the upload `photos/00001-beach.jpg`, and an agent that reached the box as `10.0.0.25`
-- **WHEN** `list_uploads` is called
-- **THEN** the result has that upload with its tags and `http://10.0.0.25/photos/00001-beach.jpg`, and `POST http://10.0.0.25/api/uploads?name=`
-
-#### Scenario: an agent tags an upload
-- **WHEN** `tag_upload` is called with `photos/00001-beach.jpg`, adding `family`
-- **THEN** it is tagged `family`
-
-#### Scenario: an agent removes the uploads it names
-- **GIVEN** the uploads `00001-a.jpg`, `00002-b.jpg` and `00003-c.jpg`
-- **WHEN** `remove_uploads` is called with `00001-a.jpg`, `photos/00002-b.jpg` and `00001-a.jpg` again
-- **THEN** only `00003-c.jpg` is left
-
-#### Scenario: a wrong name removes no uploads
-- **GIVEN** the upload `00001-a.jpg`
-- **WHEN** `remove_uploads` is called with `00001-a.jpg` and `00009-z.jpg`
-- **THEN** the result is marked an error naming `00009-z.jpg`, and `00001-a.jpg` is still there
-
-#### Scenario: removing no uploads is refused
-- **WHEN** `remove_uploads` is called with an empty list
-- **THEN** the result is marked an error, and nothing is removed
-
-#### Scenario: an agent tags many uploads at once
-- **GIVEN** 100 uploads
-- **WHEN** `tag_upload` is called once with all of them, adding `party`
-- **THEN** all have it, and `tags.json` is saved once
-- **AND** with one name that isn't an upload, none is changed
 
 ### Requirement: An agent changes the TV settings
 `get_tv_settings` SHALL give every setting of the TV, with what helps to choose: roboPower's reading and the address on the code. `set_tv_setting` SHALL change one of `orientation`, `upside_down`, `tilt_switch`, `follow_device`, `show_address` or `time_and_weather` for each call, and keep any part of it that isn't given. It SHALL refuse a call with none or more than one.
@@ -466,7 +419,7 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 
 #### Scenario: the box lists its tools
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_playlists`, `save_playlist`, `move_playlist`, `remove_playlist`, `switch_playlist`, `list_uploads`, `see_uploads`, `tag_upload`, `list_tags`, `rename_tag`, `remove_tag`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_playlists`, `save_playlist`, `change_playlist_items`, `set_orientation`, `move_playlist`, `remove_playlist`, `switch_playlist`, `list_uploads`, `see_uploads`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
 
 #### Scenario: every change the box takes has a tool
 - **GIVEN** every address the website takes a `POST` at, at least 18 of them, uploads included
@@ -571,42 +524,6 @@ Every address the website answers with `GET` SHALL be asked by some tool, unless
 - **WHEN** `see_page` is called with it
 - **THEN** the result has a picture of it, and what is on the TV hasn't changed
 
-### Requirement: Files from a form become uploads
-The tool `add_uploads` SHALL put photos and videos picked in a form of the chat among the box's uploads, in the order given, each with the tag given, or with none but `upload`: all of them, or none if a name or the tag is wrong. It SHALL say each one's name on the box, whether it is a photo or a video, its shape, and which won't show the way the TV faces or can't be read. A file SHALL be added once. When the card fails partway, it SHALL say which were added, and the rest SHALL still be there to try again.
-
-#### Scenario: files picked in the chat become uploads with a tag
-- **GIVEN** a photo and a video picked in a form
-- **WHEN** the AI uses `add_uploads` with both and the tag `party`
-- **THEN** both are uploads tagged `party`, in that order, with the bytes that were sent, and a playlist for `party` plays them
-
-#### Scenario: add_uploads adds all or none
-- **WHEN** it is given one good name and one that isn't there, or a tag that isn't one
-- **THEN** it is refused with the reason, nothing is added, and the good one can still be added
-
-#### Scenario: a file that couldn't be added can be tried again
-- **GIVEN** a card that fails while the second of two files is added
-- **WHEN** `add_uploads` is used again with the second
-- **THEN** it is added
-
-#### Scenario: a file is added once
-- **WHEN** the same name is given to `add_uploads` again, or twice in one call
-- **THEN** it is refused, and the box has the file once
-
-#### Scenario: add_uploads says what won't show
-- **GIVEN** a TV that faces portrait
-- **WHEN** a landscape photo, a portrait one, and a file that can't be read are added
-- **THEN** the answer says the first won't show while the TV is that way, and that the box can't read the third
-
-#### Scenario: a file that couldn't be added without a tag can be tried again
-- **GIVEN** a card that fails while the second of two files is added with no tag
-- **WHEN** the AI is told
-- **THEN** it says which was added and which can be tried again, and names no tag
-
-#### Scenario: add_uploads without a tag
-- **GIVEN** a photo picked in a form
-- **WHEN** the AI uses `add_uploads` with it and no tag, or an empty one
-- **THEN** it is on the box with only the tag `upload`, and the answer says `Added 1 upload.`
-
 ### Requirement: The tools say playlist
 The tools for what plays and when SHALL be `get_playlists`, `save_playlist`, `move_playlist`, `remove_playlist` and `switch_playlist`, and what tools take and give SHALL say playlist. A call with an old name SHALL be refused with the new name, and SHALL change nothing.
 
@@ -628,15 +545,117 @@ The tools for what plays and when SHALL be `get_playlists`, `save_playlist`, `mo
 - **WHEN** `save_playlist` is called with Christmas, to play all the time
 - **THEN** the result says `Saved Christmas. Only one playlist plays all the time, so Halloween is off now.`, and gives a version that works
 
-### Requirement: An agent looks after the tags
+### Requirement: Files from a form go on the box
+The tool `add_uploads` SHALL put photos and videos picked in a form of the chat among the box's uploads, in the order given, and in the playlists given, if any: all of them, or none if a name or a playlist is wrong. It SHALL say each one's name on the box, whether it is a photo or a video, its shape, and which won't show the way the TV faces or can't be read. A file SHALL be added once. When the card fails partway, it SHALL say which were added, and the rest SHALL still be there to try again.
 
-`list_tags` SHALL give what `GET /api/tags/all` does. `rename_tag` SHALL rename a tag everywhere and `remove_tag`, marked as one that deletes, SHALL take it off everything. A refusal SHALL reach the agent in the box's words.
+#### Scenario: files picked in the chat go in a playlist
+- **GIVEN** a photo and a video picked in a form, and the playlists Party and Family
+- **WHEN** the AI uses `add_uploads` with both and those two playlists
+- **THEN** both are uploads, in that order, with the bytes that were sent, and both playlists play them
 
-#### Scenario: an agent renames and deletes a tag
-- **GIVEN** an upload tagged `babies`
-- **WHEN** an agent calls `rename_tag` with `babies` to `twins`, then `remove_tag` with `twins`
-- **THEN** `list_tags` gives `twins` and then neither, and the upload is still on the box
+#### Scenario: add_uploads adds all or none
+- **WHEN** it is given one good name and one that isn't there, or a playlist that isn't there
+- **THEN** it is refused with the reason, nothing is added, and the good one can still be added
 
-#### Scenario: an agent can't change a tag from GitHub
-- **WHEN** `remove_tag` is called with `christmas`
-- **THEN** the result is marked an error and says the tag comes from GitHub
+#### Scenario: a file that couldn't be added can be tried again
+- **GIVEN** a card that fails while the second of two files is added
+- **WHEN** `add_uploads` is used again with the second
+- **THEN** it is added
+
+#### Scenario: a file is added once
+- **WHEN** the same name is given to `add_uploads` again, or twice in one call
+- **THEN** it is refused, and the box has the file once
+
+#### Scenario: add_uploads says what won't show
+- **GIVEN** a TV that faces portrait
+- **WHEN** a landscape photo, a portrait one, and a file that can't be read are added
+- **THEN** the answer says the first won't show while the TV is that way, and that the box can't read the third
+
+#### Scenario: add_uploads without a playlist
+- **GIVEN** a photo picked in a form
+- **WHEN** the AI uses `add_uploads` with it and no playlist
+- **THEN** it is on the box, in no playlist, and the answer says `Added 1 upload.`
+
+### Requirement: An agent lists and removes the uploads
+`list_uploads` SHALL give each upload with the playlists it is in, its shape and an address to view it, and how to send a new one. `remove_uploads` SHALL delete the ones named, and SHALL delete none if any name isn't an upload. It SHALL take a name with or without `photos/` in front.
+
+#### Scenario: an agent learns how to send a photo
+- **GIVEN** the upload `photos/00001-beach.jpg`, and an agent that reached the box as `10.0.0.25`
+- **WHEN** `list_uploads` is called
+- **THEN** the result has that upload with its playlists and `http://10.0.0.25/photos/00001-beach.jpg`, and `POST http://10.0.0.25/api/uploads?name=`
+
+#### Scenario: an agent removes the uploads it names
+- **GIVEN** the uploads `00001-a.jpg`, `00002-b.jpg` and `00003-c.jpg`
+- **WHEN** `remove_uploads` is called with `00001-a.jpg`, `photos/00002-b.jpg` and `00001-a.jpg` again
+- **THEN** only `00003-c.jpg` is left
+
+#### Scenario: a wrong name removes no uploads
+- **GIVEN** the upload `00001-a.jpg`
+- **WHEN** `remove_uploads` is called with `00001-a.jpg` and `00009-z.jpg`
+- **THEN** the result is marked an error naming `00009-z.jpg`, and `00001-a.jpg` is still there
+
+#### Scenario: removing no uploads is refused
+- **WHEN** `remove_uploads` is called with an empty list
+- **THEN** the result is marked an error, and nothing is removed
+
+### Requirement: An agent reads the playlists and what is in them
+`get_playlists` SHALL give the box's playlists in order, GitHub's own, those off on this box, what each plays now by name, what joins each by itself, and a version. It SHALL give each playlist with everything it can have, empty or not. An item that doesn't suit the way the TV faces SHALL be left out of what a playlist plays, and counted.
+
+#### Scenario: an agent reads what each playlist plays
+- **GIVEN** the playlist Christmas with a portrait and a landscape video, on a portrait TV, and the playlist Sign with only a web page
+- **WHEN** `get_playlists` is called
+- **THEN** Christmas plays the portrait one, with 1 that doesn't suit the TV, and Sign no items
+- **AND** a playlist sent back to `save_playlist` as `get_playlists` gave it is taken, and changes nothing
+- **AND** after websites and times were added to Christmas, sending back what it gave before takes them off again
+
+### Requirement: An agent is told what a saved playlist names that isn't there
+`save_playlist` SHALL save photos, videos and folders that aren't on the box, as a video may be on its way from GitHub, and SHALL name them in its answer.
+
+#### Scenario: a playlist saved with what isn't on the box says so
+- **WHEN** `save_playlist` is called with a photo and a folder that aren't on the box
+- **THEN** it is saved, and the answer names both and says that they don't play
+
+### Requirement: An agent changes what is in a playlist
+`change_playlist_items` SHALL put the items named in a playlist and take others out, up to 100 of each, in one save, or change nothing if a name is wrong. Taking out an upload that was deleted meanwhile SHALL not count as wrong. It SHALL say how many are in the playlist after, and which won't show the way the TV faces.
+
+#### Scenario: an agent changes what is in a playlist
+- **GIVEN** Family with `photos/00001-beach.jpg`, and `photos/00002-cake.jpg` and `christmas/tree.mp4`
+- **WHEN** `change_playlist_items` is called with Family, adding the last two and taking out the first
+- **THEN** Family plays those two, and with a name that isn't on the box nothing changes
+
+#### Scenario: a photo deleted meanwhile doesn't refuse the rest of a change
+- **GIVEN** Family with a photo that is then deleted from the box
+- **WHEN** `change_playlist_items` is called to take that one out and put another in
+- **THEN** the other is in Family
+
+### Requirement: An agent sets the orientation of uploads
+`set_orientation` SHALL set the uploads named, up to 100, to `portrait`, `landscape` or `automatic`, and say which then suit the way the TV faces. `list_uploads` and `what_can_play` SHALL give the orientation of each upload beside its shape.
+
+#### Scenario: an agent makes a wide photo play on a portrait TV
+- **GIVEN** a portrait TV and the landscape upload `photos/00001-wide.jpg`
+- **WHEN** `set_orientation` is called with it and `portrait`
+- **THEN** the answer says that it shows on the TV as it faces, and `list_uploads` gives it as landscape in shape and set to portrait
+
+### Requirement: Adding photos doesn't refuse an agent's change
+The version SHALL not change when photos are ticked, unticked, added or removed, or by a guest. A save SHALL leave as they are the ticks and the guests' playlists it says nothing of.
+
+#### Scenario: a guest's photo doesn't refuse the owner's change
+- **GIVEN** a version from `get_playlists`
+- **WHEN** a guest adds a photo, another is ticked in Family, and then `save_playlist` is called for Family with that version and new times
+- **THEN** it is saved, with the photo ticked in it, and the guest's playlist is there
+
+### Requirement: Deleting a playlist can take its photos
+`remove_playlist` SHALL take the uploads to delete with it. In one step the box SHALL look which of them are still ticked in the playlist, delete the playlist, then those, and answer and log what went and what didn't. It SHALL delete no upload when the playlist can't be deleted.
+
+#### Scenario: a playlist is removed with uploads named
+- **GIVEN** Party with `photos/00001-a.jpg` and `photos/00002-b.jpg`, the first in Family too, and `photos/00003-c.jpg` in no playlist
+- **WHEN** Party is removed with all three named
+- **THEN** the first two are gone, from Family too, and the third is still there
+- **AND** with none named, all three are still there
+
+### Requirement: An agent is told that tags are gone
+A tool given a tag SHALL refuse it, saying that playlists hold photos and videos themselves, and change nothing.
+
+#### Scenario: an agent that still uses tags is told
+- **WHEN** `save_playlist` is called with `anyOf`, or `play` or `add_uploads` with a tag
+- **THEN** each is refused with what to give in its place, and nothing changes

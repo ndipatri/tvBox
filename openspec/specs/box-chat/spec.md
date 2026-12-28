@@ -204,7 +204,7 @@ When the AI asks to delete something, to replace a playlist the box has, or to p
 - **THEN** the photo is deleted, and the conversation says `Done. Not enough is left of today's $2.00 to say more.`
 
 ### Requirement: The question about a playlist says what would change
-Before a playlist the box has is replaced, the question SHALL say what would change: its name, what it plays, or when. A playlist saved as it is SHALL ask nothing.
+Before a playlist the box has is replaced, the question SHALL say what would change: its name, what it plays, or when. A playlist saved as it is SHALL ask nothing. **Yes** SHALL change only what the question said.
 
 #### Scenario: replacing a playlist waits for Yes
 - **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other times for it
@@ -218,15 +218,25 @@ Before a playlist the box has is replaced, the question SHALL say what would cha
 - **THEN** the page shows `Rename the playlist Family to Kin?`, and it is `Family` until **Yes**
 
 #### Scenario: the question says what would change
-- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other tags and other times for it
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with other photos and other times for it
 - **WHEN** something is asked
 - **THEN** the page shows `Change what the playlist Family plays, and when?`
 - **AND** with a new name `Kin` and other times, it shows `Rename the playlist Family to Kin, and change when it plays?`
 
 #### Scenario: saving a playlist as it is asks nothing
-- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with the same name, tags and times
+- **GIVEN** the playlist `Family`, and an AI that asks for `save_playlist` with the same name, photos and times, or with less said of it
 - **WHEN** something is asked
 - **THEN** the page asks nothing, and the playlist is as it was
+
+#### Scenario: changing which new photos join is asked about
+- **GIVEN** the playlist `Ours`, which every new photo joins, and an AI that asks for `save_playlist` so that they don't, or only those after another number
+- **WHEN** something is asked
+- **THEN** the page shows `Change what the playlist Ours plays?`
+
+#### Scenario: a Yes changes only what the question said
+- **GIVEN** the question `Change when the playlist Family plays?`, for a save that also names the photos in it
+- **WHEN** a photo is put in Family on another phone, and then **Yes** is tapped
+- **THEN** the times are changed, and the photo is still in Family
 
 #### Scenario: putting GitHub's version back waits for Yes
 - **GIVEN** the GitHub playlist `Christmas`, changed on this box, and an AI that asks for `save_playlist` with `use_github`
@@ -834,49 +844,6 @@ What the box keeps of a conversation for its owner SHALL have each list's title 
 - **WHEN** `chat-log.js` is run on the box
 - **THEN** it shows the list's title, `Family`, and that a tap asked `Play the playlist Family`, and `Playing Family until 11:00 PM.`
 
-### Requirement: The box puts the buttons on a list
-The box SHALL itself put on each item of a list the buttons for what can be done to it as it is then, whatever the AI says: **Play** for a playlist, a photo, a video or a tag, but not for one with nothing to show on the TV as it faces; **Edit** for a playlist, an upload, a page, a tag that can be changed, or the tag `upload`; **Delete** for what can be deleted; and **Turn off** or **Turn on** for a playlist from GitHub, and **Turn on** for any playlist that is off. The small picture of a photo or video SHALL be the box's too.
-
-#### Scenario: a list of playlists has its buttons
-- **GIVEN** the box's own `Family` and `Snow`, which is off, and from GitHub `Christmas` and `Thanksgiving`, which is off
-- **WHEN** the AI asks for a list of the four by name alone
-- **THEN** `Family` has **Play**, **Edit** and **Delete**; `Snow` **Play**, **Edit**, **Turn on** and **Delete**; `Christmas` **Play**, **Edit** and **Turn off**; `Thanksgiving` **Play**, **Edit** and **Turn on**
-
-#### Scenario: a playlist with nothing to show has no Play
-- **GIVEN** a TV that faces portrait, and the box's own `Wide`, with no website and only landscape photos
-- **WHEN** the AI asks for a list with it
-- **THEN** `Wide` has **Edit** and **Delete**, and no **Play**
-
-#### Scenario: a list of photos and videos has its buttons
-- **GIVEN** a TV that faces portrait, the uploads `photos/00001-lake.png`, portrait, and `photos/00002-wide.png`, landscape, and a video from GitHub
-- **WHEN** the AI asks for a list of the three
-- **THEN** the first has **Play**, **Edit** and **Delete**, the second **Edit** and **Delete**, and the video **Play**, each with its small picture
-
-#### Scenario: a list of pages has its buttons
-- **WHEN** the AI asks for a list of the pages the box hosts
-- **THEN** each has **Edit** and **Delete**
-
-#### Scenario: a list of something else has no buttons
-- **WHEN** the AI asks for a list of two coffees, as something else
-- **THEN** both are shown, with no buttons and no pictures
-
-#### Scenario: the AI can't choose the buttons
-- **WHEN** the AI asks for a list of playlists with a button of its own on one
-- **THEN** the phone is shown nothing, and the AI is told that the box adds the buttons
-
-#### Scenario: the AI is told how a list is made
-- **WHEN** something is asked
-- **THEN** what is sent to the provider says when to show a list, to say what it is of, to name each thing as the tools do, and that the box adds the buttons and pictures
-
-#### Scenario: a list of tags has its buttons
-- **GIVEN** `babies` on an upload that shows, `wide` on one that doesn't, `christmas` from GitHub, and `easter`, which only a GitHub playlist names
-- **WHEN** the AI asks for a list of the four by name alone
-- **THEN** `babies` has **Play**, **Edit** and **Delete**; `wide` **Edit** and **Delete**; `christmas` **Play**; and `easter` none
-
-#### Scenario: the tag upload can be edited in a list
-- **WHEN** the AI asks for a list with the tag `upload`
-- **THEN** it has **Play** and **Edit**, and no **Delete**
-
 ### Requirement: Play on a list is done by the box
 A tap on **Play** in a list SHALL put that playlist, photo or video on the TV at once, with no request to the AI. The conversation SHALL show it as the person's request, and then what plays and until when, or why it can't. It SHALL work at the daily limit and with no internet, and SHALL NOT count as a question. The AI SHALL be told of it with the next question.
 
@@ -1029,57 +996,60 @@ Before a playlist is saved or turned on in the chat so that it starts to play al
 - **THEN** the page asks `Change when the playlist Family plays? Turn off Cafe too? Only one playlist can play all the time.`, and Cafe is turned off after **Yes**
 - **AND** when it asks to turn on Snow instead, the page asks `Turn off Cafe? Only one playlist can play all the time, and Snow will.`
 
-### Requirement: Play on a tag
+### Requirement: The box puts each list's buttons
+The box SHALL itself put on each item of a list the buttons for what can be done to it as it is then, whatever the AI says: **Play** for a playlist, a photo or a video, but not for one with nothing to show on the TV as it faces; **Edit** for a playlist, an upload or a page; **Delete** for what can be deleted; and **Turn off** or **Turn on** for a playlist from GitHub, and **Turn on** for any playlist that is off. The small picture of a photo or video SHALL be the box's too.
 
-**Play** on a tag in a list SHALL be done by the box as for the others: at once, with nothing sent to the provider, until the schedule next changes and 12 hours at most.
+#### Scenario: a list of playlists has its buttons
+- **GIVEN** the box's own `Family` and `Snow`, which is off, and from GitHub `Christmas` and `Thanksgiving`, which is off
+- **WHEN** the AI asks for a list of the four by name alone
+- **THEN** `Family` has **Play**, **Edit** and **Delete**; `Snow` **Play**, **Edit**, **Turn on** and **Delete**; `Christmas` **Play**, **Edit** and **Turn off**; `Thanksgiving` **Play**, **Edit** and **Turn on**
 
-#### Scenario: Play on a tag plays what has it
-- **GIVEN** a list with **Play** on `babies`
-- **WHEN** it is tapped
-- **THEN** the pick is of the tag `babies`, nothing is sent to the provider, and the page says until when
-- **AND** after the tag is gone, a tap says there is nothing tagged `babies` to show
+#### Scenario: a playlist with nothing to show has no Play
+- **GIVEN** a TV that faces portrait, and the box's own `Wide`, with no website and only landscape photos
+- **WHEN** the AI asks for a list with it
+- **THEN** `Wide` has **Edit** and **Delete**, and no **Play**
 
-### Requirement: Deleting a tag waits for Yes
+#### Scenario: a list of photos and videos has its buttons
+- **GIVEN** a TV that faces portrait, the uploads `photos/00001-lake.png`, portrait, and `photos/00002-wide.png`, landscape, and a video from GitHub
+- **WHEN** the AI asks for a list of the three
+- **THEN** the first has **Play**, **Edit** and **Delete**, the second **Edit** and **Delete**, and the video **Play**, each with its small picture
 
-Before `remove_tag` runs in the chat, the page SHALL ask, saying how many photos and videos the tag comes off, that they stay, which playlists it leaves, and which left it out and may show more after. A tag that can't be deleted SHALL be refused in words, with no question.
+#### Scenario: a list of pages has its buttons
+- **WHEN** the AI asks for a list of the pages the box hosts
+- **THEN** each has **Edit** and **Delete**
 
-#### Scenario: deleting a tag waits for Yes
-- **GIVEN** `babies` on two uploads, and in Party beside another tag
-- **WHEN** the AI asks to delete it
-- **THEN** the page asks `Delete the tag babies? It comes off 2 photos and videos, which stay on the box, and out of the playlist Party.`, and nothing changes before **Yes**
-- **AND** for `christmas` from GitHub it asks nothing, and the AI is told why not
+#### Scenario: a list of something else has no buttons
+- **WHEN** the AI asks for a list of two coffees, as something else
+- **THEN** both are shown, with no buttons and no pictures
 
-#### Scenario: the question says what a deleted tag would let a playlist show
-- **GIVEN** Party, which plays every upload but those tagged `babies`
-- **WHEN** the AI asks to delete `babies`
-- **THEN** the question ends `Party leaves out what has it now, and may show it after.`
-- **AND** when Family plays only `babies`, nothing is asked, and the AI is told to have Family deleted or changed first
+#### Scenario: the AI can't choose the buttons
+- **WHEN** the AI asks for a list of playlists with a button of its own on one
+- **THEN** the phone is shown nothing, and the AI is told that the box adds the buttons
 
-#### Scenario: the AI is told how a tag is edited
+#### Scenario: the AI is told how a list is made
 - **WHEN** something is asked
-- **THEN** what is sent to the provider says that a tag's form asks its name and which uploads have it, and which tools save it
+- **THEN** what is sent to the provider says when to show a list, to say what it is of, to name each thing as the tools do, and that the box adds the buttons and pictures
 
-### Requirement: A form can show the uploads to pick from
+### Requirement: A form shows photos and videos to pick from
+A form SHALL be able to have a field that shows every photo and video on the box, uploads first, newest first, then GitHub's, or only the uploads, as small pictures to tick. The box SHALL fill it in when the form is shown, and tick what the playlist the AI names plays, if it names one. The AI SHALL be given the names of those ticked or, with a playlist, how many, which were newly ticked and which no longer are. The conversation SHALL say how many, by kind.
 
-A form SHALL be able to have a field that shows every upload, newest first, as a small picture to tick. The box SHALL fill it in when the form is shown, and tick those that have the tag the AI names, if it names one. The AI SHALL be given the names of those ticked or, with a tag, how many, which were newly ticked and which no longer are. The conversation SHALL say how many, by kind.
-
-#### Scenario: a tag's uploads are ticked in the form
-- **GIVEN** `photos/00001-beach.jpg` tagged `babies`, and `photos/00002-cake.jpg` and `photos/00003-party.mp4` without it
-- **WHEN** the AI asks for a form with that field for the tag `babies`
-- **THEN** the form has all three, `00003-party.mp4` first, with only `00001-beach.jpg` ticked
+#### Scenario: a playlist's photos and videos are ticked in the form
+- **GIVEN** Family with `photos/00001-beach.jpg` and the folder `christmas`, and beside those `photos/00002-cake.jpg` and `halloween/fuzzy.mp4`
+- **WHEN** the AI asks for a form with that field for Family
+- **THEN** the form has the cake, the beach, then GitHub's videos, with the beach and the Christmas videos ticked
 
 #### Scenario: the AI is told what changed in the ticks
-- **GIVEN** that form
+- **GIVEN** a form with that field for a playlist that plays only `photos/00001-beach.jpg`
 - **WHEN** `00001-beach.jpg` is unticked, `00002-cake.jpg` is ticked and the form is sent
 - **THEN** the AI is told that `photos/00002-cake.jpg` was newly ticked and `photos/00001-beach.jpg` no longer is, and the conversation says `1 photo`
 
-#### Scenario: uploads to pick from show as pictures
+#### Scenario: photos to pick from show as pictures
 - **WHEN** the page draws the field
-- **THEN** each upload is its small picture with a tick and no name, a video says `Video`, and one whose picture can't be made shows its name
+- **THEN** each photo or video is its small picture with a tick and no name, a video says `Video`, and one whose picture can't be made shows its name
 
 #### Scenario: only the pictures in view are made
 - **GIVEN** a list whose small pictures are still being made, and a form opened with that field
-- **WHEN** some of its uploads are in view
+- **WHEN** some of its pictures are in view
 - **THEN** their pictures come before the rest of the list's, those out of view aren't asked for, and none are once the form is closed
 
 #### Scenario: a picture that was missed is asked for again
@@ -1092,28 +1062,83 @@ A form SHALL be able to have a field that shows every upload, newest first, as a
 - **WHEN** the AI asks for it
 - **THEN** it is refused, saying the button must send it
 
-#### Scenario: more uploads than a choice can have
+#### Scenario: more photos than a choice can have
 - **GIVEN** 1,000 uploads with long names
 - **WHEN** a form with that field is shown, all are ticked and it is sent
 - **THEN** it has all of them, and it is taken
 
-#### Scenario: the AI can't fill in the uploads itself
-- **WHEN** the AI asks for that field with a value in `data`, a tag that isn't a tag name or is `upload`, twice in one form, or on a box with no uploads, or for a choice with an upload among its options
+#### Scenario: the AI can't fill in the photos itself
+- **WHEN** the AI asks for that field with a value in `data`, a playlist that isn't there, twice in one form, or with nothing on the box to pick, or for a choice with a photo or video among its options
 - **THEN** the phone is shown nothing, and the AI is told why
 
-#### Scenario: an upload the form didn't show is refused
-- **WHEN** a phone sends that field with an upload that wasn't in it, or one twice
+#### Scenario: a photo the form didn't show is refused
+- **WHEN** a phone sends that field with one that wasn't in it, or one twice
 - **THEN** it is refused with 400, and the form is still there
 
-### Requirement: Edit on the tag upload adds and deletes
+### Requirement: Forms for playlists and photos have no tags
+What is sent to the provider SHALL say how each form is made: a playlist's has its name, the photos and videos in it, its websites, whether new photos join by themselves, and when it plays; new photos ask which playlists they go in, or a new one, and are added before a new playlist is saved with them; an upload's **Edit** asks which playlists it is in. It SHALL say which tools save each, and that a form for the box's photos adds new ones and deletes those ticked.
 
-The form for the tag `upload` SHALL be for new photos and videos and for picking which to delete, and deleting SHALL wait for **Yes** as always.
-
-#### Scenario: the AI is told how tags are edited with pictures
+#### Scenario: the AI is told how a playlist and its photos are edited
 - **WHEN** something is asked
-- **THEN** what is sent to the provider says to use the field of uploads for a tag's form, to change only what was newly ticked or no longer is, and that the form for `upload` adds and deletes
+- **THEN** what is sent to the provider says all that, and has no word on tags
+
+#### Scenario: a playlist's photos are changed from a form
+- **GIVEN** a form for Family, and an AI that then uses `change_playlist_items` with what changed
+- **WHEN** one photo is unticked, another ticked, and the form is sent
+- **THEN** Family plays the second and not the first, and both are still on the box
 
 #### Scenario: uploads ticked to delete wait for Yes
-- **GIVEN** a form with the field and no tag, and an AI that then asks for `remove_uploads` with those ticked
+- **GIVEN** a form with the field for only the uploads and no playlist, and an AI that then asks for `remove_uploads` with those ticked
 - **WHEN** one is ticked and the form is sent
 - **THEN** the page asks before it is deleted, and it is on the box until **Yes**
+
+### Requirement: An upload's form has its orientation
+What is sent to the provider SHALL say that an upload's **Edit** also has its orientation: automatic, with the shape the box measured, portrait or landscape.
+
+#### Scenario: a photo's orientation is set from its form
+- **GIVEN** a form for a wide photo, and an AI that then uses `set_orientation` with what was picked
+- **WHEN** portrait is picked and the form is sent
+- **THEN** the photo is set to portrait, and is in the playlists it was in
+
+### Requirement: Deleting a playlist asks about its photos
+When uploads are ticked in a playlist to be deleted, the page SHALL offer to delete only the playlist, the playlist and those uploads, or nothing, with small pictures of up to 8 of them. It SHALL say how many there are, that deleted ones can't be brought back, and which other playlists have some. Uploads that are in it only because they joined by themselves SHALL not be offered. With none ticked it SHALL ask with **Yes** and **No**.
+
+#### Scenario: the page asks whether a playlist's photos go too
+- **GIVEN** Party with two photos, one of them in Family too, and GitHub's `christmas/tree.mp4`
+- **WHEN** the AI asks to delete Party
+- **THEN** the page asks `Delete the playlist Party? This can't be undone. 2 photos are in it. Delete them too, or keep them on the box? 1 of them is also in Family.`
+- **AND** it shows both, and the buttons **Only the playlist**, **The playlist and 2 photos** and **No**
+- **AND** with a photo and a video, it says `1 photo and 1 video`
+
+#### Scenario: a playlist with many photos shows some of them
+- **GIVEN** Party with 12 photos
+- **WHEN** the AI asks to delete it
+- **THEN** the page shows 8 of them, and says `Here are 8 of them.`
+
+#### Scenario: a playlist with no photos of its own is asked about with Yes and No
+- **GIVEN** Snow with only GitHub's videos, and Ours, with nothing ticked, that takes all that people add
+- **WHEN** the AI asks to delete each
+- **THEN** the page asks with **Yes** and **No** only, and an answer to delete photos too is refused
+
+### Requirement: The box deletes what was agreed
+The box SHALL itself fill in what was tapped, whatever the AI says, and do it in one step that **Start again** doesn't stop. Only uploads that the question was about SHALL go. The AI, and the person when the day's limit is reached, SHALL be told what went and what didn't, or that it isn't known.
+
+#### Scenario: a playlist is deleted with its photos
+- **WHEN** **The playlist and 2 photos** is tapped
+- **THEN** both are gone, every other upload is there, and the conversation shows what was tapped
+- **AND** with **Only the playlist** both photos stay, though the AI named them, and with **No** all is as it was
+
+#### Scenario: only the photos that were asked about go
+- **GIVEN** the question open, and since then one photo was taken out of Party, one was deleted, and a new one was put in
+- **WHEN** the playlist and its photos are deleted
+- **THEN** Party is gone, and the one taken out and the new one are still on the box
+
+#### Scenario: a deletion that fails partway is told of
+- **GIVEN** a card that fails at the playlist, or at the second of two photos
+- **WHEN** the playlist and its photos are deleted
+- **THEN** the AI is told that nothing went, or that the playlist and the first are gone and the second isn't
+- **AND** at the day's limit the person is told the same
+
+#### Scenario: starting again doesn't stop an agreed deletion
+- **WHEN** **Start again** is tapped while the playlist and its photos are being deleted
+- **THEN** they all go, and the log says which
