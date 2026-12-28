@@ -20,13 +20,13 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 ## 4. Verification
 
-- [ ] 4.1 Every test file, and `node --check` on every changed file.
+- [x] 4.1 Every test file, and `node --check` on every changed file.
 - [x] 4.2 `node openspec/check-scenarios.js chat-taps`.
 - [x] 4.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here. Result: each of the 45 new or changed tests failed without the code; the table is at the end.
 - [ ] 4.4 The rehearsal with its new check (see the design). Record its result.
 - [x] 4.5 `openspec validate chat-taps --strict`.
 - [ ] 4.6 The trial on a practice box with a real key, with **Haiku first** and then Opus, only after the owner's yes to its cost; the owner puts in the key. Lists of playlists, photos and pages, five times each with Haiku: every item has its buttons. Play, Edit, Delete and Turn off from a list; Edit on a playlist that ends `11-4thu`. Record what each did, its cost and its seconds.
-- [ ] 4.7 The implementation review, until nothing is blocking.
+- [x] 4.7 The implementation review, until nothing is blocking.
 
 ## Workflow follow-up
 

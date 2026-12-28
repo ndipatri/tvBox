@@ -189,7 +189,8 @@ const FIRST = {
     const { uploads } = await look('list_uploads');
     const missing = paths.filter((p) => !uploads.some((u) => u.name === p));
     if (missing.length) return { no: 'Not an upload on the box: ' + missing.join(', ') + '. Nothing was removed.' };
-    return { ask: 'Delete ' + paths.map((name) => lists.calledOf({ name }, uploads)).join(', ') + '? This can\'t be undone.', show: paths };
+    const { items } = await look('what_can_play'); // a list names it among all of these
+    return { ask: 'Delete ' + paths.map((name) => lists.calledOf({ name }, items)).join(', ') + '? This can\'t be undone.', show: paths };
   },
   async remove_playlist({ name }, look) {
     const { playlists: filters } = await look('get_playlists');
@@ -719,7 +720,7 @@ function createChat({
     }
     const said = done.no || 'Playing ' + what.called + ' until ' + done.until + '.';
     say(talk, said);
-    talk.did = [...talk.did, asks + '. The box: ' + said].slice(-MOST_DID);
+    talk.did = [...talk.did, asks + (what.item && what.item !== what.called ? ' (' + what.item + ')' : '') + '. The box: ' + said].slice(-MOST_DID);
     return json(200, { message: said });
   }
 

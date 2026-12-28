@@ -76,3 +76,11 @@ One round, December 28, 2026, by a fresh reviewer against the code. It found no 
 - BLOCKING, settled: an edit of the schedule after a tap could make a Play last for months. One override now holds both ends.
 - WARNING, all settled: the AI could miss a Play after a declined answer; a playlist with nothing to show had Play; refusals had the folder and number; a month with no day was lost on a reload; a half-typed time went as empty; `9:00` was refused.
 - SUGGESTIONS taken: what Play plays isn't sent to the phone; a **Yes** question says when it is left; a full conversation; Play counts as use; names that still clash; the iPhone's clock is tried on a real phone.
+
+## Implementation review
+
+One round, December 28, 2026, by two fresh reviewers. Nothing was blocking. 20,000 random schedules, each also edited after the tap, had no Play that lasted past 12 hours.
+
+- WARNING, all settled, in the tests: which photo a question shows, Play not counted among the 40 questions, and the words on naming things weren't proved.
+- SUGGESTIONS taken: a question names an upload as its list does; the AI is told exactly which photo was played; no Play on a GitHub video with ` + ` in its name.
+- Left: taps on Play have no limit in a conversation. 500 of them made 56 KB for the page to read. It needs the PIN, and Start again clears it.

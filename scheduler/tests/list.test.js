@@ -124,6 +124,12 @@ test('the tool says what the checks hold it to', () => {
   assert.deepEqual([required, Object.keys(item)], [['title', 'of', 'items'], ['name', 'about', 'note']]);
 });
 
+test('a video that can\'t be played by itself has no Play', () => {
+  const item = (name) => ({ name, kind: 'video', suits_the_tv: true });
+  const given = list.read({ title: 'Videos', of: 'photos_and_videos', items: [{ name: 'christmas/a + b.mp4' }, { name: 'christmas/c.mp4' }] });
+  assert.deepEqual(list.fill(given, { items: [item('christmas/a + b.mp4'), item('christmas/c.mp4')] }).items.map((i) => i.buttons.map((b) => b.label)), [[], ['Play']]);
+});
+
 (async () => {
   for (const [title, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + title + '\n  ' + (e.stack || e.message).split('\n').slice(0, 14).join('\n  ')); process.exitCode = 1; }

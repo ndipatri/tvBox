@@ -2800,6 +2800,21 @@ test('a tap says which photo it was on', () => withChat([{ calls: [photosOf('pho
   assert.match(chat.ai.sent[1].read.turns.at(-1).said, /It was on lake\.png, photos\/00001-lake\.png\./);
 }, { files: { 'photos/00001-lake.png': 'x' } }));
 
+test('a question names an upload as its list does', () => withChat([{ calls: [photosOf('photos/00003-tree.mp4')] }, { calls: [['remove_uploads', { names: ['photos/00003-tree.mp4'] }]] }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const { asking } = await tapOn(chat, pass, 'Delete the video 00003-tree.mp4');
+  assert.equal(asking.words, 'Delete 00003-tree.mp4? This can\'t be undone.');
+}, { files: { 'photos/00003-tree.mp4': 'x' } }));
+
+test('the AI is told exactly which photo was played', () => withChat([{ calls: [photosOf('photos/00001-lake.png')] }, { words: 'All right.' }], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  await tapOn(chat, pass, 'Play the photo lake.png');
+  await chat.said(pass, 'Tag that one lake');
+  assert.match(chat.ai.sent[1].read.turns.at(-1).said, /Play the photo lake\.png \(photos\/00001-lake\.png\)\. The box: Playing lake\.png until/);
+}, { files: { 'photos/00001-lake.png': 'x', ...tagsFile({ 'photos/00001-lake.png': ['portrait'] }) } }));
+
 test('two photos of the same name are told apart', () => withChat([{ calls: [['remove_uploads', { names: ['photos/00007-lake.png'] }]] }], async (chat) => {
   const pass = await chat.ready();
   const { asking } = await chat.said(pass);

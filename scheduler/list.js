@@ -141,12 +141,13 @@ const FIND = {
     const plain = calledOf(i, items);
     const it = 'the ' + i.kind + ' ' + plain;
     const upload = i.name.startsWith('photos/');
+    const plays = i.suits_the_tv && !i.name.includes(' + '); // the player takes none with that by itself
     return {
       called: plain,
       exact: i.name,
       picture: i.name,
       buttons: [
-        i.suits_the_tv && { label: 'Play', asks: 'Play ' + it, play: { item: i.name, called: plain } },
+        plays && { label: 'Play', asks: 'Play ' + it, play: { item: i.name, called: plain } },
         upload && { label: 'Edit', asks: 'Edit the tags of ' + it }, upload && { label: 'Delete', asks: 'Delete ' + it },
       ].filter(Boolean),
     };
