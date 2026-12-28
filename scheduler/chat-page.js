@@ -82,6 +82,7 @@ const BODY = `<main>
       <select id="model"></select>
       <p class="hint" id="modelabout"></p>
       <p class="hint">What you type, what the box answers, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company. <a id="datapage" target="_blank" rel="noopener noreferrer">What it keeps</a></p>
+      <p class="hint">The box keeps what is said in the chat for 90 days, so its owner can look back at it. Pictures aren't kept.</p>
       <p class="hint">The company charges your account there for use: from under a cent to about 20 cents a request, by model.</p>
       <h2>2. Get a key</h2>
       <p class="hint"><a id="keyspage" target="_blank" rel="noopener noreferrer"></a>. <span id="limithint"></span> The key should have a limit of its own there, so it can never cost more than that.</p>
@@ -131,6 +132,7 @@ const BODY = `<main>
     <textarea id="text" rows="2" maxlength="2000" aria-label="What would you like?" placeholder="What would you like?"></textarea>
     <div class="two"><button id="ask">Ask</button><button id="again" class="plain">Start again</button></div>
     <div id="foot"><span id="spent"></span><button id="change">Settings</button></div>
+    <p class="hint">The box's owner can read what is said here, for 90 days.</p>
   </section>
   <div id="said" role="status" aria-live="polite"></div>
 </main>`;

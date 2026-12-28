@@ -16,6 +16,7 @@ const { setTimeout: pause } = require('timers/promises');
 const port = require('./chat-port.js');
 const forms = require('./form.js');
 const { SHOW_FORM } = require('./chat-form.js');
+const { createChatLog } = require('./chat-log.js');
 
 const LIMIT = { start: 2, least: 0.5, most: 50 }; // dollars a day
 const PIN = /^\d{6,12}$/;
@@ -212,12 +213,13 @@ const FIRST = {
 
 // `options`: { agents (mcp.js's), adapters, log, now() -> Date, tick() -> ms on
 //   a clock that only goes forward, clockIsSet(), file and spentFile (where
-//   the setup and the sums are kept), pagePicture(page, file) -> { file, type,
+//   the setup and the sums are kept), logDir (where what is said is kept,
+//   chat-log.js), pagePicture(page, file) -> { file, type,
 //   bytes } of a picture on a page the box hosts, or null, wait(ms, signal) -> promise }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, hasRoom = () => null,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
 }) {
   // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
@@ -228,6 +230,7 @@ function createChat({
   }
   const spending = createSpending({ file: spentFile, now, log });
   const tools = [...agents.tools, SHOW_FORM];
+  const note = createChatLog({ dir: logDir, now, log });
   const adapterOf = (id) => adapters.find((a) => a.id === id);
   const modelOf = (adapter, id) => adapter && adapter.models.find((m) => m.id === id && priced(m));
   const priced = (m) => m.prices && ['in', 'keep', 'reuse', 'out'].every((k) => Number.isFinite(m.prices[k]) && m.prices[k] >= 0);
@@ -325,7 +328,21 @@ function createChat({
     return talk;
   }
 
-  const say = (talk, text, more) => talk.messages.push(Object.assign({ who: 'box', text }, more));
+  // Puts a message on the page, and in the log of what was said.
+  function tell(talk, message) {
+    talk.messages.push(message);
+    note(talk, Object.assign({}, message, message.pictures && { pictures: message.pictures.length || undefined }));
+  }
+  const say = (talk, text, more) => tell(talk, Object.assign({ who: 'box', text }, more));
+  // What the tools answered, as the AI is told it. Some are sent twice.
+  const noted = new WeakSet();
+  function noteResults(talk, results) {
+    for (const r of results) {
+      if (noted.has(r)) continue;
+      noted.add(r);
+      note(talk, { answered: r.parts.map((p) => (p.type === 'image' ? '[picture]' : p.text)).join('\n'), wrong: r.error || undefined });
+    }
+  }
   // What the AI is owed when what it asked about, or for, is left: that, and
   // everything after it, isn't done.
   const leftOver = ({ form, results, calls }) => [...results, ...calls.map((c, i) => port.wordsResult(c.id, !form ? NO_YES : i ? FORM_FIRST : NOT_FILLED))];
@@ -412,7 +429,9 @@ function createChat({
         talk.tokens = got.used ? got.used.in + got.used.kept + got.used.reused + got.used.out : 0;
         return got;
       }
-      log('Chat: ' + adapter.name + ': ' + got.trouble + (got.status ? ' (' + Number(got.status) + ')' : ''));
+      const kind = adapter.name + ': ' + got.trouble + (got.status ? ' (' + Number(got.status) + ')' : '');
+      log('Chat: ' + kind);
+      note(talk, { trouble: kind });
       if (!got.again || talk.over) return got;
       const unsent = got.trouble === 'unreachable';
       if (unsent) dropped += 1;
@@ -459,7 +478,7 @@ function createChat({
     if (!r.isError) {
       if (!looksOnly(call.name)) talk.changed = true;
       const pictures = keepPictures(talk, { content: r.content, turned: r.content.turned });
-      if (pictures.length) talk.messages.push({ who: 'box', text: '', pictures });
+      if (pictures.length) tell(talk, { who: 'box', text: '', pictures });
     }
     return port.resultOf(call.id, r);
   }
@@ -500,6 +519,7 @@ function createChat({
           if (talk.over) return null;
           if (!seen.isError) pictures = keepPictures(talk, seen);
         }
+        note(talk, { who: 'box', text: found.ask });
         talk.asking = { id: crypto.randomBytes(16).toString('hex'), words: found.ask, pictures, since: tick(), results, calls: calls.slice(i) };
         return null;
       }
@@ -516,6 +536,7 @@ function createChat({
     let money = aside;
     for (;;) {
       talk.doing = 'Thinking…';
+      noteResults(talk, next.results);
       const got = await send(talk, next, money, spent);
       if (talk.over) return;
       // An answer that isn't whole is never kept: the results it was given
@@ -533,10 +554,12 @@ function createChat({
       if (got.end === 'cut') return void stop('That answer was cut short. Try asking for less at once.');
       if (got.end === 'done' && !got.words) return void stop(SILENT);
       talk.turns.push(next, { answered: got.raw });
+      if (got.calls.length && got.words) note(talk, { who: 'ai', text: got.words });
+      for (const c of got.calls) note(talk, { tool: c.name, args: c.args });
       talk.owed = [];
       talk.unanswered = [];
       if (talk.tokens > LONG) talk.full = true;
-      if (got.end === 'done') return void talk.messages.push({ who: 'ai', text: got.words });
+      if (got.end === 'done') return void tell(talk, { who: 'ai', text: got.words });
       if (spent.answers >= MOST_ANSWERS) {
         talk.owed = got.calls.map((c) => port.wordsResult(c.id, NOT_DONE));
         return void say(talk, 'That took too many steps, so I stopped. Try asking for less at once.');
@@ -550,6 +573,7 @@ function createChat({
   }
   function stopShort(talk, results, why) {
     talk.owed = results;
+    noteResults(talk, results);
     if (why === 'long') talk.full = true;
     say(talk, why === 'long' ? OVER : 'I stopped there: not enough is left of today\'s ' + dollars(saved.limit) + '.');
   }
@@ -557,6 +581,7 @@ function createChat({
   // Runs `work(spent)` as the one request being worked on.
   function begin(talk, spent, work) {
     talk.last = tick();
+    const began = tick();
     work().catch((e) => {
       log('ERROR: Chat: ' + (e && e.message));
       if (talk.over) return;
@@ -569,6 +594,7 @@ function createChat({
       talk.last = tick();
       if (working === talk) working = null;
       if (spent.answers || spent.cost) {
+        note(talk, { model: talk.model, answers: spent.answers, cost: spent.cost, seconds: Math.round((tick() - began) / 1000) });
         log('Chat: ' + spent.answers + (spent.answers === 1 ? ' answer' : ' answers') + ', about ' + dollars(spent.cost) +
           ' (' + dollars(spending.today()) + ' today)');
       }
@@ -612,7 +638,7 @@ function createChat({
     talk.unanswered.push(asked); // until it is answered
     talk.asked += 1;
     talk.changed = false; // by this question
-    talk.messages.push({ who: 'you', text: said });
+    tell(talk, { who: 'you', text: said });
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, aside, spent));
   }
@@ -625,8 +651,8 @@ function createChat({
     if (working) return fail(409, BUSY);
     talk.asking = null; // so a second tap finds nothing
     working = talk;
-    say(talk, asking.words, { pictures: asking.pictures });
-    talk.messages.push({ who: 'you', text: yes ? 'Yes' : 'No' });
+    talk.messages.push({ who: 'box', text: asking.words, pictures: asking.pictures }); // noted when it was asked
+    tell(talk, { who: 'you', text: yes ? 'Yes' : 'No' });
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, async () => {
       const [call, ...rest] = asking.calls;
@@ -637,6 +663,7 @@ function createChat({
       const money = setAside(talk, next);
       if (money.why === 'limit') {
         talk.owed = results;
+        noteResults(talk, results);
         const went = result.error && yes ? result.parts[0].text : yes ? 'Done.' : 'Nothing was changed.';
         say(talk, went + ' Not enough is left of today\'s ' + dollars(saved.limit) + ' to say more.');
         return;
@@ -681,7 +708,7 @@ function createChat({
     working = talk;
     const kept = new Set([...filled.photos, ...filled.files.map((f) => f.name)]);
     for (const [name, p] of photos) if (p.talk === talk && p.form === id && !kept.has(name)) letGo(name);
-    talk.messages.push({ who: 'you', text: [filled.label, ...filled.shown].join('\n') });
+    tell(talk, { who: 'you', text: [filled.label, ...filled.shown].join('\n') });
     log('Chat: the form was sent.');
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, money, spent));
@@ -971,6 +998,7 @@ function createChat({
       'POST /api/chat/file/drop': (given) => (hash ? dropFile(talkOf(hash), given) : noPass()),
       'POST /api/chat/again': () => {
         if (!hash) return noPass();
+        if (talks.has(hash) && talks.get(hash).messages.length) note(talks.get(hash), { who: 'you', text: 'Start again' });
         drop(hash);
         return json(200, { message: 'Started again.' });
       },

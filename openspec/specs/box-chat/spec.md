@@ -400,6 +400,43 @@ After each request the log SHALL say how many answers it took and about what it 
 - **WHEN** it is done
 - **THEN** the log has `Chat: 2 answers, about $0.03 ($0.03 today)`, and no line has `for an hour`
 
+### Requirement: The box keeps the conversations for its owner
+So the owner can look back at them, the box SHALL keep, apart from its log, what the person and the AI said, each tool used with its arguments and answer, what was tapped, what went wrong, and each request's model, time and cost. Only the box's own user SHALL be able to read it: no web address and no tool SHALL give it. It SHALL have no picture and not the key. The chat SHALL go on when it can't be written.
+
+#### Scenario: a conversation is kept for the owner
+- **GIVEN** `Play Christmas for an hour` was done, and **No** tapped when `Delete the beach` was asked about
+- **WHEN** `chat-log.js` is run on the box
+- **THEN** it shows both questions, the tools used, the box's question, the `No`, the AI's answers and the cost
+
+#### Scenario: what went wrong is kept too
+- **WHEN** the provider refuses a question because the account is out of credit
+- **THEN** the question, the kind of error and what the page said are kept
+
+#### Scenario: only the box's own user can read the conversations
+- **WHEN** a question has been asked
+- **THEN** its file can be read by the box's own user only, and neither the website nor the box's log has its words
+
+#### Scenario: the log of conversations has no key and no picture
+- **WHEN** the person types a key in the chat, and the AI looks at the TV
+- **THEN** what is kept has `[the key]` or `[a key]`, and `[picture]`, in their place
+
+#### Scenario: the chat goes on when a conversation can't be kept
+- **GIVEN** a card that can't be written
+- **WHEN** two questions are asked
+- **THEN** both are answered, and the box's log says once that the conversations couldn't be kept
+
+### Requirement: Conversations are kept 90 days, and the page says so
+The box SHALL delete a conversation after 90 days, and the oldest sooner when all of them pass 50 MB. The chat page SHALL say that they are kept and that the owner can read them.
+
+#### Scenario: a conversation is kept 90 days
+- **GIVEN** conversations from 91, 90 and 1 days ago
+- **WHEN** the box starts
+- **THEN** only the first is deleted
+
+#### Scenario: the page says that conversations are kept
+- **WHEN** `/chat` is read
+- **THEN** both its setup and its chat say that what is said is kept for 90 days
+
 ### Requirement: The AI can come from more than one provider
 The box SHALL have a list of providers and, for each, the models that passed the box's trial, with their prices. The owner SHALL pick from it on the page. The same request SHALL do the same thing whichever is picked: the same tools, taps, limit and words. What the AI is sent SHALL be the box's own words, put into each provider's by an adapter, and adding one SHALL change nothing else about the chat.
 
