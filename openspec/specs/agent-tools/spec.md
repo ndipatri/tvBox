@@ -266,7 +266,7 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 - **THEN** Christmas is off on this box
 
 ### Requirement: An agent looks after the uploads
-`list_uploads` SHALL give each upload with its tags, its shape and an address to view it, and how to send a new one. `tag_upload` SHALL add or take off one tag. `remove_uploads` SHALL delete the ones named, and SHALL delete none if any name isn't an upload. Both SHALL take a name with or without `photos/` in front.
+`list_uploads` SHALL give each upload with its tags, its shape and an address to view it, and how to send a new one. `tag_upload` SHALL add one tag to the uploads named, or take one off them, in one save, and SHALL change none if any name isn't an upload. `remove_uploads` SHALL delete the ones named, and SHALL delete none if any name isn't an upload. Both SHALL take a name with or without `photos/` in front.
 
 #### Scenario: an agent learns how to send a photo
 - **GIVEN** the upload `photos/00001-beach.jpg`, and an agent that reached the box as `10.0.0.25`
@@ -290,6 +290,12 @@ Each call to a tool that isn't read-only, once its arguments are found good, SHA
 #### Scenario: removing no uploads is refused
 - **WHEN** `remove_uploads` is called with an empty list
 - **THEN** the result is marked an error, and nothing is removed
+
+#### Scenario: an agent tags many uploads at once
+- **GIVEN** 100 uploads
+- **WHEN** `tag_upload` is called once with all of them, adding `party`
+- **THEN** all have it, and `tags.json` is saved once
+- **AND** with one name that isn't an upload, none is changed
 
 ### Requirement: An agent changes the TV settings
 `get_tv_settings` SHALL give every setting of the TV, with what helps to choose: roboPower's reading and the address on the code. `set_tv_setting` SHALL change one of `orientation`, `upside_down`, `tilt_switch`, `follow_device`, `show_address` or `time_and_weather` for each call, and keep any part of it that isn't given. It SHALL refuse a call with none or more than one.
@@ -460,7 +466,7 @@ The instructions given at `initialize` SHALL name the pages the box hosts, each 
 
 #### Scenario: the box lists its tools
 - **WHEN** `tools/list` is posted to `/mcp`
-- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_playlists`, `save_playlist`, `move_playlist`, `remove_playlist`, `switch_playlist`, `list_uploads`, `see_uploads`, `tag_upload`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
+- **THEN** it lists `see_tv`, `what_can_play`, `play`, `back_to_schedule`, `get_playlists`, `save_playlist`, `move_playlist`, `remove_playlist`, `switch_playlist`, `list_uploads`, `see_uploads`, `tag_upload`, `list_tags`, `rename_tag`, `remove_tag`, `remove_uploads`, `get_tv_settings`, `set_tv_setting`, `list_pages`, `read_page`, `make_page`, `change_page_data`, `remove_page`, `restore_page`, `read_log` and `get_new_videos`, each with a description and an object of arguments
 
 #### Scenario: every change the box takes has a tool
 - **GIVEN** every address the website takes a `POST` at, at least 18 of them, uploads included
@@ -566,7 +572,7 @@ Every address the website answers with `GET` SHALL be asked by some tool, unless
 - **THEN** the result has a picture of it, and what is on the TV hasn't changed
 
 ### Requirement: Files from a form become uploads
-The tool `add_uploads` SHALL put photos and videos picked in a form of the chat among the box's uploads, in the order given, each with the tag given: all of them, or none if a name or the tag is wrong. It SHALL say each one's name on the box, whether it is a photo or a video, its shape, and which won't show the way the TV faces or can't be read. A file SHALL be added once. When the card fails partway, it SHALL say which were added, and the rest SHALL still be there to try again.
+The tool `add_uploads` SHALL put photos and videos picked in a form of the chat among the box's uploads, in the order given, each with the tag given, or with none but `upload`: all of them, or none if a name or the tag is wrong. It SHALL say each one's name on the box, whether it is a photo or a video, its shape, and which won't show the way the TV faces or can't be read. A file SHALL be added once. When the card fails partway, it SHALL say which were added, and the rest SHALL still be there to try again.
 
 #### Scenario: files picked in the chat become uploads with a tag
 - **GIVEN** a photo and a video picked in a form
@@ -591,6 +597,16 @@ The tool `add_uploads` SHALL put photos and videos picked in a form of the chat 
 - **WHEN** a landscape photo, a portrait one, and a file that can't be read are added
 - **THEN** the answer says the first won't show while the TV is that way, and that the box can't read the third
 
+#### Scenario: a file that couldn't be added without a tag can be tried again
+- **GIVEN** a card that fails while the second of two files is added with no tag
+- **WHEN** the AI is told
+- **THEN** it says which was added and which can be tried again, and names no tag
+
+#### Scenario: add_uploads without a tag
+- **GIVEN** a photo picked in a form
+- **WHEN** the AI uses `add_uploads` with it and no tag, or an empty one
+- **THEN** it is on the box with only the tag `upload`, and the answer says `Added 1 upload.`
+
 ### Requirement: The tools say playlist
 The tools for what plays and when SHALL be `get_playlists`, `save_playlist`, `move_playlist`, `remove_playlist` and `switch_playlist`, and what tools take and give SHALL say playlist. A call with an old name SHALL be refused with the new name, and SHALL change nothing.
 
@@ -611,3 +627,16 @@ The tools for what plays and when SHALL be `get_playlists`, `save_playlist`, `mo
 - **GIVEN** Halloween, which plays all the time
 - **WHEN** `save_playlist` is called with Christmas, to play all the time
 - **THEN** the result says `Saved Christmas. Only one playlist plays all the time, so Halloween is off now.`, and gives a version that works
+
+### Requirement: An agent looks after the tags
+
+`list_tags` SHALL give what `GET /api/tags/all` does. `rename_tag` SHALL rename a tag everywhere and `remove_tag`, marked as one that deletes, SHALL take it off everything. A refusal SHALL reach the agent in the box's words.
+
+#### Scenario: an agent renames and deletes a tag
+- **GIVEN** an upload tagged `babies`
+- **WHEN** an agent calls `rename_tag` with `babies` to `twins`, then `remove_tag` with `twins`
+- **THEN** `list_tags` gives `twins` and then neither, and the upload is still on the box
+
+#### Scenario: an agent can't change a tag from GitHub
+- **WHEN** `remove_tag` is called with `christmas`
+- **THEN** the result is marked an error and says the tag comes from GitHub

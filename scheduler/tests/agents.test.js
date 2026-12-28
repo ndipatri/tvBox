@@ -44,7 +44,7 @@ test('nothing people read says filter', () => {
       const text = quoted.slice(1, -1);
       look(file, text.replace(/^filters?$/, '').replace(/[\w/~$.-]*filters?(-off)?\.json[\w.]*|\/api\/(github-)?filters/g, '')
         .replace(/\$\{[^}]*\}/g, '').replace(/\.filter\(/g, '').replace('If they say filter, they mean', '')
-        .replace('bad "filters"', '')); // a key in override.json
+        .replace('bad "filters"', '').replace('{"filters":[]}', '')); // keys in the box's files
     }
   }
   // What the repo tells people and agents, but for its samples of code.

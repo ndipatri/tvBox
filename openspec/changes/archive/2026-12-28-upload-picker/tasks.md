@@ -17,9 +17,9 @@ Each group: the tests for its scenarios first, seen to fail.
 ## 3. Checks
 
 - [x] 3.1 The README.
-- [ ] 3.2 Look at the form at a phone's size, with made-up pictures.
+- [x] 3.2 Look at the form at a phone's size, with made-up pictures.
 - [x] 3.3 Every test file, `check-scenarios.js`, and `openspec validate upload-picker --strict`.
-- [ ] 3.4 A review of the code, and the whole rehearsal.
+- [x] 3.4 A review of the code, and the whole rehearsal.
 
 ## Workflow follow-up
 

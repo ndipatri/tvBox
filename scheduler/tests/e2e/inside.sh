@@ -124,6 +124,12 @@ check "setup run again removes an old upload PIN and says so" \
 echo "== The player, as tvbox.service runs it (website on 8080 instead of 80)"
 # Keys an older box kept for its pages: gone once the player starts.
 sudo -u pi mkdir -p "$VIDEOS/pages" && echo '{"cafe":"abc"}' | sudo -u pi tee "$VIDEOS/pages/.keys.json" >/dev/null
+# A box as it was until playlists held their photos and videos: with tags.
+sudo -u pi bash -c "
+  ffmpeg -loglevel error -f lavfi -i color=c=gray:s=96x160 -frames:v 1 '$VIDEOS/photos/00001-old.jpg'
+  echo '{\"filters\":[{\"name\":\"Old days\",\"anyOf\":[\"babies\",\"halloween\",\"halloween-grownup\"],\"except\":[\"halloween-grownup\"],\"schedule\":[]}]}' > '$VIDEOS/filters.json'
+  echo '{\"tags\":{\"photos/00001-old.jpg\":[\"babies\",\"beach\",\"portrait\"]}}' > '$VIDEOS/tags.json'
+  echo '{\"tags\":[\"babies\"],\"filters\":[],\"setAt\":1,\"expires\":null,\"untilCleared\":true}' > '$VIDEOS/override.json'"
 # What systemd would provide: /run/tvbox, and the clock set from the network.
 # And a TV: the player looks for /dev/cec* by name, and fakes/cec-ctl answers.
 touch /dev/cec0
@@ -133,8 +139,30 @@ sed -i -e "s|webPort: 80,|webPort: 8080,|" -e "s|clockFile: '/run/systemd/timesy
 sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$LOG" 2>&1 &
 player=$!
 
-check "the player starts and logs its playlists" within 90 logged "Playlists: Halloween kid, Halloween grownup, Thanksgiving, Christmas"
+check "the player starts and logs its playlists" within 90 logged "Playlists: Old days, beach, Halloween kid, Halloween grownup, Thanksgiving, Christmas"
 check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS $SITE/api/status 2>/dev/null)\" ]"
+check "its playlists changed over from tags, logged" \
+  logged "Playlists: they hold their photos and videos themselves now, not by tags, and play what they did. New, from tags no playlist had: beach."
+check "each holds what it played, the shape tag is an orientation, and the tags are gone" node -e '
+  const read = (f) => JSON.parse(require("fs").readFileSync(process.argv[1] + "/" + f, "utf8"));
+  const { filters, without_tags } = read("filters.json");
+  const [old, beach] = ["Old days", "beach"].map((n) => filters.find((f) => f.name === n));
+  const is = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const photo = "photos/00001-old.jpg";
+  process.exit(without_tags === true && is(old.folders, ["halloween"]) && is(old.items, [photo]) && is(beach.items, [photo]) &&
+    is(read("orientation.json"), { [photo]: "portrait" }) && !require("fs").existsSync(process.argv[1] + "/tags.json") ? 0 : 1);' "$VIDEOS"
+check "the files as they were are kept" bash -c "grep -q anyOf '$VIDEOS/.before-playlists-without-tags/filters.json' && grep -q babies '$VIDEOS/.before-playlists-without-tags/tags.json' && test -f '$VIDEOS/.before-playlists-without-tags/override.json'"
+check "a pick of a tag ended" bash -c "logged 'Ending an override that names a tag (babies)' && test ! -e '$VIDEOS/override.json'"
+echo "   $(post /api/show '{"filters":["Old days"],"until":"cleared"}')"
+check "the changed playlist plays its photo" within 60 logged "Old days: playing 00001-old.jpg"
+check "and its folder's videos" within 60 logged "Old days: playing b.mp4"
+check "but not those it left out" bash -c "! logged 'Old days: playing c.mp4'"
+echo "   $(post /api/schedule '{}')"
+echo "   $(post /api/filters/remove '{"name":"beach"}')"
+echo "   $(post /api/filters/remove '{"name":"Old days","uploads":["photos/00001-old.jpg"]}')"
+check "a playlist is deleted with its photo, logged" \
+  bash -c "test ! -e '$VIDEOS/photos/00001-old.jpg' && ! grep -q 'Old days' '$VIDEOS/filters.json' && logged 'Removed photos/00001-old.jpg with the playlist Old days'"
+rm -f "$VIDEOS/photos/.last-number" # so the uploads below count from 1
 check "there is no page at /advanced" bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' $SITE/advanced) = 404 ]"
 check "the easy page loads at the box's address" bash -c "curl -fsS $SITE/ | grep -q 'Put them on the TV'"
 
@@ -185,7 +213,7 @@ check "back to schedule removes the override" within 10 test ! -e "$VIDEOS/overr
 check "the status leaves the override" within 20 bash -c '! status | grep -q override'
 # What a tap on Play in the chat writes (it needs an AI to show the list), with a near end.
 now=$(date +%s%3N)
-echo "{\"tags\":[],\"filters\":[\"Christmas\"],\"setAt\":$now,\"expires\":$((now + 20000)),\"orSchedule\":true,\"untilCleared\":false}" > "$VIDEOS/override.json"
+echo "{\"filters\":[\"Christmas\"],\"setAt\":$now,\"expires\":$((now + 20000)),\"orSchedule\":true,\"untilCleared\":false}" > "$VIDEOS/override.json"
 check "a pick with two ends plays" within 10 bash -c 'status | grep -q "^Christmas (override"'
 check "and ends by itself at the first" within 40 bash -c '! status | grep -q override'
 
@@ -226,7 +254,7 @@ check "and the TV goes on" bash -c '[ -n "$(status)" ]'
 check "a file for its form needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary film '$SITE/api/chat/file?form=x&part=y&name=a.mp4')\" = 403 ]"
 check "and nothing of it is kept" test ! -e "$VIDEOS/chat-files"
 check "a tap on its list needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{\"id\":\"x\",\"button\":\"y\"}' '$SITE/api/chat/tap')\" = 403 ]"
-check "a file that was never picked can't be added" bash -c "agent tools/call '{\"name\":\"add_uploads\",\"arguments\":{\"files\":[\"chat-0\"],\"tag\":\"party\"}}' | grep -qF 'No file called chat-0'"
+check "a file that was never picked can't be added" bash -c "agent tools/call '{\"name\":\"add_uploads\",\"arguments\":{\"files\":[\"chat-0\"],\"playlists\":[\"Christmas\"]}}' | grep -qF 'No file called chat-0'"
 
 echo "== Photos and videos added from a phone"
 upload() { # file name -> the website's answer
@@ -288,9 +316,11 @@ check "and no copies are left" bash -c '! ls -d /tmp/tvbox-small-* 2>/dev/null'
 check "the website sends an upload with a range" \
   test "$(code -H 'Range: bytes=0-9' "$SITE/photos/00001-red.jpg")" = 206
 
-echo "   $(post /api/show '{"tags":["upload"],"until":"cleared"}')"
-check "the upload tag shows in the status" within 20 bash -c '[ "$(status)" = "#upload (override until cleared)" ]'
-check "the uploads play in order" within 60 logged "#upload: playing 00002-sideways.jpg"
+list_version() { curl -fsS $SITE/api/filters | node -p 'JSON.parse(require("fs").readFileSync(0)).version'; }
+echo "   $(post /api/filters '{"filters":[{"name":"Uploads","uploads_after":0},{"name":"Favorites"}],"version":"'"$(list_version)"'"}' | head -c 60)"
+echo "   $(post /api/show '{"filters":["Uploads"],"until":"cleared"}')"
+check "a playlist of all that people add shows in the status" within 20 bash -c '[ "$(status)" = "Uploads (override until cleared)" ]'
+check "the uploads play in order" within 60 logged "Uploads: playing 00002-sideways.jpg"
 mpv_get() { # property -> its value now, from the box's mpv
   node -e '
     const c = require("net").connect("/run/tvbox/mpv.sock");
@@ -304,13 +334,13 @@ export -f mpv_get panscan_is
 check "a photo fills the screen (mpv's panscan is 1 while it plays)" panscan_is 1
 check "each photo stays on screen about 10 seconds" node -e '
   const log = require("fs").readFileSync(process.argv[1], "utf8").split("\n");
-  const when = (name) => { const l = log.find((x) => x.includes("#upload: playing " + name)); return l && Date.parse(l.split("  ")[0]); };
+  const when = (name) => { const l = log.find((x) => x.includes("Uploads: playing " + name)); return l && Date.parse(l.split("  ")[0]); };
   const gap = (when("00002-sideways.jpg") - when("00001-red.jpg")) / 1000;
   console.log("   red.jpg to sideways.jpg: " + gap + " s");
   process.exit(gap >= 8 && gap <= 15 ? 0 : 1);' "$LOG"
-check "the see-through PNG plays" within 30 logged "#upload: playing 00003-half.png"
+check "the see-through PNG plays" within 30 logged "Uploads: playing 00003-half.png"
 if [ $hevc_ok -eq 1 ]; then
-  check "the HEVC clip plays" within 60 logged "#upload: playing 00004-phone.mp4"
+  check "the HEVC clip plays" within 60 logged "Uploads: playing 00004-phone.mp4"
   check "a video is fitted whole (mpv's panscan is 0 while it plays)" panscan_is 0
   sleep 3
   check "the HEVC clip isn't skipped" bash -c "! grep -q 'ERROR: Skipping 00004-phone.mp4' '$LOG'"
@@ -338,47 +368,46 @@ fi
 
 # Remove a photo just after it comes on, so it has most of its 10 seconds
 # left: if the next one starts within 5 seconds, the removal moved mpv on.
-lines=$(grep -c '#upload: playing' "$LOG")
-within 15 bash -c "[ \$(grep -c '#upload: playing' '$LOG') -gt $lines ]"
-playing="$(grep -o '#upload: playing [^ ]*' "$LOG" | tail -1 | cut -d' ' -f3)"
+lines=$(grep -c 'Uploads: playing' "$LOG")
+within 15 bash -c "[ \$(grep -c 'Uploads: playing' '$LOG') -gt $lines ]"
+playing="$(grep -o 'Uploads: playing [^ ]*' "$LOG" | tail -1 | cut -d' ' -f3)"
 errors_before=$(grep -c 'ERROR' "$LOG")
 echo "   removing $playing: $(curl -sS -X POST -d "{\"name\":\"$playing\"}" "$SITE/api/uploads/remove")"
 check "removing the upload on screen deletes it and logs it" \
   bash -c "test ! -e '$VIDEOS/photos/$playing' && logged 'Removed photos/$playing'"
 check "the next upload comes on at once after the removed one" within 5 bash -c "
-  tail -n +\$(grep -n 'Removed photos/$playing' '$LOG' | tail -1 | cut -d: -f1) '$LOG' | grep '#upload: playing' | grep -qv '$playing'"
+  tail -n +\$(grep -n 'Removed photos/$playing' '$LOG' | tail -1 | cut -d: -f1) '$LOG' | grep 'Uploads: playing' | grep -qv '$playing'"
 # A full round of the uploads left, so a stale queue entry would be reached.
 sleep 35
 check "removing it logs no error, even a round later" test "$(grep -c 'ERROR' "$LOG")" -eq "$errors_before"
 echo "   $(post /api/schedule '{}')"
 uploads_before="$(ls -A "$VIDEOS/photos")"
 
-echo "== Tags and playlists"
+echo "== What playlists hold"
 up1="$(ls "$VIDEOS/photos" | head -1)"
 up2="$(ls "$VIDEOS/photos" | sed -n 2p)"
-echo "   $(post /api/tags "{\"path\":\"photos/$up1\",\"add\":\"favorites\"}")"
-echo "   $(post /api/tags "{\"path\":\"photos/$up2\",\"add\":\"favorites\"}")"
-check "tagging writes the box's tags and logs them" \
-  bash -c "grep -q 'photos/$up1' '$VIDEOS/tags.json' && logged 'Tags: photos/$up1 + favorites.'"
-check "the website lists the uploads with their tags" bash -c "
+echo "   $(post /api/filters/items "{\"name\":\"Favorites\",\"add\":[\"photos/$up1\",\"photos/$up2\"]}")"
+check "photos are put in a playlist, logged" \
+  bash -c "grep -q 'photos/$up1' '$VIDEOS/filters.json' && logged 'Playlist Favorites: 2 put in.'"
+check "the website lists the uploads with their playlists" bash -c "
   curl -fsS $SITE/api/items | node -e '
     const d = JSON.parse(require(\"fs\").readFileSync(0));
     const u = d.items.find((i) => i.path === \"photos/$up1\");
-    process.exit(u && u.boxTags.join() === \"favorites\" && d.items.every((i) => i.path.startsWith(\"photos/\")) ? 0 : 1);'"
-github_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"path":"halloween/grownup/c.mp4","add":"favorites"}' "$SITE/api/tags")"
-check "a video from GitHub can't be tagged" test "$github_code" = 400
+    process.exit(u && u.playlists.includes(\"Favorites\") && u.orientation === \"automatic\" && d.items.every((i) => i.path.startsWith(\"photos/\")) ? 0 : 1);'"
+github_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"names":["halloween/grownup/c.mp4"],"orientation":"landscape"}' "$SITE/api/orientations")"
+check "a video from GitHub can't be given an orientation" test "$github_code" = 400
 errors_before=$(grep -c 'ERROR' "$LOG")
-echo "   $(post /api/show '{"tags":["favorites"],"until":"cleared"}')"
-check "the favorites tag shows in the status" within 20 bash -c '[ "$(status)" = "#favorites (override until cleared)" ]'
-check "Favorites plays the first favorite" within 30 logged "#favorites: playing $up1"
-check "Favorites plays the next favorite" within 30 logged "#favorites: playing $up2"
-# Untag whatever is on screen: the other favorite comes on at once.
-on_screen="$(grep -o '#favorites: playing [^ ]*' "$LOG" | tail -1 | cut -d' ' -f3)"
+echo "   $(post /api/show '{"filters":["Favorites"],"until":"cleared"}')"
+check "Favorites shows in the status" within 20 bash -c '[ "$(status)" = "Favorites (override until cleared)" ]'
+check "Favorites plays the first favorite" within 30 logged "Favorites: playing $up1"
+check "Favorites plays the next favorite" within 30 logged "Favorites: playing $up2"
+# Take out whatever is on screen: the other favorite comes on at once.
+on_screen="$(grep -o 'Favorites: playing [^ ]*' "$LOG" | tail -1 | cut -d' ' -f3)"
 if [ "$on_screen" = "$up1" ]; then next="$up2"; else next="$up1"; fi
-lines=$(grep -c "#favorites: playing $next" "$LOG")
-echo "   $(post /api/tags "{\"path\":\"photos/$on_screen\",\"remove\":\"favorites\"}")"
-check "untagging the item on screen moves on to the next favorite" \
-  within 8 bash -c "[ \$(grep -c '#favorites: playing $next' '$LOG') -gt $lines ]"
+lines=$(grep -c "Favorites: playing $next" "$LOG")
+echo "   $(post /api/filters/items "{\"name\":\"Favorites\",\"remove\":[\"photos/$on_screen\"]}")"
+check "taking out the photo on screen moves on to the next favorite" \
+  within 8 bash -c "[ \$(grep -c 'Favorites: playing $next' '$LOG') -gt $lines ]"
 check "Favorites logs no error" test "$(grep -c 'ERROR' "$LOG")" -eq "$errors_before"
 # One favorite left, a photo: it stays on screen as the same playlist entry
 # (no reload every 10 seconds, which flashed black).
@@ -386,27 +415,28 @@ held_id="$(mpv_get playlist/0/id)"
 sleep 15
 check "a lone photo is held on screen, not reloaded (the same single mpv entry 15 s later)" \
   bash -c "[ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get playlist/0/id)\" = '$held_id' ] && [ \"\$(mpv_get path)\" = '$VIDEOS/photos/$next' ] && panscan_is 1"
-echo "   $(post /api/show '{"tags":["favorites"],"filters":["Halloween grownup"],"until":"cleared"}')"
-check "a tag and a playlist play together" within 20 bash -c '[ "$(status)" = "#favorites + Halloween grownup (override until cleared)" ]'
-check "the mix plays the playlist's video too" within 60 logged "#favorites + Halloween grownup: playing c.mp4"
-# The tag everywhere at once, while it is on.
-echo "   $(post /api/tags/rename '{"tag":"favorites","to":"best"}')"
-check "a tag that is on is renamed on the TV too" within 20 bash -c '[ "$(status)" = "#best + Halloween grownup (override until cleared)" ]'
-check "and on the upload" bash -c "grep -q '\"best\"' '$VIDEOS/tags.json' && ! grep -q favorites '$VIDEOS/tags.json'"
-echo "   $(post /api/tags/remove '{"tag":"best"}')"
-check "a deleted tag leaves the pick" within 20 bash -c '[ "$(status)" = "Halloween grownup (override until cleared)" ]'
-check "and the photos stay" test -s "$VIDEOS/photos/$up1" -a -s "$VIDEOS/photos/$up2"
+echo "   $(post /api/orientations "{\"names\":[\"photos/$next\"],\"orientation\":\"landscape\"}")"
+check "set to landscape, it leaves the portrait TV black" within 10 bash -c '[ "$(mpv_get playlist-count)" = 0 ]'
+echo "   $(post /api/orientations "{\"names\":[\"photos/$next\"],\"orientation\":\"automatic\"}")"
+check "and set back to automatic, it plays again" within 10 bash -c "[ \"\$(mpv_get path)\" = '$VIDEOS/photos/$next' ]"
+echo "   $(post /api/show '{"filters":["Favorites","Halloween grownup"],"until":"cleared"}')"
+check "two playlists play together" within 20 bash -c '[ "$(status)" = "Favorites + Halloween grownup (override until cleared)" ]'
+check "the mix plays the second one's video too" within 60 logged "Favorites + Halloween grownup: playing c.mp4"
+echo "   $(post /api/filters '{"filters":[{"name":"Uploads","was":"Uploads"},{"name":"Best","was":"Favorites"}],"version":"'"$(list_version)"'"}' | head -c 60)"
+check "a playlist that is on is renamed on the TV too" within 20 bash -c '[ "$(status)" = "Best + Halloween grownup (override until cleared)" ]'
 echo "   $(post /api/schedule '{}')"
+echo "   $(post /api/filters/remove '{"name":"Best"}')"
+check "a playlist is deleted, and its photos stay" bash -c "! grep -q Best '$VIDEOS/filters.json' && test -s '$VIDEOS/photos/$up1' -a -s '$VIDEOS/photos/$up2'"
 filters_version="$(curl -fsS $SITE/api/filters | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
 saved="$(curl -sS -X POST -H 'Content-Type: application/json' \
-  -d '{"filters":[{"name":"Rehearsal","anyOf":["halloween"],"schedule":[{"from":"01-01","to":"12-31"}]}],"version":"'"$filters_version"'"}' \
+  -d '{"filters":[{"name":"Rehearsal","folders":["halloween"],"schedule":[{"from":"01-01","to":"12-31"}]},{"name":"Uploads"}],"version":"'"$filters_version"'"}' \
   "$SITE/api/filters")"
 echo "   $saved"
 check "a saved custom playlist comes first among the choices" bash -c "
   curl -fsS $SITE/api/choices | node -e '
     const d = JSON.parse(require(\"fs\").readFileSync(0));
-    process.exit(d.filters.join() === \"Rehearsal,Halloween kid,Halloween grownup,Thanksgiving,Christmas\" ? 0 : 1);'"
-clash_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[{"name":"Thanksgiving","anyOf":["favorites"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' "$SITE/api/filters")"
+    process.exit(d.filters.join() === \"Rehearsal,Uploads,Halloween kid,Halloween grownup,Thanksgiving,Christmas\" ? 0 : 1);'"
+clash_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[{"name":"Thanksgiving","folders":["thanksgiving"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' "$SITE/api/filters")"
 check "a custom playlist can't take a GitHub playlist's name" test "$clash_code" = 400
 # The version from before Rehearsal was saved: a page opened earlier.
 stale_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[],"version":"'"$filters_version"'"}' "$SITE/api/filters")"
@@ -433,9 +463,9 @@ ffmpeg -loglevel error -y -f lavfi -i "color=c=cyan:s=160x96" -frames:v 1 "$E/wi
 echo "   $(upload "$E/wide.jpg" Wide.jpg)"
 wide="$(ls "$VIDEOS/photos" | grep -- '-wide.jpg$')"
 uploads_before="$(ls -A "$VIDEOS/photos")" # for the sync check below, which must leave it alone
-echo "   $(post /api/show '{"tags":["upload"],"until":"cleared"}')"
+echo "   $(post /api/show '{"filters":["Uploads"],"until":"cleared"}')"
 check "with the TV landscape, only the landscape upload plays, held and filling the screen" \
-  within 20 bash -c "logged '#upload: playing $wide' && [ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get path)\" = '$VIDEOS/photos/$wide' ] && panscan_is 1"
+  within 20 bash -c "logged 'Uploads: playing $wide' && [ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get path)\" = '$VIDEOS/photos/$wide' ] && panscan_is 1"
 echo "   $(post /api/screen '{"orientation":"portrait"}')"
 check "turning it back to portrait turns the picture to 270 degrees again" \
   within 10 bash -c "[ \"\$(mpv_get video-rotate)\" = 270 ]"
@@ -464,7 +494,7 @@ check "the code is a QR code of the address" \
     const n = Math.sqrt(raw.length), m = n / 29;
     process.stdout.write(raw[0] > 200 && raw[Math.floor(2.5 * m) * n + Math.floor(2.5 * m)] < 50 ? \"ok\" : \"no\");
   ')\" = ok ]"
-echo "   $(post /api/show '{"tags":["upload"],"until":"cleared"}')"
+echo "   $(post /api/show '{"filters":["Uploads"],"until":"cleared"}')"
 check "the code is drawn as photos play, in the top-right of the panel (bottom-right of the portrait TV)" \
   within 30 bash -c "code_up && grep -q '\"x\":1780,\"y\":24' $CODE"
 sleep 12 # past the next item
@@ -494,7 +524,7 @@ strip_from=$(($(wc -l < "$LOG") + 1))
 echo "   $(post /api/overlay '{"show":true}')"
 check "switched on on the website, it is saved and logged" \
   bash -c "curl -fsS $SITE/api/overlay | grep -q '\"show\":true' && grep -qF 'Time and weather: on.' '$LOG'"
-echo "   $(post /api/show '{"tags":["upload"],"until":"cleared"}')"
+echo "   $(post /api/show '{"filters":["Uploads"],"until":"cleared"}')"
 sleep 4
 check "with no place, no strip is drawn" bash -c "! strip_up"
 # A place written straight to the box (no lookup in the rehearsal); the
@@ -508,22 +538,22 @@ echo "   $(post /api/overlay '{"show":false}')"
 echo "   $(post /api/schedule '{}')"
 
 echo "== The easy page: a visitor adds a photo under their name"
-visitor_tag="$(curl -sS -X POST -d '{"name":"Aunt Sue","files":[{"name":"red.jpg","bytes":10}]}' "$SITE/api/uploads/check" | node -pe 'JSON.parse(require("fs").readFileSync(0)).tag')"
-check "the visitor's name becomes their tag" test "$visitor_tag" = aunt-sue
+visitor="$(curl -sS -X POST -d '{"name":"Aunt  Sue","files":[{"name":"red.jpg","bytes":10}]}' "$SITE/api/uploads/check" | node -pe 'JSON.parse(require("fs").readFileSync(0)).guest')"
+check "the visitor's name is what their playlist will be called" test "$visitor" = "Aunt Sue"
 check "a name the box uses is refused" \
-  bash -c "curl -sS -X POST -d '{\"name\":\"Upload\",\"files\":[{\"name\":\"a.jpg\",\"bytes\":10}]}' '$SITE/api/uploads/check' | grep -q 'That name is taken by the box'"
+  bash -c "curl -sS -X POST -d '{\"name\":\"Christmas\",\"files\":[{\"name\":\"a.jpg\",\"bytes\":10}]}' '$SITE/api/uploads/check' | grep -q 'That name is taken by the box'"
 saved_name() { node -pe 'JSON.parse(require("fs").readFileSync(0)).saved'; }
-first="$(curl -sS -X POST --data-binary "@$E/red.jpg" "$SITE/api/uploads?name=visitor.jpg&tag=aunt-sue" | saved_name)"
+first="$(curl -sS -X POST --data-binary "@$E/red.jpg" "$SITE/api/uploads?name=visitor.jpg&guest=Aunt%20Sue" | saved_name)"
 echo "   added $first"
-check "the visitor's upload is tagged with their name, logged" \
-  bash -c "grep -q '\"aunt-sue\"' $VIDEOS/tags.json && grep -qE 'Uploaded photos/[0-9]+-visitor.jpg \(0.0 MB\) for aunt-sue' '$LOG'"
-echo "   $(post /api/visitor/play "{\"tag\":\"aunt-sue\",\"keep\":[\"$first\"]}")"
-check "the visitor's tag plays, and only that" within 30 bash -c "logged '#aunt-sue: playing' && status | grep -q '^#aunt-sue (override until cleared)'"
-second="$(curl -sS -X POST --data-binary "@$E/red.jpg" "$SITE/api/uploads?name=again.jpg&tag=aunt-sue" | saved_name)"
-echo "   $(post /api/visitor/play "{\"tag\":\"aunt-sue\",\"keep\":[\"$second\"]}")"
+check "the visitor's upload is in a playlist with their name, logged" \
+  bash -c "curl -fsS $SITE/api/items | grep -qF '$first' && grep -q '\"Aunt Sue\"' $VIDEOS/filters.json && grep -qE 'Uploaded photos/[0-9]+-visitor.jpg \(0.0 MB\) for Aunt Sue' '$LOG'"
+echo "   $(post /api/visitor/play "{\"guest\":\"Aunt Sue\",\"keep\":[\"$first\"]}")"
+check "the visitor's playlist plays, and only that" within 30 bash -c "logged 'Aunt Sue: playing' && status | grep -q '^Aunt Sue (override until cleared)'"
+second="$(curl -sS -X POST --data-binary "@$E/red.jpg" "$SITE/api/uploads?name=again.jpg&guest=aunt%20sue" | saved_name)"
+echo "   $(post /api/visitor/play "{\"guest\":\"aunt sue\",\"keep\":[\"$second\"]}")"
 check "a second visit under the same name leaves only the new picture" \
-  bash -c "test ! -e '$VIDEOS/photos/$first' && test -e '$VIDEOS/photos/$second' && logged 'Removed photos/$first (aunt-sue added new pictures)'"
-check "and plays it" within 30 bash -c "logged '#aunt-sue: playing $second'"
+  bash -c "test ! -e '$VIDEOS/photos/$first' && test -e '$VIDEOS/photos/$second' && logged 'Removed photos/$first (Aunt Sue added new pictures)'"
+check "and plays it" within 30 bash -c "logged 'Aunt Sue: playing $second'"
 echo "   $(post /api/schedule '{}')"
 
 echo "== Check for new videos now, and the recent activity"
@@ -563,7 +593,7 @@ check "the edited Christmas is saved as the box's, the other GitHub playlists as
   node -e '
     const f = JSON.parse(require(\"fs\").readFileSync(\"$VIDEOS/filters.json\")).filters;
     const c = f.find((x) => x.github === \"Christmas\");
-    const ok = c && c.anyOf && c.schedule[0].weekdays[0] === \"fri\" && f.some((x) => x.github === \"Thanksgiving\" && !x.anyOf);
+    const ok = c && c.folders && c.schedule[0].weekdays[0] === \"fri\" && f.some((x) => x.github === \"Thanksgiving\" && !x.folders);
     process.exit(ok ? 0 : 1);'"
 check "the website lists Christmas as edited" bash -c "curl -fsS $SITE/api/filters | node -e '
   const d = JSON.parse(require(\"fs\").readFileSync(0));

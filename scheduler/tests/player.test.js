@@ -15,11 +15,15 @@ let passed = 0;
 const tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 
+// Ours plays every upload, when picked.
+const OURS = JSON.stringify({ without_tags: true, filters: [{ name: 'Ours', uploads_after: 0, schedule: [] }] });
+const setOrientations = (b, given) => { b.files[ROOT + '/orientation.json'] = JSON.stringify(Object.fromEntries(Object.entries(given).map(([name, o]) => ['photos/' + name, o]))); };
+
 // A player with fake everything. `dirs` maps folder paths (relative to the
 // video folder) to the names in them. Set `box.now` and `box.clockSet`
 // before each tick.
 function box(dirs = {}, extra = {}) {
-  const files = { [ROOT + '/github-filters.json']: STARTING };
+  const files = { [ROOT + '/github-filters.json']: STARTING, [ROOT + '/filters.json']: OURS };
   const logs = [];
   const folders = { [ROOT]: [] };
   for (const [k, v] of Object.entries(dirs)) {
@@ -1150,13 +1154,13 @@ test("a box with no network goes by its own clock after 2 minutes", async () => 
 
 test('a pick until cleared plays without waiting for the clock', async () => {
   const b = offlineBox({ halloween: ['fuzzy.mp4'], christmas: ['santa.mp4'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['christmas'], filters: [], setAt: +b.now, expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Christmas'], setAt: +b.now, expires: null, untilCleared: true });
   await b.tick();
   assert.equal(b.mpv.playing(), ROOT + '/christmas/santa.mp4');
   assert.ok(b.files[ROOT + '/status'].includes('(override until cleared)'), b.files[ROOT + '/status']);
   // One with an end waits: whether it is over depends on the time.
   const c = offlineBox({ christmas: ['santa.mp4'] });
-  c.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['christmas'], filters: [], setAt: +c.now, expires: +c.now + 3600000, untilCleared: false });
+  c.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Christmas'], setAt: +c.now, expires: +c.now + 3600000, untilCleared: false });
   await c.tick();
   assert.equal(c.mpv.playing(), null);
   assert.equal(c.files[ROOT + '/status'], 'black (waiting for the clock to be set)\n');
@@ -1229,7 +1233,7 @@ test('the box decodes HEVC in hardware and H.264 in software', () => {
 
 test('each photo fills the screen and each video is fitted whole', async () => {
   const b = box({ photos: ['00001-a.jpg', '00002-b.mp4', '00003-c.png'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued, [['00001-a.jpg', 'panscan=1.0'], ['00002-b.mp4', 'panscan=0'], ['00003-c.png', 'panscan=1.0']]);
@@ -1237,7 +1241,7 @@ test('each photo fills the screen and each video is fitted whole', async () => {
 
 test('a photo stored mirrored is corrected as it loads', async () => {
   const b = box({ photos: ['00001-mirrored.jpg', '00002-a.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued.slice(0, 2), [
@@ -1248,7 +1252,7 @@ test('a photo stored mirrored is corrected as it loads', async () => {
 
 test('a photo too big for the box\'s graphics is shrunk as it loads', async () => {
   const b = box({ photos: ['00001-huge.jpg', '00002-a.jpg', '00003-b.mp4'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued, [
@@ -1258,24 +1262,15 @@ test('a photo too big for the box\'s graphics is shrunk as it loads', async () =
   ]);
 });
 
-test('a photo that isn\'t the screen\'s shape is shown whole', async () => {
-  const b = box({ photos: ['00001-wide.jpg', '00002-wide.png'] });
-  b.files[ROOT + '/tags.json'] = JSON.stringify({ tags: { 'photos/00001-wide.jpg': ['portrait'], 'photos/00002-wide.png': ['portrait'] } });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
-  await b.tick();
-  const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
-  assert.deepEqual(queued, [['00001-wide.jpg', 'panscan=0'], ['00002-wide.png', 'panscan=0'], ['00001-wide.jpg', 'panscan=0']]);
-});
-
 test('a square photo plays either way, shown whole', async () => {
   const b = box({ photos: ['00001-square.png', '00002-broken.jpg', '00003-wide.jpg', '00004-tall.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued, [['00001-square.png', 'panscan=0'], ['00004-tall.jpg', 'panscan=1.0'], ['00001-square.png', 'panscan=0']],
     'square plays, shown whole; broken (unmeasurable) and wide do not');
   await b.tick();
-  const left = b.logs.filter((l) => l.startsWith('WARNING: Leaving out 00002-broken.jpg in #upload: it can\'t be measured. Tag it'));
+  const left = b.logs.filter((l) => l.startsWith('WARNING: Leaving out 00002-broken.jpg in Ours: it can\'t be measured. Set its orientation to play it.'));
   assert.equal(left.length, 1, b.logs.join('\n'));
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   await b.tick();
@@ -1283,22 +1278,22 @@ test('a square photo plays either way, shown whole', async () => {
   assert.ok(!b.rel().includes('photos/00002-broken.jpg'), b.rel().join(' '));
 });
 
-test('an item that can\'t be measured doesn\'t play until it has a shape tag', async () => {
+test('an item that can\'t be measured plays once its orientation is set', async () => {
   const b = box({ photos: ['00001-broken.jpg', '00002-wide.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   await b.tick();
   assert.deepEqual(b.rel(), [], 'portrait TV: the wide photo does not fit, the broken one is left out');
-  const left = b.logs.filter((l) => l === "WARNING: Leaving out 00001-broken.jpg in #upload: it can't be measured. Tag it portrait or landscape to play it.");
+  const left = b.logs.filter((l) => l === "WARNING: Leaving out 00001-broken.jpg in Ours: it can't be measured. Set its orientation to play it.");
   assert.equal(left.length, 1, b.logs.join('\n'));
-  b.files[ROOT + '/tags.json'] = JSON.stringify({ tags: { 'photos/00001-broken.jpg': ['portrait'] } });
+  setOrientations(b, { '00001-broken.jpg': 'portrait' });
   await b.tick();
-  assert.ok(b.rel().includes('photos/00001-broken.jpg'), b.rel().join(' '));
+  assert.deepEqual(b.rel(), ['photos/00001-broken.jpg']);
 });
 
 test('only items the TV\'s shape play', async () => {
   const b = box({ photos: ['00001-tall.jpg', '00002-tall.mp4', '00003-wide.jpg', '00004-wide.mp4'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   assert.deepEqual(b.rel(), ['photos/00001-tall.jpg', 'photos/00002-tall.mp4', 'photos/00001-tall.jpg']);
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
@@ -1307,46 +1302,28 @@ test('only items the TV\'s shape play', async () => {
   assert.deepEqual(b.rel(), ['photos/00003-wide.jpg', 'photos/00004-wide.mp4', 'photos/00003-wide.jpg']);
 });
 
-test('a shape tag decides which way an item plays', async () => {
-  const b = box({ photos: ['00001-tall.jpg', '00002-wide.mp4', '00003-wide.jpg'] });
-  b.files[ROOT + '/tags.json'] = JSON.stringify({ tags: { 'photos/00002-wide.mp4': ['portrait'] } });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
-  await b.tick();
-  assert.deepEqual(b.rel(), ['photos/00001-tall.jpg', 'photos/00002-wide.mp4', 'photos/00001-tall.jpg'], 'the wide video, tagged portrait, plays portrait');
-  const video = b.mpv.entries.find((e) => e.filename.endsWith('00002-wide.mp4'));
-  assert.equal(video.options, 'panscan=0', 'shown whole');
-  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
-  await b.tick();
-  assert.deepEqual(b.rel(), ['photos/00003-wide.jpg'], 'and not landscape');
-});
-
-test('a photo tagged with the other shape is shown whole', async () => {
-  const b = box({ photos: ['00001-wide.jpg', '00002-tall.jpg'] });
-  b.files[ROOT + '/tags.json'] = JSON.stringify({ tags: { 'photos/00001-wide.jpg': ['portrait'] } });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+test('a set orientation decides which way an item plays', async () => {
+  const b = box({ photos: ['00001-tall.jpg', '00002-wide.mp4', '00003-wide.png', '00004-wide.jpg'] });
+  setOrientations(b, { '00002-wide.mp4': 'portrait', '00003-wide.png': 'portrait' });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
-  assert.deepEqual(queued, [['00001-wide.jpg', 'panscan=0'], ['00002-tall.jpg', 'panscan=1.0'], ['00001-wide.jpg', 'panscan=0']]);
-});
-
-test('an item tagged both portrait and landscape keeps its measured shape', async () => {
-  const b = box({ photos: ['00001-tall.jpg', '00002-wide.jpg'] });
-  b.files[ROOT + '/tags.json'] = JSON.stringify({ tags: { 'photos/00002-wide.jpg': ['portrait', 'landscape'] } });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  assert.deepEqual(queued, [['00001-tall.jpg', 'panscan=1.0'], ['00002-wide.mp4', 'panscan=0'], ['00003-wide.png', 'panscan=0']], 'the wide ones whole');
+  b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   await b.tick();
-  assert.deepEqual(b.rel(), ['photos/00001-tall.jpg'], 'the wide photo stays landscape');
+  assert.deepEqual(b.rel(), ['photos/00004-wide.jpg'], 'only the last while landscape');
 });
 
 test('with nothing the TV\'s shape, the screen is black', async () => {
   const b = box({ photos: ['00001-a.jpg', '00002-b.mp4'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   assert.equal(b.mpv.playing(), ROOT + '/photos/00001-a.jpg', 'portrait TV: the portrait items play');
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   for (let i = 0; i < 4; i++) await b.tick();
   assert.equal(b.mpv.playing(), null, 'turned landscape: black');
   assert.deepEqual(b.rel(), []);
-  const said = b.logs.filter((l) => l === 'Nothing in #upload is landscape. Showing black until something is, or the TV is turned back.');
+  const said = b.logs.filter((l) => l === 'Nothing in Ours is landscape. Showing black until something is, or the TV is turned back.');
   assert.equal(said.length, 1, b.logs.join('\n'));
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'portrait' });
   await b.tick();
@@ -1355,7 +1332,7 @@ test('with nothing the TV\'s shape, the screen is black', async () => {
 
 test('the box turns the picture when the TV is turned to landscape', async () => {
   const b = box({ photos: ['00001-tall.jpg', '00002-wide.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = () => b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued(), [['00001-tall.jpg', 'panscan=1.0,image-display-duration=inf']], 'tall alone, held');
@@ -1376,7 +1353,7 @@ test('the box turns the picture when the TV is turned to landscape', async () =>
 test('a box started with the TV landscape turns the picture straight away', async () => {
   const b = box({ photos: ['00001-wide.jpg'] });
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const rotated = b.mpv.commands.findIndex((c) => c[0] === 'set_property' && c[1] === 'video-rotate' && c[2] === 0);
   const loaded = b.mpv.commands.findIndex((c) => c[0] === 'loadfile');
@@ -1386,7 +1363,7 @@ test('a box started with the TV landscape turns the picture straight away', asyn
 
 test('the box turns the picture over when it is flipped on the website', async () => {
   const b = box({ photos: ['00001-tall.jpg', '00002-tall.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const onScreen = b.mpv.playing();
   const loads = () => b.mpv.commands.filter((c) => c[0] === 'loadfile').length;
@@ -1407,7 +1384,7 @@ test('the box turns the picture over when it is flipped on the website', async (
 test('a box started with the picture flipped turns it over straight away', async () => {
   const b = box({ photos: ['00001-tall.jpg'] });
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const degrees = (config.box.rotate + 180) % 360;
   const rotated = b.mpv.commands.findIndex((c) => c[0] === 'set_property' && c[1] === 'video-rotate' && c[2] === degrees);
@@ -1419,7 +1396,7 @@ test('a flip for one way of the TV leaves the other alone', async () => {
   const b = box({ photos: ['00001-wide.jpg'] });
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true });
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   assert.equal(b.mpv.props['video-rotate'], config.box.landscapeRotate);
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true, landscape: true });
@@ -1430,7 +1407,7 @@ test('a flip for one way of the TV leaves the other alone', async () => {
 test("the box ignores a flip setting it can't read", async () => {
   const b = box({ photos: ['00001-tall.jpg'] });
   b.files[ROOT + '/flip.json'] = 'not json';
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   await b.tick();
   assert.equal(b.mpv.props['video-rotate'], undefined, 'left as mpv starts, by rotate');
@@ -1441,7 +1418,7 @@ test("the box ignores a flip setting it can't read", async () => {
 
 test('a lone photo is held on screen, not reloaded', async () => {
   const b = box({ photos: ['00001-a.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const queued = b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued, [['00001-a.jpg', 'panscan=1.0,image-display-duration=inf']]);
@@ -1454,7 +1431,7 @@ test('a lone photo is held on screen, not reloaded', async () => {
 
 test('a held photo gives way when something else is to play', async () => {
   const b = box({ photos: ['00001-a.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   b.folders[ROOT + '/photos'].push('00002-b.jpg');
   await b.tick();
@@ -1477,7 +1454,7 @@ function tiltBox(start = 'closed', saved = { on: true, closed: 'portrait' }) {
   });
   b.reads = 0;
   if (saved) b.files[ROOT + '/tilt.json'] = JSON.stringify(saved);
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   const t0 = +at(10, 20, 18);
   b.switchTo = (r) => { reading = r; };
   b.at = (seconds) => { b.now = new Date(t0 + seconds * 1000); return b.tick(); };
@@ -1591,7 +1568,7 @@ test('a tilt switch that can\'t be read is logged once', async () => {
 // The box playing Photos, with its website wired to it as on the box.
 async function photosPlaying() {
   const b = box({ photos: ['00001-a.jpg', '00002-b.mp4', '00003-c.png'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const { createWebsite } = require('../website.js');
   const site = createWebsite({
@@ -1608,7 +1585,14 @@ async function photosPlaying() {
     startSync: () => true,
     freeBytes: () => 0,
     beforeRemove: (p) => b.player.dropFile(p),
+    filtersChanged: b.player.refilter,
+    renamed: b.player.renamed,
   });
+  b.ask = async (path, body) => {
+    const r = await site.handle({ method: body ? 'POST' : 'GET', path, headers: {}, body: JSON.stringify(body) });
+    assert.equal(r.status, 200, r.body);
+    return JSON.parse(r.body);
+  };
   b.remove = (name) => site.handle({
     method: 'POST', path: '/api/uploads/remove', headers: {}, body: JSON.stringify({ name }),
   });
@@ -1638,40 +1622,50 @@ test('removing a queued upload takes it out of the queue', async () => {
   assert.ok(!b.logs.some((l) => l.startsWith('ERROR')), b.logs.join('\n'));
 });
 
-// ---- Tags or filters changing while a filter plays ----
-
-// The box playing the tag favorites: uploads a, b, c, tagged favorites as given.
-async function favoritesPlaying(tagged) {
-  const b = box({ photos: ['00001-a.jpg', '00002-b.jpg', '00003-c.jpg'] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['favorites'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
-  b.tag = (paths) => {
-    const tags = {};
-    for (const p of paths) tags['photos/' + p] = ['favorites'];
-    b.files[ROOT + '/tags.json'] = JSON.stringify({ tags });
-  };
-  b.tag(tagged);
+test('renaming a playlist that is picked keeps it on', async () => {
+  const b = await photosPlaying();
+  b.mpv.finish();
   await b.tick();
-  b.refilter = async () => {
-    assert.equal(typeof b.player.refilter, 'function', 'the player has refilter');
-    await b.player.refilter();
+  const { filters, version } = await b.ask('/api/filters');
+  const [before, loads] = [b.rel(), b.mpv.commands.length];
+  await b.ask('/api/filters', { version, filters: filters.map((f) => (f.name === 'Ours' ? { name: 'Kids', was: 'Ours' } : { name: f.name, github: f.github })) });
+  assert.deepEqual(JSON.parse(b.files[ROOT + '/override.json']), { filters: ['Kids'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  await b.tick();
+  assert.equal(b.files[ROOT + '/status'], 'Kids (override until cleared)\n');
+  assert.deepEqual(b.rel(), before, 'what is on goes on');
+  assert.ok(!b.mpv.commands.slice(loads).some((c) => c[0] === 'stop'), 'never black');
+  assert.ok(!b.logs.some((l) => l.startsWith('Ending') || l.startsWith('ERROR')), b.logs.join('\n'));
+});
+
+// ---- Filters changing while a filter plays ----
+
+// The box playing Family: uploads a, b, c, those given ticked in it.
+async function familyPlaying(ticked) {
+  const b = box({ photos: ['00001-a.jpg', '00002-b.jpg', '00003-c.jpg'] });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Family'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.holds = (names) => {
+    b.files[ROOT + '/filters.json'] = JSON.stringify({ without_tags: true, filters: [{ name: 'Family', items: names.map((n) => 'photos/' + n), schedule: [] }] });
   };
+  b.holds(ticked);
+  await b.tick();
+  b.refilter = () => b.player.refilter();
   return b;
 }
 
-test('tagging an item while its playlist plays queues it in its place', async () => {
-  const b = await favoritesPlaying(['00001-a.jpg', '00003-c.jpg']);
+test('putting an item in the playlist that plays queues it in its place', async () => {
+  const b = await familyPlaying(['00001-a.jpg', '00003-c.jpg']);
   assert.deepEqual(b.rel(), ['photos/00001-a.jpg', 'photos/00003-c.jpg', 'photos/00001-a.jpg']);
-  b.tag(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
+  b.holds(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
   await b.refilter();
   assert.equal(b.mpv.playing(), ROOT + '/photos/00001-a.jpg');
   assert.deepEqual(b.rel(), ['photos/00001-a.jpg', 'photos/00002-b.jpg', 'photos/00003-c.jpg']);
 });
 
-test('untagging the item on screen moves on to the next item', async () => {
-  const b = await favoritesPlaying(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
+test('taking out the item on screen moves on to the next item', async () => {
+  const b = await familyPlaying(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
   const stops = () => b.mpv.commands.filter((c) => c[0] === 'stop').length;
   const before = stops();
-  b.tag(['00002-b.jpg', '00003-c.jpg']);
+  b.holds(['00002-b.jpg', '00003-c.jpg']);
   await b.refilter();
   assert.equal(b.mpv.playing(), ROOT + '/photos/00002-b.jpg');
   assert.deepEqual(b.rel(), ['photos/00002-b.jpg', 'photos/00003-c.jpg', 'photos/00002-b.jpg']);
@@ -1680,41 +1674,59 @@ test('untagging the item on screen moves on to the next item', async () => {
   assert.ok(!b.logs.some((l) => l.startsWith('ERROR')), b.logs.join('\n'));
 });
 
-test('untagging the last item on screen goes round to the first', async () => {
-  const b = await favoritesPlaying(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
+test('taking out the last item on screen goes round to the first', async () => {
+  const b = await familyPlaying(['00001-a.jpg', '00002-b.jpg', '00003-c.jpg']);
   b.mpv.finish(); b.mpv.finish(); // c, the last, on screen
   await b.tick();
   assert.equal(b.mpv.playing(), ROOT + '/photos/00003-c.jpg');
-  b.tag(['00001-a.jpg', '00002-b.jpg']);
+  b.holds(['00001-a.jpg', '00002-b.jpg']);
   await b.refilter();
   assert.equal(b.mpv.playing(), ROOT + '/photos/00001-a.jpg');
   assert.ok(!b.rel().includes('photos/00003-c.jpg'), b.rel().join(' '));
 });
 
-test('untagging everything while a playlist plays shows black and says so once', async () => {
-  const b = await favoritesPlaying(['00001-a.jpg', '00002-b.jpg']);
-  b.tag([]);
+test('taking everything out while a playlist plays shows black and says so once', async () => {
+  const b = await familyPlaying(['00001-a.jpg', '00002-b.jpg']);
+  b.holds([]);
   await b.refilter();
   await b.tick();
   await b.tick();
   assert.equal(b.mpv.playing(), null);
-  const none = 'Nothing tagged favorites yet. Showing black until something is.';
+  const none = 'Nothing in Family yet. Showing black until something is.';
   assert.equal(b.logs.filter((l) => l === none).length, 1, b.logs.join('\n'));
 });
 
-test('tagging while a playlist shows black starts it at once', async () => {
-  const b = await favoritesPlaying([]);
+test('putting an item in while a playlist shows black starts it at once', async () => {
+  const b = await familyPlaying([]);
   assert.equal(b.mpv.playing(), null);
-  b.tag(['00002-b.jpg']);
+  b.holds(['00002-b.jpg']);
   await b.refilter();
   assert.equal(b.mpv.playing(), ROOT + '/photos/00002-b.jpg');
 });
 
-test("changing tags that don't touch the playing playlist leaves its queue as it was", async () => {
+test('an orientation is changed while its playlist plays', async () => {
+  const b = box({ photos: ['00001-tall.jpg', '00002-wide.jpg'] });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  await b.tick();
+  assert.deepEqual(b.rel(), ['photos/00001-tall.jpg']);
+  setOrientations(b, { '00002-wide.jpg': 'portrait' });
+  await b.player.refilter();
+  assert.ok(b.rel().includes('photos/00002-wide.jpg'), b.rel().join(' '));
+  while (b.mpv.playing() !== ROOT + '/photos/00002-wide.jpg') { b.mpv.finish(); await b.tick(); }
+  const stops = () => b.mpv.commands.filter((c) => c[0] === 'stop').length;
+  const before = stops();
+  setOrientations(b, {});
+  await b.player.refilter();
+  assert.equal(b.mpv.playing(), ROOT + '/photos/00001-tall.jpg');
+  assert.ok(!b.rel().includes('photos/00002-wide.jpg'), b.rel().join(' '));
+  assert.equal(stops(), before, 'never black');
+});
+
+test("changing playlists that aren't playing leaves the queue as it was", async () => {
   const b = box({ halloween: ['fuzzy.mp4'], photos: ['00001-a.jpg'] });
   await b.tick(); // Halloween kid, scheduled
   const before = b.rel();
-  b.files[ROOT + '/tags.json'] = JSON.stringify({ tags: { 'photos/00001-a.jpg': ['favorites'] } });
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Family', items: ['photos/00001-a.jpg'], schedule: [] }] });
   await b.player.refilter();
   assert.deepEqual(b.rel(), before);
 });
@@ -1732,7 +1744,7 @@ async function codeBox(more = {}, photos = ['00001-a.jpg', '00002-b.jpg']) {
   }, more));
   b.made = made;
   b.setAddress = (a) => { state.address = a; };
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   b.later = (seconds) => { b.now = new Date(b.now.getTime() + seconds * 1000); };
   b.overlay = () => b.mpv.overlays[1] || null;
   b.adds = 0;
@@ -1810,7 +1822,7 @@ test('no address code on a black screen chosen on the website or by the schedule
   const b = await codeBox();
   await b.tick();
   assert.ok(b.overlay());
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: +b.now, expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ black: true, setAt: +b.now, expires: null, untilCleared: true });
   await b.tick();
   assert.equal(b.mpv.playing(), null);
   assert.equal(b.overlay(), null, 'black picked by hand');
@@ -1838,7 +1850,7 @@ test('the address code stays up on a dark screen when the box is set to', async 
   assert.equal(b.state().url, 'http://10.0.0.25/');
   assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black except for its QR code: nothing is on now.' });
   // Black picked by hand: still up, never redrawn.
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: +b.now, expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ black: true, setAt: +b.now, expires: null, untilCleared: true });
   for (let s = 0; s < 10; s++) { b.later(1); await b.tick(); assert.ok(b.overlay(), 'up at ' + s); }
   assert.equal(b.adds, 1, 'drawn once');
   // Turned: the new corner straight away.
@@ -1875,7 +1887,7 @@ test('the address code stays up on a black screen when nothing fits', async () =
   b.later(1);
   await b.tick();
   assert.equal(b.overlay(), null);
-  // Every upload removed (nothing tagged): black, and the code up from the first tick.
+  // Every upload removed (nothing to play): black, and the code up from the first tick.
   const c = await codeBox({}, []);
   await c.tick();
   assert.equal(c.mpv.playing(), null);
@@ -1891,8 +1903,8 @@ async function pageCodeBox(filters) {
   const b = await codeBox({
     webshot: async () => { const file = '/run/tvbox/web/page-' + (++n) + '.png'; b.files[file] = 'png'; return file; },
   }, ['00001-a.jpg']);
-  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: filters.map((f) => Object.assign({ anyOf: ['upload'], except: [], schedule: [] }, f)) });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: [], filters: filters.map((f) => f.name), setAt: +b.now, expires: null, untilCleared: true });
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: filters.map((f) => Object.assign({ uploads_after: 0, schedule: [] }, f)) });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: filters.map((f) => f.name), setAt: +b.now, expires: null, untilCleared: true });
   b.on = () => { const p = b.mpv.playing() || ''; return p.endsWith('/00001-a.jpg') ? 'a' : p.includes('/web/') ? 'page' : p; };
   // Ticks (finishing what is on screen) until `what` comes on.
   b.until = async (what) => {
@@ -1990,7 +2002,7 @@ test('a black TV has no picture, and that is not a fault', async () => {
   await b.tick();
   assert.ok((await b.player.snapshot()).jpeg);
   b.mpv.screenshotError = 'error running command'; // as mpv answers with nothing playing
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: null, filters: [], setAt: 0, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ black: true, setAt: 0, untilCleared: true });
   const asked = () => b.mpv.commands.filter((c) => c[0] === 'screenshot-to-file').length;
   await b.tick();
   const before = asked();
@@ -2261,9 +2273,9 @@ test('only one Chromium runs at a time', async () => {
   assert.equal(b.mpv.playing(), null);
 });
 
-test('a tag playlist changed to only a website stops playing its items', async () => {
+test('a playlist changed to only a website stops playing its items', async () => {
   const b = webBox(5);
-  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather', anyOf: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }] });
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Weather', folders: ['halloween'], schedule: [{ from: '01-01', to: '12-31' }] }] });
   b.folders[ROOT].push('halloween');
   b.folders[ROOT + '/halloween'] = ['a.mp4', 'b.mp4'];
   await b.tick();
@@ -2324,7 +2336,7 @@ function cnnBox() {
   b.shots = [];
   b.refuse = 'it answered only "Unknown Error"';
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'CNN', website: { url: 'http://cnn.com' } }] });
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: [], filters: ['CNN'], setAt: +b.now, expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['CNN'], setAt: +b.now, expires: null, untilCleared: true });
   return b;
 }
 const REFUSED = 'WARNING: cnn.com won\'t let the box show it (it answered only "Unknown Error"); showing a note on the TV instead.';
@@ -2476,7 +2488,7 @@ test('a good picture is kept on the card at most once an hour', async () => {
 
 // ---- Websites taking turns with items ----
 
-// A box playing Morning: the photos named (tagged upload, as uploads are)
+// A box playing Morning: the photos named (all the uploads)
 // and the websites given, refreshed every `refresh` minutes; its fake
 // Chromium names each picture after the site's host and a count. With
 // `manual`, a picture is only taken when b.release() is called.
@@ -2494,7 +2506,7 @@ function mixBox(photos, sites, { refresh = 60, manual = false, refused = null } 
   });
   b.shots = [];
   b.release = () => waiting.shift()();
-  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Morning', anyOf: photos.length ? ['upload'] : [],
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Morning', uploads_after: photos.length ? 0 : undefined,
     websites: sites.map((url) => ({ url, refreshMinutes: refresh })), schedule: [{ from: '01-01', to: '12-31' }] }] });
   // What mpv plays over the next `count` items, by short name, ticking between.
   b.played = async (count) => {
@@ -2667,7 +2679,7 @@ function stripBox(start = at(12, 8, 19, 42), overlaySetting = { show: true, plac
   b.now = start;
   b.fetched = [];
   b.weather = COLD;
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +start - 60000, expires: null, untilCleared: true });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +start - 60000, expires: null, untilCleared: true });
   b.files[ROOT + '/overlay.json'] = JSON.stringify(overlaySetting);
   b.later = (seconds) => { b.now = new Date(b.now.getTime() + seconds * 1000); };
   b.strip = () => b.mpv.osdOverlays[1] || null;
@@ -2780,7 +2792,7 @@ test('a weather answer for an old place is thrown away', async () => {
 test('the strip goes away on black', async () => {
   // Noon, outside every schedule: the uploads play for a minute, then nothing.
   const b = stripBox(at(10, 20, 12));
-  b.files[ROOT + '/override.json'] = JSON.stringify({ tags: ['upload'], filters: [], setAt: +b.now - 1000, expires: +b.now + 60000, untilCleared: false });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +b.now - 1000, expires: +b.now + 60000, untilCleared: false });
   await b.tick();
   assert.ok(b.strip(), 'up while the uploads play');
   await b.step(61);

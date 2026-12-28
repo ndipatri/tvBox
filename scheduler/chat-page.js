@@ -76,7 +76,7 @@ const STYLE = `
   .about .wrong:empty { display: none; }
   #parts .file button { width: auto; flex: none; padding: 10px 12px; font-size: 15px; }
   input.several { color: transparent; }
-  .tick { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--text); font-size: 18px; }
+  .tick { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; color: var(--text); font-size: 18px; }
   .tick input { width: 24px; height: 24px; flex: none; margin: 0; }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   #form .tile { position: relative; display: block; aspect-ratio: 1; margin: 0; border: 3px solid #3a3a3a; border-radius: 12px; overflow: hidden; }
@@ -146,7 +146,7 @@ const BODY = `<main>
     <div id="asking" class="card" hidden>
       <div id="question"></div>
       <div id="shown"></div>
-      <div class="two"><button id="yes">Yes</button><button id="no" class="plain">No</button></div>
+      <div id="answers" class="two"><button id="yes">Yes</button><button id="both" hidden></button><button id="no" class="plain">No</button></div>
     </div>
     <div id="form" class="card" hidden>
       <div id="parts"></div>
@@ -215,6 +215,7 @@ const SCRIPT = `
       buttons(id);
     };
   }
+  const ANSWERS = ['yes', 'both', 'no'];
   // Which buttons can be tapped now.
   function buttons(id) {
     if (id) $(id).disabled = tapped.has(id);
@@ -222,7 +223,7 @@ const SCRIPT = `
     // Play needs no AI, so it works in a conversation that is full.
     for (const { button, plays } of listButtons) button.disabled = tapped.has('list') || Boolean(now && (now.form || now.doing || (now.full && !plays)));
     formButtons();
-    for (const b of ['yes', 'no']) $(b).disabled = unread || tapped.has('yes') || tapped.has('no');
+    for (const b of ANSWERS) $(b).disabled = unread || ANSWERS.some((a) => tapped.has(a));
   }
 
   // ---- Setting up ----
@@ -338,6 +339,11 @@ const SCRIPT = `
       $('question').textContent = asking ? asking.words : '';
       $('shown').replaceChildren();
       unread = Boolean(asking);
+      const both = asking && asking.both;
+      $('yes').textContent = both ? asking.only : 'Yes';
+      $('both').textContent = both || '';
+      $('both').hidden = !both;
+      $('answers').className = both ? 'stack' : 'two';
       if (asking) setTimeout(() => { if (asked === asking.id) { unread = false; buttons(); } }, 1200);
       for (const p of (asking && asking.pictures) || []) picture(p, $('shown'));
     }
@@ -535,9 +541,9 @@ const SCRIPT = `
       select.onchange = () => set(p, select.value ? [select.value] : []);
       return field(p, select);
     },
-    // Every upload as a small picture to tick. Its name shows until the
+    // Photos and videos, each as a small picture to tick. Its name shows until the
     // picture is there. Only those in view are asked for.
-    UploadPicker: (p) => {
+    MediaPicker: (p) => {
       const mine = form;
       const all = el('div', 'tiles');
       const views = new Map(); // what is in view, by its tile
@@ -927,11 +933,12 @@ const SCRIPT = `
     await read();
   });
   $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$('ask').disabled) $('ask').onclick(); } };
-  async function answer(yes) {
+  async function answer(yes, uploads) {
     // The one on the page, so a tap is never for another.
-    try { await box('/answer', { id: asked, yes }); } finally { await read(); }
+    try { await box('/answer', { id: asked, yes, uploads }); } finally { await read(); }
   }
   tap('yes', () => answer(true));
+  tap('both', () => answer(true, true));
   tap('no', () => answer(false));
   tap('again', async () => { await box('/again', {}); await read(); });
   $('change').onclick = () => { say(''); setup(); };

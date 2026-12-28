@@ -978,7 +978,20 @@ function createPlayer(options) {
     }
   }
 
-  // Tags or filters were saved on the website (or an upload removed). While
+  // Filters have new names (a Map of old to new): what is on goes on under the
+  // new one, rather than starting over. Done at once, before the next tick.
+  function renamed(names) {
+    const now = (name) => name.split(' + ').map((part) => names.get(part) || part).join(' + ');
+    for (const [name, playlist] of Object.entries(playlists)) {
+      if (now(name) === name) continue;
+      delete playlists[name];
+      playlist.name = now(name);
+      playlists[playlist.name] = playlist;
+    }
+    if (activeName) activeName = now(activeName);
+  }
+
+  // Filters were saved on the website (or an upload removed). While
   // a filter plays, the queue behind the item on screen is rebuilt from its
   // items as they are now; an item on screen that no longer belongs gives
   // way to the next one after it, queued first so mpv moves straight on to
@@ -1035,6 +1048,7 @@ function createPlayer(options) {
     pageChanged, // a page the box hosts was changed (pages.js)
     // Several saves in a row (tagging one item after another) need one
     // rebuild, not one each: a rebuild still waiting to start covers them all.
+    renamed,
     refilter: () => {
       if (refilterWaiting) return refilterWaiting;
       refilterWaiting = serially(() => { refilterWaiting = null; return refilterNow(); });
@@ -1065,10 +1079,14 @@ function realIo() {
     readBytes(p) {
       try { return fs.readFileSync(p); } catch (e) { return null; }
     },
-    writeText(p, text) {
+    // With `sure`, it is on the card, and not only in memory, once this returns.
+    writeText(p, text, sure = false) {
       const tmp = p + '.tmp.' + process.pid;
-      fs.writeFileSync(tmp, text);
+      fs.writeFileSync(tmp, text, { flush: sure });
       fs.renameSync(tmp, p);
+      if (!sure) return;
+      const folder = fs.openSync(p.slice(0, p.lastIndexOf('/')), 'r');
+      try { fs.fsyncSync(folder); } finally { fs.closeSync(folder); }
     },
     removeFile(p) {
       fs.rmSync(p, { force: true });
@@ -1178,6 +1196,7 @@ async function main() {
     clockIsSet: () => fs.existsSync(box.clockFile), // the chat's daily limit needs the date
     beforeRemove: player.dropFile,
     filtersChanged: player.refilter,
+    renamed: player.renamed,
     snapshot: player.snapshot, // a picture of the TV, for GET /api/tv
     smallPicture: createSmallPictures(), // of an upload, for an agent
     pagePicture: createSmallPictures({ size: 1600, shrinkOnly: true, timeout: 30 * 1000 }), // for a page, or of one

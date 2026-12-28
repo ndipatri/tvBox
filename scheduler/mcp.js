@@ -15,7 +15,7 @@ const LOGGED = 200; // characters of a call's arguments in the log
 const ASK_FIRST = 'Before you delete anything, tell the person exactly what would go and wait for a yes. ';
 const INSTRUCTIONS = [
   'This is a tvBox: a small computer plugged into a TV. It plays photos, videos and web pages on a schedule.',
-  'A playlist says what plays (by tag, or web pages) and when. Outside every schedule the TV is black, on purpose.',
+  'A playlist holds photos, videos and web pages, and says when they play. Outside every schedule the TV is black, on purpose.',
   'Something can also be picked by hand for a while, which hides the schedule until it ends. The box\'s words call that an override.',
   'Look first with see_tv, change only what was asked, then check with see_tv: a change takes a few seconds to show.',
   'When someone names a video or photo, look for it in what_can_play, by what it shows too, before you say it isn\'t there.',
@@ -61,11 +61,16 @@ const value = (description, ...more) => ({ anyOf: ['string', 'number', 'boolean'
 const WAYS = ['portrait', 'landscape'];
 
 const VERSION = text('The version get_playlists gave, so that nobody else\'s change is lost.');
-const PLAYLIST = parts('The whole playlist, as get_playlists gives it. Anything left out is taken off.', {
+const PLAYLIST = parts('The playlist. What is left out of it stays as it is now, or empty for a new one.', {
   name: text('1 to 30 letters, digits, spaces, - or \'.'),
-  anyOf: list('Plays everything with any of these tags. get_playlists gives those in use; one nothing has yet shows nothing.', text('A tag.')),
-  except: list('But nothing with any of these tags.', text('A tag.')),
-  websites: list('Web pages to show, with or without tags. For a page this box hosts, use its address_for_a_playlist from list_pages.', parts('A web page.', {
+  items: list('The photos and videos ticked in it: all of them, in place of those now. To put in or take out some, use change_playlist_items.', text('One, as what_can_play gives it.')),
+  folders: list('Folders of GitHub\'s videos whose videos are all in it, new ones too, such as christmas. what_can_play gives each video\'s folder. To take one off but keep the videos it has now, leave items out.', text('A folder.')),
+  uploads_after: {
+    description: 'Whether what people add from now on joins by itself: true for yes, false for no. get_playlists gives null for no, or a number: uploads numbered above it join.',
+    anyOf: [{ type: 'boolean' }, { type: 'integer' }, { type: 'null' }],
+  },
+  leave_out: list('What would join by itself, but was taken out.', text('A photo or video.')),
+  websites: list('Web pages to show, with photos and videos or without. For a page this box hosts, use its address_for_a_playlist from list_pages.', parts('A web page.', {
     url: text('Its address, with http:// or https://.'),
     refreshMinutes: whole('How often to load it again, 1 to 1440. Every minute when left out.'),
     hideAddressCode: flag('true takes the box\'s QR code down while this page shows. Leave it out otherwise.'),
@@ -85,6 +90,7 @@ const PLAYLIST = parts('The whole playlist, as get_playlists gives it. Anything 
   off: flag('For a new playlist: true adds it turned off, so it doesn\'t play on its schedule yet. Ignored on one the box has: use switch_playlist.'),
   github: text('Set by the box on a playlist from GitHub. It is ignored here.'),
   edited: flag('Set by the box. It is ignored here.'),
+  by_a_guest: flag('Set by the box on a playlist of what a guest added. It is ignored here.'),
 }, ['name']);
 
 const KINDS = { string: 'text', boolean: 'true or false', integer: 'a whole number', number: 'a number', null: 'null', array: 'a list', object: 'an object' };
@@ -118,6 +124,11 @@ function readNumbers(schema, value) {
 // old names. The rest of the box's code does (see logic.js).
 const nowCalled = (name) => name.replace('filter', 'playlist');
 
+// Until 2026-12 uploads had tags, and playlists picked by them. What to give in
+// place of each, and of each tool that was for them.
+const TAGGED = { anyOf: 'items or folders', except: 'leave_out', tags: 'playlists or items', tag: 'playlists' };
+const TAG_TOOLS = { tag_upload: 'change_playlist_items', list_tags: 'get_playlists', rename_tag: 'save_playlist', remove_tag: 'remove_playlist' };
+
 // What is wrong with a tool's arguments, in words, or null. Goes down into
 // lists and objects, naming the part: `save_playlist: playlist.schedule[0] has no days.`
 function check(tool, args) {
@@ -140,6 +151,7 @@ function check(tool, args) {
     const who = at ? tool + ': ' + at : tool;
     const unknown = Object.keys(value).find((k) => !has(schema.properties, k));
     if (unknown !== undefined && has(schema.properties, nowCalled(unknown))) return unknown + ' is called ' + nowCalled(unknown) + ' now.';
+    if (unknown !== undefined && has(TAGGED, unknown)) return who + ' has no ' + unknown + ': tags are gone, and playlists hold photos and videos themselves. Give ' + TAGGED[unknown] + ' in its place.';
     if (unknown !== undefined) return who + ' has no ' + unknown + '.';
     const missing = schema.required.find((k) => !has(value, k));
     if (missing) return who + ' needs ' + missing + '.';
@@ -178,22 +190,26 @@ function placeOf(filters, name) {
 async function changeFilters(box, version, change) {
   const now = await box.get('/api/filters');
   if (now.version !== version) refuse(STALE);
+  const were = new Set(now.filters);
   const said = change(now.filters, now.github);
-  const { status, value } = await box.ask('POST', '/api/filters', { filters: now.filters, version });
+  // The rest by name alone, so what is ticked in them meanwhile isn't undone.
+  const filters = now.filters.map((f) => (!were.has(f) ? f : f.github === undefined ? { name: f.name, was: f.was } : { name: f.name, github: f.github }));
+  const { status, value } = await box.ask('POST', '/api/filters', { filters, version });
   if (status === 409) refuse(STALE);
   if (status !== 200) refuse(value.error);
-  return facts({ message: said + (value.turned_off ? ' ' + value.turned_off : ''), order: value.filters.map((f) => f.name), version: value.version });
+  return facts({ message: [said, value.turned_off, value.missing, value.black].filter(Boolean).join(' '), order: value.filters.map((f) => f.name), version: value.version });
 }
 
 function putFilter({ playlist: filter, above, replaces, use_github: useGithub }, filters, github) {
-  const { github: ignored, edited, ...given } = filter;
+  const { github: ignored, edited, by_a_guest: byGuest, ...given } = filter;
+  for (const k of ['items', 'leave_out']) if (given[k]) given[k] = given[k].map(itemPath);
   if (above !== undefined && replaces !== undefined) refuse('Give above or replaces, not both.');
   if (useGithub) {
     if (Object.keys(given).length > 1) refuse('With use_github, give only the playlist\'s name.');
     if (above !== undefined || replaces !== undefined) refuse('use_github leaves the playlist where it is. Move it with move_playlist.');
     const theirs = github.find((f) => f && sameName(f.name, filter.name));
     if (!theirs) refuse('GitHub has no playlist called ' + filter.name + '.');
-    filters[placeOf(filters, theirs.name)] = Object.assign({}, theirs, { github: theirs.name });
+    filters[placeOf(filters, theirs.name)] = { name: theirs.name, github: theirs.name, use_github: true };
     return theirs.name + ' is as GitHub has it again.';
   }
   const at = replaces !== undefined ? placeOf(filters, replaces) : indexOf(filters, filter.name);
@@ -217,13 +233,13 @@ function moveFilter({ name, above, last }, filters) {
   return 'Moved ' + filter.name + '.';
 }
 
-function removeFilter({ name }, filters) {
-  const own = filters.findIndex((f) => sameName(f.name, name) && f.github === undefined);
-  const at = own < 0 ? placeOf(filters, name) : own;
-  if (filters[at].github !== undefined) {
-    refuse(filters[at].name + ' comes from GitHub. Turn it off on this box with switch_playlist.');
-  }
-  return 'Removed ' + filters.splice(at, 1)[0].name + '.';
+async function removeFilter(box, { name, uploads = [], version }) {
+  const { version: now, filters } = await box.get('/api/filters');
+  if (now !== version) refuse(STALE);
+  const found = filters.find((f) => sameName(f.name, name) && f.github === undefined) || filters[placeOf(filters, name)];
+  if (found.github !== undefined) refuse(found.name + ' comes from GitHub. Turn it off on this box with switch_playlist.');
+  const { message, removed, version: next } = await box.change('/api/filters/remove', { name: found.name, uploads: uploads.map(uploadPath) });
+  return facts({ message, removed_uploads: removed, version: next });
 }
 
 // ---- The TV's settings ----
@@ -381,14 +397,14 @@ async function listPages(box) {
 
 // An upload, or a photo the person picked in the chat, onto a page.
 // What was picked in a form of the chat, as uploads, and what won't show.
-async function addUploads(box, { files, tag }) {
-  const { status, value } = await box.ask('POST', '/api/uploads/add', { files, tag });
+async function addUploads(box, { files, playlists }) {
+  const { status, value } = await box.ask('POST', '/api/uploads/add', { files, playlists });
   if (status !== 200) refuse(value.error);
   const [{ items }, { orientation }] = [await box.get('/api/items'), await box.get('/api/screen')];
-  const note = (shape) => (!shape ? 'The box can\'t read it, so it won\'t show.'
+  const note = (shape) => (!shape ? 'The box can\'t read it, so it won\'t show unless its orientation is set.'
     : shape !== 'square' && shape !== orientation ? 'It won\'t show while the TV faces ' + orientation + '.' : undefined);
   return facts({
-    message: value.message + (tag ? ' A playlist with this tag puts them on a schedule: get_playlists says if there is one.' : ''),
+    message: value.message,
     uploads: value.added.map((name) => {
       const { kind, shape } = items.find((i) => i.path === name) || {};
       return { name, kind, shape, note: note(shape) };
@@ -489,21 +505,20 @@ const TOOLS = [
   {
     name: 'what_can_play',
     kind: LOOK,
-    says: 'Everything play can put on the TV, named as play takes it: the playlists, the tags, and in items every video and photo on the box. Those from GitHub come with a title and what they show, so find one by that when the person describes it. ' +
-      'One with suits_the_tv false is the wrong shape for the way the TV faces, and doesn\'t show. github_tags are those of the videos shared from GitHub: play one to show only that part of a playlist, such as christmas-village.',
+    says: 'Everything play can put on the TV, named as play takes it: the playlists, and in items every video and photo on the box, with the playlists each is in. Those from GitHub come with a title and what they show, so find one by that when the person describes it. ' +
+      'One with suits_the_tv false is the wrong shape for the way the TV faces, and doesn\'t show. shape is what the box measured, and orientation, for one that people added, is what goes first when it isn\'t automatic: see set_orientation.',
     async run(box) {
-      const { tags, filters } = await box.get('/api/choices');
+      const { filters } = await box.get('/api/choices');
       const { items } = await box.get('/api/everything');
-      return facts({ tags, playlists: filters, github_tags: (await box.get('/api/items')).tags.filter((t) => !tags.includes(t)), items });
+      return facts({ playlists: filters, items });
     },
   },
   {
     name: 'play',
     kind: CHANGE,
-    says: 'Puts something on the TV now, in place of the schedule and of anything picked before. Give playlists, tags or items, or some of each, or black for a dark screen. For just one video or photo, give it in items. See what is on first, with see_tv: when this ends the TV follows its schedule, and what was picked before doesn\'t come back by itself.',
+    says: 'Puts something on the TV now, in place of the schedule and of anything picked before. Give playlists or items, or both, or black for a dark screen. For just one video or photo, give it in items. See what is on first, with see_tv: when this ends the TV follows its schedule, and what was picked before doesn\'t come back by itself.',
     takes: {
       playlists: list('Names of playlists, as what_can_play gives them.', text('A playlist\'s name.')),
-      tags: list('Tags, as what_can_play gives them.', text('A tag.')),
       items: list('Single videos or photos, as what_can_play gives them.', text('Its name, such as christmas/snowy_window.mp4.')),
       black: flag('true shows nothing. On its own.'),
       until: {
@@ -513,9 +528,9 @@ const TOOLS = [
     },
     needs: ['until'],
     uses: ['/api/show'],
-    run(box, { playlists: filters, tags, items, black, until }) {
-      if (black && (filters || tags || items)) refuse('Play black on its own.');
-      return box.say('/api/show', black ? { target: 'black', until } : { filters, tags, items: items && items.map(itemPath), until });
+    run(box, { playlists: filters, items, black, until }) {
+      if (black && (filters || items)) refuse('Play black on its own.');
+      return box.say('/api/show', black ? { target: 'black', until } : { filters, items: items && items.map(itemPath), until });
     },
   },
   {
@@ -531,16 +546,16 @@ const TOOLS = [
   {
     name: 'get_playlists',
     kind: LOOK,
-    says: 'Every playlist in order, which is what plays when. One fills itself: whatever has its tags plays, new photos and videos too. Where two are on at once, the higher one wins. One with off true, or named in off when it is shared from GitHub, doesn\'t play on its schedule. plays_now is the videos and photos each plays as things are. Also GitHub\'s own versions of the shared ones, every tag in use, and the version a change needs.',
+    says: 'Every playlist in order, which is what plays when. Each has the photos and videos ticked in it (items), and folders and uploads_after say what joins it by itself. Where two are on at once, the higher one wins. One with off true, or named in off when it is shared from GitHub, doesn\'t play on its schedule. plays_now is what each plays as things are, and dont_suit_the_tv how many more it has that are the wrong shape for the way the TV faces. Also GitHub\'s own versions of the shared ones, and the version a change needs.',
     async run(box) {
-      const [{ filters, ...rest }, { tags }] = [await box.get('/api/filters'), await box.get('/api/items')];
-      return facts(Object.assign({ playlists: filters.map(({ was, ...f }) => f) }, rest, { tags }));
+      const { filters, ...rest } = await box.get('/api/filters');
+      return facts(Object.assign({ playlists: filters.map(({ was, guest, ...f }) => Object.assign(f, guest ? { by_a_guest: true } : {})) }, rest));
     },
   },
   {
     name: 'save_playlist',
     kind: CHANGE,
-    says: 'Adds one playlist, or replaces the one of that name, and leaves the others alone. A new one goes to the top of the list, where it wins over the rest. Only one playlist plays all the time (all day, every day of the year): when this one starts to, the box turns off any other that does, and says so. Ask the person first before you replace one that isn\'t theirs, such as one shared from GitHub. Keep what get_playlists gave before the change: it is the undo.',
+    says: 'Adds one playlist, or changes the one of that name, and leaves the others alone. What you leave out of one the box has stays as it is, so give only what changes: photos put in it since you read it are lost if you give items. A new one goes to the top of the list, where it wins over the rest. Only one playlist plays all the time (all day, every day of the year): when this one starts to, the box turns off any other that does, and says so. Ask the person first before you replace one that isn\'t theirs, such as one shared from GitHub. Keep what get_playlists gave before the change: sent back whole, it is the undo, with replaces if the name changed.',
     takes: {
       playlist: PLAYLIST,
       version: VERSION,
@@ -551,6 +566,21 @@ const TOOLS = [
     needs: ['playlist', 'version'],
     uses: ['/api/filters'],
     run: (box, args) => changeFilters(box, args.version, (filters, github) => putFilter(args, filters, github)),
+  },
+  {
+    name: 'change_playlist_items',
+    kind: CHANGE,
+    says: 'Puts photos and videos in a playlist, takes others out, or both, all at once. They stay on the box, and in any other playlist. If one name is wrong, nothing changes. It says how many are in it after, and which won\'t show the way the TV faces.',
+    takes: {
+      name: text('The playlist, as get_playlists gives it.'),
+      add: list('Up to 100 to put in.', text('One, as what_can_play gives it.')),
+      remove: list('Up to 100 to take out.', text('One, as what_can_play gives it.')),
+    },
+    needs: ['name'],
+    uses: ['/api/filters/items'],
+    async run(box, { name, add = [], remove = [] }) {
+      return facts(await box.change('/api/filters/items', { name, add: add.map(itemPath), remove: remove.map(itemPath) }));
+    },
   },
   {
     name: 'move_playlist',
@@ -569,11 +599,15 @@ const TOOLS = [
   {
     name: 'remove_playlist',
     kind: DELETE,
-    says: 'Deletes one of this box\'s own playlists. What it played stays on the box. Ask the person first.',
-    takes: { name: text('The playlist to delete.'), version: VERSION },
+    says: 'Deletes one of this box\'s own playlists. What it played stays on the box, but for the uploads you name, which go for good, from every playlist: ask the person whether its photos go too. Ask the person first.',
+    takes: {
+      name: text('The playlist to delete.'),
+      version: VERSION,
+      uploads: list('Uploads in it to delete too. They can\'t be brought back. Leave it out to keep them all.', text('One, as list_uploads gives it.')),
+    },
     needs: ['name', 'version'],
-    uses: ['/api/filters'],
-    run: (box, args) => changeFilters(box, args.version, (filters) => removeFilter(args, filters)),
+    uses: ['/api/filters/remove'],
+    run: removeFilter,
   },
   {
     name: 'switch_playlist',
@@ -587,19 +621,19 @@ const TOOLS = [
   {
     name: 'list_uploads',
     kind: LOOK,
-    says: 'Only the photos and videos people have added (what_can_play has the rest too), with their tags, their shape and an address to view each, and how to send a new one. To tell what is in them, use see_uploads.',
+    says: 'Only the photos and videos people have added (what_can_play has the rest too), with the playlists each is in, its shape, its orientation and an address to view it, and how to send a new one. To tell what is in them, use see_uploads.',
     gives: ['/api/uploads'],
     async run(box) {
       const { items } = await box.get('/api/items');
       return facts({
         uploads: items.map((i) => ({
-          name: i.path, kind: i.kind, shape: i.shape, tags: i.folderTags.concat(i.boxTags),
+          name: i.path, kind: i.kind, shape: i.shape, orientation: i.orientation, playlists: i.playlists,
           address: box.at + '/' + i.path.split('/').map(encodeURIComponent).join('/'),
         })),
         send_a_new_one: 'POST ' + box.at + '/api/uploads?name=<its file name>, with the file\'s bytes as the body, such as: ' +
           'curl -X POST -H "Content-Type: application/octet-stream" --data-binary @beach.jpg "' + box.at + '/api/uploads?name=beach.jpg". ' +
-          'JPEG, PNG, MP4, MOV or M4V. The answer\'s "saved" is its name on the box, for tag_upload. To play it alone, give it a tag nothing else has, and play that tag.',
-        note: 'Only pictures of the shape the TV faces (or square ones) show. An upload that is removed can\'t be brought back.',
+          'JPEG, PNG, MP4, MOV or M4V. The answer\'s "saved" is its name on the box, for change_playlist_items, or for play, to play it alone.',
+        note: 'Only pictures of the shape the TV faces (or square ones) show, unless set_orientation says otherwise. An upload that is removed can\'t be brought back.',
       });
     },
   },
@@ -614,58 +648,28 @@ const TOOLS = [
   {
     name: 'add_uploads',
     kind: CHANGE,
-    says: 'Adds photos and videos the person picked in a form of the box\'s chat to the uploads, with a tag so a playlist can play them, or with none. It says which won\'t show the way the TV faces. Each can be added once. For a file from anywhere else, list_uploads says how to send it.',
+    says: 'Adds photos and videos the person picked in a form of the box\'s chat to the uploads, and puts them in playlists, or in none. It says which won\'t show the way the TV faces. Each can be added once. For a file from anywhere else, list_uploads says how to send it.',
     takes: {
       files: list('Their names, as the form gave them, in the order to play.', text('A name, such as chat-0123….')),
-      tag: text('The tag to give each: lowercase letters, digits and dashes. A playlist with this tag plays them. Leave it out for none.'),
+      playlists: list('The playlists to put them all in, that the box has already. Leave it out for none, as for a new playlist: add them first, then save it with their names as its items.', text('A playlist\'s name.')),
     },
     needs: ['files'],
     uses: ['/api/uploads/add'],
     run: addUploads,
   },
   {
-    name: 'tag_upload',
+    name: 'set_orientation',
     kind: CHANGE,
-    says: 'Adds a tag to uploads, or takes one off them, all at once. Playlists choose what plays by tag.',
+    says: 'Sets which way the TV must face for an upload to play, in every playlist, when its shape isn\'t what the person wants: portrait or landscape, or automatic for its own shape. It is shown whole, with black around it, never turned or cropped to fit. A file the box can\'t measure plays once this is set. Only for what people added.',
     takes: {
-      names: list('The uploads, all in one call.', text('One, as list_uploads gives it.')),
-      add: text('The tag to add: lowercase letters, digits and dashes.'),
-      remove: text('The tag to take off.'),
+      names: list('Up to 100 uploads.', text('One, as list_uploads gives it.')),
+      orientation: text('Which way.', { enum: [...WAYS, 'automatic'] }),
     },
-    needs: ['names'],
-    uses: ['/api/tags'],
-    async run(box, { names, add, remove }) {
-      if ((add === undefined) === (remove === undefined)) refuse('Give one tag, to add or to remove.');
-      if (!names.length) refuse('Name at least one upload.');
-      const has = new Set((await box.get('/api/items')).items.map((i) => i.path));
-      const gone = names.filter((n) => !has.has(uploadPath(n)));
-      if (gone.length) refuse('No upload called ' + gone.join(', ') + '. list_uploads gives their names. Nothing was changed.');
-      return box.say('/api/tags', { paths: names.map(uploadPath), add, remove });
+    needs: ['names', 'orientation'],
+    uses: ['/api/orientations'],
+    async run(box, { names, orientation }) {
+      return facts(await box.change('/api/orientations', { names: names.map(itemPath), orientation }));
     },
-  },
-  {
-    name: 'list_tags',
-    kind: LOOK,
-    says: 'Every tag: the photos and videos that have it, the playlists that play it, those that leave it out, and can_change, false for one from GitHub or that the box uses itself.',
-    async run(box) { return facts(await box.get('/api/tags/all')); },
-  },
-  {
-    name: 'rename_tag',
-    kind: CHANGE,
-    says: 'Gives a tag another name, on every upload and in every playlist at once.',
-    takes: { name: text('The tag, as list_tags gives it.'), to: text('Its new name, not one in use: lowercase letters, digits and dashes.') },
-    needs: ['name', 'to'],
-    uses: ['/api/tags/rename'],
-    run: (box, { name, to }) => box.say('/api/tags/rename', { tag: name, to }),
-  },
-  {
-    name: 'remove_tag',
-    kind: DELETE,
-    says: 'Takes a tag off every upload and out of every playlist. The photos and videos stay. A playlist that left it out may then show them. Ask the person first.',
-    takes: { name: text('The tag, as list_tags gives it.') },
-    needs: ['name'],
-    uses: ['/api/tags/remove'],
-    run: (box, { name }) => box.say('/api/tags/remove', { tag: name }),
   },
   {
     name: 'remove_uploads',
@@ -834,6 +838,7 @@ const TOOLS = [
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 // What to say of a tool the box doesn't have.
 function noTool(name) {
+  if (has(TAG_TOOLS, name)) return 'The box has no tool called ' + name + ': tags are gone, and playlists hold photos and videos themselves. Use ' + TAG_TOOLS[name] + ' in its place.';
   const now = nowCalled(name);
   return now !== name && BY_NAME.has(now) ? name + ' is called ' + now + ' now. List the tools again.' : 'The box has no tool called ' + name + '.';
 }

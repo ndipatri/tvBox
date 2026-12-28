@@ -21,7 +21,6 @@ const BOX = {
     ],
   },
   list_pages: { pages: [{ name: 'menu' }] },
-  list_tags: { tags: [{ name: 'babies', suits_the_tv: true, can_change: true }, { name: 'wide', suits_the_tv: false, can_change: true }, { name: 'christmas', suits_the_tv: true, can_change: false }, { name: 'easter', suits_the_tv: false, can_change: false }] },
 };
 const made = (of, ...items) => {
   const l = list.read({ title: 'Things', of, items: items.map((i) => (typeof i === 'string' ? { name: i } : i)) });
@@ -57,14 +56,10 @@ test('each thing has the buttons for what can be done to it', () => {
     ['Play the playlist Thanksgiving', 'Edit the playlist Thanksgiving', 'Turn on the playlist Thanksgiving'],
   ]);
   assert.deepEqual(asked(made('photos_and_videos', 'photos/00001-a b&c.jpg', 'photos/00002-wide.png', 'christmas/tree.mp4', 'easter/egg.mp4')), [
-    ['Play the photo a b&c.jpg', 'Edit the tags of the photo a b&c.jpg', 'Delete the photo a b&c.jpg'],
-    ['Edit the tags of the photo wide.png', 'Delete the photo wide.png'], ['Play the video The tree'], ['Play the video egg.mp4'],
+    ['Play the photo a b&c.jpg', 'Edit the photo a b&c.jpg', 'Delete the photo a b&c.jpg'],
+    ['Edit the photo wide.png', 'Delete the photo wide.png'], ['Play the video The tree'], ['Play the video egg.mp4'],
   ]);
   assert.deepEqual(asked(made('pages', 'menu')), [['Edit the page menu', 'Delete the page menu']]);
-  assert.deepEqual(asked(made('tags', 'babies', 'wide', 'christmas', 'easter')), [
-    ['Play the tag babies', 'Edit the tag babies', 'Delete the tag babies'], ['Edit the tag wide', 'Delete the tag wide'], ['Play the tag christmas'], [],
-  ]);
-  assert.deepEqual(messageOf(made('tags', 'babies')).taps.get('i0_b0').play, { tag: 'babies', called: 'babies' });
   assert.deepEqual(asked(made('something_else', 'Hologram')), [[]]);
 });
 
@@ -102,7 +97,7 @@ test('what can\'t be shown says which item and why', () => {
   const many = (n) => Array.from({ length: n }, () => ({ name: 'A' }));
   for (const [given, says] of [
     [null, /must be an object/], [{ of: 'pages', items: many(1) }, /needs title/], [{ ...T, title: ' ', items: many(1) }, /needs title/],
-    [{ title: 'T', items: many(1) }, /needs of, one of playlists, photos_and_videos, pages, tags, something_else/], [{ ...T, of: 'toString', items: many(1) }, /needs of/],
+    [{ title: 'T', items: many(1) }, /needs of, one of playlists, photos_and_videos, pages, something_else/], [{ ...T, of: 'toString', items: many(1) }, /needs of/],
     [{ ...T, items: [] }, /at least one item/], [T, /at least one item/], [{ ...T, items: many(31) }, /at most 30 items, and this has 31/],
     [{ ...T, items: many(1), rows: 1 }, /can't have rows/],
     [of('B'), /^Item 2 must be an object/], [of({}), /^Item 2 needs name/], [of({ name: '' }), /^Item 2 needs name/], [of({ name: 'B', url: 'x' }), /^Item 2 can't have url/],

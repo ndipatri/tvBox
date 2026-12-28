@@ -33,7 +33,7 @@ const PIN = '482913';
 const REPLY = 120000;
 const ADDRESS = { anthropic: 'https://api.anthropic.com/', openai: 'https://api.openai.com/' };
 const evening = [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
-const FAMILY = { name: 'Family', anyOf: ['family'], except: [], schedule: evening };
+const FAMILY = { name: 'Family', items: ['photos/00001-beach.jpg'], schedule: evening };
 const FILES = {
   'christmas/tree.mp4': 'x', 'photos/00001-beach.jpg': 'x', 'photos/00002-cake.jpg': 'x', status: 'Christmas\n',
   'filters.json': JSON.stringify({ filters: [FAMILY] }),
@@ -113,10 +113,10 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
         return chat.rest(pass);
       },
       // Yes or No to what the page asks, and what came of it.
-      answer: async (pass, yes) => {
+      answer: async (pass, yes, uploads) => {
         const { asking } = await chat.talk(pass);
         assert.ok(asking, 'the page asks');
-        const r = await chat.call('/api/chat/answer', { id: asking.id, yes }, pass);
+        const r = await chat.call('/api/chat/answer', { id: asking.id, yes, uploads }, pass);
         assert.equal(r.status, 202, JSON.stringify(r.json));
         return chat.rest(pass);
       },
@@ -963,34 +963,59 @@ test('the question says what would change', async () => {
     return words;
   };
   const as = (more) => Object.assign({}, FAMILY, more);
-  const cake = { anyOf: ['cake'] };
+  const cake = { items: ['photos/00002-cake.jpg'] };
   const web = (site) => ({ 'filters.json': JSON.stringify({ filters: [as({ websites: [Object.assign({ url: 'https://example.com/' }, site)] })] }) });
   assert.equal(await asked(as(cake)), 'Change what the playlist Family plays?');
-  assert.equal(await asked(as({ except: ['cake'] })), 'Change what the playlist Family plays?');
+  assert.equal(await asked(as({ folders: ['christmas'] })), 'Change what the playlist Family plays?');
+  assert.equal(await asked({ name: 'Family', uploads_after: true }), 'Change what the playlist Family plays?');
+  assert.equal(await asked({ name: 'Family', leave_out: ['christmas/tree.mp4'] }), 'Change what the playlist Family plays?');
   assert.equal(await asked({ name: 'Family', schedule: evening, websites: [{ url: 'https://example.com/', refreshMinutes: 5 }] }, {}, web({ refreshMinutes: 60 })), 'Change what the playlist Family plays?');
-  assert.equal(await asked(as({ anyOf: ['cake'], schedule: LATER })), 'Change what the playlist Family plays, and when?');
+  assert.equal(await asked(as({ ...cake, schedule: LATER })), 'Change what the playlist Family plays, and when?');
   assert.equal(await asked(as({ name: 'Kin', schedule: LATER }), { replaces: 'Family' }), 'Rename the playlist Family to Kin, and change when it plays?');
   assert.equal(await asked(as({ name: 'Kin', ...cake }), { replaces: 'Family' }), 'Rename the playlist Family to Kin, and change what it plays?');
   assert.equal(await asked(as({ name: 'Kin', ...cake, schedule: LATER }), { replaces: 'Family' }), 'Rename the playlist Family to Kin, and change what it plays and when?');
-  // Left out is taken off.
-  assert.equal(await asked({ name: 'Family', anyOf: ['family'] }), 'Change when the playlist Family plays?');
+  // What is left out stays, so only what is said counts.
+  assert.equal(await asked({ name: 'Family', schedule: [] }), 'Change when the playlist Family plays?');
   // Christmas is from GitHub, and keeps its capitals.
-  assert.equal(await asked({ name: 'christmas', anyOf: ['christmas'], schedule: LATER }), 'Change when the playlist Christmas plays?');
+  assert.equal(await asked({ name: 'christmas', schedule: LATER }), 'Change when the playlist Christmas plays?');
 });
 
-test('saving a playlist as it is asks nothing', () => withChat(
-  // The same, written another way.
-  saving({ schedule: [{ times: [{ stop: '23:00', start: '17:00' }], to: '12-31', from: '12-01' }], anyOf: ['family'], name: 'Family' }),
-  async (chat) => {
-    const talk = await chat.said(await chat.ready());
-    assert.deepEqual([talk.asking, last(talk)], [null, 'Saved.']);
-    assert.deepEqual(filterNamed(chat, 'Family'), FAMILY);
-  },
-));
+test('saving a playlist as it is asks nothing', async () => {
+  // The same, written another way, and with less said of it.
+  for (const same of [{ schedule: [{ times: [{ stop: '23:00', start: '17:00' }], to: '12-31', from: '12-01' }], items: FAMILY.items, name: 'Family' }, { name: 'Family', schedule: evening }, { name: 'Family' }]) {
+    await withChat(saving(same), async (chat) => {
+      const talk = await chat.said(await chat.ready());
+      assert.deepEqual([talk.asking, last(talk)], [null, 'Saved.']);
+      assert.deepEqual(filterNamed(chat, 'Family'), FAMILY);
+    });
+  }
+});
+
+test('changing which new photos join is asked about', async () => {
+  const joins = { name: 'Ours', uploads_after: 0, schedule: [] };
+  for (const [was, now] of [[joins, 2], [{ ...FAMILY, name: 'Ours', uploads_after: 3 }, 0], [joins, false], [{ ...FAMILY, name: 'Ours' }, true]]) {
+    await withChat(saving({ name: 'Ours', uploads_after: now }), async (chat) => {
+      const { asking } = await chat.said(await chat.ready());
+      assert.equal(asking && asking.words, 'Change what the playlist Ours plays?', String(now));
+    }, boxOf([was]));
+  }
+  for (const same of [true, 0]) {
+    await withChat(saving({ name: 'Ours', uploads_after: same }), async (chat) => assert.equal((await chat.said(await chat.ready())).asking, null), boxOf([joins]));
+  }
+});
+
+test('a Yes changes only what the question said', () => withChat(saving({ ...FAMILY, schedule: LATER }), async (chat) => {
+  const pass = await chat.ready();
+  assert.equal((await chat.said(pass)).asking.words, 'Change when the playlist Family plays?');
+  // On another phone, while the question is open.
+  assert.ok(!(await mcpUse(chat, 'change_playlist_items', { name: 'Family', add: ['photos/00002-cake.jpg'] })).isError);
+  await chat.answer(pass, true);
+  assert.deepEqual([filterNamed(chat, 'Family').items, filterNamed(chat, 'Family').schedule], [[...FAMILY.items, 'photos/00002-cake.jpg'], LATER]);
+}));
 
 test('putting GitHub\'s version back waits for Yes', async () => {
   const github = { use_github: true };
-  const mine = { name: 'Christmas', github: 'Christmas', anyOf: ['christmas'], except: [], schedule: LATER };
+  const mine = { name: 'Christmas', github: 'Christmas', folders: ['christmas'], schedule: LATER };
   await withChat(saving({ name: 'Christmas' }, github), async (chat) => {
     const pass = await chat.ready();
     assert.equal((await chat.said(pass)).asking.words, 'Put the playlist Christmas back as GitHub has it? This box\'s own changes to it would go.');
@@ -1047,7 +1072,7 @@ test('Yes works at the daily limit', () => withChat([
   chat.clock.day = new Date(2026, 11, 22, 9, 0);
   assert.equal(last(await chat.said(pass)), 'Done.');
   assert.deepEqual(chat.results().map((r) => r.error), [false]);
-}, { spent: 1.75 }));
+}, { spent: 1.7 }));
 
 test('a tool that deletes and has no words to ask with is refused', async () => {
   const tools = [{ name: 'format_card', description: 'Clears the card.', inputSchema: { type: 'object' }, annotations: { destructiveHint: true } }];
@@ -1358,7 +1383,7 @@ test('Play on a list isn\'t one of the 40 questions', () => withChat((read) => (
   await tapOn(chat, pass, 'Play the playlist Christmas');
   for (let i = 0; i < 39; i++) await chat.said(pass);
   refusal(await chat.ask(pass), 409, OVER);
-}, TAGGED));
+}, SHAPED));
 
 test('a failure on the box ends the conversation, not the chat', async () => {
   let part;
@@ -1914,7 +1939,7 @@ test('a form that starts on a wrong day or time goes back to the AI', () => with
 
 test('the page asks before playing all the time turns another off', async () => {
   const ALL = [{ from: '01-01', to: '12-31' }];
-  const always = (name, more) => Object.assign({ name, anyOf: ['family'], except: [], schedule: ALL }, more);
+  const always = (name, more) => Object.assign({ name, items: FAMILY.items, schedule: ALL }, more);
   const files = { 'filters.json': JSON.stringify({ filters: [always('Cafe'), FAMILY, always('Snow', { off: true })] }) };
   const asked = async (tool, args) => {
     let words;
@@ -1961,7 +1986,7 @@ test('the AI is told to use the pickers', () => withChat([], async (chat) => {
   const { tools, instructions } = chat.ai.sent[0].read;
   assert.match(instructions, /time of day with a DateTimeInput and a day of the year with a DayPicker/);
   assert.match(instructions, /11-4thu, with a TextField/);
-  assert.match(instructions, /To make or edit a playlist, ask in the form for all it has, filled in: its name, its tags, .*the first and last day, the weekdays, and when it starts and stops/);
+  assert.match(instructions, /To make or edit a playlist, ask in the form for all it has, filled in: its name, a MediaPicker for that playlist .*the first and last day, the weekdays, and when it starts and stops/);
   assert.match(tools.at(-2).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
 }));
 
@@ -2254,8 +2279,8 @@ function sendFile(chat, pass, id, name, bytes = JPEG, { part = 'pictures', said 
 }
 const CLIP = Buffer.from('....ftypisom a film of the party');
 const phoneFile = (name, type, wide, high, bytes = JPEG) => Object.assign(new File([bytes], name, { type }), { wide, high });
-const gone = async (chat, name, tag = 'party') => {
-  const r = await mcpUse(chat, 'add_uploads', { files: [name], tag });
+const gone = async (chat, name, playlists = ['Family']) => {
+  const r = await mcpUse(chat, 'add_uploads', { files: [name], playlists });
   assert.ok(r.isError);
   assert.match(r.content[0].text, new RegExp('No file called ' + name));
 };
@@ -2468,8 +2493,8 @@ test('a long video doesn\'t end its conversation', () => withParty(async (chat, 
   assert.ok((await chat.talk(pass)).form);
 }));
 
-test('files picked in the chat become uploads with a tag', () => {
-  const add = ({ turns }) => ({ calls: [['add_uploads', { files: JSON.stringify(turns.at(-1)).match(/chat-[0-9a-f]{32}(?= is)/g) || [], tag: 'party' }]] });
+test('files picked in the chat go in a playlist', () => {
+  const add = ({ turns }) => ({ calls: [['add_uploads', { files: JSON.stringify(turns.at(-1)).match(/chat-[0-9a-f]{32}(?= is)/g) || [], playlists: ['Party', 'family'] }]] });
   return withChat((read) => [PARTY, add(read), { words: 'Added.' }][(read.turns.length - 1) / 2], async (chat) => {
     const { pass, page } = await pictureForm(chat);
     await page.field('Photos and videos').pick(phoneFile('Beach Day.jpg', 'image/jpeg', 300, 400), phoneFile('Clip.MP4', 'video/mp4', 1080, 1920, CLIP));
@@ -2477,24 +2502,24 @@ test('files picked in the chat become uploads with a tag', () => {
     assert.equal(last(await chat.rest(pass)), 'Added.');
     assert.deepEqual(uploads(chat), ['00003-beach-day.jpg', '00004-clip.mp4']);
     assert.equal(chat.text('photos/00004-clip.mp4'), CLIP.toString());
-    assert.deepEqual(JSON.parse(chat.text('tags.json')).tags, { 'photos/00003-beach-day.jpg': ['party'], 'photos/00004-clip.mp4': ['party'] });
     assert.deepEqual(waiting(chat), []);
     const { items } = (await chat.call('/api/items')).json;
-    assert.deepEqual(items.slice(2).map((i) => i.boxTags), [['party'], ['party']]);
-    assert.ok(chat.lines.some((l) => /^Uploaded photos\/00004-clip\.mp4 \(0\.0 MB\) from the chat for party$/.test(l)), chat.lines.join('\n'));
-  });
+    assert.deepEqual(items.slice(2).map((i) => i.playlists.sort()), [['Family', 'Party'], ['Family', 'Party']]);
+    assert.deepEqual(filterNamed(chat, 'Family').items, ['photos/00001-beach.jpg', 'photos/00003-beach-day.jpg', 'photos/00004-clip.mp4']);
+    assert.ok(chat.lines.some((l) => /^Uploaded photos\/00004-clip\.mp4 \(0\.0 MB\) from the chat for Party and Family$/.test(l)), chat.lines.join('\n'));
+  }, { files: { 'filters.json': JSON.stringify({ filters: [FAMILY, { name: 'Party', items: [], schedule: [] }] }) } });
 });
 
 test('add_uploads adds all or none', () => withParty(async (chat, pass, id) => {
   const { name } = (await sendFile(chat, pass, id, 'clip.mp4', CLIP)).json;
   const missing = 'chat-' + '0'.repeat(32);
-  for (const [files, tag, why] of [[[name, missing], 'party', /No file called chat-0+\. .*Nothing was added/], [[name], 'My Party', /Not a tag name/], [[name], 'upload', /given to every upload/]]) {
-    const r = await mcpUse(chat, 'add_uploads', { files, tag });
+  for (const [files, playlists, why] of [[[name, missing], ['Family'], /No file called chat-0+\. .*Nothing was added/], [[name], ['Family', 'Easter'], /No playlist called Easter on the box\. Nothing was added/]]) {
+    const r = await mcpUse(chat, 'add_uploads', { files, playlists });
     assert.ok(r.isError);
     assert.match(r.content[0].text, why);
     assert.deepEqual(uploads(chat), []);
   }
-  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], tag: 'party' })).isError);
+  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], playlists: ['Family'] })).isError);
   assert.equal(uploads(chat).length, 1);
 }));
 
@@ -2504,25 +2529,26 @@ test('a file that couldn\'t be added can be tried again', () => withParty(async 
   const real = fs.linkSync;
   let r;
   fs.linkSync = (from, to) => { if (to.includes('b.mp4')) throw new Error('EIO: i/o error'); return real(from, to); };
-  try { r = await mcpUse(chat, 'add_uploads', { files: names, tag: 'party' }); } finally { fs.linkSync = real; }
+  try { r = await mcpUse(chat, 'add_uploads', { files: names, playlists: ['Family'] }); } finally { fs.linkSync = real; }
   assert.ok(r.isError);
-  assert.match(r.content[0].text, new RegExp('These were added, tagged party: photos/00003-a\\.mp4\\. These can be tried again: ' + names[1]));
-  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [names[1]], tag: 'party' })).isError);
+  assert.match(r.content[0].text, new RegExp('These were added, in Family: photos/00003-a\\.mp4\\. These can be tried again: ' + names[1]));
+  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [names[1]], playlists: ['Family'] })).isError);
   assert.deepEqual(uploads(chat), ['00003-a.mp4', '00004-b.mp4']);
+  assert.deepEqual(filterNamed(chat, 'Family').items.slice(1), ['photos/00003-a.mp4', 'photos/00004-b.mp4']);
 }));
 
-test('add_uploads without a tag', () => withParty(async (chat, pass, id) => {
-  for (const [called, more, at] of [['a.mp4', {}, 'photos/00003-a.mp4'], ['b.mp4', { tag: '' }, 'photos/00004-b.mp4']]) {
+test('add_uploads without a playlist', () => withParty(async (chat, pass, id) => {
+  for (const [called, more, at] of [['a.mp4', {}, 'photos/00003-a.mp4'], ['b.mp4', { playlists: [] }, 'photos/00004-b.mp4']]) {
     const { name } = (await sendFile(chat, pass, id, called, CLIP)).json;
     const r = await mcpUse(chat, 'add_uploads', { files: [name], ...more });
     assert.ok(!r.isError, r.content[0].text);
     assert.equal(JSON.parse(r.content[0].text).message, 'Added 1 upload.');
     const { uploads: all } = JSON.parse((await mcpUse(chat, 'list_uploads')).content[0].text);
-    assert.deepEqual(all.find((u) => u.name === at).tags, ['upload']);
+    assert.deepEqual(all.find((u) => u.name === at).playlists, []);
   }
 }));
 
-test('a file that couldn\'t be added without a tag can be tried again', () => withParty(async (chat, pass, id) => {
+test('a file that couldn\'t be added without a playlist can be tried again', () => withParty(async (chat, pass, id) => {
   const names = [];
   for (const called of ['a.mp4', 'b.mp4']) names.push((await sendFile(chat, pass, id, called, CLIP)).json.name);
   const real = fs.linkSync;
@@ -2534,9 +2560,9 @@ test('a file that couldn\'t be added without a tag can be tried again', () => wi
 
 test('a file is added once', () => withParty(async (chat, pass, id) => {
   const { name } = (await sendFile(chat, pass, id, 'clip.mp4', CLIP)).json;
-  const twice = await mcpUse(chat, 'add_uploads', { files: [name, name], tag: 'party' });
+  const twice = await mcpUse(chat, 'add_uploads', { files: [name, name], playlists: ['Family'] });
   assert.match(twice.content[0].text, /Give each file once/);
-  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], tag: 'party' })).isError);
+  assert.ok(!(await mcpUse(chat, 'add_uploads', { files: [name], playlists: ['Family'] })).isError);
   await gone(chat, name);
   assert.equal(uploads(chat).length, 1);
 }));
@@ -2544,11 +2570,11 @@ test('a file is added once', () => withParty(async (chat, pass, id) => {
 test('add_uploads says what won\'t show', () => withParty(async (chat, pass, id) => {
   const names = [];
   for (const called of ['wide.jpg', 'tall.jpg', 'odd.mp4']) names.push((await sendFile(chat, pass, id, called)).json.name);
-  const { uploads: said } = JSON.parse((await mcpUse(chat, 'add_uploads', { files: names, tag: 'party' })).content[0].text);
+  const { uploads: said } = JSON.parse((await mcpUse(chat, 'add_uploads', { files: names, playlists: ['Family'] })).content[0].text);
   assert.deepEqual(said.map((u) => [u.name, u.kind, u.shape, u.note]), [
     ['photos/00003-wide.jpg', 'photo', 'landscape', 'It won\'t show while the TV faces portrait.'],
     ['photos/00004-tall.jpg', 'photo', 'portrait', undefined],
-    ['photos/00005-odd.mp4', 'video', null, 'The box can\'t read it, so it won\'t show.'],
+    ['photos/00005-odd.mp4', 'video', null, 'The box can\'t read it, so it won\'t show unless its orientation is set.'],
   ]);
 }, [PARTY], {
   files: { 'screen.json': '{"orientation":"portrait"}' },
@@ -2650,10 +2676,8 @@ const CHRISTMAS_ITEM = { name: 'Christmas' };
 const listOf = (...items) => ['show_list', { title: 'Playlists', of: 'playlists', items }];
 const PLAYLISTS = listOf(FAMILY_ITEM, CHRISTMAS_ITEM);
 const photosOf = (...names) => ['show_list', { title: 'Photos', of: 'photos_and_videos', items: names.map((name) => ({ name })) }];
-// The shape of an upload here is its tag: the files aren't real pictures. The
-// video from GitHub is as tall as the TV.
-const tagsFile = (tags) => ({ 'tags.json': JSON.stringify({ tags }) });
-const TAGGED = { files: { ...tagsFile({ 'photos/00001-beach.jpg': ['family', 'portrait'], 'photos/00002-cake.jpg': ['landscape'] }) }, mediaSize: (p) => (p.endsWith('tree.mp4') ? { width: 1080, height: 1920 } : null) };
+// The files aren't real pictures: the cake and what is called wide are wider than tall.
+const SHAPED = { mediaSize: (p) => (/cake|wide/.test(p) ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 }) };
 const shownIn = (talk) => talk.messages.filter((m) => m.list).map((m) => m.list.createSurface);
 // The id of a list's button with those words, and the list's.
 function buttonOf(surface, words) {
@@ -2747,7 +2771,7 @@ test('Delete on a list waits for Yes', () => {
     const pass = await chat.ready();
     await chat.said(pass, 'Show me all playlists');
     const talk = await tapOn(chat, pass, 'Delete the playlist Family');
-    assert.equal(talk.asking.words, 'Delete the playlist Family? This can\'t be undone.');
+    assert.equal(talk.asking.words, 'Delete the playlist Family? This can\'t be undone. 1 photo is in it. Delete it too, or keep it on the box?');
     const names = () => JSON.parse(chat.text('filters.json')).filters.map((f) => f.name).filter(Boolean);
     assert.deepEqual(names(), ['Family']);
     assert.equal(last(await chat.answer(pass, true)), 'It\'s gone.');
@@ -2764,7 +2788,7 @@ test('a button can\'t hide a delete', () => {
     await chat.said(pass, 'Show me all playlists');
     const talk = await tapOn(chat, pass, 'Delete the playlist Play music');
     assert.ok(talk.messages.some((m) => m.who === 'you' && m.text === 'Delete the playlist Play music'));
-    assert.equal(talk.asking.words, 'Delete the playlist Play music? This can\'t be undone.');
+    assert.equal(talk.asking.words, 'Delete the playlist Play music? This can\'t be undone. 1 photo is in it. Delete it too, or keep it on the box?');
     await chat.answer(pass, false);
     assert.deepEqual(JSON.parse(chat.text('filters.json')).filters.map((f) => f.name), ['Play music']);
   }, music);
@@ -2819,9 +2843,8 @@ test('a list of playlists has its buttons', () => withChat([{ calls: [listOf(...
   const [list] = shownIn(await chat.said(await chat.ready(), 'Show me all playlists'));
   assert.deepEqual(buttonsOn(list), [['Play', 'Edit', 'Delete'], ['Play', 'Edit', 'Turn on', 'Delete'], ['Play', 'Edit', 'Turn off'], ['Play', 'Edit', 'Turn on']]);
 }, {
-  ...TAGGED,
+  ...SHAPED,
   files: {
-    ...TAGGED.files,
     'filters.json': JSON.stringify({ filters: [FAMILY, { ...FAMILY, name: 'Snow', off: true }] }),
     'github-filters.json': JSON.stringify({ filters: ['Christmas', 'Thanksgiving'].map((name) => ({ name, anyOf: ['christmas'], except: [], schedule: evening })) }),
     'github-filters-off.json': JSON.stringify({ off: ['Thanksgiving'] }),
@@ -2830,49 +2853,36 @@ test('a list of playlists has its buttons', () => withChat([{ calls: [listOf(...
 
 test('a playlist with nothing to show has no Play', () => withChat([{ calls: [listOf({ name: 'Wide' })] }], async (chat) => {
   assert.deepEqual(buttonsOn(shownIn(await chat.said(await chat.ready()))[0]), [['Edit', 'Delete']]);
-}, { files: { ...tagsFile({ 'photos/00002-cake.jpg': ['wide', 'landscape'] }), 'filters.json': JSON.stringify({ filters: [{ name: 'Wide', anyOf: ['wide'], except: [], schedule: [] }] }) } }));
+}, { ...SHAPED, files: { 'filters.json': JSON.stringify({ filters: [{ name: 'Wide', items: ['photos/00002-cake.jpg'], schedule: [] }] }) } }));
 
 test('a list of photos and videos has its buttons', () => withChat([{ calls: [photosOf('photos/00001-beach.jpg', 'photos/00002-cake.jpg', 'christmas/tree.mp4')] }], async (chat) => {
   const [list] = shownIn(await chat.said(await chat.ready()));
   assert.deepEqual(buttonsOn(list), [['Play', 'Edit', 'Delete'], ['Edit', 'Delete'], ['Play']]);
   assert.deepEqual(list.components.filter((c) => c.component === 'Image').map((c) => decodeURIComponent(c.url)).map((u) => ['beach', 'cake', 'tree'].find((n) => u.includes(n))), ['beach', 'cake', 'tree']);
-}, TAGGED));
+}, SHAPED));
 
 test('a list of pages has its buttons', () => withChat([{ calls: [['show_list', { title: 'Pages', of: 'pages', items: [{ name: 'menu' }, { name: 'mochi-cafe' }] }]] }], async (chat) => {
   for (const name of ['menu', 'mochi-cafe']) await chat.box.page(name, { 'index.html': 'Soups' });
   assert.deepEqual(buttonsOn(shownIn(await chat.said(await chat.ready()))[0]), [['Edit', 'Delete'], ['Edit', 'Delete']]);
 }));
 
-const TAG_BOX = {
-  files: {
-    ...tagsFile({ 'photos/00001-beach.jpg': ['babies', 'portrait'], 'photos/00002-cake.jpg': ['babies', 'wide', 'landscape'] }),
-    'filters.json': JSON.stringify({ filters: [{ ...FAMILY, name: 'Party', anyOf: ['cake', 'babies'] }] }),
-    'github-filters.json': JSON.stringify({ filters: [{ name: 'Christmas', anyOf: ['christmas', 'easter'], except: [], schedule: evening }] }),
-  },
-};
-const tagList = (...names) => ['show_list', { title: 'Your tags', of: 'tags', items: names.map((name) => ({ name })) }];
-test('a list of tags has its buttons', () => withChat([{ calls: [tagList('babies', 'wide', 'christmas', 'easter')] }], async (chat) => {
-  const [list] = shownIn(await chat.said(await chat.ready(), 'Show me all my tags'));
-  assert.deepEqual(buttonsOn(list), [['Play', 'Edit', 'Delete'], ['Edit', 'Delete'], ['Play'], []]);
-}, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
-
-test('the tag upload can be edited in a list', () => withChat([{ calls: [tagList('upload')] }], async (chat) => {
-  const [list] = shownIn(await chat.said(await chat.ready(), 'Show me all my tags'));
-  assert.deepEqual(buttonsOn(list), [['Play', 'Edit']]);
-}, TAGGED));
-
-test('the AI is told how tags are edited with pictures', () => withChat([], async (chat) => {
+test('the AI is told how a playlist and its photos are edited', () => withChat([], async (chat) => {
   await chat.said(await chat.ready());
-  const { instructions } = chat.ai.sent[0].read;
-  assert.match(instructions, /with an UploadPicker for that tag, which uploads have it\. Don't use list_uploads for it.*tag_upload once with all that were newly ticked, once with all no longer ticked, at most 100 in a call/);
-  assert.match(instructions, /To edit the tag upload, .*FilePicker for new ones.*UploadPicker with no tag for those to delete.*add_uploads.*remove_uploads/);
+  const { instructions, tools } = chat.ai.sent[0].read;
+  for (const says of [/To make or edit a playlist, .*its name, a MediaPicker for that playlist with the photos and videos in it, its websites, whether new photos join it by themselves, and When it plays/,
+    /Then use change_playlist_items once .*at most 100 of each in a call, and save_playlist with only what else changed/,
+    /For new photos .*which of the playlists on the box they go in, or the name of a new one.*Use add_uploads first.*then use save_playlist with the names add_uploads gave as its items/,
+    /To edit a photo or video people added, .*which playlists it is in.*its orientation, .*Automatic, with the shape the box measured, Portrait or Landscape.*set_orientation/,
+    /To add to the photos on the box or delete some, .*MediaPicker with only uploads and no playlist for those to delete\. Then use add_uploads .*remove_uploads/]) assert.match(instructions, says);
+  // Only the coffees' own files and the box's guides may say it.
+  assert.ok(!/\btag(s|ged)?\b/i.test(instructions + JSON.stringify(tools)), (/.{60}\btag(s|ged)?\b.{40}/i.exec(instructions + JSON.stringify(tools)) || [])[0]);
 }));
 
-// ---- Picking uploads by their pictures ----
+// ---- Picking photos and videos by their pictures ----
 
-const PICK = { id: 'have', component: 'UploadPicker', label: 'Photos with this tag', path: '/have', tag: 'babies' };
-const DROP = { id: 'drop', component: 'UploadPicker', label: 'Pick any to delete', path: '/drop' };
-const PICK_BOX = { files: { ...tagsFile({ 'photos/00001-beach.jpg': ['babies'] }), 'photos/00003-party.mp4': 'x' } };
+const PICK = { id: 'have', component: 'MediaPicker', label: 'In this playlist', path: '/have', playlist: 'Family' };
+const DROP = { id: 'drop', component: 'MediaPicker', label: 'Pick any to delete', path: '/drop', only: 'uploads' };
+const PICK_BOX = { files: { 'photos/00003-party.mp4': 'x' } };
 const pickerIn = async (chat, pass, id = 'have') => {
   const { surfaceId, components, dataModel } = (await chat.talk(pass)).form.createSurface;
   return { surfaceId, ticked: dataModel[id], part: components.find((c) => c.id === id), components };
@@ -2885,13 +2895,14 @@ const sendTicks = async (chat, pass, ticks, id = 'have') => {
 // What the AI was told was filled in, by the parts' paths.
 const toldOf = (chat) => JSON.parse(/filled in: (\{.*\})/.exec(chat.results()[0].parts[0])[1]).values;
 
-test('a tag\'s uploads are ticked in the form', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
+test('a playlist\'s photos and videos are ticked in the form', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
   const pass = await chat.ready();
   await chat.said(pass);
   const { part, ticked } = await pickerIn(chat, pass);
-  assert.deepEqual(part.options, [{ label: 'party.mp4', value: 'photos/00003-party.mp4' }, { label: 'cake.jpg', value: 'photos/00002-cake.jpg' }, { label: 'beach.jpg', value: 'photos/00001-beach.jpg' }]);
-  assert.deepEqual(ticked, ['photos/00001-beach.jpg']);
-}, PICK_BOX));
+  assert.deepEqual(part.options.map((o) => o.label), ['cake.jpg', 'beach.jpg', 'tree.mp4', 'fuzzy.mp4']);
+  assert.deepEqual(part.options.map((o) => o.value), ['photos/00002-cake.jpg', 'photos/00001-beach.jpg', 'christmas/tree.mp4', 'halloween/fuzzy.mp4']);
+  assert.deepEqual(ticked.slice().sort(), ['christmas/tree.mp4', 'photos/00001-beach.jpg']);
+}, { files: { 'halloween/fuzzy.mp4': 'x', 'filters.json': JSON.stringify({ filters: [{ ...FAMILY, folders: ['christmas'] }] }) } }));
 
 test('the AI is told what changed in the ticks', () => withChat([{ calls: [formOf([PICK])] }, { words: 'Done.' }], async (chat) => {
   const pass = await chat.ready();
@@ -2900,7 +2911,7 @@ test('the AI is told what changed in the ticks', () => withChat([{ calls: [formO
   const talk = await chat.rest(pass);
   assert.deepEqual(toldOf(chat).have,
     { ticked: 1, newly_ticked: ['photos/00002-cake.jpg'], no_longer_ticked: ['photos/00001-beach.jpg'] });
-  assert.match(words(talk).join('\n'), /Photos with this tag: 1 photo$/m);
+  assert.match(words(talk).join('\n'), /In this playlist: 1 photo$/m);
 }, PICK_BOX));
 
 test('uploads ticked to delete wait for Yes', () => withChat([{ calls: [formOf([DROP])] }, { calls: [['remove_uploads', { names: ['photos/00002-cake.jpg'] }]] }, { words: 'Gone.' }], async (chat) => {
@@ -2916,7 +2927,32 @@ test('uploads ticked to delete wait for Yes', () => withChat([{ calls: [formOf([
   assert.ok(!chat.on('photos/00002-cake.jpg'));
 }, PICK_BOX));
 
-test('the AI can\'t fill in the uploads itself', async () => {
+test('a playlist\'s photos are changed from a form', () => withChat([
+  { calls: [formOf([PICK])] }, { calls: [['change_playlist_items', { name: 'Family', add: ['photos/00002-cake.jpg'], remove: ['photos/00001-beach.jpg'] }]] }, { words: 'Done.' },
+], async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  await sendTicks(chat, pass, ['photos/00002-cake.jpg']);
+  const talk = await chat.rest(pass);
+  assert.deepEqual([talk.asking, last(talk)], [null, 'Done.']);
+  assert.deepEqual(filterNamed(chat, 'Family').items, ['photos/00002-cake.jpg']);
+  assert.ok(chat.on('photos/00001-beach.jpg') && chat.on('photos/00002-cake.jpg'));
+}));
+
+test('a photo\'s orientation is set from its form', () => {
+  const WAY = { id: 'way', component: 'ChoicePicker', label: 'Orientation', path: '/way', options: ['automatic', 'portrait', 'landscape'].map((value) => ({ label: value, value })) };
+  return withChat([{ calls: [formOf([WAY], { way: ['automatic'] })] }, { calls: [['set_orientation', { names: ['photos/00002-cake.jpg'], orientation: 'portrait' }]] }, { words: 'Set.' }], async (chat) => {
+    const pass = await chat.ready();
+    await chat.said(pass);
+    assert.equal((await sendTicks(chat, pass, ['portrait'], 'way')).status, 202);
+    const talk = await chat.rest(pass);
+    assert.deepEqual([talk.asking, last(talk)], [null, 'Set.']);
+    const cake = (await chat.call('/api/items')).json.items.find((i) => i.path === 'photos/00002-cake.jpg');
+    assert.deepEqual([cake.shape, cake.orientation, cake.playlists], ['landscape', 'portrait', ['Family']]);
+  }, { ...SHAPED, files: { 'filters.json': JSON.stringify({ filters: [{ ...FAMILY, items: ['photos/00002-cake.jpg'] }] }) } });
+});
+
+test('the AI can\'t fill in the photos itself', async () => {
   const none = async (form, why, more = PICK_BOX, before = () => {}) => withChat([{ calls: [form] }], async (chat) => {
     before(chat);
     const pass = await chat.ready();
@@ -2925,11 +2961,13 @@ test('the AI can\'t fill in the uploads itself', async () => {
     assert.match(JSON.stringify(chat.results()[0].parts), why);
   }, more);
   await none(formOf([PICK], { have: ['photos/00001-beach.jpg'] }), /The box fills it in/);
-  for (const tag of ['Two Words', 'upload', 5]) await none(formOf([{ ...PICK, tag }]), /have: its tag must be/);
-  await none(formOf([PICK, DROP]), /one UploadPicker/);
+  await none(formOf([{ ...PICK, playlist: 'Easter' }]), /have: there is no playlist called Easter on the box/);
+  await none(formOf([{ ...PICK, playlist: 5 }]), /have: /);
+  await none(formOf([PICK, DROP]), /one MediaPicker/);
   const choice = (value) => ({ id: 'c', component: 'ChoicePicker', label: 'Which', path: '/c', options: [{ label: 'A', value }, { label: 'B', value: 'b' }] });
-  await none(formOf([choice('photos/00001-beach.jpg')]), /c: .*UploadPicker/);
-  await none(formOf([PICK]), /no photos or videos/, PICK_BOX, (chat) => fs.rmSync(path.join(chat.box.root, 'photos'), { recursive: true }));
+  await none(formOf([choice('photos/00001-beach.jpg')]), /c: .*MediaPicker/);
+  await none(formOf([choice('christmas/tree.mp4')]), /c: .*MediaPicker/);
+  await none(formOf([DROP]), /no photos or videos people added/, PICK_BOX, (chat) => fs.rmSync(path.join(chat.box.root, 'photos'), { recursive: true }));
 });
 
 test('a button that saves sends the ticks', async () => {
@@ -2958,7 +2996,7 @@ test('a button that saves sends the ticks', async () => {
 test('two uploads called the same can be told apart', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
   const pass = await chat.ready();
   await chat.said(pass);
-  assert.deepEqual((await pickerIn(chat, pass)).part.options.map((o) => o.label), ['00004-cake.jpg', 'party.mp4', '00002-cake.jpg', 'beach.jpg']);
+  assert.deepEqual((await pickerIn(chat, pass)).part.options.map((o) => o.label), ['00004-cake.jpg', 'party.mp4', '00002-cake.jpg', 'beach.jpg', 'tree.mp4']);
 }, { files: { ...PICK_BOX.files, 'photos/00004-cake.jpg': 'x' } }));
 
 test('a picture that was missed is asked for again', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
@@ -2972,7 +3010,7 @@ test('a picture that was missed is asked for again', () => withChat([{ calls: [f
   } });
   await chat.said(pass);
   page.wake();
-  await until('the form shows', () => tilesOf(page).length === 3);
+  await until('the form shows', () => tilesOf(page).length === 4);
   const [view] = views;
   // The second is scrolled past while the first is on its way, then back to.
   view.see(0, true); view.see(1, true); view.see(1, false);
@@ -2983,7 +3021,7 @@ test('a picture that was missed is asked for again', () => withChat([{ calls: [f
   assert.equal(asked.length, 3);
 }, PICK_BOX));
 
-test('an upload the form didn\'t show is refused', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
+test('a photo the form didn\'t show is refused', () => withChat([{ calls: [formOf([PICK])] }], async (chat) => {
   const pass = await chat.ready();
   await chat.said(pass);
   for (const ticks of [['photos/00009-gone.jpg'], ['photos/00001-beach.jpg', 'photos/00001-beach.jpg'], 'photos/00001-beach.jpg']) {
@@ -2993,7 +3031,7 @@ test('an upload the form didn\'t show is refused', () => withChat([{ calls: [for
   assert.equal(chat.ai.sent.length, 1);
 }, PICK_BOX));
 
-test('more uploads than a choice can have', () => {
+test('more photos than a choice can have', () => {
   const many = Object.fromEntries(Array.from({ length: 1000 }, (x, i) => ['photos/' + String(i + 1).padStart(5, '0') + '-' + 'n'.repeat(60) + '.jpg', 'x']));
   return withChat([{ calls: [formOf([PICK])] }, { words: 'All.' }], async (chat) => {
     const pass = await chat.ready();
@@ -3011,12 +3049,12 @@ const tilesOf = (page) => page.drawn().filter((e) => /^tile\b/.test(e.className)
   const all = inside(tile);
   return { input: all.find((e) => e.tag === 'input'), picture: all.some((e) => e.tag === 'canvas'), says: all.filter((e) => e.textContent).map((e) => e.textContent) };
 });
-test('uploads to pick from show as pictures', () => withChat([{ calls: [formOf([PICK])] }, { words: 'Done.' }], async (chat) => {
+test('photos to pick from show as pictures', () => withChat([{ calls: [formOf([PICK])] }, { words: 'Done.' }], async (chat) => {
   const { pass, page } = await pageOf(chat, { fetch_: (at, options) => (at.includes('cake.jpg') ? Promise.resolve(new Response('', { status: 500 })) : fetch(at, options)) });
   await chat.said(pass);
   page.wake();
-  await until('the pictures show', () => tilesOf(page).filter((t) => t.picture).length === 2);
-  assert.deepEqual(tilesOf(page).map((t) => [t.picture, t.input.checked, t.says]), [[true, false, ['Video']], [false, false, ['cake.jpg']], [true, true, []]]);
+  await until('the pictures show', () => tilesOf(page).filter((t) => t.picture).length === 3);
+  assert.deepEqual(tilesOf(page).map((t) => [t.picture, t.input.checked, t.says]), [[true, false, ['Video']], [false, false, ['cake.jpg']], [true, true, []], [true, false, ['Video']]]);
   const [party, cake, beach] = tilesOf(page);
   for (const [tile, on] of [[party, true], [cake, true], [cake, false], [beach, false], [beach, true]]) {
     tile.input.checked = on;
@@ -3044,9 +3082,9 @@ test('only the pictures in view are made', () => {
     await chat.said(pass, 'Show my photos');
     page.wake();
     await until('the list asks for one', () => asked.length === 1);
-    await chat.said(pass, 'Edit the tag babies');
+    await chat.said(pass, 'Edit the playlist Family');
     page.wake();
-    await until('the form shows', () => tilesOf(page).length === 3);
+    await until('the form shows', () => tilesOf(page).length === 4);
     const [view] = views;
     view.see(0, true); view.see(1, true); view.see(1, false); // scrolled past
     await next(2);
@@ -3063,56 +3101,138 @@ test('only the pictures in view are made', () => {
   }, PICK_BOX);
 });
 
-test('Play on a tag plays what has it', () => withChat([{ calls: [tagList('babies')] }], async (chat) => {
-  const pass = await chat.ready();
-  await chat.said(pass, 'Show me all my tags');
-  const talk = await tapOn(chat, pass, 'Play the tag babies');
-  assert.match(last(talk), /^Playing babies until /);
-  assert.deepEqual([chat.picked().tags, chat.picked().filters, chat.picked().orSchedule], [['babies'], [], true]);
-  assert.equal(chat.ai.sent.length, 1);
-  fs.writeFileSync(path.join(chat.box.root, 'tags.json'), JSON.stringify({ tags: {} }));
-  assert.equal(last(await tapOn(chat, pass, 'Play the tag babies')), 'Nothing tagged babies would show right now.');
-}, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
+// ---- Deleting a playlist, with its photos or without ----
 
-test('deleting a tag waits for Yes', () => withChat([{ calls: [['remove_tag', { name: 'babies' }]] }, { words: 'Done.' }, { calls: [['remove_tag', { name: 'christmas' }]] }], async (chat) => {
-  const pass = await chat.ready();
-  const tags = () => chat.text('tags.json') + chat.text('filters.json');
-  const before = tags();
-  assert.equal((await chat.said(pass, 'Delete the tag babies')).asking.words,
-    'Delete the tag babies? It comes off 2 photos and videos, which stay on the box, and out of the playlist Party.');
-  assert.equal(tags(), before);
-  await chat.answer(pass, true);
-  assert.ok(!tags().includes('babies') && chat.on('photos/00001-beach.jpg') && chat.on('photos/00002-cake.jpg'));
-  assert.equal((await chat.said(pass, 'And christmas')).asking, null);
-  assert.match(JSON.stringify(chat.results(3)[0].parts), /comes from GitHub/);
-}, { ...TAGGED, files: { ...TAGGED.files, ...TAG_BOX.files } }));
+const [BEACH_AT, CAKE_AT] = ['photos/00001-beach.jpg', 'photos/00002-cake.jpg'];
+const boxOf = (filters, files = {}) => ({ ...SHAPED, files: { 'filters.json': JSON.stringify({ without_tags: true, filters }), ...files } });
+const TOGO = { name: 'Party', items: [BEACH_AT, CAKE_AT, 'christmas/tree.mp4'], schedule: [] };
+// Asks to delete a playlist, naming uploads the AI has no say in.
+const removing = (name = 'Party') => (read) => {
+  const got = read.turns.at(-1).results[0];
+  if (!got) return { calls: [['get_playlists', {}]] };
+  return read.turns.length > 3 ? { words: 'Done.' } : { calls: [['remove_playlist', { name, version: JSON.parse(got.parts[0]).version, uploads: [CAKE_AT] }]] };
+};
+const ASKS = 'Delete the playlist Party? This can\'t be undone. ';
+const without = (more) => { const { files, ...rest } = boxOf([FAMILY, TOGO], more); return { ...rest, files }; };
 
-test('the question says what a deleted tag would let a playlist show', async () => {
-  const asked = async (filters, more = {}) => {
-    let r;
-    await withChat([{ calls: [['remove_tag', { name: 'babies' }]] }], async (chat) => {
-      const { asking } = await chat.said(await chat.ready());
-      r = asking ? asking.words : JSON.stringify(chat.results()[0].parts);
-    }, { files: { ...TAG_BOX.files, 'filters.json': JSON.stringify({ filters }), ...more } });
-    return r;
-  };
-  const f = (name, anyOf, except = []) => ({ ...FAMILY, name, anyOf, except });
-  assert.equal(await asked([f('Party', ['upload'], ['babies'])]),
-    'Delete the tag babies? It comes off 2 photos and videos, which stay on the box. Party leaves out what has it now, and may show it after.');
-  // With nothing tagged, there is nothing it would show.
-  assert.equal(await asked([f('Party', ['upload'], ['babies'])], tagsFile({})), 'Delete the tag babies? It comes out of the playlist Party.');
-  assert.equal(await asked([], tagsFile({ 'photos/00001-beach.jpg': ['babies'] })), 'Delete the tag babies? It comes off 1 photo or video, which stays on the box.');
-  assert.match(await asked([{ ...f('Sign', ['babies']), websites: [{ url: 'http://example.com/', refreshMinutes: 60 }] }]), /out of the playlist Sign\.$/);
-  // One with a mistake in it, here or on GitHub, doesn't get in the way.
-  assert.match(await asked([{ name: 'Broken', anyOf: 'cake' }]), /^Delete the tag babies\?/);
-  assert.match(await asked([], { 'github-filters.json': JSON.stringify({ filters: [{ name: 'Bad', anyOf: ['babies'], schedule: 'x' }] }) }), /^Delete the tag babies\?/);
-  assert.match(await asked([f('Family', ['babies'])]), /Not deleted: it is all that Family would play\. Delete or change that first\./);
+test('the page asks whether a playlist\'s photos go too', async () => {
+  await withChat(removing(), async (chat) => {
+    const { pass, page } = await pageOf(chat);
+    const { asking } = await chat.said(pass);
+    assert.equal(asking.words, ASKS + '2 photos are in it. Delete them too, or keep them on the box? 1 of them is also in Family.');
+    assert.deepEqual([asking.only, asking.both, asking.pictures.length], ['Only the playlist', 'The playlist and 2 photos', 2]);
+    page.wake();
+    await until('the page asks', () => page.$('both').textContent === 'The playlist and 2 photos');
+    assert.deepEqual([page.$('yes').textContent, page.$('both').hidden], ['Only the playlist', false]);
+    page.read();
+    await page.tap('both');
+    await chat.rest(pass);
+    assert.deepEqual([chat.on(BEACH_AT), chat.on(CAKE_AT)], [false, false]);
+  }, without());
+  const asks = async (box) => { let r; await withChat(removing(), async (chat) => { r = (await chat.said(await chat.ready())).asking; }, box); return [r.words.slice(ASKS.length), r.both]; };
+  assert.deepEqual(await asks(boxOf([{ ...TOGO, items: [BEACH_AT, 'photos/00003-clip.mp4'] }], { 'photos/00003-clip.mp4': 'x' })),
+    ['1 photo and 1 video are in it. Delete them too, or keep them on the box?', 'The playlist and 1 photo and 1 video']);
+  assert.deepEqual(await asks(boxOf([{ ...TOGO, items: [BEACH_AT] }, FAMILY])),
+    ['1 photo is in it. Delete it too, or keep it on the box? It is also in Family.', 'The playlist and 1 photo']);
 });
 
-test('the AI is told how a tag is edited', () => withChat([], async (chat) => {
-  await chat.said(await chat.ready());
-  assert.match(chat.ai.sent[0].read.instructions, /To edit a tag, ask in the form for its name and, .*which uploads have it.*tag_upload.*rename_tag last/);
-}));
+test('a playlist with many photos shows some of them', () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => 'photos/' + String(i + 1).padStart(5, '0') + '-p.jpg');
+  return withChat(removing(), async (chat) => {
+    const { asking } = await chat.said(await chat.ready());
+    assert.equal(asking.words, ASKS + '12 photos are in it. Delete them too, or keep them on the box? Here are 8 of them.');
+    assert.equal(asking.pictures.length, 8);
+  }, boxOf([{ ...TOGO, items: twelve }], Object.fromEntries(twelve.map((p) => [p, 'x']))));
+});
+
+test('a playlist with no photos of its own is asked about with Yes and No', async () => {
+  for (const f of [{ name: 'Snow', items: ['christmas/tree.mp4'], folders: ['christmas'], schedule: [] }, { name: 'Ours', uploads_after: 0, schedule: [] }]) {
+    await withChat(removing(f.name), async (chat) => {
+      const { pass, page } = await pageOf(chat);
+      const { asking } = await chat.said(pass);
+      assert.deepEqual([asking.words, asking.both], ['Delete the playlist ' + f.name + '? This can\'t be undone.', undefined]);
+      page.wake();
+      await until('the page asks', () => !page.$('asking').hidden);
+      assert.deepEqual([page.$('yes').textContent, page.$('both').hidden], ['Yes', true]);
+      refusal(await chat.call('/api/chat/answer', { id: asking.id, yes: true, uploads: true }, pass), 400, 'Bad request.');
+      await chat.answer(pass, true);
+      assert.ok(!filterNamed(chat, f.name) && chat.on(BEACH_AT) && chat.on(CAKE_AT));
+    }, boxOf([f]));
+  }
+});
+
+test('a playlist is deleted with its photos', async () => {
+  const third = { 'photos/00003-sea.jpg': 'x' };
+  for (const [yes, uploads, said, left] of [[true, true, 'The playlist and 2 photos', []], [true, false, 'Only the playlist', [BEACH_AT, CAKE_AT]], [false, undefined, 'No', [BEACH_AT, CAKE_AT]]]) {
+    await withChat(removing(), async (chat) => {
+      const pass = await chat.ready();
+      await chat.said(pass);
+      const talk = await chat.answer(pass, yes, uploads);
+      assert.ok(talk.messages.some((m) => m.who === 'you' && m.text === said), words(talk).join('\n'));
+      assert.deepEqual([BEACH_AT, CAKE_AT].filter(chat.on), left, said);
+      assert.ok(chat.on('photos/00003-sea.jpg'));
+      assert.equal(Boolean(filterNamed(chat, 'Party')), !yes);
+      assert.deepEqual(filterNamed(chat, 'Family').items || [], left.slice(0, 1));
+      if (yes) assert.deepEqual(JSON.parse(chat.results()[0].parts[0]).removed_uploads, uploads ? [BEACH_AT, CAKE_AT] : []);
+    }, without(third));
+  }
+});
+
+test('only the photos that were asked about go', () => withChat(removing(), async (chat) => {
+  const pass = await chat.ready();
+  await chat.said(pass);
+  const change = (args) => mcpUse(chat, 'change_playlist_items', { name: 'Party', ...args });
+  assert.ok(!(await change({ add: ['photos/00004-new.jpg'], remove: [CAKE_AT] })).isError);
+  assert.ok(!(await mcpUse(chat, 'remove_uploads', { names: [BEACH_AT] })).isError);
+  await chat.answer(pass, true, true);
+  assert.ok(!filterNamed(chat, 'Party'));
+  assert.deepEqual([CAKE_AT, 'photos/00003-sea.jpg', 'photos/00004-new.jpg'].map(chat.on), [true, false, true]);
+}, boxOf([{ ...TOGO, items: [...TOGO.items, 'photos/00003-sea.jpg'] }], { 'photos/00003-sea.jpg': 'x', 'photos/00004-new.jpg': 'x' })));
+
+test('a deletion that fails partway is told of', async () => {
+  const NOTHING = /couldn't delete the playlist Party, so nothing was deleted/;
+  const HALF = /Deleted the playlist Party, and with it photos\/00001-beach\.jpg\. The box couldn't delete photos\/00002-cake\.jpg, so it is still there/;
+  let full = false;
+  const cards = [
+    [{ writeText: (p, t) => { if (full && p.endsWith('/filters.json')) throw new Error('no room'); fs.writeFileSync(p, t); } }, NOTHING, [true, true, true]],
+    [{ removeFile: (p) => { if (p.includes('cake')) throw new Error('read-only'); fs.rmSync(p, { force: true }); } }, HALF, [false, false, true]],
+  ];
+  for (const [card, says, left] of cards) {
+    for (const limit of [false, true]) {
+      full = false;
+      const steps = removing();
+      await withChat((read) => (/Hello$/.test(read.turns.at(-1).said) ? { words: 'Hi.', used: { in: 50000, kept: 0, reused: 0, out: 1 } } : steps(read)), async (chat) => {
+        const pass = await chat.ready();
+        await chat.said(pass);
+        if (limit) await chat.said(await chat.phone(), 'Hello');
+        full = true;
+        const talk = await chat.answer(pass, true, true);
+        if (limit) assert.match(last(talk), says);
+        else {
+          assert.match(chat.results()[0].parts[0], says);
+          assert.equal(chat.results()[0].error, true);
+        }
+        assert.deepEqual([Boolean(filterNamed(chat, 'Party')), chat.on(BEACH_AT), chat.on(CAKE_AT)], left);
+      }, { ...without(), ...card, ...(limit ? { spent: 1.7 } : {}) });
+    }
+  }
+});
+
+test('starting again doesn\'t stop an agreed deletion', () => {
+  const { promise, go } = held();
+  let begun = false;
+  return withChat(removing(), async (chat) => {
+    const pass = await chat.ready();
+    const { asking } = await chat.said(pass);
+    assert.equal((await chat.call('/api/chat/answer', { id: asking.id, yes: true, uploads: true }, pass)).status, 202);
+    await until('it has begun', () => begun);
+    await chat.call('/api/chat/again', {}, pass);
+    go();
+    await until('both are gone', () => !chat.on(BEACH_AT) && !chat.on(CAKE_AT));
+    assert.ok(!filterNamed(chat, 'Party'));
+    for (const p of [BEACH_AT, CAKE_AT]) assert.ok(chat.lines.includes('Removed ' + p + ' with the playlist Party'), chat.lines.join('\n'));
+  }, { ...without(), beforeRemove: async () => { begun = true; await promise; } });
+});
 
 test('a list of something else has no buttons', () => withChat([{ calls: [['show_list', { title: 'Coffees', of: 'something_else', items: [{ name: 'Hologram' }, { name: 'Family' }] }]] }], async (chat) => {
   const [list] = shownIn(await chat.said(await chat.ready()));
@@ -3131,7 +3251,7 @@ test('the AI is told how a list is made', () => withChat([], async (chat) => {
   const { tools, instructions } = chat.ai.sent[0].read;
   const { description } = tools.at(-1);
   assert.equal(description, SHOW_LIST.description);
-  assert.match(tools.at(-1).input.properties.items.items.properties.name.description, /exactly as get_playlists, what_can_play, list_pages or list_tags gives it/);
+  assert.match(tools.at(-1).input.properties.items.items.properties.name.description, /exactly as get_playlists, what_can_play or list_pages gives it/);
   for (const w of ['three things or more', 'Say what it is of and name each thing.', 'The box adds the buttons and pictures itself.', 'Edit means show_form']) assert.ok(description.includes(w), w);
   assert.match(instructions, /three things or more, such as playlists, photos or web pages, show them with show_list/);
 }));
@@ -3156,9 +3276,9 @@ test('the AI is told exactly which photo was played', () => withChat([{ calls: [
   const pass = await chat.ready();
   await chat.said(pass);
   await tapOn(chat, pass, 'Play the photo lake.png');
-  await chat.said(pass, 'Tag that one lake');
+  await chat.said(pass, 'Put that one in Family');
   assert.match(chat.ai.sent[1].read.turns.at(-1).said, /Play the photo lake\.png \(photos\/00001-lake\.png\)\. The box: Playing lake\.png until/);
-}, { files: { 'photos/00001-lake.png': 'x', ...tagsFile({ 'photos/00001-lake.png': ['portrait'] }) } }));
+}, { ...SHAPED, files: { 'photos/00001-lake.png': 'x' } }));
 
 test('two photos of the same name are told apart', () => withChat([{ calls: [['remove_uploads', { names: ['photos/00007-lake.png'] }]] }], async (chat) => {
   const pass = await chat.ready();
@@ -3171,7 +3291,7 @@ test('two photos of the same name are told apart', () => withChat([{ calls: [['r
 // ---- Play on a list ----
 
 const at6 = (chat, day = new Date(2026, 11, 28, 18, 0)) => { chat.clock.day = day; };
-const withFamily = (...steps) => (use, more) => withChat([{ calls: [PLAYLISTS] }, ...steps], use, Object.assign({}, TAGGED, more));
+const withFamily = (...steps) => (use, more) => withChat([{ calls: [PLAYLISTS] }, ...steps], use, Object.assign({}, SHAPED, more));
 
 test('Play on a list needs no AI', () => withFamily()(async (chat) => {
   at6(chat);
@@ -3180,7 +3300,7 @@ test('Play on a list needs no AI', () => withFamily()(async (chat) => {
   const spent = chat.spentToday('2026-12-28');
   const talk = await tapOn(chat, pass, 'Play the playlist Christmas');
   assert.deepEqual(talk.messages.slice(-2).map((m) => [m.who, m.text]), [['you', 'Play the playlist Christmas'], ['box', 'Playing Christmas until 11:00 PM.']]);
-  assert.deepEqual([chat.picked().filters, chat.picked().tags], [['Christmas'], []]);
+  assert.deepEqual([chat.picked().filters, chat.picked().items], [['Christmas'], undefined]);
   assert.deepEqual([chat.ai.sent.length, chat.spentToday('2026-12-28')], [1, spent]);
 }));
 
@@ -3190,7 +3310,7 @@ test('Play on a list puts on one photo', () => withChat([{ calls: [photosOf('pho
   const talk = await tapOn(chat, pass, 'Play the photo lake.png');
   assert.deepEqual([chat.picked().items, chat.picked().filters], [['photos/00001-lake.png'], []]);
   assert.deepEqual(talk.messages.slice(-2).map((m) => m.text), ['Play the photo lake.png', 'Playing lake.png until 11:00 PM.']);
-}, { files: { 'photos/00001-lake.png': 'x', ...tagsFile({ 'photos/00001-lake.png': ['portrait'] }) } }));
+}, { ...SHAPED, files: { 'photos/00001-lake.png': 'x' } }));
 
 test('Play on a list works at the daily limit', () => withFamily()(async (chat) => {
   const pass = await chat.ready();
@@ -3230,7 +3350,7 @@ async function playAfter(chat, words, change) {
   const pass = await chat.ready();
   await chat.said(pass);
   await change();
-  const on = { tags: ['family'], filters: [], setAt: chat.clock.day.getTime(), expires: null, orSchedule: false, untilCleared: true };
+  const on = { filters: ['Christmas'], setAt: chat.clock.day.getTime(), expires: null, orSchedule: false, untilCleared: true };
   rewrite(chat, 'override.json', on);
   const talk = await tapOn(chat, pass, words);
   assert.deepEqual(chat.picked(), on);
@@ -3245,7 +3365,7 @@ test('Play on something that has gone says so', () => withFamily()(async (chat) 
 test('Play on a photo that no longer fits the TV says so', () => withChat([{ calls: [photosOf('photos/00001-lake.png')] }], async (chat) => {
   const said = await playAfter(chat, 'Play the photo lake.png', () => rewrite(chat, 'screen.json', { orientation: 'landscape' }));
   assert.equal(said[1], 'lake.png is portrait and the TV is landscape, so it wouldn\'t show.');
-}, { files: { 'photos/00001-lake.png': 'x', ...tagsFile({ 'photos/00001-lake.png': ['portrait'] }) } }));
+}, { ...SHAPED, files: { 'photos/00001-lake.png': 'x' } }));
 
 test('Play on a playlist left with nothing to show says so', () => withFamily()(async (chat) => {
   const said = await playAfter(chat, 'Play the playlist Family', () => fs.rmSync(path.join(chat.box.root, 'photos/00001-beach.jpg')));
@@ -3283,7 +3403,7 @@ test('Play waits while the box works', () => {
     assert.equal(chat.picked(), null);
     go();
     await chat.rest(other);
-  }, TAGGED);
+  }, SHAPED);
 });
 
 test('Play works in a conversation that is full, and other buttons wait for a new one', () => withChat([{ calls: [PLAYLISTS], used: { in: 60000, kept: 0, reused: 0, out: 1 } }], async (chat) => {
@@ -3294,7 +3414,7 @@ test('Play works in a conversation that is full, and other buttons wait for a ne
   assert.deepEqual(page.listed().filter((e) => e.tag === 'button').map((e) => [e.textContent, e.disabled]), [['Play', false], ['Edit', true], ['Delete', true], ['Play', false], ['Edit', true], ['Turn off', true]]);
   await pressIn(page, 'Play', 1);
   await until('it says so', () => page.listed().some((e) => e.textContent === 'Playing Christmas until 11:00 PM.'));
-}, TAGGED));
+}, SHAPED));
 
 test('a conversation used only for Play isn\'t idle', () => withFamily()(async (chat) => {
   const pass = await chat.ready();
@@ -3315,7 +3435,7 @@ function onAt(chat, when) {
 }
 const KID = { name: 'Halloween kid', anyOf: ['christmas'], except: [], schedule: [{ from: '10-01', to: '10-31' }] };
 const CAFE = { name: 'Mochi Cafe', anyOf: [], except: [], websites: [{ url: 'http://tvbox.local:8090/mochi-cafe/' }], schedule: [{ from: '01-01', to: '12-31' }] };
-const github = (...filters) => ({ ...TAGGED, files: { ...TAGGED.files, 'filters.json': JSON.stringify({ filters: [] }), 'github-filters.json': JSON.stringify({ filters }) } });
+const github = (...filters) => ({ ...SHAPED, files: { 'filters.json': JSON.stringify({ filters: [] }), 'github-filters.json': JSON.stringify({ filters }) } });
 const CHRISTMAS = { name: 'Christmas', anyOf: ['christmas'], except: [], schedule: evening };
 
 test('Play from a list ends when the schedule changes', () => withChat([{ calls: [listOf({ name: 'Halloween kid' })] }], async (chat) => {
@@ -3360,7 +3480,7 @@ test('the page draws a list, and sends its taps', () => withChat([{ words: 'Here
   await pressIn(page, 'Play', 1);
   await until('the answer shows', () => page.listed().some((e) => e.textContent === 'Playing Christmas until 11:00 PM.'));
   assert.ok(page.listed().some((e) => e.textContent === 'Play the playlist Christmas'));
-}, TAGGED));
+}, SHAPED));
 
 test('a list isn\'t lost over a reload', () => withChat([{ calls: [PLAYLISTS] }, { words: 'Christmas is off.' }], async (chat) => {
   const { pass, page } = await pageOf(chat);
@@ -3431,7 +3551,7 @@ test('a list\'s buttons wait while the box works', () => {
     go();
     await chat.rest(pass);
     await until('they are on again', () => off().every((d) => !d));
-  }, TAGGED);
+  }, SHAPED);
 });
 
 test('a tap on a list doesn\'t lose an open form', () => withChat([{ calls: [PLAYLISTS] }, { calls: [formOf([NAME])] }, { words: 'Saved.' }], async (chat) => {
@@ -3447,7 +3567,7 @@ test('a tap on a list doesn\'t lose an open form', () => withChat([{ calls: [PLA
   assert.ok((await chat.talk(pass)).form, 'it is still there');
   await page.tap('notnow');
   assert.ok(page.listed().filter((e) => e.tag === 'button').every((e) => !e.disabled));
-}, TAGGED));
+}, SHAPED));
 
 test('a double tap on a list asks once', () => withChat([{ calls: [PLAYLISTS] }], async (chat) => {
   const taps = [];
@@ -3460,7 +3580,7 @@ test('a double tap on a list asks once', () => withChat([{ calls: [PLAYLISTS] }]
   assert.equal(b.disabled, true);
   await Promise.all([one, b.onclick()]);
   assert.equal(taps.length, 1);
-}, TAGGED));
+}, SHAPED));
 
 test('a list may be the last answer there is room for', () => {
   let n = 0;
@@ -3511,7 +3631,7 @@ test('a list and its taps can be looked back at', () => withChat([{ calls: [PLAY
   assert.ok(read.includes('Box showed a list: Playlists: Family, Christmas'), read);
   assert.ok(read.includes('Person tapped: Play the playlist Family'), read);
   assert.ok(read.includes('Box: Playing Family until 11:00 PM.'), read);
-}, TAGGED));
+}, SHAPED));
 
 (async () => {
   const only = process.argv[2];

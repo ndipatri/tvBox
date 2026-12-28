@@ -34,7 +34,7 @@ sleep 5; for i in $(seq 1 40); do curl -fsS localhost:8080/api/choices && break;
 
 The emulator copies the code only when it starts. **After any change to the code, stop and start it again** (the same commands as above), or the website and player are stale. When the person asks "is the website updated?", the answer depends on whether it was restarted since the last edit.
 
-**A restart wipes the box:** uploads, tags, custom playlists, overrides and the log all go. Say so before restarting when the person has put things on it (their photos disappearing after a restart is this, not a bug). On the real box an update never touches `~/video-scheduler/photos`.
+**A restart wipes the box:** uploads, custom playlists, overrides and the log all go. Say so before restarting when the person has put things on it (their photos disappearing after a restart is this, not a bug). On the real box an update never touches `~/video-scheduler/photos`.
 
 ## Putting test content on it
 
@@ -44,7 +44,7 @@ The emulator copies the code only when it starts. **After any change to the code
   docker exec tvbox-emulator bash -c 'ffmpeg -loglevel error -y -f lavfi -i color=c=green:s=720x1280 -frames:v 1 /tmp/test.png && curl -sS -X POST --data-binary @/tmp/test.png "localhost:8080/api/uploads?name=test.png"'
   ```
 
-- **Tags, playlists, what plays:** with the agent tools, or the API (`POST /api/tags`, `POST /api/filters`, `POST /api/show`); see the tvbox-schedule skill for the bodies.
+- **Playlists, what plays:** with the agent tools, or the API (`POST /api/filters`, `POST /api/filters/items`, `POST /api/show`); see the tvbox-schedule skill for the bodies.
 
 ## Checking a change
 
