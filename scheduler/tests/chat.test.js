@@ -3065,6 +3065,53 @@ test('photos to pick from show as pictures', () => withChat([{ calls: [formOf([P
   assert.deepEqual(toldOf(chat), { have: { ticked: 2, newly_ticked: ['photos/00003-party.mp4'], no_longer_ticked: [] } });
 }, PICK_BOX));
 
+// The form's sections of pictures, as the page draws them.
+const sectionsOf = (page) => page.drawn().filter((e) => e.tag === 'details').map((e) => ({
+  says: e.children[0].children.map((c) => c.textContent), open: e.open, at: e, tiles: page.drawn().filter((x) => x.within === e.children[1] && /^tile\b/.test(x.className)).length,
+}));
+const sectionWords = (page) => sectionsOf(page).map((s) => [...s.says, s.open, s.tiles]);
+test('the pictures to pick from are in two sections', async () => {
+  const [mine, theirs] = ['Added on this box', 'From GitHub'];
+  const files = { 'photos/00001-beach.jpg': 'x', 'photos/00002-cake.jpg': 'x', 'christmas/tree.mp4': 'x', 'halloween/a.mp4': 'x', 'halloween/b.mp4': 'x' };
+  for (const [items, now] of [
+    [['photos/00001-beach.jpg'], [[mine, '1 of 2 ticked', true, 2], [theirs, '0 of 3 ticked', false, 3]]],
+    [['christmas/tree.mp4'], [[mine, '0 of 2 ticked', false, 2], [theirs, '1 of 3 ticked', true, 3]]],
+    [[], [[mine, '0 of 2 ticked', true, 2], [theirs, '0 of 3 ticked', false, 3]]],
+    [['photos/00001-beach.jpg', 'christmas/tree.mp4'], [[mine, '1 of 2 ticked', true, 2], [theirs, '1 of 3 ticked', true, 3]]],
+  ]) {
+    await withChat([{ calls: [formOf([PICK])] }], async (chat) => {
+      const { pass, page } = await pageOf(chat);
+      await chat.said(pass);
+      page.wake();
+      await until('the form shows', () => tilesOf(page).length === 5);
+      assert.deepEqual(sectionWords(page), now);
+    }, boxOf([{ name: 'Family', items, schedule: [] }], files));
+  }
+});
+
+test('a section\'s title counts the ticks', () => withChat([{ calls: [formOf([PICK])] }, { words: 'Done.' }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => tilesOf(page).length === 4);
+  const [party] = tilesOf(page);
+  party.input.checked = true;
+  party.input.onchange();
+  assert.deepEqual(sectionWords(page).map((s) => s[1]), ['2 of 3 ticked', '0 of 1 ticked']);
+  sectionsOf(page)[0].at.open = false;
+  await page.press('Save');
+  await chat.rest(pass);
+  assert.deepEqual(toldOf(chat), { have: { ticked: 2, newly_ticked: ['photos/00003-party.mp4'], no_longer_ticked: [] } });
+}, PICK_BOX));
+
+test('one kind of picture has no sections', () => withChat([{ calls: [formOf([{ ...PICK, only: 'uploads' }])] }], async (chat) => {
+  const { pass, page } = await pageOf(chat);
+  await chat.said(pass);
+  page.wake();
+  await until('the form shows', () => tilesOf(page).length === 3);
+  assert.deepEqual(sectionsOf(page), []);
+}, PICK_BOX));
+
 test('only the pictures in view are made', () => {
   const steps = [{ calls: [photosOf('photos/00001-beach.jpg', 'photos/00002-cake.jpg', 'christmas/tree.mp4')] }, { calls: [formOf([PICK])] }];
   return withChat(steps, async (chat) => {

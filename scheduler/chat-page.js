@@ -79,6 +79,11 @@ const STYLE = `
   .tick { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; color: var(--text); font-size: 18px; }
   .tick input { width: 24px; height: 24px; flex: none; margin: 0; }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: '\\25B8'; color: var(--accent); width: 18px; font-size: 26px; line-height: 1; }
+  details[open] > summary::before { content: '\\25BE'; }
+  #form summary .hint { margin-left: auto; }
   #form .tile { position: relative; display: block; aspect-ratio: 1; margin: 0; border: 3px solid #3a3a3a; border-radius: 12px; overflow: hidden; }
   #form .tile.on { border-color: var(--accent); }
   .tile input { position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; margin: 0; z-index: 1; }
@@ -545,7 +550,13 @@ const SCRIPT = `
     // picture is there. Only those in view are asked for.
     MediaPicker: (p) => {
       const mine = form;
-      const all = el('div', 'tiles');
+      // Uploads and GitHub's videos apart, when there are both. The title of
+      // each counts its ticks, for when it is closed.
+      const isUpload = (o) => o.value.startsWith('photos/');
+      const parts = [['Added on this box', p.options.filter(isUpload)], ['From GitHub', p.options.filter((o) => !isUpload(o))]]
+        .filter(([, options]) => options.length).map(([title, options]) => ({ title, options, tiles: el('div', 'tiles'), count: el('span', 'hint') }));
+      const ticked = (part) => part.options.filter((o) => form.values[p.id].includes(o.value)).length;
+      const counted = () => { for (const part of parts) part.count.textContent = ticked(part) + ' of ' + part.options.length + ' ticked'; };
       const views = new Map(); // what is in view, by its tile
       const ask = (tile) => {
         const v = views.get(tile);
@@ -562,7 +573,7 @@ const SCRIPT = `
           if (isIntersecting) ask(target);
         }
       }) : null;
-      for (const o of p.options) {
+      for (const { options, tiles } of parts) for (const o of options) {
         const tile = el('label', 'tile');
         const input = el('input');
         const into = el('div', 'shows');
@@ -574,14 +585,26 @@ const SCRIPT = `
           const rest = form.values[p.id].filter((v) => v !== o.value);
           set(p, input.checked ? rest.concat(o.value) : rest);
           on();
+          counted();
         };
         on();
         into.append(el('span', '', o.label));
         tile.append(input, into);
         if (tvboxForm.kindOf(o.value) === 'video') tile.append(el('span', 'kind', 'Video'));
-        all.append(tile);
+        tiles.append(tile);
         views.set(tile, { option: o, into, inView: !mine.watch, asked: false });
         if (mine.watch) mine.watch.observe(tile); else ask(tile);
+      }
+      if (parts.length < 2) return field(p, parts[0].tiles);
+      counted();
+      const all = el('div');
+      for (const part of parts) {
+        const section = el('details');
+        const title = el('summary');
+        title.append(el('span', '', part.title), part.count);
+        section.open = ticked(part) > 0 || (part === parts[0] && !form.values[p.id].length);
+        section.append(title, part.tiles);
+        all.append(section);
       }
       return field(p, all);
     },
