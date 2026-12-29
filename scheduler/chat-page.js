@@ -81,9 +81,9 @@ const STYLE = `
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  summary::before { content: '\\25B8'; color: var(--accent); width: 14px; }
+  summary::before { content: '\\25B8'; color: var(--accent); width: 18px; font-size: 26px; line-height: 1; }
   details[open] > summary::before { content: '\\25BE'; }
-  summary .hint { margin-left: auto; }
+  #form summary .hint { margin-left: auto; }
   #form .tile { position: relative; display: block; aspect-ratio: 1; margin: 0; border: 3px solid #3a3a3a; border-radius: 12px; overflow: hidden; }
   #form .tile.on { border-color: var(--accent); }
   .tile input { position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; margin: 0; z-index: 1; }
