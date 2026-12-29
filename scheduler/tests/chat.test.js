@@ -3077,6 +3077,7 @@ test('the pictures to pick from are in two sections', async () => {
     [['photos/00001-beach.jpg'], [[mine, '1 of 2 ticked', true, 2], [theirs, '0 of 3 ticked', false, 3]]],
     [['christmas/tree.mp4'], [[mine, '0 of 2 ticked', false, 2], [theirs, '1 of 3 ticked', true, 3]]],
     [[], [[mine, '0 of 2 ticked', true, 2], [theirs, '0 of 3 ticked', false, 3]]],
+    [['photos/00001-beach.jpg', 'christmas/tree.mp4'], [[mine, '1 of 2 ticked', true, 2], [theirs, '1 of 3 ticked', true, 3]]],
   ]) {
     await withChat([{ calls: [formOf([PICK])] }], async (chat) => {
       const { pass, page } = await pageOf(chat);

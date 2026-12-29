@@ -8,6 +8,7 @@ When a form's photos and videos to pick from are both uploads and GitHub's, the 
 - **WHEN** the page draws it
 - **THEN** `Added on this box` is open and says `1 of 2 ticked`, and `From GitHub` is closed and says `0 of 3 ticked`
 - **AND** with only a GitHub video ticked, the second is open and the first closed
+- **AND** with one ticked in each, both are open
 - **AND** with nothing ticked, the first is open and the second closed
 
 #### Scenario: a section's title counts the ticks
