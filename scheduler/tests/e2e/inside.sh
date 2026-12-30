@@ -139,7 +139,7 @@ sed -i -e "s|webPort: 80,|webPort: 8080,|" -e "s|clockFile: '/run/systemd/timesy
 sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$LOG" 2>&1 &
 player=$!
 
-check "the player starts and logs its playlists" within 90 logged "Playlists: Old days, beach, Halloween kid, Halloween grownup, Thanksgiving, Christmas"
+check "the player starts and logs its playlists" within 90 logged "Playlists: Old days, beach, Halloween kid, Halloween grownup, Thanksgiving, New Year, Christmas"
 check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS $SITE/api/status 2>/dev/null)\" ]"
 check "its playlists changed over from tags, logged" \
   logged "Playlists: they hold their photos and videos themselves now, not by tags, and play what they did. New, from tags no playlist had: beach."
@@ -435,7 +435,7 @@ echo "   $saved"
 check "a saved custom playlist comes first among the choices" bash -c "
   curl -fsS $SITE/api/choices | node -e '
     const d = JSON.parse(require(\"fs\").readFileSync(0));
-    process.exit(d.filters.join() === \"Rehearsal,Uploads,Halloween kid,Halloween grownup,Thanksgiving,Christmas\" ? 0 : 1);'"
+    process.exit(d.filters.join() === \"Rehearsal,Uploads,Halloween kid,Halloween grownup,Thanksgiving,New Year,Christmas\" ? 0 : 1);'"
 clash_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"filters":[{"name":"Thanksgiving","folders":["thanksgiving"],"schedule":[{"from":"01-01","to":"12-31"}]}]}' "$SITE/api/filters")"
 check "a custom playlist can't take a GitHub playlist's name" test "$clash_code" = 400
 # The version from before Rehearsal was saved: a page opened earlier.

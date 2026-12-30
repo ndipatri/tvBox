@@ -166,14 +166,16 @@ test("the GitHub playlists are today's seasons", () => {
   const f = fn(t, 'readFilters')();
   assert.ok(f.every((x) => x.source === 'github'), 'they come from GitHub');
   assert.ok(!logs.some((l) => /ERROR/.test(l)), logs.join('\n'));
-  assert.deepEqual(f.map((x) => x.name), ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
+  assert.deepEqual(f.map((x) => x.name), ['Halloween kid', 'Halloween grownup', 'Thanksgiving', 'New Year', 'Christmas']);
   const raw = starting();
-  assert.deepEqual(raw.map((x) => x.anyOf), [['halloween', 'halloween-kid'], ['halloween', 'halloween-grownup'], ['thanksgiving'], ['christmas', 'christmas-village']]);
+  assert.deepEqual(raw.map((x) => x.anyOf), [['halloween', 'halloween-kid'], ['halloween', 'halloween-grownup'], ['thanksgiving'], ['new-year'], ['christmas', 'christmas-village']]);
   const times = (x) => (x.schedule || []).map((e) => [e.from, e.to, (e.weekdays || []).join('/'), (e.also || []).join('/'),
     (e.times || []).map((w) => w.start + '-' + w.stop).join(',')].join(' '));
   assert.deepEqual(times(raw[0]), ['10-01 10-31   05:00-07:00,17:00-19:30']);
   assert.deepEqual(times(raw[1]), ['10-01 10-31   19:30-23:00']);
   assert.deepEqual(times(raw[2]), ['11-01 11-4thu fri/sat 11-4thu-1/11-4thu 17:00-23:00']);
+  assert.deepEqual(times(raw[3]), ['12-31 12-31   17:00-01:00', '01-01 01-01   17:00-23:00']);
+  assert.deepEqual(times(raw[4]), ['12-01 12-31   17:00-23:00']);
 });
 
 // ---- filter-schedule ----
@@ -294,13 +296,34 @@ test('a box can leave the village out of Christmas', async () => {
   assert.deepEqual(await play(t, 'Christmas no village', 2), ['christmas/mochi.mp4', 'christmas/mochi.mp4']);
 });
 
+test("New Year: New Year's Eve until 1 am, and New Year's Day until 11 pm", () => {
+  const { T: t } = startingBox();
+  const filters = fn(t, 'readFilters')();
+  for (const year of [2026, 2027, 2028]) {
+    const on = (...when) => scheduled(t, filters, new Date(...when)) === 'New Year';
+    for (const [h, m] of [[17, 0], [20, 0], [22, 59], [23, 59]]) assert.ok(on(year, 11, 31, h, m), `Dec 31, ${year} at ${h}:${m}`);
+    for (const [h, m] of [[0, 0], [0, 59], [17, 0], [22, 59]]) assert.ok(on(year + 1, 0, 1, h, m), `Jan 1, ${year + 1} at ${h}:${m}`);
+    for (const [h, m] of [[0, 30], [16, 59]]) assert.ok(!on(year, 11, 31, h, m), `not on Dec 31, ${year} at ${h}:${m}`);
+    for (const [h, m] of [[1, 0], [16, 59], [23, 0]]) assert.ok(!on(year + 1, 0, 1, h, m), `not on Jan 1, ${year + 1} at ${h}:${m}`);
+    assert.ok(!on(year, 11, 30, 20) && !on(year + 1, 0, 2, 0, 30) && !on(year + 1, 0, 2, 20), 'and on no other day');
+  }
+});
+
+test("on New Year's Eve, New Year plays instead of Christmas", async () => {
+  const { T: t } = startingBox({ dirs: { christmas: ['mochi.mp4'], 'new-year': ['party.mp4'] } });
+  const filters = fn(t, 'readFilters')();
+  assert.equal(scheduled(t, filters, new Date(2026, 11, 30, 20)), 'Christmas');
+  assert.equal(scheduled(t, filters, new Date(2026, 11, 31, 20)), 'New Year');
+  assert.deepEqual(await play(t, 'New Year', 2), ['new-year/party.mp4', 'new-year/party.mp4']);
+});
+
 test('Christmas: every evening in December, 5 to 11 pm', () => {
   const { T: t } = startingBox();
   const filters = fn(t, 'readFilters')();
   const all = Array.from({ length: 31 }, (_, i) => i + 1);
   for (const year of [2026, 2027]) {
     const days = (h, m = 0) => all.filter((d) => scheduled(t, filters, new Date(year, 11, d, h, m)) === 'Christmas');
-    assert.deepEqual(days(20), all, `every evening in December ${year}`);
+    assert.deepEqual(days(20), all.slice(0, 30), `every evening in December ${year} but New Year's Eve`);
     assert.ok(days(20).includes(24) && days(20).includes(25), 'Christmas Eve and Christmas Day');
     assert.deepEqual(days(16), [], 'not at 4 PM');
     assert.deepEqual(days(23, 30), [], 'not at 11:30 PM');
@@ -492,8 +515,8 @@ test('custom playlists come before the GitHub playlists', () => {
   assert.equal(r.filter, 'Party');
   assert.equal(r.status, 'Party (scheduled until 11:00 PM)');
   const f = t.readFilters();
-  assert.deepEqual(f.map((x) => x.name), ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas']);
-  assert.deepEqual(f.map((x) => x.source), ['custom', 'github', 'github', 'github', 'github']);
+  assert.deepEqual(f.map((x) => x.name), ['Party', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'New Year', 'Christmas']);
+  assert.deepEqual(f.map((x) => x.source), ['custom', 'github', 'github', 'github', 'github', 'github']);
 });
 
 test('a custom playlist named like a GitHub playlist is left out and logged', () => {
@@ -583,7 +606,7 @@ const partyFor = (from, to) => ({ name: 'Party', folders: ['halloween'], schedul
 test("a GitHub playlist edited on a box keeps the box's version", () => {
   const box = startingBox({ filters: [fridaysChristmas] });
   const f = box.T.readFilters();
-  assert.deepEqual(f.map((x) => x.name), ['Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  assert.deepEqual(f.map((x) => x.name), ['Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'New Year']);
   assert.equal(f[0].source, 'github');
   assert.equal(f[0].edited, true);
   assert.deepEqual(f[0].folders, ['christmas']);
@@ -598,14 +621,14 @@ test("a GitHub playlist edited on a box keeps the box's version", () => {
 
 test("a GitHub playlist can sit anywhere in the box's order", () => {
   const box = startingBox({ filters: [{ github: 'Thanksgiving' }, partyFor('11-01', '11-30')] });
-  assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Thanksgiving', 'Party', 'Halloween kid', 'Halloween grownup', 'Christmas']);
+  assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Thanksgiving', 'Party', 'Halloween kid', 'Halloween grownup', 'New Year', 'Christmas']);
   assert.equal(show(box.T, at(11, 20, 20)).filter, 'Thanksgiving');
 });
 
 test('a new GitHub playlist arrives at the bottom', () => {
   const raw = JSON.parse(STARTING).filters;
   const easter = { name: 'Easter', folders: ['easter'], schedule: [{ from: '04-01', to: '04-30' }] };
-  const box = load({ filters: [partyFor('12-01', '12-31'), { github: 'Christmas' }], github: [raw[0], raw[3], easter] });
+  const box = load({ filters: [partyFor('12-01', '12-31'), { github: 'Christmas' }], github: [raw[0], raw.find((x) => x.name === 'Christmas'), easter] });
   assert.deepEqual(box.T.readFilters().map((x) => x.name), ['Party', 'Christmas', 'Halloween kid', 'Easter']);
 });
 
