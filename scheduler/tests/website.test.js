@@ -192,7 +192,7 @@ test("the website refuses minutes that aren't a whole number above zero", async 
 
 test('the website lists the playlists as choices', async () => {
   const r = await fullSite().call('GET', '/api/choices');
-  assert.deepEqual(r.json, { filters: ['Family', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'Christmas'] });
+  assert.deepEqual(r.json, { filters: ['Family', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'New Year', 'Christmas'] });
 });
 
 // ---- A picture of the TV ----
@@ -1312,9 +1312,9 @@ test('a change to a GitHub playlist is kept on this box', async () => {
   s.folders[ROOT + '/christmas'].push('sleigh.mp4');
   const { filters, plays_now: plays } = await listOf(s);
   assert.deepEqual(plays.Christmas, [upload(1), 'christmas/sleigh.mp4', 'christmas/tree.mp4']);
-  assert.deepEqual(filters.map((f) => [f.name, f.edited]), [['Halloween kid', false], ['Halloween grownup', false], ['Thanksgiving', false], ['Christmas', true]], 'and in its place');
+  assert.deepEqual(filters.map((f) => [f.name, f.edited]), [['Halloween kid', false], ['Halloween grownup', false], ['Thanksgiving', false], ['New Year', false], ['Christmas', true]], 'and in its place');
   await change(s, 'Christmas', { remove: [upload(1)] });
-  assert.deepEqual(saved(s)[3], { github: 'Christmas' }, "GitHub's again once it is the same");
+  assert.deepEqual(saved(s)[4], { github: 'Christmas' }, "GitHub's again once it is the same");
 });
 
 test('a GitHub playlist emptied on the box stays empty', async () => {
@@ -1482,7 +1482,7 @@ test("a box's playlists play the same without tags", async () => {
   assert.ok(logs.some((l) => l.startsWith('Playlists: they hold their photos and videos themselves now')), logs.join('\n'));
   await playsAsBefore(s, 'after');
   const { filters } = await listOf(s);
-  assert.deepEqual(filters.map((f) => f.name), ['Mochi Cafe', 'Christmas no village', 'Ours', 'Mixed', 'Later', 'Bad', 'Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving']);
+  assert.deepEqual(filters.map((f) => f.name), ['Mochi Cafe', 'Christmas no village', 'Ours', 'Mixed', 'Later', 'Bad', 'Christmas', 'Halloween kid', 'Halloween grownup', 'Thanksgiving', 'New Year']);
   for (const f of OLD) {
     const now = filters.find((x) => x.name === f.name);
     assert.deepEqual([now.schedule, now.off, now.websites.length], [f.schedule, f.off, (f.websites || []).length], f.name);

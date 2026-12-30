@@ -98,7 +98,8 @@ What plays is chosen by **playlists**. These come from GitHub, so every box has 
 | Halloween kid | The fuzzy creatures and Mochi the ghost-dog | Every day in October, 5–7 am and 5–7:30 pm |
 | Halloween grownup | Those two plus the monster, the jump scare and the woman | Every day in October, 7:30–11 pm |
 | Thanksgiving | The fall sunset, Mochi the pilgrim and the steady fall sun | Fridays and Saturdays in November until Thanksgiving, then the day before and Thanksgiving Day itself, 5–11 pm |
-| Christmas | Mochi, Santa's helper, the snowy window and the snowy village | Every day in December, 5–11 pm |
+| New Year | Mochi's New Year | December 31, 5 pm–1 am, and January 1, 5–11 pm |
+| Christmas | Mochi, Santa's helper, the snowy window and the snowy village | Every day in December, 5–11 pm, except when New Year is on |
 
 At any other time the screen stays black. You can also ask for a playlist of your own, such as Favorites, or a visitor's, by their name. Any one video can be played by itself too: "Play Mochi, Santa's helper for 10 minutes".
 
@@ -132,6 +133,12 @@ At any other time the screen stays black. You can also ask for a playlist of you
 
 The snowy village is in its own folder, `christmas/village/`. To keep it off one box, ask for it to be taken out of Christmas there. Or ask for a playlist of your own, say "Christmas no village", with everything in `christmas` but not `christmas/village`, every day in December, 5–11 pm, above Christmas. It then plays Mochi and the snowy window, but not the village.
 
+**New Year**
+
+| Video | Plays | Length |
+|---|---|---|
+| **Mochi's New Year:** Mochi trots up in a sparkly gold party hat and a bow tie, blows a party blower and sets off a burst of gold confetti, then bounds off into the dark as fireworks go up and HAPPY NEW YEAR lights up in gold | All evening | 0:25 |
+
 The videos play one after another and start over, each fading in from black and back out, so there's no visible jump between them.
 
 ### How they were made
@@ -157,6 +164,10 @@ What was asked for, word for word. The woman's video is two clips joined togethe
 **Snowy village (20 s)**
 
 > Static locked-off camera, vertical frame, a cozy snowy New England village at night on Christmas Eve. Small old wooden cottages and a white church steeple on a gentle hillside, their roofs thick with fresh snow, every window glowing warm golden yellow, strings of colored Christmas lights along the eaves and porches, wreaths on the doors, a decorated Christmas tree glowing in the little village square, wisps of smoke curling up from the chimneys. Tall snow-covered pine trees around the village, a deep blue night sky with soft clouds and a pale glowing moon. Large soft snowflakes fall slowly and steadily the whole time, drifting gently across the frame, some close to the camera, softly lit by the warm light. A calm, peaceful, magical mood, nothing else moves except the snow, the chimney smoke and the gently twinkling lights. Warm golden and red light against cool blue snow and night, cinematic, photorealistic, no people, no animals, no cars, no text, no camera movement.
+
+**Mochi's New Year (20 s)**, with a photo of Mochi; the fireworks and the words were drawn and added afterwards
+
+> The dog is the small white fluffy dog from the reference image: curly bright white coat, round fluffy head, floppy ears, dark round eyes, black button nose, plumed curly tail. Keep his exact look and breed. Ignore the room, couch and poster in the reference. Static locked-off camera, vertical frame, pure black background, no environment, no floor, no window frame, no window ledge. The camera is right at a window looking into a dark room. The video begins on an empty, fully black frame. The little white dog appears far back in the darkness, warmly lit by a soft golden glow, wearing a small sparkly gold cone party hat and a little black bow tie, holding a small rolled-up gold party blower in his mouth, and happily trots toward the window, tail wagging, ears bouncing. He arrives right at the glass, extremely close to camera, his fluffy face filling most of the frame under the little gold party hat. He puffs his cheeks and blows the party blower: the striped gold paper tube unrolls straight out toward the camera, then curls back up. At that moment a big burst of shimmering gold and silver confetti explodes all around him and flutters down through the frame. The blower drops away and he gives a goofy happy grin with a few pieces of confetti stuck on his nose and fur, tilts his head, and wags excitedly. Then he spins around and bounds off back into the darkness, the last confetti drifting down and fading out, until he dissolves completely into the black. The final seconds are an empty, fully black frame, identical to the opening. Joyful New Year's Eve party mood, playful and funny, kid-friendly, sparkling gold and silver on pure black, high contrast, no text, no numbers, no humans, no other animals, no camera movement.
 
 **Mochi, Santa's helper (20 s)**, with a photo of Mochi
 

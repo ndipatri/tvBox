@@ -38,7 +38,10 @@ Cost ledger (each generation, credits from which pack, USD). Add a row for every
 | Snowy village (160 credits back as cashback) | 320 | Plus | $13.07 |
 | Snowy window, first try (sky in the top third, replaced) | 320 | Plus | $13.07 |
 | Snowy window, second try (15 s) | 240 | Plus | $9.80 |
-| **Total** | | | **$191.74** |
+| Mochi's New Year (party hat) | 320 | Plus | $13.07 |
+| New Year, Mochi with fireworks (made to choose from, not used) | 320 | Plus | $13.07 |
+| New Year, Mochi with a ball drop (made to choose from, not used) | 320 | Plus | $13.07 |
+| **Total** | | | **$230.95** |
 
 ## 2. Write the prompt
 
@@ -96,6 +99,7 @@ Settings each current video was finished with:
 | Fuzzy creatures, Mochi ghost-dog, Mochi pilgrim | no | no | |
 | Snowy village | no | no | fade in 1 s / out 1.5 s (scenery that doesn't start or end on black) |
 | Mochi, Santa's helper | no | no | the raw clip opens on the lights and the window ledge and cuts to black: trimmed to 19.5 s, fade in 1.2 s, fade out 1.6 s from 17.1 s |
+| Mochi's New Year | no | no | the raw clip up to frame 414 (fade in 0.6 s), then `video/new_year_ending.py` draws the fireworks and HAPPY NEW YEAR over its last confetti, fade out 1.1 s. Words are drawn, not generated: they come out sharp and spelled right, and cost nothing |
 | Snowy window | no | no | crop 1030x1832 at 42,0 (drops the drawn window frame at the left and bottom), fade in 1 s / out 1.5 s |
 | Jump scare | no | no | |
 | Fall dusk | no | no | 14% crop (drawn frame), joined with its night extension, fade in 1 s / out 1.5 s |
