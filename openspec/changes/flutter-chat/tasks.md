@@ -1,0 +1,113 @@
+# Tasks
+
+Each scenario's test has the scenario's name, and is seen to fail on an assertion before the code is written.
+
+## 1. The trial on a phone, which decides
+
+- [ ] 1.1 With the owner's yes, install the Flutter that the library needs. Note its version and the room left on the Mac.
+- [ ] 1.2 Outside the repository: a small app with the PIN, the conversation, typing, a list and a form with every part, drawn by `a2ui_flutter` from messages the box's own `form.js` and `list.js` made. Verify in Chromium, over `http` at a name that isn't `localhost`, each thing the design says was only read or not tried: messages as the box sends them, our own parts beside Google's, words beside a field, a button off, selecting and copying, a picked file sent without being read into memory. Write what differs into design.md.
+- [ ] 1.3 The owner tries it on their phone on a practice box: the list under "A small trial decides first". No real AI is needed, so it costs nothing. **Stop here and ask if any of it fails.**
+
+## 2. Tests that hold today's page and the app to the same thing
+
+- [ ] 2.1 `scheduler/tests/browser.js`: find by role and name, tap, type, pick files, hold or fail an answer, gather errors and anything blocked, and the parts that differ between the pages. Verify with a small page of its own on Linux (`tvbox-e2e`) and on the Mac, and that it says so when there is no browser.
+- [ ] 2.2 Move the shared helpers to `scheduler/tests/chat-box.js`. Verify `chat.test.js` still has 261 passed.
+- [ ] 2.3 Move the tests that use the page (listed below) to `chat-app-*.test.js`, with their names. Verify all pass with **today's** page on Linux and the Mac, that the files together still have 261, and that none takes over a minute. For six of them (a question, a list, a field, a picked file, a reload, the pictures in view), break the code each is about and see it fail.
+
+## 3. The box gives out an app
+
+- [ ] 3.1 Tests for the scenarios of "The phone keeps the app" and "The page says how opening goes", and, with no scenario, that `files.json` has the hashes of the sources and the files. See them fail.
+- [ ] 3.2 `phone/` with an empty app, its versions pinned, `build.sh`, the letters and their hashes; `.gitignore`; NOTICE and the licenses. Verify that building twice gives the same files, and that every package's license is there.
+- [ ] 3.3 `chat-page.js` gives the small page and the files, beside today's page until 5.2; `chat.js` says the version; `website.js`; `setup.sh`, and the lists in `setup.test.js` and `inside.sh`. `a phone without the PIN is asked for it` in `chat.test.js` names every field of the answer, so it gets `app`. Verify 3.1 passes, and `setup.test.js`.
+
+## 4. The app
+
+Each step is done when the moved tests about it pass against the app, and `fvm flutter analyze` has nothing to say.
+
+- [ ] 4.1 `access`: setting up, the PIN, the settings, taking the chat off.
+- [ ] 4.2 `conversation`: messages with pictures, asking, what the box is doing, questions, the cost, starting again, trouble, the phone coming back.
+- [ ] 4.3 `a2ui/` and lists, with their pictures and buttons.
+- [ ] 4.4 `forms`: every part, what is wrong, what is held over a reload, **Not now**.
+- [ ] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box.
+- [ ] 4.6 Tests for the other new scenarios, seen to fail, then what they need: nobody but the box is asked, letters, names for screen readers, copying and pasting, signs in words, a new version, times, choices.
+- [ ] 4.7 Go through "What must not be lost" in design.md, and every line of today's script, against the app. Note where each is.
+
+## 5. Today's page goes
+
+- [ ] 5.1 Look at both pages side by side at phone size on a practice box: setting up, the PIN, a conversation, a question, a list, a form empty, filled in and wrong, files being sent.
+- [ ] 5.2 `/chat` opens the app. Take today's page and the stand-in elements in `chat.test.js` out. `inside.sh` looks for `Set up the chat` in `/chat`, which only the app draws now: it looks for the app's address there. Verify `the chat can't be shown in a frame` and `a phone can keep the chat as an app` pass against the new page.
+- [ ] 5.3 The tvbox-schedule guide: what `phone/` and `scheduler/chat-app/` are, how to build, how to change a version, that the box runs no packages, that tests need a browser. README: the first opening takes a little longer. Verify `agents.test.js` passes.
+
+## 6. Verification
+
+- [ ] 6.1 Every test file on Linux in `tvbox-e2e`, and `node --check` on every changed file.
+- [ ] 6.2 `node openspec/check-scenarios.js flutter-chat`.
+- [ ] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
+- [ ] 6.4 The rehearsal, with its new checks. Record its result.
+- [ ] 6.5 `openspec validate flutter-chat --strict`.
+- [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
+- [ ] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
+
+## Workflow follow-up
+
+- After the merge, setup on both boxes, on the owner's yes. Then on a phone: no PIN is asked for, and **Edit** on a playlist opens filled in and saves.
+- Whether to use `https` after all, if a shortcut on Android isn't enough.
+- Whether tabs or other parts would help the AI. Each is its own change.
+
+## The tests that move
+
+The scenario `a time is picked on the phone's clock` gets the name `a time is picked on a clock`, and `a time that is half typed isn't sent` goes, when the app takes over.
+
+- a box with no key shows how to set the chat up
+- the setup page says what is sent and who pays
+- the page says that conversations are kept
+- the chat opened out of reach tries again when it is opened next
+- the page sets the chat up, asks, and waits for Yes
+- a double tap on Yes answers only one question
+- a tap answers only the question on the page
+- the page shows the conversation the box has
+- Ask is off while the box works and when a conversation is over
+- a form's words are never HTML
+- a filled-in form goes to the AI
+- a form with something missing isn't sent
+- a number field gives a number
+- a time is picked on the phone's clock
+- a time a playlist has as 9:00 is taken
+- a time can be left empty
+- a time that is half typed isn't sent
+- a day is picked by month and day
+- a month offers only its own days
+- a month taken back leaves the day empty
+- Not now closes a form
+- a form opens at its top
+- a form keeps what was typed
+- a form isn't lost at the daily limit
+- photos picked while one is being sent all go
+- picked files are still there after a reload
+- picked files are listed when the phone forgot them
+- Edit on a list opens a filled-in form
+- a picture that was missed is asked for again
+- photos to pick from show as pictures
+- the pictures to pick from are in two sections
+- a section's title counts the ticks
+- one kind of picture has no sections
+- only the pictures in view are made
+- the page asks whether a playlist's photos go too
+- a playlist with no photos of its own is asked about with Yes and No
+- Play works in a conversation that is full, and other buttons wait for a new one
+- the page draws a list, and sends its taps
+- a list isn't lost over a reload
+- a list's words are never HTML
+- a list of photos shows small pictures
+- a list's buttons wait while the box works
+- a tap on a list doesn't lose an open form
+- a double tap on a list asks once
+- an earlier picture doesn't move the page off a list
+- photos and videos picked in a form go to the AI by name
+- a picked photo is sent at the TV's size
+- the page says which files won't show
+- a picked file can be taken out
+- a video over 200 MB is refused
+- a file taken out as it arrives is let go
+- a long video can be given up
+- files picked in the chat go in a playlist
