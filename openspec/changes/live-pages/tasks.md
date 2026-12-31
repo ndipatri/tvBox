@@ -6,7 +6,7 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 Made outside the repository, each on the owner's yes, with everything put back after. **Stop and ask if one fails**; the design names what to go back to.
 
-- [ ] 1.1 A trial script that starts sway from a service set up as in design 3, with mpv and one browser, and puts the box back when it ends or fails. Verify on the Mac in the test image, with systemd and logind running, ending it at each step: no sway or mpv is left after a stop, a restart or a `SIGKILL`.
+- [x] 1.1 A trial script that starts sway from a service set up as in design 3, with mpv and one browser, and puts the box back when it ends or fails. Verify on the Mac in the test image, with systemd and logind running, ending it at each step: no sway or mpv is left after a stop, a restart or a `SIGKILL`.
 - [ ] 1.2 tvbox2, about 10 minutes, the TV on: its own videos and a 4K HEVC one with `gpu` and `gpu-next`, a page drawn at 4K and one at 1080p enlarged, each with a 1080p24 video, and two browsers open. Note frames dropped, processor, memory and heat, and what plays now beside them. Verify that videos drop no more than now, that one way of drawing pages shows at least 24 frames a second, and that 1 GB of memory is free.
 - [ ] 1.3 Both boxes: turn the output off and on with sway, and on tvbox2 the TV itself off and on, by HDMI-CEC and by its remote. Verify that the player is back on the screen by itself, the right way up, or write down what brings it back.
 - [ ] 1.4 tvbox, overnight: a page with a video, and videos, taking turns. Verify in the morning that both still move and that memory is steady.

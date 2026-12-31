@@ -60,11 +60,13 @@ sway needs a login session on a terminal, so `tvbox.service` gets `PAMName=login
 
 Setup installs `sway` and `grim` with `--no-install-recommends`, or a terminal and a menu come along, and `kbd`, which has `chvt`.
 
+**Each start gives sway a new, empty folder for its sockets** (`XDG_RUNTIME_DIR`, under `/run/tvbox`). A sway that was killed leaves its sockets behind, and the next one takes the same names. In the trial under systemd, the restarted player couldn't tell the new socket from the old one, so mpv never came back.
+
 Rejected: a service of its own for sway. Setup on an older commit wouldn't know to remove it, and it would go on holding the screen. This way, with nothing left running, that setup is a complete way back.
 
 ### 4. The screen is turned, not the picture
 
-sway turns the whole output, so mpv, the browser and what is drawn on them are always upright: mpv's `video-rotate` stays 0. sway turns the other way round from mpv: a `rotate` of 270 is sway's `transform 90`. (270 gave an upside-down picture in the trial.) `config.js` keeps its numbers and the log its words. The QR code and the strip are then always in the bottom corners of an upright screen, so the parts of `address_code.js` and `overlay.js` that turned them go. Their place is worked out from the size sway gives, not mpv's: mpv still gave the old shape 20 ms after a turn. They are drawn again whenever that size changes, and the `PANEL` size to fall back on takes the way the TV faces.
+sway turns the whole output, so mpv, the browser and what is drawn on them are always upright: mpv's `video-rotate` stays 0. sway turns clockwise, as mpv does, so a `rotate` is sway's `transform` with the same number. (An earlier version of this said they were opposite. tvbox's picture is turned over, so it plays at 90, and the first trial's 270 was upside down for that reason. The trial in 1.3 shows both ways on the TV.) `config.js` keeps its numbers and the log its words. The QR code and the strip are then always in the bottom corners of an upright screen, so the parts of `address_code.js` and `overlay.js` that turned them go. Their place is worked out from the size sway gives, not mpv's: mpv still gave the old shape 20 ms after a turn. They are drawn again whenever that size changes, and the `PANEL` size to fall back on takes the way the TV faces.
 
 A page is laid out 1080 wide on a portrait TV and 1920 on a landscape one, as now, whatever the TV's resolution: sway's `scale` is the shorter side over 1080. mpv still draws photos and videos at the TV's full resolution. On tvbox2 that has the browser drawing at 4K, which 1.2 measures. If it is too slow, the page is drawn at 1080p and enlarged (`Emulation.setDeviceMetricsOverride`).
 
