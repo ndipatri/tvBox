@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../pictures/ui/box_picture.dart';
 import '../domain/talk.dart';
@@ -81,7 +82,7 @@ final class _AnswerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onPressed = context.watch<ConversationNotifier>().canAnswer ? () => _answer(context) : null;
+    final onPressed = context.watch<ConversationNotifier>().canAnswer ? lettingGo(() => _answer(context)) : null;
     return reply == Reply.no ? OutlinedButton(onPressed: onPressed, child: Text(words)) : FilledButton(onPressed: onPressed, child: Text(words));
   }
 

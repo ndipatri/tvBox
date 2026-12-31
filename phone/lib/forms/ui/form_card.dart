@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../a2ui/drawn.dart';
 import '../../a2ui/drawn_part.dart';
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../box/domain/box.dart';
 import '../domain/open_form.dart';
@@ -67,7 +68,7 @@ final class FormCard extends StatelessWidget {
               onTap: (button) => unawaited(forms.tap(button)),
             ),
             WrongWords(form.said),
-            OutlinedButton(onPressed: form.canBeClosed ? () => unawaited(forms.notNow()) : null, child: const Text('Not now')),
+            OutlinedButton(onPressed: form.canBeClosed ? lettingGo(() => unawaited(forms.notNow())) : null, child: const Text('Not now')),
             Text("Don't put a password, a key or a PIN in here: what you fill in goes to the AI.", style: context.letters.bodySmall),
           ],
         ),

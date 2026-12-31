@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../a2ui/drawn.dart';
 import '../../a2ui/drawn_part.dart';
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../box/domain/box.dart';
 import '../../box/domain/json.dart';
@@ -144,7 +145,7 @@ final class _ListButton extends StatelessWidget {
             side: const BorderSide(color: _redLine),
           )
         : null,
-    onPressed: part.off ? null : part.tap,
+    onPressed: part.off ? null : lettingGo(part.tap),
     child: Text(words, style: const TextStyle(fontSize: 16)),
   );
 }

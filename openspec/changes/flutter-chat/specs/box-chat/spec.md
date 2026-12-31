@@ -113,6 +113,25 @@ A number field SHALL show a 0 it starts with, and SHALL keep what was typed as i
 - **WHEN** a finger is on a field
 - **THEN** the browser finds that field there
 
+### Requirement: The app fills the screen when the keyboard closes
+The app SHALL use the whole screen again once the phone's keyboard is gone, however its field was left. A tap on a button that sends something SHALL let the field go, so that the keyboard closes and the answer has its room.
+
+#### Scenario: an answer can be seen once the keyboard closes
+- **GIVEN** a person who typed a request with the phone's keyboard
+- **WHEN** they tap Ask and the box answers with a form
+- **THEN** the field is at the foot of the screen
+- **AND** the form is in view above it
+
+#### Scenario: a tapped button doesn't open the keyboard again
+- **WHEN** a person taps Ask, which is off while the box works
+- **THEN** no field has the keyboard afterwards
+
+#### Scenario: the app fills the screen however the field was left
+- **GIVEN** a field that lost the keyboard and got it back
+- **WHEN** the keyboard closes
+- **THEN** the app fills the screen
+- **AND** what was typed is kept
+
 ### Requirement: A form can ask for a time on a clock
 A form SHALL be able to ask for a time of day, as A2UI's `DateTimeInput`, picked whole on a clock, and one that isn't needed SHALL be able to be emptied again. The AI SHALL be given it as 24-hour `HH:MM`, or an empty text when none was picked, and the conversation SHALL show it as `5:00 PM`.
 

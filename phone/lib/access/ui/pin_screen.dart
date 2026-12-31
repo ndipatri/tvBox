@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/heading.dart';
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../app/plain_field.dart';
 import '../../app/sheet.dart';
@@ -35,7 +36,7 @@ final class _PinScreenState extends State<PinScreen> {
       Panel(
         children: [
           PlainField(label: 'PIN', kind: FieldKind.digits, longest: 12, controller: _pin, onSubmitted: _submitted),
-          FilledButton(onPressed: context.watch<AccessNotifier>().working ? null : _open, child: const Text('Open the chat')),
+          FilledButton(onPressed: context.watch<AccessNotifier>().working ? null : lettingGo(_open), child: const Text('Open the chat')),
         ],
       ),
       const NoticeLine(),

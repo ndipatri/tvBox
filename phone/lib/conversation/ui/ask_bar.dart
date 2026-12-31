@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../notices/ui/notice_line.dart';
 import '../domain/talk.dart';
@@ -25,6 +26,7 @@ final class _AskBarState extends State<AskBar> {
   late final TextEditingController _words = TextEditingController(text: context.read<ConversationNotifier>().typed);
   late final FocusNode _focus = FocusNode(onKeyEvent: _key);
   late final StreamSubscription<String> _taken;
+  int _emptied = 0;
 
   @override
   void initState() {
@@ -63,6 +65,7 @@ final class _AskBarState extends State<AskBar> {
             spacing: 10,
             children: [
               Expanded(
+                key: ValueKey(_emptied),
                 child: Semantics(
                   label: _asks,
                   child: TextField(
@@ -78,7 +81,7 @@ final class _AskBarState extends State<AskBar> {
                   ),
                 ),
               ),
-              FilledButton(onPressed: context.watch<ConversationNotifier>().canAsk ? _ask : null, child: const Text('Ask')),
+              FilledButton(onPressed: context.watch<ConversationNotifier>().canAsk ? lettingGo(_ask) : null, child: const Text('Ask')),
             ],
           ),
           if (talk.spent.isNotEmpty)
@@ -105,6 +108,8 @@ final class _AskBarState extends State<AskBar> {
   void _ask() => unawaited(context.read<ConversationNotifier>().ask(_words.text));
 
   void _clear(String taken) {
-    if (_words.text == taken) _words.clear();
+    if (_words.text != taken) return;
+    _words.clear();
+    if (!_focus.hasFocus) setState(() => _emptied++);
   }
 }
