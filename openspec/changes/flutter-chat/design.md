@@ -178,6 +178,29 @@ It runs `setup.sh` and `website.js`, which this touches. New checks: `/opt/tvbox
 
 Setup on both boxes, which needs the owner's yes: `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`. Then on a phone: the chat opens without asking for the PIN, a question is answered, and **Edit** on a playlist opens a filled-in form that saves. The status line and the first lines of `~/video-scheduler/scheduler.log` are as usual. A conversation ends with the restart, as always. Going back is setup on the commit before, which brings today's page back.
 
+## What the trial app showed
+
+December 30, 2026, before a real phone: a small app with Flutter 3.50.4 (1.2 GB on the Mac, web parts only) and `a2ui_flutter` 0.8.0, on a practice box with a scripted AI, in Chromium over `http` at a name that isn't `localhost`, posing as an Android phone and as an iPhone. It isn't in the repository.
+
+Works as planned:
+
+- The library takes the box's messages as they are, once values have paths of their own and the checks are out. Our own parts sit beside Google's in one catalog.
+- Words beside a field come from `updateComponents` with a check that is always false. Buttons were turned off that way while files were sent, but no test looked at them then.
+- A form with one of every part was filled in and sent, and the box got every value it was given, `7,5` as 7.5 and an untouched 0 among them. No day and none of the box's own photos were picked.
+- Two photos and a video went from the browser's own picker to the box. A video is handed on as the browser's own `File`.
+- A long press selects a word, and our **Copy** puts it on the clipboard. Pasting with the keyboard's paste command works in the chat's field.
+- Nothing was blocked by the page's rules, and nobody but the box was asked. The app is about 4.2 MB compressed with three files of Roboto.
+
+To do differently, each found by a fault:
+
+- **`autofillHints: null` on every field.** Otherwise Flutter keeps a hidden browser form with what was typed after the field has gone, the PIN in plain letters among it.
+- On Android, touching the menu clears the selection before **Copy** runs, so the last words selected are held.
+- A choice's labels come from the library wrapped (`ResolvedBinding`), and must be taken out before they are shown.
+- A button's words have to take the button's own colour, so our Text sets no style of its own for `body`.
+- Buttons, fields and the rest of Material are now in the package `material_ui`, no longer in Flutter itself.
+
+Not covered: emoji (the trial has no files for them), a real phone, dictation, and scrolling on one.
+
 ## Design review
 
 One round, December 30, 2026, by a fresh reviewer against the code and the library's source, with trials in Chromium. The approach held.

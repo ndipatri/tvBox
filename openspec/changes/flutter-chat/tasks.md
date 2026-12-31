@@ -4,8 +4,8 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 ## 1. The trial on a phone, which decides
 
-- [ ] 1.1 With the owner's yes, install the Flutter that the library needs. Note its version and the room left on the Mac.
-- [ ] 1.2 Outside the repository: a small app with the PIN, the conversation, typing, a list and a form with every part, drawn by `a2ui_flutter` from messages the box's own `form.js` and `list.js` made. Verify in Chromium, over `http` at a name that isn't `localhost`, each thing the design says was only read or not tried: messages as the box sends them, our own parts beside Google's, words beside a field, a button off, selecting and copying, a picked file sent without being read into memory. Write what differs into design.md.
+- [x] 1.1 With the owner's yes, install the Flutter that the library needs. Note its version and the room left on the Mac.
+- [x] 1.2 Outside the repository: a small app with the PIN, the conversation, typing, a list and a form with every part, drawn by `a2ui_flutter` from messages the box's own `form.js` and `list.js` made. Verify in Chromium, over `http` at a name that isn't `localhost`, each thing the design says was only read or not tried: messages as the box sends them, our own parts beside Google's, words beside a field, a button off, selecting and copying, a picked file sent without being read into memory. Write what differs into design.md.
 - [ ] 1.3 The owner tries it on their phone on a practice box: the list under "A small trial decides first". No real AI is needed, so it costs nothing. **Stop here and ask if any of it fails.**
 
 ## 2. Tests that hold today's page and the app to the same thing
