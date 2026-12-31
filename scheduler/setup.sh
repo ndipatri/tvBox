@@ -84,6 +84,11 @@ rm -rf "$app/pages.new"
 cp -R "$repo/pages" "$app/pages.new"
 rm -rf "$app/pages"
 mv "$app/pages.new" "$app/pages"
+# The chat's app, whole, the same way: an old version of it goes.
+rm -rf "$app/chat-app.new"
+cp -R "$here/chat-app" "$app/chat-app.new"
+rm -rf "$app/chat-app"
+mv "$app/chat-app.new" "$app/chat-app"
 # Which software this is, so the box can tell when GitHub has newer: the
 # last commit that changed it. Sync notes the same of the repo.
 git -c safe.directory='*' -C "$repo" log -1 --format=%H -- scheduler pages ':!scheduler/tests' > "$app/version" 2>/dev/null || true

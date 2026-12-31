@@ -12,7 +12,7 @@ const { startWebsite } = require('../website.js');
 // replace any of the website's options (snapshot, now, log, readTail,
 // startSync, geocode, powerReading, writeText...), and gives `files` to start
 // with ({ path in the video folder: text }). `box`:
-// { home, root (the video folder), site (the website's address), pagesAt (http://127.0.0.1:<port>/), page(name, files) -> { address },
+// { home, root (the video folder), site (the website's address), again(options), pagesAt (http://127.0.0.1:<port>/), page(name, files) -> { address },
 //   file(path) -> its bytes or null, files(page) -> its paths, put(page, path, body) }
 async function withBox(use, extra = {}) {
   const { files: starting = {}, ...replaced } = extra;
@@ -27,13 +27,14 @@ async function withBox(use, extra = {}) {
   const local = JSON.parse(JSON.stringify(config));
   local.box.pagesPort = 0; // any free port
   local.pages.keepFreeBytes = 0; // however full this computer is
-  const server = startWebsite(Object.assign({
+  const options = Object.assign({
     config: local, videoRoot: root, now: () => new Date(2026, 11, 21, 18, 0), log: () => {},
     readText: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (e) { return null; } },
     writeText: (p, t) => fs.writeFileSync(p, t), removeFile: (p) => fs.rmSync(p, { force: true }),
     listFolder: (p) => { try { return fs.readdirSync(p); } catch (e) { return null; } },
     readTail: () => null, readAddress: () => '10.0.0.25', hostname: 'tvbox', pagesRoot,
-  }, replaced), 0);
+  }, replaced);
+  let server = startWebsite(options, 0);
   const ready = (s) => new Promise((r) => (s.listening ? r() : s.once('listening', r)));
   try {
     await ready(server);
@@ -44,6 +45,15 @@ async function withBox(use, extra = {}) {
       home,
       root,
       site,
+      // The website stops and starts, as setup does, with `more` changed. Its address is a new one.
+      again: async (more) => {
+        server.closeAllConnections();
+        for (const s of [server, server.pagesServer]) await new Promise((r) => { s.close(r); if (s.closeAllConnections) s.closeAllConnections(); });
+        server = startWebsite(Object.assign(options, more), 0);
+        await ready(server);
+        await ready(server.pagesServer);
+        box.site = 'http://127.0.0.1:' + server.address().port;
+      },
       pagesAt,
       put: async (page, file, body) => {
         const r = await fetch(pagesAt + page + '/' + file, { method: 'PUT', body });

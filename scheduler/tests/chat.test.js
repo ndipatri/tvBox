@@ -57,7 +57,7 @@ test('a phone without the PIN is asked for it', () => withChat([], async (chat) 
   await chat.said(await chat.ready(), 'Play Christmas');
   const { json } = await chat.call('/api/chat');
   assert.deepEqual([json.ready, json.allowed], [true, false]);
-  assert.deepEqual(Object.keys(json).sort(), ['allowed', 'providers', 'ready']);
+  assert.deepEqual(Object.keys(json).sort(), ['allowed', 'app', 'providers', 'ready']);
   assert.ok(!JSON.stringify(json).includes('1234'));
 }));
 

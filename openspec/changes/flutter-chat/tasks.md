@@ -16,9 +16,9 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 ## 3. The box gives out an app
 
-- [ ] 3.1 Tests for the scenarios of "The phone keeps the app" and "The page says how opening goes", and, with no scenario, that `files.json` has the hashes of the sources and the files. See them fail.
-- [ ] 3.2 `phone/` with an empty app, its versions pinned, `build.sh`, the letters and their hashes; `.gitignore`; NOTICE and the licenses. Verify that building twice gives the same files, and that every package's license is there.
-- [ ] 3.3 `chat-page.js` gives the small page and the files, beside today's page until 5.2; `chat.js` says the version; `website.js`; `setup.sh`, and the lists in `setup.test.js` and `inside.sh`. `a phone without the PIN is asked for it` in `chat.test.js` names every field of the answer, so it gets `app`. Verify 3.1 passes, and `setup.test.js`.
+- [x] 3.1 Tests for the scenarios of "The phone keeps the app" and "The page says how opening goes", and, with no scenario, that `files.json` has the hashes of the sources and the files. See them fail.
+- [x] 3.2 `phone/` with an empty app, its versions pinned, `build.sh`, the letters and their hashes; `.gitignore`; NOTICE and the licenses. Verify that building twice gives the same files, and that every package's license is there.
+- [x] 3.3 `chat-page.js` gives the small page and the files, beside today's page until 5.2; `chat.js` says the version; `website.js`; `setup.sh`, and the lists in `setup.test.js` and `inside.sh`. `a phone without the PIN is asked for it` in `chat.test.js` names every field of the answer, so it gets `app`. Verify 3.1 passes, and `setup.test.js`. `an open app takes the new version` types in the chat's field, so it waits for 4.2.
 
 ## 4. The app
 

@@ -1,0 +1,29 @@
+name: tvbox_chat
+description: The chat of a tvBox, on a phone.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  a2ui_core: 0.12.0
+  a2ui_flutter: 0.8.0
+  flutter:
+    sdk: flutter
+  json_schema_builder: 0.1.7
+  material_ui: 1.14.0
+  web: 1.1.2
+
+dev_dependencies:
+  flutter_lints: 6.0.0
+
+flutter:
+  uses-material-design: true
+  licenses:
+    - fonts/OFL-Roboto.txt
+    - fonts/OFL-Noto.txt
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: fonts/Roboto.ttf

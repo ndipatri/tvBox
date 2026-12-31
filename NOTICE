@@ -21,6 +21,13 @@ pages/espresso-station/qr.js is based on Project Nayuki's QR Code generator
 library (https://www.nayuki.io/page/qr-code-generator-library), under the MIT
 License; its notice is at the top of the file.
 
+scheduler/chat-app/ is the chat's app, built from phone/ with Flutter and
+Google's A2UI library. It has code from Flutter, Dart, CanvasKit (Skia) and the
+packages in phone/pubspec.lock, each under its own license: all of them are in
+scheduler/chat-app/assets/NOTICES.gz. Its letters are Roboto, Noto Color Emoji,
+Noto Sans Symbols, Noto Sans Symbols 2 and Noto Sans Math, under the SIL Open
+Font License 1.1 (see phone/fonts/).
+
 The espresso sign loads the Cabin Sketch font from Google Fonts; it has its
 own license (SIL Open Font License) and isn't included here. Coffee names,
 bags and logos in pictures belong to their roasters.
