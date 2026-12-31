@@ -26,7 +26,9 @@ Google's A2UI library. It has code from Flutter, Dart, CanvasKit (Skia) and the
 packages in phone/pubspec.lock, each under its own license: all of them are in
 scheduler/chat-app/assets/NOTICES.gz. Its letters are Roboto, Noto Color Emoji,
 Noto Sans Symbols, Noto Sans Symbols 2 and Noto Sans Math, under the SIL Open
-Font License 1.1 (see phone/fonts/).
+Font License 1.1 (see phone/fonts/). Its signs are Google's Material Icons,
+under the Creative Commons Attribution 4.0 license
+(https://creativecommons.org/licenses/by/4.0/).
 
 The espresso sign loads the Cabin Sketch font from Google Fonts; it has its
 own license (SIL Open Font License) and isn't included here. Coffee names,

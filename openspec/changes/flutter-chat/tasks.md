@@ -43,10 +43,15 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - [x] 6.1 Every test file on Linux in `tvbox-e2e`, and `node --check` on every changed file.
 - [x] 6.2 `node openspec/check-scenarios.js flutter-chat`.
 - [x] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
-- [ ] 6.4 The rehearsal, with its new checks. Record its result.
+- [ ] 6.4 The rehearsal, with its new checks. Record its result. (d5c4762: 243 passed, 0 failed. Run again after the review's fixes.)
 - [x] 6.5 `openspec validate flutter-chat --strict`.
 - [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
 - [ ] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
+  - Two reviewers, neither of whom wrote it: one on `phone/lib`, one on the rest. Both found a blocking fault, and both are fixed, as is everything else they named:
+    - a conversation with a picture jumped to its end on every redraw;
+    - a field tapped while the page glided (after a refused Save, or a flick) had the keyboard but lost what was typed. Flutter takes no taps then, and the browser does: the app now tells Flutter again.
+  - Found on the way: Flutter's slider lays an unseen layer over the whole page, so on a slow phone the browser took the keyboard away again. The slider now has that layer to itself.
+  - Each has a test that fails without its fix (`chat-app-steady.test.js`, `chat-app-words.test.js`, `chat-app-opening.test.js`), but one: a photo that can't be read, taken out while it is prepared. That is too quick to catch in a test.
 
 ## Workflow follow-up
 

@@ -1,4 +1,7 @@
-Copyright 2021 Google Inc. All Rights Reserved.
+Noto Color Emoji: Copyright 2021 and 2022 Google Inc. All Rights Reserved.
+Noto Sans Math: Copyright 2022 Google LLC. All Rights Reserved.
+Noto Sans Symbols, Noto Sans Symbols 2: Copyright 2022 The Noto Project
+Authors (https://github.com/notofonts/symbols)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

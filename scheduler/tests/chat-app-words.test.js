@@ -5,6 +5,8 @@ const assert = require('assert');
 const { suite, png, nap, TEXT } = require('./chat-phone.js');
 const { FAMILY, KEY, PIN, text, button, formOf, NAME, GRIND, STARTS, STOPS, FIRST_DAY, PICTURES, PICK, PICK_BOX, photosOf, listOf, FAMILY_ITEM } = require('./chat-box.js');
 
+const { PARTS } = require('../form.js');
+
 const { test, run } = suite();
 const told = (chat, n = 1) => chat.results(n)[0].parts[0];
 const NEEDED = [{ call: 'required', message: 'Pick one.' }];
@@ -16,6 +18,7 @@ const EVERY = [
   text('says', 'Fill in what you like.'), { ...text('small', 'All of it can stay as it is.'), variant: 'caption' }, { id: 'line', component: 'Divider' },
   { id: 'bag', component: 'Image', url: 'cafe/bag.png', description: 'The bag now' },
   { ...NAME, placeholder: 'Milano' }, { id: 'notes', component: 'TextField', variant: 'longText', label: 'Notes', path: '/notes', placeholder: 'Chocolate, cherry' }, GRIND,
+  { id: 'card', component: 'Card', child: 'row_words' }, { id: 'row_words', component: 'Row', children: ['left_words', 'right_words'] }, text('left_words', 'Side by'), text('right_words', 'side'),
   { id: 'decaf', component: 'CheckBox', label: 'Decaf too', path: '/decaf' },
   { id: 'size', component: 'ChoicePicker', label: 'Size', path: '/size', options: answersOf('Small', 'Large'), checks: NEEDED },
   { id: 'days', component: 'ChoicePicker', variant: 'multipleSelection', label: 'Days', path: '/days', options: answersOf('Monday', 'Tuesday') },
@@ -49,6 +52,20 @@ test('the app asks nobody but the box', (use) => use(everything, async (chat) =>
   assert.equal(await page.holds('Notes'), 'Cherry');
   assert.deepEqual([...new Set(page.tab.asked.filter((r) => !/^(data|blob):/.test(r.url)).map((r) => r.host))], ['tvbox.local']);
   assert.deepEqual(page.tab.errors, []);
+}, PICK_BOX));
+
+test('the form with everything has every part there is', () => {
+  const [, { components }] = formOf(EVERY);
+  assert.deepEqual([...new Set(components.map((c) => c.component))].sort(), [...PARTS].sort());
+});
+
+// Something unseen over a field would take the keyboard away again on a slow phone.
+test('nothing lies over a field', (use) => use(everything, async (chat) => {
+  const page = await fullForm(chat);
+  for (const name of ['Coffee', 'Notes', 'Grind']) {
+    const { middle } = await page.reach(await page.find('textbox', name));
+    assert.equal(await page.tab.js('(() => { const e = document.elementFromPoint(' + middle.x + ', ' + middle.y + '); return e.getAttribute("aria-label") || e.outerHTML.slice(0, 200); })()'), name);
+  }
 }, PICK_BOX));
 
 test('a screen reader finds everything by name', (use) => use(everything, async (chat) => {
@@ -102,8 +119,12 @@ test('an answer is copied', (use) => use([{ words: ANSWER }], async (chat) => {
 
 test('a key is pasted', (use) => use([], async (chat) => {
   const page = await chat.page({ new: true });
+  const hold = async (letter, does) => page.tab.key(letter, { code: 'Key' + letter.toUpperCase(), vk: letter.toUpperCase().charCodeAt(0), modifiers: 2, commands: [does] });
+  await page.tab.js('{ const from = document.createElement("textarea"); from.id = "from"; from.value = ' + JSON.stringify(KEY) + '; document.body.append(from); from.focus(); from.select(); } 1');
+  await hold('c', 'copy');
+  await page.tab.js('document.getElementById("from").remove()');
   await page.type('The key', '');
-  await page.tab.js('(() => { const e = document.activeElement.shadowRoot ? document.activeElement.shadowRoot.activeElement : document.activeElement; const d = new DataTransfer(); d.setData("text/plain", ' + JSON.stringify(KEY) + '); if (e.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }))) document.execCommand("insertText", false, ' + JSON.stringify(KEY) + '); })()');
+  await hold('v', 'paste');
   assert.equal(await page.holds('The key'), KEY);
   await page.type('PIN, 6 to 12 digits', PIN);
   await page.tap('Set up the chat');

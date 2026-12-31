@@ -100,4 +100,44 @@ test('a picture of the TV that was missed is asked for again', (use) => use([{ c
   await page.until('the picture shows', async () => (await page.all('image')).length > 0);
 }));
 
+// A page that glides takes no taps, but the browser puts the keyboard in the field.
+test('a field tapped while the page glides takes what is typed', (use) => {
+  const fields = Array.from({ length: 30 }, (x, i) => ({ id: 'f' + i, component: 'TextField', label: 'Field ' + (i + 1) + '.', path: '/f' + i }));
+  return use([{ calls: [formOf(fields)] }], async (chat) => {
+    const page = await chat.asked();
+    await page.shows('Field 1.');
+    await nap(400);
+    const finger = (type, y) => page.tab.ask('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 195, y }] : [] });
+    const inField = () => page.tab.js('(() => { let at = document.activeElement; while (at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement; return at.tagName === "INPUT"; })()');
+    const flick = async (way) => {
+      await finger('touchStart', 400 + way * 120);
+      for (let y = 80; y > -120; y -= 40) { await finger('touchMove', 400 + way * y); await nap(12); }
+      await finger('touchEnd');
+      await nap(60);
+    };
+    // A tap may land between two fields, and some browsers take one that stops a glide for nothing more.
+    for (let tries = 0; !(await inField()); tries++) {
+      assert.ok(tries < 12, 'a field is tapped');
+      if (tries < 4) await flick(tries % 2 ? -1 : 1); else await nap(400);
+      await page.tab.touch(195, 400 + (tries % 3) * 25);
+      await nap(150);
+    }
+    await nap(400);
+    await page.tab.write('typed');
+    await page.until('the app has it', async () => /typed/.test(await page.kept('tvbox-chat-form') || ''));
+  });
+});
+
+test('an answer is read out', (use) => use([{ words: 'Christmas is on.' }], async (chat) => {
+  const page = await chat.page();
+  await page.ask('What is on?');
+  await page.shows('Christmas is on.');
+  const tree = (await page.tab.ask('Accessibility.getFullAXTree')).nodes;
+  const byId = new Map(tree.map((n) => [n.nodeId, n]));
+  const live = (n) => Boolean(n) && ((n.properties || []).some((p) => p.name === 'live' && p.value.value === 'polite') || live(byId.get(n.parentId)));
+  const said = (text) => tree.filter((n) => n.role.value === 'StaticText' && n.name.value === text);
+  assert.ok(said('Christmas is on.').some(live), 'the answer');
+  assert.ok(!said('What is on?').some(live), 'not what the person said');
+}));
+
 run();

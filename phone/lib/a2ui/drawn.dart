@@ -177,7 +177,7 @@ final class _DrawnState extends State<Drawn> {
 
   void _lookAt(PartId part) {
     if (_where[part] case final BuildContext context when context.mounted) {
-      unawaited(Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 200)));
+      unawaited(Scrollable.ensureVisible(context, alignment: 0.5));
     }
   }
 }

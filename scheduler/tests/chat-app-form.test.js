@@ -87,8 +87,9 @@ test('a time a playlist has as 9:00 is taken', (use) => use([{ calls: [formOf([S
   assert.equal(await (await formWith(chat, 'Starts')).time('Starts'), '9:00 AM');
 }));
 
-test('a time can be left empty', (use) => use([{ calls: [formOf([STARTS, STOPS])] }], async (chat) => {
+test('a time can be left empty', (use) => use([{ calls: [formOf([STARTS, STOPS], { starts: '17:00' })] }], async (chat) => {
   const page = await formWith(chat, 'Starts');
+  await page.tap('Clear Starts');
   await page.save();
   await chat.rest(page.pass);
   assert.ok(told(chat).includes('{"starts":"","stops":""}'));

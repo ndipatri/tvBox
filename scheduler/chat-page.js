@@ -33,6 +33,11 @@ function readApp(folder, log) {
   let list = { version: null, first: ['flutter.js'], files: {}, empty: [] };
   try { list = JSON.parse(fs.readFileSync(path.join(folder, 'files.json'), 'utf8')); } catch (e) { log('ERROR: Chat: its app can\'t be read: ' + e.message); }
   const empty = new Set(list.empty);
+  // Read once: setup puts another version in the folder while this one still runs.
+  const packed = new Map();
+  for (const name of Object.keys(list.files)) {
+    try { packed.set(name, fs.readFileSync(path.join(folder, name + '.gz'))); } catch (e) { log('ERROR: Chat: a file of its app can\'t be read: ' + e.message); }
+  }
   // The answer to an address under /chat-app/, or null for any other. A phone
   // keeps a file for good, as another version has another address.
   function file(at, headers) {
@@ -40,13 +45,10 @@ function readApp(folder, log) {
     const under = '/chat-app/' + list.version + '/';
     const name = list.version && at.startsWith(under) ? at.slice(under.length) : '';
     const good = { 'Cache-Control': KEEP, 'X-Content-Type-Options': 'nosniff' };
-    if (Object.hasOwn(list.files, name)) {
+    if (packed.has(name)) {
       const { type } = list.files[name];
-      try {
-        const packed = fs.readFileSync(path.join(folder, name + '.gz'));
-        const takes = /(^|,)\s*gzip\s*(,|$)/.test(headers['accept-encoding'] || '');
-        return { status: 200, type, headers: { ...good, Vary: 'Accept-Encoding', ...(takes ? { 'Content-Encoding': 'gzip' } : {}) }, body: takes ? packed : zlib.gunzipSync(packed) };
-      } catch (e) { log('ERROR: Chat: a file of its app can\'t be read: ' + e.message); }
+      const takes = /(^|,)\s*gzip\s*(;\s*q=(1|0?\.\d*[1-9])[\d.]*\s*)?(,|$)/.test(headers['accept-encoding'] || '');
+      return { status: 200, type, headers: { ...good, Vary: 'Accept-Encoding', ...(takes ? { 'Content-Encoding': 'gzip' } : {}) }, body: takes ? packed.get(name) : zlib.gunzipSync(packed.get(name)) };
     }
     if (empty.has(name)) return { status: 200, type: 'font/woff2', headers: good, body: '' };
     return { status: 404, type: 'application/json', headers: { 'Cache-Control': 'no-store' }, body: '{"error":"Not found."}' };
@@ -73,7 +75,11 @@ function openApp(app) {
   }
 
   // The page as the box gives it now, or null when it can't be had.
-  const pageNow = async () => { try { const r = await fetch(location.pathname, { cache: 'no-store' }); return r.ok ? await r.text() : null; } catch (e) { return null; } };
+  const pageNow = async () => {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), STOPPED);
+    try { const r = await fetch(location.pathname, { cache: 'no-store', signal: stop.signal }); return r.ok ? await r.text() : null; } catch (e) { return null; } finally { clearTimeout(timer); }
+  };
 
   // Each file, read to its end, so the browser keeps it and Flutter finds it there.
   async function getAll() {
@@ -143,7 +149,8 @@ function openApp(app) {
 }
 
 // The page that opens it. Its scripts and styles are the only ones that run (a
-// new nonce each time), and no page can show it in a frame. form.js is the box's
+// new nonce each time), none from another address (the second rule, as
+// 'strict-dynamic' in the first allows any), and no page can show it in a frame. form.js is the box's
 // own, so both always check alike.
 function appPage(hostname, app) {
   const name = escaped(nameOf(hostname));
@@ -160,7 +167,7 @@ function appPage(hostname, app) {
         "default-src 'none'", "script-src 'nonce-" + nonce + "' 'strict-dynamic' 'wasm-unsafe-eval'",
         "style-src 'nonce-" + nonce + "' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='", // that of an empty style, which Flutter adds for selecting
         "connect-src 'self'", "font-src 'self'", "img-src 'self' blob: data:", "media-src blob:", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
-      ].join('; '),
+      ].join('; ') + ", script-src 'self' 'nonce-" + nonce + "' 'wasm-unsafe-eval'",
     },
     body: `<!DOCTYPE html>
 <html lang="en">

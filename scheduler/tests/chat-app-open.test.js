@@ -21,7 +21,9 @@ test('a box with no key shows how to set the chat up', (use) => use([], async (c
   await page.field('The key');
   await page.field('PIN, 6 to 12 digits');
   assert.equal(await page.holds('The most to spend a day, in dollars'), '2');
-  assert.equal((await page.all('link', 'Open Anthropic\'s page for keys')).length, 1);
+  await page.tab.js('window.open = (at) => { window.went = at; }; 1');
+  await page.tapThing(await page.find('link', 'Open Anthropic\'s page for keys'));
+  await page.until('it goes there', async () => (await page.tab.js('window.went')) === json.providers[0].keysPage);
 }));
 
 test('the setup page says what is sent and who pays', (use) => use([], async (chat) => {
@@ -66,7 +68,8 @@ test('the page sets the chat up, asks, and waits for Yes', (use) => use([
   await page.tap('Set up the chat');
   await page.until('the conversation opens', async () => (await page.on()) === 'talk');
   await page.shows('The chat is set up.');
-  assert.ok(!(await page.tab.js('[...document.querySelectorAll("input, textarea")].map((e) => e.value).join()')).includes(PIN), 'nothing keeps the PIN');
+  const fields = await page.tab.js('(() => { const all = (at) => [...at.querySelectorAll("*")].flatMap((e) => [e.value || "", ...(e.shadowRoot ? all(e.shadowRoot) : [])]); return all(document).join(); })()');
+  assert.ok(!fields.includes(PIN) && !fields.includes(KEY), 'nothing keeps the PIN or the key');
   await page.ask('Delete the beach photo');
   await page.shows(BEACH_ASK);
   await page.until('the photo shows', async () => (await page.all('image', 'A picture from the box')).length === 2); // the TV, and the photo

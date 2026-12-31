@@ -1,6 +1,6 @@
 {
- "version": "7e53b879c623b1c3",
- "sources": "b101dbdb8d0c3303d6e0a197f6226676edf016ad47a44b5d2e03cf658505c7c2",
+ "version": "693332ba8e5350c5",
+ "sources": "19900e66d5ecbc5cb08f92cfa8d36d565ce7de2524c656bb3a00d7d8b3258c3d",
  "first": [
   "flutter.js",
   "main.dart.js",
@@ -22,7 +22,7 @@
   },
   "assets/NOTICES": {
    "type": "text/plain",
-   "sha256": "a71cec18ecce82b6abbb8d40b9f2791155d729f89eb6917e111d05b301430fa3"
+   "sha256": "4cf1f201bfe0ac32e1eab00a2fc2aca605e0ceac50101291970655cbcd75a709"
   },
   "assets/fonts/MaterialIcons-Regular.otf": {
    "type": "font/otf",
@@ -130,7 +130,7 @@
   },
   "main.dart.js": {
    "type": "text/javascript",
-   "sha256": "a3263afb8b0588b9b24cbd2d60e3107facc86a8de2a121806c1d745db066157a"
+   "sha256": "6bd3aec130b58201429dec21402280839ece48ab3eb6361a2ba468a366b6c402"
   }
  },
  "empty": [

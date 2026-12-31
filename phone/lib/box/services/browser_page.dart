@@ -9,10 +9,14 @@ import '../domain/phone_page.dart';
 external String? get _madeWith;
 
 final class BrowserPage implements PhonePage {
+  static const _field = '[data-semantics-role=text-field]';
+  static const _tellAgain = [100, 200, 400, 800, 1200];
+
   final StreamController<void> _returns = StreamController<void>.broadcast(sync: true);
 
   BrowserPage() {
     web.document.addEventListener('visibilitychange', _seen.toJS);
+    web.document.addEventListener('focusin', _entered.toJS);
   }
 
   @override
@@ -49,5 +53,17 @@ final class BrowserPage implements PhonePage {
 
   void _seen(web.Event event) {
     if (!web.document.hidden) _returns.add(null);
+  }
+
+  void _entered(web.Event event) {
+    if (event.composedPath().toDart.firstOrNull case final web.Element field when field.matches(_field)) {
+      for (final wait in _tellAgain) {
+        Timer(Duration(milliseconds: wait), () => _tell(field));
+      }
+    }
+  }
+
+  void _tell(web.Element field) {
+    if (field.matches(':focus')) field.dispatchEvent(web.FocusEvent('focus'));
   }
 }

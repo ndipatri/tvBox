@@ -76,7 +76,7 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
       // Sets it up, and gives the phone's pass.
       ready: async (body) => {
         const r = await chat.setup(body);
-        assert.equal(r.status, 200, JSON.stringify(r.json));
+        assert.equal(r.status, 200, r.status + ' ' + r.bytes);
         return r.json.pass;
       },
       phone: async () => (await chat.call('/api/chat/pin', { pin: PIN })).json.pass,

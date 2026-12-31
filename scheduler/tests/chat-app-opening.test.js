@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const { suite, nap, TEXT } = require('./chat-phone.js');
+const { readApp } = require('../chat-page.js');
 
 const { test, run } = suite();
 const REPO = path.join(__dirname, '..', '..');
@@ -99,6 +100,22 @@ test('an address of another version isn\'t there', (use) => use([], async (chat)
   }
 }));
 
+test('a box being set up gives its own version, whole', (use) => use([], (chat) => another(async (folder) => {
+  const { version, file } = readApp(folder, () => {});
+  const at = '/chat-app/' + version + '/flutter.js';
+  const before = file(at, { 'accept-encoding': 'gzip;q=1.0, br' });
+  assert.deepEqual([before.status, before.headers['Content-Encoding']], [200, 'gzip']);
+  fs.writeFileSync(path.join(folder, 'flutter.js.gz'), zlib.gzipSync('another'));
+  assert.ok(file(at, { 'accept-encoding': 'gzip' }).body.equals(before.body), 'not the new file at the old address');
+  assert.equal(file(at, { 'accept-encoding': 'gzip;q=0' }).headers['Content-Encoding'], undefined);
+})));
+
+test('a script from another address is refused', (use) => use([], async (chat) => {
+  const page = await chat.page();
+  await page.tab.js('window.refused = []; addEventListener("securitypolicyviolation", (e) => refused.push(e.blockedURI)); { const s = document.createElement("script"); s.src = "http://other.test/a.js"; document.body.append(s); } 1');
+  await page.until('it is refused', async () => (await page.tab.js('refused.join()')).startsWith('http://other.test'));
+}));
+
 test('an open app takes the new version', (use, browser) => use([], (chat) => another(async (folder) => {
   const page = await chat.page();
   await page.type(TEXT, 'Play Christmas');
@@ -135,6 +152,16 @@ test('an app that didn\'t come is tried again', (use, browser) => use([], async 
     away = false;
     await opened(page);
   });
+}));
+
+test('a box that stops answering is asked again', (use, browser) => use([], async (chat) => {
+  let pages = 0;
+  const page = await chat.page({ new: true, waits: false, first: HURRY, meet: ({ path: at }) => {
+    if (at.startsWith('/chat-app/')) return { status: 404 };
+    if (at === '/chat' && ++pages > 1) return new Promise(() => {}); // it never answers
+    return undefined;
+  } });
+  await page.until('it asks again', () => pages > 2, 20000);
 }));
 
 test('an app that stops coming is tried again', (use, browser) => use([], async (chat) => {

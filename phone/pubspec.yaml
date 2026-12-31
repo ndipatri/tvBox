@@ -24,6 +24,7 @@ flutter:
   licenses:
     - fonts/OFL-Roboto.txt
     - fonts/OFL-Noto.txt
+    - fonts/CC-BY-MaterialIcons.txt
   fonts:
     - family: Roboto
       fonts:
