@@ -73,6 +73,7 @@ final class ConversationHub {
   }
 
   Future<bool> ask(String words) async {
+    if (_working.contains(Work.ask)) return false;
     final answer = await _once(Work.ask, () => _box.send(const BoxPath('/api/chat/ask'), {'text': words}));
     if (answer is! Given) return false;
     holdTyped('');

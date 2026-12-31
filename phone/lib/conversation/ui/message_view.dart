@@ -98,8 +98,10 @@ final class _ListDrawn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final conversation = context.watch<ConversationNotifier>();
-    return DefaultTextStyle.merge(
-      style: const TextStyle(fontWeight: FontWeight.w600),
+    final theme = Theme.of(context);
+    final bold = theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
+    return Theme(
+      data: theme.copyWith(textTheme: theme.textTheme.copyWith(bodyMedium: bold)),
       child: Drawn(
         message: list,
         values: const {},

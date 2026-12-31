@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,6 +30,7 @@ final class _TextPartState extends State<TextPart> {
   @override
   Widget build(BuildContext context) => Semantics(
     hint: widget.part.text,
+    validationResult: widget.part.wrong.isEmpty ? SemanticsValidationResult.none : SemanticsValidationResult.invalid,
     child: TextField(
       controller: _words,
       autofillHints: null,

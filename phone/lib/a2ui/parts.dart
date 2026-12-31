@@ -117,7 +117,10 @@ ComponentWidgetBuilder _choice(Map<String, PartBuilder> ours, PartSurroundings a
 
 Widget _buildText(BuildContext context, _Node node, ComponentProps props, ChildWidgetBuilder child) => Semantics(
   container: true,
-  child: Text(props.string('text') ?? '', style: props.string('variant') == 'caption' ? Theme.of(context).textTheme.bodySmall : null),
+  child: Text(
+    props.string('text') ?? '',
+    style: props.string('variant') == 'caption' ? Theme.of(context).textTheme.bodySmall : Theme.of(context).textTheme.bodyMedium,
+  ),
 );
 
 ComponentWidgetBuilder _column(double gap) =>
