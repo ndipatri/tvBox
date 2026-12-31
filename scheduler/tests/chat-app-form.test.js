@@ -21,7 +21,7 @@ test('a form\'s words are never HTML', (use) => {
   const odd = '<img src=x onerror=alert(1)>';
   return use([{ calls: [formOf([{ ...NAME, label: odd }, text('says', odd)], { regular: { name: odd } }, button('save', odd))] }], async (chat) => {
     const page = await formWith(chat, odd);
-    assert.equal((await page.field(odd)).value, odd);
+    assert.equal(await page.holds(odd), odd);
     await page.find('button', odd);
     assert.ok((await page.texts()).filter((t) => t === odd).length >= 3, 'the label, the text and the button');
     assert.deepEqual([await page.tab.js('document.querySelectorAll("img").length'), page.tab.errors], [0, []]);
@@ -33,7 +33,7 @@ test('a form\'s words are never HTML', (use) => {
 test('a filled-in form goes to the AI', (use) => use([{ calls: [COFFEE] }, { calls: [CHANGE] }, { words: 'Changed.' }], async (chat) => {
   await withCafe(chat);
   const page = await formWith(chat, 'Coffee');
-  assert.equal((await page.field('Coffee')).value, 'Milano');
+  assert.equal(await page.holds('Coffee'), 'Milano');
   await page.type('Coffee', 'Hologram');
   await page.type('Grind', '11.5');
   await page.save();
@@ -64,7 +64,7 @@ test('a form with something missing isn\'t sent', (use) => use([{ calls: [COFFEE
 
 test('a number field gives a number', (use) => use([{ calls: [formOf([GRIND, { ...GRIND, id: 'other', label: 'Decaf grind', path: '/decaf/grind' }], { regular: { grind: 11 } })] }], async (chat) => {
   const page = await formWith(chat, 'Grind');
-  assert.deepEqual([(await page.field('Grind')).value, (await page.field('Decaf grind')).value], ['11', '']);
+  assert.deepEqual([await page.holds('Grind'), await page.holds('Decaf grind')], ['11', '']);
   await page.type('Grind', '11.5');
   await page.save();
   await chat.rest(page.pass);
@@ -186,7 +186,7 @@ test('a form keeps what was typed', (use) => use([{ calls: [COFFEE] }], async (c
   await page.until('the photo shows', async () => (await page.all('image', 'The photo you picked')).length);
   await page.tab.reload();
   await page.shows('The photo you picked is on the box.');
-  assert.equal((await page.field('Coffee')).value, 'Hologram');
+  assert.equal(await page.holds('Coffee'), 'Hologram');
   await page.save();
   await chat.rest(page.pass);
   assert.match(told(chat), /"regular\.name":"Hologram".*"regular\.photo":"chat-[0-9a-f]{32}"/);
@@ -198,7 +198,7 @@ test('a form isn\'t lost at the daily limit', (use) => use([{ calls: [COFFEE], u
   await page.type('Coffee', 'Hologram');
   await page.save();
   await page.shows('Not enough is left of today\'s $2.00. It starts again at midnight.');
-  assert.equal((await page.field('Coffee')).value, 'Hologram');
+  assert.equal(await page.holds('Coffee'), 'Hologram');
   assert.equal(chat.ai.sent.length, 1);
   chat.clock.day = new Date(2026, 11, 22, 9, 0);
   await page.save();
@@ -218,7 +218,7 @@ test('Edit on a list opens a filled-in form', (use) => {
     await chat.said(page.pass, 'Show me all playlists');
     await tapOn(chat, page.pass, 'Edit the playlist Family');
     await page.wake();
-    assert.equal((await page.field('Name')).value, 'Family');
+    assert.equal(await page.holds('Name'), 'Family');
     await page.type('Name', 'Kin');
     await page.save();
     const talk = await chat.rest(page.pass);

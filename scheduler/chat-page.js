@@ -1033,8 +1033,9 @@ function readApp(folder, log) {
 }
 
 // Gets the app and starts it. It runs in the page, with what it needs in `app`:
-// { at (where its files are), first, nonce }.
+// { version, at (where its files are), first, nonce }.
 function openApp(app) {
+  globalThis.tvboxApp = app.version; // the app compares it with what the box has
   const words = document.getElementById('opening');
   const say = (text) => { words.textContent = text; };
   const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -1123,7 +1124,7 @@ function openApp(app) {
 function appPage(hostname, app) {
   const name = escaped(nameOf(hostname));
   const nonce = crypto.randomBytes(16).toString('base64');
-  const given = { at: '/chat-app/' + app.version + '/', first: app.first, nonce };
+  const given = { version: app.version, at: '/chat-app/' + app.version + '/', first: app.first, nonce };
   return {
     status: 200,
     type: 'text/html',

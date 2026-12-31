@@ -170,8 +170,13 @@ async function openTab(ask_, listeners, browserContextId, { first, meet, answere
     try { ({ nodes } = await ask('Accessibility.getFullAXTree')); } catch (e) { return []; } // it is being loaded
     const byNode = new Map(nodes.map((x) => [x.nodeId, x]));
     const inOrder = [];
+    // What Flutter has said to a screen reader stays in the page for a while, apart from the app's own words.
+    const spoken = new Set();
+    for (const x of nodes.filter((n) => (n.properties || []).some((p) => p.name === 'live' && p.value.value !== 'off') && n.backendDOMNodeId)) {
+      try { if (/^flt-announcement/i.test((await ask('DOM.describeNode', { backendNodeId: x.backendDOMNodeId })).node.localName)) spoken.add(x.nodeId); } catch (e) { /* it is gone */ }
+    }
     const walk = (x, within) => {
-      if (!x) return;
+      if (!x || spoken.has(x.nodeId)) return;
       const role = x.role && x.role.value;
       const up = x.ignored ? within : [...within, x.nodeId];
       if (!x.ignored && !['none', 'generic', 'InlineTextBox', 'RootWebArea'].includes(role)) inOrder.push(thing(x, role, within));

@@ -1,0 +1,208 @@
+import 'dart:typed_data';
+
+import '../../box/domain/json.dart';
+import '../../box/domain/surface_message.dart';
+import 'photos.dart';
+
+extension type const LineRef(String value) {}
+
+sealed class Thumb {}
+
+final class NoThumb implements Thumb {
+  const NoThumb();
+}
+
+final class PhotoThumb implements Thumb {
+  final Uint8List bytes;
+
+  const PhotoThumb(this.bytes);
+}
+
+sealed class LineStage {}
+
+final class GettingReady implements LineStage {
+  const GettingReady();
+}
+
+final class WaitingToBeSent implements LineStage {
+  const WaitingToBeSent();
+}
+
+final class BeingSent implements LineStage {
+  final int percent;
+
+  const BeingSent(this.percent);
+}
+
+final class OnTheBox implements LineStage {
+  final String name;
+
+  const OnTheBox(this.name);
+}
+
+final class FileLine {
+  final LineRef ref;
+  final String called;
+  final Shape shape;
+  final Thumb thumb;
+  final LineStage stage;
+
+  const FileLine({required this.ref, required this.called, required this.shape, required this.thumb, required this.stage});
+
+  String get says => switch (stage) {
+    GettingReady() || OnTheBox() => called,
+    WaitingToBeSent() => '$called: waiting to be sent',
+    BeingSent(:final percent) => '$called: $percent%. Keep this page open.',
+  };
+
+  FileLine at(LineStage next) => FileLine(ref: ref, called: called, shape: shape, thumb: thumb, stage: next);
+
+  FileLine shaped(Shape next) => FileLine(ref: ref, called: called, shape: next, thumb: thumb, stage: stage);
+
+  FileLine showing(Thumb next) => FileLine(ref: ref, called: called, shape: shape, thumb: next, stage: stage);
+
+  String noteFor(Shape tv) => switch ((shape, tv)) {
+    (Shape.unknown || Shape.square, _) || (_, Shape.unknown || Shape.square) => '',
+    _ when shape == tv => '',
+    _ => "It is ${shape.name}, and the TV faces ${tv.name}, so it won't show.",
+  };
+
+  Json toMap() => {'called': called, 'shape': shape == Shape.unknown ? null : shape.name};
+}
+
+sealed class PhotoStage {
+  String get says;
+}
+
+final class NoPhoto implements PhotoStage {
+  const NoPhoto();
+
+  @override
+  String get says => '';
+}
+
+final class SendingPhoto implements PhotoStage {
+  const SendingPhoto();
+
+  @override
+  String get says => 'Sending the photo…';
+}
+
+final class EarlierPhoto implements PhotoStage {
+  const EarlierPhoto();
+
+  @override
+  String get says => 'The photo you picked before is still there.';
+}
+
+final class PhotoOnBox implements PhotoStage {
+  const PhotoOnBox();
+
+  @override
+  String get says => 'The photo you picked is on the box.';
+}
+
+final class PhotoShown implements PhotoStage {
+  final Uint8List bytes;
+
+  const PhotoShown(this.bytes);
+
+  @override
+  String get says => '';
+}
+
+final class OpenForm {
+  final SurfaceMessage message;
+  final Map<PartId, Object?> values;
+  final Map<PartId, String> wrong;
+  final Map<PartId, List<FileLine>> lines;
+  final Map<PartId, PhotoStage> photos;
+  final Set<PartId> picking;
+  final int sendingFiles;
+  final bool going;
+  final bool closing;
+  final String said;
+
+  const OpenForm({
+    required this.message,
+    required this.values,
+    required this.wrong,
+    required this.lines,
+    required this.photos,
+    required this.picking,
+    required this.sendingFiles,
+    required this.going,
+    required this.closing,
+    required this.said,
+  });
+
+  SurfaceId get id => message.id;
+
+  bool get isBusy => going || picking.isNotEmpty;
+
+  bool get canBeSent => !isBusy;
+
+  bool get canBeClosed => !closing && !going && picking.length == sendingFiles;
+
+  List<FileLine> linesOf(PartId part) => lines[part] ?? const [];
+
+  PhotoStage photoOf(PartId part) => photos[part] ?? const NoPhoto();
+
+  OpenForm holding(PartId part, Object? value) => _with(values: {...values, part: value}, wrong: _without(part));
+
+  OpenForm finding(Map<PartId, String> next) => _with(wrong: next);
+
+  OpenForm findingAt(PartId part, String words) => _with(wrong: words.isEmpty ? _without(part) : {...wrong, part: words});
+
+  OpenForm listing(PartId part, List<FileLine> next) => _with(lines: {...lines, part: List.unmodifiable(next)});
+
+  OpenForm showing(PartId part, PhotoStage next) => _with(photos: {...photos, part: next});
+
+  OpenForm sayingBelow(String words) => _with(said: words);
+
+  OpenForm sending({required bool now}) => _with(going: now);
+
+  OpenForm beingClosed({required bool now}) => _with(closing: now);
+
+  OpenForm startsPicking(PartId part, {required bool files}) => _with(picking: {...picking, part}, sendingFiles: sendingFiles + (files ? 1 : 0));
+
+  OpenForm endsPicking(PartId part, {required bool files}) =>
+      _with(picking: {...picking.where((one) => one != part)}, sendingFiles: sendingFiles - (files ? 1 : 0));
+
+  Json toMap() => {
+    'id': id.value,
+    'values': {for (final MapEntry(:key, :value) in values.entries) key.value: value},
+    'files': {
+      for (final line in lines.values.expand((all) => all))
+        if (line.stage case OnTheBox(:final name)) name: line.toMap(),
+    },
+  };
+
+  Map<PartId, String> _without(PartId part) => {
+    for (final MapEntry(:key, :value) in wrong.entries)
+      if (key != part) key: value,
+  };
+
+  OpenForm _with({
+    Map<PartId, Object?>? values,
+    Map<PartId, String>? wrong,
+    Map<PartId, List<FileLine>>? lines,
+    Map<PartId, PhotoStage>? photos,
+    Set<PartId>? picking,
+    int? sendingFiles,
+    bool? going,
+    bool? closing,
+    String? said,
+  }) => OpenForm(
+    message: message,
+    values: Map.unmodifiable(values ?? this.values),
+    wrong: Map.unmodifiable(wrong ?? this.wrong),
+    lines: Map.unmodifiable(lines ?? this.lines),
+    photos: Map.unmodifiable(photos ?? this.photos),
+    picking: Set.unmodifiable(picking ?? this.picking),
+    sendingFiles: sendingFiles ?? this.sendingFiles,
+    going: going ?? this.going,
+    closing: closing ?? this.closing,
+    said: said ?? this.said,
+  );
+}

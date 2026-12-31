@@ -20,7 +20,7 @@ test('a box with no key shows how to set the chat up', (use) => use([], async (c
   assert.deepEqual(await page.offered('Model'), json.providers[0].models.map((m) => m.name));
   await page.field('The key');
   await page.field('PIN, 6 to 12 digits');
-  assert.equal(((await page.all(['textbox', 'spinbutton'], 'The most to spend a day, in dollars'))[0] || {}).value, '2');
+  assert.equal(await page.holds('The most to spend a day, in dollars'), '2');
   assert.equal((await page.all('link', 'Open Anthropic\'s page for keys')).length, 1);
 }));
 

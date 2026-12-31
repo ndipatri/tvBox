@@ -13,6 +13,7 @@ dependencies:
     sdk: flutter
   json_schema_builder: 0.1.7
   material_ui: 1.14.0
+  provider: 6.1.5+1
   web: 1.1.2
 
 dev_dependencies:

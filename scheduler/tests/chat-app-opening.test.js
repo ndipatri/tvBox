@@ -97,7 +97,7 @@ test('an open app takes the new version', (use, browser) => use([], (chat) => an
   await page.tab.leaveAndComeBack();
   await page.until('it is loaded again', () => loads() > before);
   await page.until('the chat is there', async () => (await page.on()) === 'talk', 20000);
-  assert.equal((await page.field(TEXT)).value, 'Play Christmas');
+  assert.equal(await page.holds(TEXT), 'Play Christmas');
   await page.wake();
   await nap(500);
   assert.equal(loads(), before + 1, 'once');
