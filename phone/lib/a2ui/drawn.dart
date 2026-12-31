@@ -19,6 +19,7 @@ final class Drawn extends StatefulWidget {
   final Stream<PartId> looks;
   final Map<String, PartBuilder> parts;
   final String broken;
+  final double gap;
   final void Function(PartId part, Object? value) onChanged;
   final void Function(PartId button) onTap;
 
@@ -31,6 +32,7 @@ final class Drawn extends StatefulWidget {
     required this.looks,
     required this.parts,
     required this.broken,
+    required this.gap,
     required this.onChanged,
     required this.onTap,
   });
@@ -46,7 +48,7 @@ final class _DrawnState extends State<Drawn> {
   final Map<PartId, Json> _drawnAs = {};
   final List<DataSubscription<Object?>> _values = [];
   late final MessageProcessor<ComponentImplementation> _processor = MessageProcessor<ComponentImplementation>(
-    catalogs: [catalogOf(widget.message.catalog, partsWith(widget.parts, _surroundings))],
+    catalogs: [catalogOf(widget.message.catalog, partsWith(widget.parts, _surroundings, gap: widget.gap))],
     defaultVersion: A2uiProtocolVersion.v1_0,
     onError: _failed,
   );

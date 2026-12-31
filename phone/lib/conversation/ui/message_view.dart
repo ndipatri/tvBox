@@ -111,6 +111,7 @@ final class _ListDrawn extends StatelessWidget {
         looks: const Stream.empty(),
         parts: {'Button': _button, 'Image': _picture},
         broken: "This list can't be shown.",
+        gap: 8,
         onChanged: _nothing,
         onTap: (button) => unawaited(conversation.tapList(list.id, button)),
       ),

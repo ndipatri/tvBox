@@ -73,6 +73,19 @@ test('the app is kept by the phone', (use, browser) => use([], (chat) => between
   assert.deepEqual(ofApp(seen).slice(first.length), []);
 })));
 
+test('letters the app can\'t show don\'t trouble the box', (use, browser) => use([{ words: '🎄🎅 naïve 圣诞节' }], (chat) => between(browser, chat, () => null, async (seen) => {
+  const page = await chat.asked();
+  await page.shows('🎄🎅 naïve 圣诞节');
+  await nap(5000);
+  assert.deepEqual(ofApp(seen), [...new Set(ofApp(seen))], 'each was asked for once');
+  const words = (await page.tab.tree()).find((x) => x.role === 'StaticText' && x.name.startsWith('🎄'));
+  const { x, y, height } = await words.at();
+  const { data } = await page.tab.ask('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 60, height, scale: 1 } });
+  const dots = page.dotsOf(Buffer.from(data, 'base64'));
+  assert.ok(dots.some(([r, g, b]) => g > r + 40 && g > b + 40) && dots.some(([r, g, b]) => r > g + 80 && r > b + 80), 'the tree is green and the hat is red');
+  assert.deepEqual(page.tab.errors, []);
+})));
+
 test('an address of another version isn\'t there', (use) => use([], async (chat) => {
   const { app } = (await chat.call('/api/chat')).json;
   assert.match(app, /^[0-9a-f]{16}$/);

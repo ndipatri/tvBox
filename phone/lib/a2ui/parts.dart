@@ -27,9 +27,9 @@ typedef _Node = ComponentNode<ComponentImplementation>;
 CatalogImplementation catalogOf(String id, List<ComponentImplementation> parts) =>
     CatalogImplementation(id: id, components: parts, functions: [_Never()], protocolVersion: A2uiProtocolVersion.v1_0);
 
-List<ComponentImplementation> partsWith(Map<String, PartBuilder> ours, PartSurroundings around) => [
+List<ComponentImplementation> partsWith(Map<String, PartBuilder> ours, PartSurroundings around, {required double gap}) => [
   for (final part in [
-    BasicComponents.column,
+    _drawn(BasicComponents.column, _column(gap)),
     BasicComponents.card,
     BasicComponents.divider,
     BasicComponents.list,
@@ -119,6 +119,14 @@ Widget _buildText(BuildContext context, _Node node, ComponentProps props, ChildW
   container: true,
   child: Text(props.string('text') ?? '', style: props.string('variant') == 'caption' ? Theme.of(context).textTheme.bodySmall : null),
 );
+
+ComponentWidgetBuilder _column(double gap) =>
+    (context, node, props, child) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: gap,
+      children: [...props.children('children').map(child)],
+    );
 
 ComponentWidgetBuilder _row(PartSurroundings around) => (context, node, props, child) {
   final parts = props.children('children');

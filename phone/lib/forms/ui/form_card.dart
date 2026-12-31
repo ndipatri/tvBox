@@ -62,6 +62,7 @@ final class FormCard extends StatelessWidget {
                 'Image': _picture,
               },
               broken: "This form can't be shown. Tap Not now, and ask in words.",
+              gap: 14,
               onChanged: forms.change,
               onTap: (button) => unawaited(forms.tap(button)),
             ),

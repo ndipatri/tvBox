@@ -141,42 +141,44 @@ final class _Tile extends StatelessWidget {
       onWent: () => pictures.leave(path, Wanting.form),
       child: Semantics(
         container: true,
-        explicitChildNodes: true,
-        label: media.label,
-        checked: on,
-        onTap: _turn,
         child: InkWell(
           onTap: _turn,
           excludeFromSemantics: true,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border.all(width: 3, color: on ? colors.primary : colors.outline),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  PictureOr(
-                    path: path,
-                    name: media.label,
-                    fit: BoxFit.cover,
-                    instead: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Text(media.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+          child: Semantics(
+            explicitChildNodes: true,
+            label: media.label,
+            checked: on,
+            onTap: _turn,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border.all(width: 3, color: on ? colors.primary : colors.outline),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    PictureOr(
+                      path: path,
+                      name: media.label,
+                      fit: BoxFit.cover,
+                      instead: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Text(media.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+                        ),
                       ),
                     ),
-                  ),
-                  Positioned(
-                    top: 6,
-                    left: 6,
-                    child: Icon(on ? Icons.check_box : Icons.check_box_outline_blank, color: on ? colors.primary : Colors.white, size: 26),
-                  ),
-                  if (context.read<FormsNotifier>().isVideo(media.value)) const Positioned(right: 6, bottom: 6, child: _VideoMark()),
-                ],
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Icon(on ? Icons.check_box : Icons.check_box_outline_blank, color: on ? colors.primary : Colors.white, size: 26),
+                    ),
+                    if (context.read<FormsNotifier>().isVideo(media.value)) const Positioned(right: 6, bottom: 6, child: _VideoMark()),
+                  ],
+                ),
               ),
             ),
           ),

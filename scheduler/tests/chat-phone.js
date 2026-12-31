@@ -101,10 +101,10 @@ function phoneOn(tab, folder, more) {
     for (let i = 0; i < 60; i++) {
       const at = await thing.at();
       assert.ok(at, thing.name + ' is still there');
-      const { top, bottom, foot } = await room();
+      const { top, bottom } = await room();
       const still = was && Math.abs(was.y - at.y) < 0.5;
       const inside = at.middle.y > top + 8 && at.middle.y < bottom - 8;
-      const fixed = foot && at.y >= bottom - 1;
+      const fixed = ['Start again', 'Settings', 'Ask', TEXT].includes(thing.name);
       if (still && (inside || fixed)) return at;
       if (still) await tab.wheel(Math.max(-400, Math.min(400, at.middle.y - (top + bottom) / 2)), 195, (top + bottom) / 2);
       was = at;
@@ -112,11 +112,11 @@ function phoneOn(tab, folder, more) {
     }
     throw new Error(thing.name + ' can\'t be reached');
   }
-  // The part of the app that scrolls: all but the field at its foot, and nothing of that when there is none.
+  // The part of the app that scrolls: in the conversation, what is between the bar at its top and the field at its foot.
   async function room() {
-    const [field] = await all('textbox', TEXT);
-    const at = field && await field.at();
-    return { top: 0, bottom: at ? at.y : tab.size.height, foot: Boolean(at) };
+    const [bar, field] = await Promise.all([all('heading', 'Ask the box'), all('textbox', TEXT)]);
+    const [above, below] = await Promise.all([bar[0], field[0]].map((x) => x && x.at()));
+    return { top: above ? above.bottom : 0, bottom: below ? below.y : tab.size.height };
   }
   // As a finger does: nothing happens on something that is off.
   async function tapThing(thing) {
@@ -230,7 +230,7 @@ function phoneOn(tab, folder, more) {
     await until('the menu closes', async () => !(await all('menuitem')).length);
     return undefined;
   }
-  const sliderAt = async (label) => { const s = await find('slider', label); return Number(s.value); };
+  const sliderAt = async (label) => { const s = await find('slider', label); return Number(await inSelect(s, 'return this.getAttribute("aria-valuetext") || this.value')); };
   // The time a field holds, as 9:00 PM.
   async function time(label) {
     if (await isApp()) return picked(label);
@@ -307,7 +307,7 @@ function phoneOn(tab, folder, more) {
     shows: (text) => until('it says ' + text, () => has(text)),
     isGone: (text) => until('it no longer says ' + text, async () => !(await has(text))),
     ask: async (text) => { await type(TEXT, text); await tap('Ask'); },
-    sends, save, wake, onLists, isRed,
+    sends, save, wake, onLists, isRed, dotsOf,
     kept: (key) => tab.js('sessionStorage.getItem(' + JSON.stringify(key) + ')'),
     // How far down the screen some words are.
     y: async (text) => { const x = (await tab.tree()).find((t) => t.role === 'StaticText' && t.name === text); const at = x && await x.at(); return at ? at.y : null; },

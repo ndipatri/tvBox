@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -20,8 +21,8 @@ final class _CopyingAreaState extends State<CopyingArea> {
   String _selected = '';
 
   @override
-  Widget build(BuildContext context) => Actions(
-    actions: {CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(onInvoke: _copyKeys)},
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {const SingleActivator(LogicalKeyboardKey.keyC, control: true): _copy, const SingleActivator(LogicalKeyboardKey.keyC, meta: true): _copy},
     child: SelectionArea(onSelectionChanged: _changed, contextMenuBuilder: _menu, child: widget.child),
   );
 
@@ -42,8 +43,6 @@ final class _CopyingAreaState extends State<CopyingArea> {
   void _changed(SelectedContent? selection) {
     if (selection?.plainText case final String words when words.isNotEmpty) _selected = words;
   }
-
-  void _copyKeys(CopySelectionTextIntent intent) => _copy();
 
   void _copy() {
     if (_selected.isEmpty) return;

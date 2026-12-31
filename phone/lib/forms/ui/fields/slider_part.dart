@@ -21,15 +21,17 @@ final class SliderPart extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Semantics(
-              label: part.label,
-              child: Slider(
-                value: now.clamp(_least, _most),
-                min: _least,
-                max: _most,
-                divisions: steps > 0 ? steps : null,
-                semanticFormatterCallback: _words,
-                onChanged: part.change,
+            child: MergeSemantics(
+              child: Semantics(
+                label: part.label,
+                child: Slider(
+                  value: now.clamp(_least, _most),
+                  min: _least,
+                  max: _most,
+                  divisions: steps > 0 ? steps : null,
+                  semanticFormatterCallback: _words,
+                  onChanged: part.change,
+                ),
               ),
             ),
           ),
