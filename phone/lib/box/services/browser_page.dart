@@ -12,6 +12,8 @@ external String? get _madeWith;
 final class BrowserPage implements PhonePage {
   static const _field = '[data-semantics-role=text-field]';
   static const _tellAgain = [100, 200, 400, 800, 1200];
+  static const _measureAgain = [100, 300, 700];
+  static const _afterLettingGo = Duration(milliseconds: 60);
 
   final Clock _clock;
   final StreamController<void> _returns = StreamController<void>.broadcast(sync: true);
@@ -19,6 +21,7 @@ final class BrowserPage implements PhonePage {
   BrowserPage(this._clock) {
     web.document.addEventListener('visibilitychange', _seen.toJS);
     web.document.addEventListener('focusin', _entered.toJS);
+    web.window.visualViewport?.addEventListener('resize', _resized.toJS);
   }
 
   @override
@@ -53,6 +56,11 @@ final class BrowserPage implements PhonePage {
   @override
   void open(Uri address) => web.window.open(address.toString(), '_blank', 'noopener,noreferrer');
 
+  web.Element? get _focused => switch (web.document.activeElement) {
+    web.Element(shadowRoot: web.ShadowRoot(activeElement: final web.Element inside)) => inside,
+    final at => at,
+  };
+
   void _seen(web.Event event) {
     if (!web.document.hidden) _returns.add(null);
   }
@@ -62,6 +70,21 @@ final class BrowserPage implements PhonePage {
       for (final wait in _tellAgain) {
         _clock.after(Duration(milliseconds: wait), () => _tell(field));
       }
+    }
+  }
+
+  void _resized(web.Event event) {
+    if (!event.isTrusted) return;
+    for (final wait in _measureAgain) {
+      _clock.after(Duration(milliseconds: wait), _fill);
+    }
+  }
+
+  void _fill() {
+    if ((web.window.visualViewport, web.document.querySelector('flutter-view')) case (final web.VisualViewport seen, final web.Element app)
+        when seen.height > app.clientHeight + 1) {
+      if (_focused case final web.Element field when field.isA<web.HTMLElement>()) (field as web.HTMLElement).blur();
+      _clock.after(_afterLettingGo, () => seen.dispatchEvent(web.Event('resize')));
     }
   }
 

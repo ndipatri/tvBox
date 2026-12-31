@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../notices/ui/notice_line.dart';
 import '../domain/talk.dart';
@@ -78,7 +79,7 @@ final class _AskBarState extends State<AskBar> {
                   ),
                 ),
               ),
-              FilledButton(onPressed: context.watch<ConversationNotifier>().canAsk ? _ask : null, child: const Text('Ask')),
+              FilledButton(onPressed: context.watch<ConversationNotifier>().canAsk ? lettingGo(_ask) : null, child: const Text('Ask')),
             ],
           ),
           if (talk.spent.isNotEmpty)

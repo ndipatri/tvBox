@@ -154,6 +154,13 @@ function phoneOn(tab, folder, more) {
     await does();
     await until(at + ' was asked', () => answered() > before);
   }
+  // The phone's keyboard opens and closes: what is left of the screen for the page.
+  const keyboard = async (up) => {
+    await tab.ask('Emulation.setDeviceMetricsOverride', { ...tab.size, height: tab.size.height - (up ? 300 : 0), deviceScaleFactor: 1, mobile: true });
+    await nap(300);
+  };
+  // Whether the app fills the screen, with the chat's own field at its foot.
+  const fills = () => until('the app fills the screen', async () => { const at = await (await field(TEXT)).at(); return at && at.bottom > tab.size.height - 80; }, 3000);
   const save = (name = 'Save') => sends('/api/chat/form', () => tap(name));
   // The page asks the box for the conversation again, as when the phone is opened.
   const wake = () => sends('/api/chat/talk', () => tab.leaveAndComeBack());
@@ -291,7 +298,7 @@ function phoneOn(tab, folder, more) {
     shows: (text) => until('it says ' + text, () => has(text)),
     isGone: (text) => until('it no longer says ' + text, async () => !(await has(text))),
     ask: async (text) => { await type(TEXT, text); await tap('Ask'); },
-    sends, save, wake, onLists, isRed, dotsOf,
+    sends, save, wake, keyboard, fills, onLists, isRed, dotsOf,
     kept: (key) => tab.js('sessionStorage.getItem(' + JSON.stringify(key) + ')'),
     // How far down the screen some words are.
     y: async (text) => { const x = (await tab.tree()).find((t) => t.role === 'StaticText' && t.name === text); const at = x && await x.at(); return at ? at.y : null; },

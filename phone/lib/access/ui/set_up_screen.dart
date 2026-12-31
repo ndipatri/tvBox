@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/heading.dart';
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../app/menu.dart';
 import '../../app/plain_field.dart';
@@ -101,10 +102,10 @@ final class _SetUpScreenState extends State<SetUpScreen> {
             ),
             const _Hint('Any other phone needs it to use the chat.'),
             PlainField(label: 'The most to spend a day, in dollars', kind: FieldKind.amount, longest: 6, controller: _limit, onSubmitted: _ignore),
-            FilledButton(onPressed: off ? null : _save, child: Text(_changing ? 'Save' : 'Set up the chat')),
+            FilledButton(onPressed: off ? null : lettingGo(_save), child: Text(_changing ? 'Save' : 'Set up the chat')),
             if (_changing) ...[
-              OutlinedButton(onPressed: off ? null : _leave, child: const Text('Back to the chat')),
-              OutlinedButton(onPressed: off ? null : _takeOff, child: const Text('Take the chat off this box')),
+              OutlinedButton(onPressed: off ? null : lettingGo(_leave), child: const Text('Back to the chat')),
+              OutlinedButton(onPressed: off ? null : lettingGo(_takeOff), child: const Text('Take the chat off this box')),
             ],
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../access/ui/access_notifier.dart';
 import '../../app/heading.dart';
+import '../../app/let_go.dart';
 import '../../app/look.dart';
 import '../../forms/ui/form_card.dart';
 import '../../forms/ui/forms_notifier.dart';
@@ -51,7 +52,10 @@ final class _TopBar extends StatelessWidget {
     child: Row(
       children: [
         const Expanded(child: Heading('Ask the box', level: HeadingLevel.page)),
-        TextButton(onPressed: context.watch<ConversationNotifier>().canStartAgain ? () => _startAgain(context) : null, child: const Text('Start again')),
+        TextButton(
+          onPressed: context.watch<ConversationNotifier>().canStartAgain ? lettingGo(() => _startAgain(context)) : null,
+          child: const Text('Start again'),
+        ),
         TextButton(onPressed: () => _settings(context), child: const Text('Settings')),
       ],
     ),

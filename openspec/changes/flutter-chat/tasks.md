@@ -54,6 +54,7 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
     - a field tapped while the page glided (after a refused Save, or a flick) had the keyboard but lost what was typed. Flutter takes no taps then, and the browser does: the app now tells Flutter again.
   - Found on the way: Flutter's slider lays an unseen layer over the whole page, so on a slow phone the browser took the keyboard away again. The slider now has that layer to itself.
   - Each has a test that fails without its fix (`chat-app-steady.test.js`, `chat-app-words.test.js`, `chat-app-opening.test.js`), but one: a photo that can't be read, taken out while it is prepared. That is too quick to catch in a test.
+- [x] 6.8 After the merge: on the owner's phone the answer to a request couldn't be seen, as the field was at the top of the screen until they tapped it. Tapping Ask gave the field its keyboard back, and Flutter then measured the page wrongly. No test had opened a keyboard: the test phone has one now.
 
 ## Workflow follow-up
 

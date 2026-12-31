@@ -151,4 +151,40 @@ test('an answer is read out', (use) => use([{ words: 'Christmas is on.' }], asyn
   assert.ok(!said('What is on?').some(live), 'not what the person said');
 }));
 
+// The keyboard closes when a button is tapped, and the phone gives its room back to the page.
+test('an answer can be seen once the keyboard closes', (use) => use([{ calls: [formOf([STOPS])] }], async (chat) => {
+  const page = await chat.page();
+  await page.type(TEXT, 'Show me the form');
+  await page.keyboard(true);
+  await page.tap('Ask');
+  await page.keyboard(false);
+  await page.fills();
+  await page.shows('Stops');
+  const { top, bottom } = await page.room();
+  const at = await page.y('Stops');
+  assert.ok(at > top && at < bottom, 'the form is in view: ' + [top, at, bottom]);
+}));
+
+test('a tapped button doesn\'t open the keyboard again', (use) => use([{ words: 'Hi.' }], async (chat) => {
+  const page = await chat.page();
+  await page.type(TEXT, 'Hello');
+  await page.keyboard(true);
+  await page.tap('Ask');
+  await page.shows('Hi.');
+  await nap(500);
+  assert.equal(await page.tab.js('/^(INPUT|TEXTAREA)$/.test((document.activeElement.shadowRoot && document.activeElement.shadowRoot.activeElement || document.activeElement).tagName)'), false);
+}));
+
+test('the app fills the screen however the field was left', (use) => use([], async (chat) => {
+  const page = await chat.page();
+  await page.type(TEXT, 'Hello');
+  await page.keyboard(true);
+  await nap(1300);
+  await page.tab.js('(async () => { const f = document.activeElement.shadowRoot && document.activeElement.shadowRoot.activeElement || document.activeElement; f.blur(); await new Promise((over) => setTimeout(over, 80)); f.focus(); })()');
+  await nap(200);
+  await page.keyboard(false);
+  await page.fills();
+  assert.equal(await page.kept('tvbox-chat-words'), 'Hello');
+}));
+
 run();
