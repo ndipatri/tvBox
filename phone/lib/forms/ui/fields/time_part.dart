@@ -4,32 +4,24 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../a2ui/drawn_part.dart';
 import '../../../box/domain/json.dart';
+import '../../../box/domain/surface_message.dart';
+import '../../domain/time_of_form.dart';
+import '../goes_with_form.dart';
 import 'labelled.dart';
 
-sealed class _Picked {}
-
-final class _NoTime implements _Picked {
-  const _NoTime();
-}
-
-final class _At implements _Picked {
-  final TimeOfDay time;
-
-  const _At(this.time);
-}
-
 final class TimePart extends StatelessWidget {
-  static const _five = TimeOfDay(hour: 17, minute: 0);
+  static const _five = TimeOnClock(hour: 17, minute: 0);
 
   final DrawnPart part;
+  final SurfaceId form;
 
-  const TimePart(this.part, {super.key});
+  const TimePart(this.part, {super.key, required this.form});
 
   @override
   Widget build(BuildContext context) {
     final words = switch (_picked) {
-      _NoTime() => 'Pick a time',
-      _At(:final time) => _inWords(time),
+      NoTime() => 'Pick a time',
+      TimeOnClock(:final inWords) => inWords,
     };
     return Labelled(
       part: part,
@@ -42,7 +34,7 @@ final class TimePart extends StatelessWidget {
               child: Text(words, semanticsLabel: '${part.label}, $words'),
             ),
           ),
-          if (_picked is _At && !_isNeeded)
+          if (_picked is TimeOnClock && !_isNeeded)
             OutlinedButton(
               onPressed: _clear,
               child: Text('Clear', semanticsLabel: 'Clear ${part.label}'),
@@ -52,24 +44,22 @@ final class TimePart extends StatelessWidget {
     );
   }
 
-  _Picked get _picked => switch (part.text.split(':')) {
-    [final hour, final minute] => _At(TimeOfDay(hour: int.parse(hour), minute: int.parse(minute))),
-    _ => const _NoTime(),
-  };
+  TimeOfForm get _picked => TimeOfForm.fromText(part.text);
 
   bool get _isNeeded => part.part.value.maps('@checks').isNotEmpty;
 
   Future<void> _open(BuildContext context) async {
     final initial = switch (_picked) {
-      _NoTime() => _five,
-      _At(:final time) => time,
+      NoTime() => _five,
+      final TimeOnClock time => time,
     };
-    if (await showTimePicker(context: context, initialTime: initial) case final TimeOfDay time) part.change('${_two(time.hour)}:${_two(time.minute)}');
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: initial.hour, minute: initial.minute),
+      builder: (context, clock) => GoesWithForm(form: form, child: clock ?? const SizedBox.shrink()),
+    );
+    if (picked case TimeOfDay(:final hour, :final minute)) part.change(TimeOnClock(hour: hour, minute: minute).toText());
   }
 
   void _clear() => part.change('');
-
-  String _two(int number) => '$number'.padLeft(2, '0');
-
-  String _inWords(TimeOfDay time) => '${time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod}:${_two(time.minute)} ${time.period == DayPeriod.am ? 'AM' : 'PM'}';
 }

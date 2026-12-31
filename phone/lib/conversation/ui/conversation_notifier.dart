@@ -23,6 +23,7 @@ final class TalkOpen implements TalkState {
 final class ConversationNotifier extends ChangeNotifier {
   final ConversationHub _hub;
   final StreamController<News> _news = StreamController<News>.broadcast(sync: true);
+  final StreamController<String> _taken = StreamController<String>.broadcast(sync: true);
   late final StreamSubscription<ConversationEvent> _listening;
   TalkState _state = const NotRead();
   Set<Work> _working = const {};
@@ -35,6 +36,8 @@ final class ConversationNotifier extends ChangeNotifier {
   TalkState get state => _state;
 
   Stream<News> get news => _news.stream;
+
+  Stream<String> get taken => _taken.stream;
 
   String get typed => _hub.typed;
 
@@ -59,7 +62,7 @@ final class ConversationNotifier extends ChangeNotifier {
 
   Copying copy(String words) => _hub.copy(words);
 
-  Future<bool> ask(String words) => _hub.ask(words);
+  Future<void> ask(String words) => _hub.ask(words);
 
   Future<void> tapList(SurfaceId list, PartId button) => _hub.tapList(list, button);
 
@@ -71,6 +74,7 @@ final class ConversationNotifier extends ChangeNotifier {
   void dispose() {
     unawaited(_listening.cancel());
     unawaited(_news.close());
+    unawaited(_taken.close());
     super.dispose();
   }
 
@@ -84,6 +88,8 @@ final class ConversationNotifier extends ChangeNotifier {
         _ripe = id;
       case WorkChanged(:final now):
         _working = now;
+      case WordsTaken(:final words):
+        return _taken.add(words);
       case TapRefused():
         break;
     }

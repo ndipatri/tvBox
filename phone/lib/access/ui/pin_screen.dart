@@ -8,6 +8,7 @@ import '../../app/look.dart';
 import '../../app/plain_field.dart';
 import '../../app/sheet.dart';
 import '../../notices/ui/notice_line.dart';
+import '../domain/company.dart';
 import 'access_notifier.dart';
 
 final class PinScreen extends StatefulWidget {
@@ -41,7 +42,7 @@ final class _PinScreenState extends State<PinScreen> {
     ],
   );
 
-  void _open() => unawaited(context.read<AccessNotifier>().enter(_pin.text));
+  void _open() => unawaited(context.read<AccessNotifier>().enter(Pin(_pin.text)));
 
   void _submitted(String text) => _open();
 }

@@ -55,8 +55,6 @@ final class _DrawnState extends State<Drawn> {
   late final StreamSubscription<PartId> _looking;
   bool _broken = false;
 
-  PartSurroundings get _surroundings => PartSurroundings(partOf: _partOf, seen: _seen, offNow: _isOff);
-
   @override
   void initState() {
     super.initState();
@@ -97,6 +95,8 @@ final class _DrawnState extends State<Drawn> {
     final SurfaceModel<ComponentImplementation> surface when !_broken => A2uiSurface(surface: surface),
     _ => Text(widget.broken),
   };
+
+  PartSurroundings get _surroundings => PartSurroundings(partOf: _partOf, seen: _seen, offNow: _isOff);
 
   SurfaceModel<ComponentImplementation>? get _surface => _processor.model.allSurfaces.where((one) => one.id == widget.message.id.value).firstOrNull;
 
@@ -148,13 +148,18 @@ final class _DrawnState extends State<Drawn> {
   void _process(Json message) {
     try {
       _processor.processMessages(message);
-    } on Object {
-      _broken = true;
+    } on Object catch (error, stack) {
+      _breaks(error, stack);
     }
   }
 
-  void _failed(A2uiRendererError error) {
+  void _breaks(Object error, StackTrace stack) {
     _broken = true;
+    FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: 'the chat'));
+  }
+
+  void _failed(A2uiRendererError error) {
+    _breaks(error, StackTrace.current);
     if (mounted) unawaited(Future.microtask(_drawAgain));
   }
 

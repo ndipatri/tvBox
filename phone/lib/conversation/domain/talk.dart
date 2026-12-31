@@ -6,6 +6,8 @@ extension type const TalkId(String value) {}
 
 extension type const QuestionId(String value) {}
 
+enum Reply { yes, both, no }
+
 enum Speaker { you, box, ai }
 
 final class BoxPictureRef {
@@ -85,14 +87,16 @@ final class OnlyBothOrNo implements Answers {
   const OnlyBothOrNo({required this.only, required this.both});
 }
 
+extension type const BoxFileName(String value) {}
+
 final class BoxFile {
-  final String name;
+  final BoxFileName name;
   final PartId part;
   final String called;
 
   const BoxFile({required this.name, required this.part, required this.called});
 
-  factory BoxFile.fromMap(Json map) => BoxFile(name: map.text('name'), part: PartId(map.text('part')), called: map.text('called'));
+  factory BoxFile.fromMap(Json map) => BoxFile(name: BoxFileName(map.text('name')), part: PartId(map.text('part')), called: map.text('called'));
 }
 
 sealed class AskedForm {}

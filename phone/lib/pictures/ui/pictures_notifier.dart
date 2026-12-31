@@ -46,9 +46,16 @@ final class PicturesNotifier extends ChangeNotifier {
   }
 
   void _changed(PictureEvent event) {
-    if (event case PictureCame(:final path, :final bytes)) {
-      _there[path] = There(bytes);
-      notifyListeners();
+    switch (event) {
+      case PictureCame(:final path, :final bytes):
+        _there[path] = There(bytes);
+        notifyListeners();
+      case PictureMissed(:final path):
+        _asked.remove(path);
+      case PicturesForgotten():
+        _there.clear();
+        _asked.clear();
+        notifyListeners();
     }
   }
 }

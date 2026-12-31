@@ -22,11 +22,11 @@ final class AccessNotifier extends ChangeNotifier {
 
   Future<void> setUp(Choices choices) => _hub.setUp(choices);
 
-  Future<void> change(Choices choices, {required String was}) => _hub.change(choices, was: was);
+  Future<void> change(Choices choices, {required Pin was}) => _hub.change(choices, was: was);
 
-  Future<void> takeOff({required String was}) => _hub.takeOff(was: was);
+  Future<void> takeOff({required Pin was}) => _hub.takeOff(was: was);
 
-  Future<void> enter(String pin) => _hub.enter(pin);
+  Future<void> enter(Pin pin) => _hub.enter(pin);
 
   void openSettings(Settings settings) => _hub.openSettings(settings);
 

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../box/domain/json.dart';
 import '../../box/domain/surface_message.dart';
+import '../../conversation/domain/talk.dart';
 import 'photos.dart';
 
 extension type const LineRef(String value) {}
@@ -35,7 +36,7 @@ final class BeingSent implements LineStage {
 }
 
 final class OnTheBox implements LineStage {
-  final String name;
+  final BoxFileName name;
 
   const OnTheBox(this.name);
 }
@@ -174,7 +175,7 @@ final class OpenForm {
     'values': {for (final MapEntry(:key, :value) in values.entries) key.value: value},
     'files': {
       for (final line in lines.values.expand((all) => all))
-        if (line.stage case OnTheBox(:final name)) name: line.toMap(),
+        if (line.stage case OnTheBox(:final name)) name.value: line.toMap(),
     },
   };
 

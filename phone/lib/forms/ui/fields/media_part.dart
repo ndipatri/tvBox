@@ -8,10 +8,9 @@ import '../../../pictures/domain/pictures_hub.dart';
 import '../../../pictures/ui/pictures_notifier.dart';
 import '../../../pictures/ui/small_picture.dart';
 import '../../../pictures/ui/viewed.dart';
+import '../../domain/media.dart';
 import '../forms_notifier.dart';
 import 'labelled.dart';
-
-typedef _Media = ({String value, String label});
 
 final class MediaPart extends StatelessWidget {
   final DrawnPart part;
@@ -20,11 +19,8 @@ final class MediaPart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final all = [for (final option in part.part.value.maps('options')) (value: option.text('value'), label: option.text('label'))];
-    final sections = [
-      (title: 'Added on this box', media: [...all.where(_isUpload)]),
-      (title: 'From GitHub', media: [...all.where((one) => !_isUpload(one))]),
-    ].where((section) => section.media.isNotEmpty).toList();
+    final all = [...part.part.value.maps('options').map(Media.fromMap)];
+    final sections = MediaSection.of(all);
     return Labelled(
       part: part,
       child: sections.length < 2
@@ -38,14 +34,12 @@ final class MediaPart extends StatelessWidget {
             ),
     );
   }
-
-  bool _isUpload(_Media one) => one.value.startsWith('photos/');
 }
 
 final class _Section extends StatefulWidget {
   final DrawnPart part;
   final String title;
-  final List<_Media> media;
+  final List<Media> media;
   final bool opensAlone;
 
   const _Section({super.key, required this.part, required this.title, required this.media, required this.opensAlone});
@@ -97,7 +91,7 @@ final class _SectionState extends State<_Section> {
 
 final class _Tiles extends StatelessWidget {
   final DrawnPart part;
-  final List<_Media> media;
+  final List<Media> media;
 
   const _Tiles({required this.part, required this.media});
 
@@ -121,11 +115,11 @@ final class _Tiles extends StatelessWidget {
     ],
   );
 
-  void _tick(_Media one, {required bool on}) => part.change([...part.picked.where((value) => value != one.value), if (on) one.value]);
+  void _tick(Media one, {required bool on}) => part.change([...part.picked.where((value) => value != one.value), if (on) one.value]);
 }
 
 final class _Tile extends StatelessWidget {
-  final _Media media;
+  final Media media;
   final bool on;
   final void Function({required bool on}) onChanged;
 

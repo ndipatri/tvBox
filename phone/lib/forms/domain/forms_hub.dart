@@ -98,7 +98,7 @@ final class FormsHub {
       _set(id, (form) => form.startsPicking(part, files: false).findingAt(part, '').showing(part, const SendingPhoto()));
       final (name, stage, words) = await _sendPhoto(id, part, files.first);
       _set(id, (form) {
-        final held = name.isEmpty ? form : form.holding(part, name);
+        final held = name.value.isEmpty ? form : form.holding(part, name.value);
         final next = words.isEmpty ? stage : (had ? const EarlierPhoto() : const NoPhoto());
         return held.showing(part, next).findingAt(part, words).endsPicking(part, files: false);
       });
@@ -115,7 +115,7 @@ final class FormsHub {
       for (final (:file, :line) in lines) {
         if (!_isListed(id, part, line.ref)) continue;
         final words = await _sendOne(id, part, file, line);
-        if (words.isEmpty) continue;
+        if (words.isEmpty || !_isListed(id, part, line.ref)) continue;
         _unlist(id, part, line.ref);
         refused.add('${line.called}: $words');
       }
@@ -129,12 +129,12 @@ final class FormsHub {
       if (line == null) return;
       final name = switch (line.stage) {
         OnTheBox(:final name) => name,
-        GettingReady() || WaitingToBeSent() || BeingSent() => '',
+        GettingReady() || WaitingToBeSent() || BeingSent() => const BoxFileName(''),
       };
       _unlist(form.id, part, ref);
       _sendings.remove(ref)?.stop();
-      if (name.isNotEmpty) _set(form.id, (form) => form.holding(part, _namesOf(form, part).where((one) => one != name).toList()));
-      await _drop(form.id, {'name': name, 'ref': ref.value});
+      if (name.value.isNotEmpty) _set(form.id, (form) => form.holding(part, _namesOf(form, part).where((one) => one != name.value).toList()));
+      await _drop(form.id, {'name': name.value, 'ref': ref.value});
     }
   }
 
@@ -147,16 +147,16 @@ final class FormsHub {
     if (answer case Trouble(:final words)) _isOpen(form.id) ? _set(form.id, (form) => form.sayingBelow(words)) : _notices.wrong(words);
   }
 
-  Future<(String name, PhotoStage stage, String words)> _sendPhoto(SurfaceId id, PartId part, PhoneFile file) async {
+  Future<(BoxFileName name, PhotoStage stage, String words)> _sendPhoto(SurfaceId id, PartId part, PhoneFile file) async {
     switch (await _photos.redraw(file, longest: _longestForPage)) {
       case Unreadable():
-        return ('', const NoPhoto(), "This phone can't read that photo. Pick another.");
+        return (const BoxFileName(''), const NoPhoto(), "This phone can't read that photo. Pick another.");
       case Redrawn(file: final drawn, :final bytes):
         final to = BoxPath('/api/chat/photo?${_query({'form': id.value, 'part': part.value})}');
         return switch (await _photos.send(drawn, to: to, type: 'image/jpeg').events.last) {
           Sent(:final name) => (name, PhotoShown(bytes), ''),
-          NotSent(:final words) => ('', const NoPhoto(), words),
-          SendingLost() || SendingStopped() || SentSoFar() => ('', const NoPhoto(), "The photo didn't get to the box. Pick it again."),
+          NotSent(:final words) => (const BoxFileName(''), const NoPhoto(), words),
+          SendingLost() || SendingStopped() || SentSoFar() => (const BoxFileName(''), const NoPhoto(), "The photo didn't get to the box. Pick it again."),
         };
     }
   }
@@ -204,7 +204,7 @@ final class FormsHub {
         _line(id, part, ref, (line) => line.at(BeingSent(percent)));
         return '';
       case Sent(:final name):
-        _isListed(id, part, ref) ? _arrived(id, part, ref, name) : unawaited(_drop(id, {'name': name}));
+        _isListed(id, part, ref) ? _arrived(id, part, ref, name) : unawaited(_drop(id, {'name': name.value}));
         return '';
       case NotSent(:final words):
         return words;
@@ -215,9 +215,9 @@ final class FormsHub {
     }
   }
 
-  void _arrived(SurfaceId id, PartId part, LineRef ref, String name) {
+  void _arrived(SurfaceId id, PartId part, LineRef ref, BoxFileName name) {
     _line(id, part, ref, (line) => line.at(OnTheBox(name)));
-    _set(id, (form) => form.holding(part, [..._namesOf(form, part), name]));
+    _set(id, (form) => form.holding(part, [..._namesOf(form, part), name.value]));
   }
 
   Future<void> _drop(SurfaceId id, Json what) async {
@@ -242,7 +242,7 @@ final class FormsHub {
           _now = const _None();
           _events.add(const FormGone());
         }
-      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || TapRefused():
+      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || TapRefused():
         return;
     }
   }
@@ -267,7 +267,7 @@ final class FormsHub {
           part.id: part.kind == 'FilePicker'
               ? [
                   for (final file in picked)
-                    if (file.part == part.id) file.name,
+                    if (file.part == part.id) file.name.value,
                 ]
               : values.containsKey(part.id.value)
               ? values[part.id.value]
@@ -296,7 +296,7 @@ final class FormsHub {
   }
 
   FileLine _lineFor(BoxFile file, Json files) {
-    final held = files.inside(file.name);
+    final held = files.inside(file.name.value);
     final called = held.text('called').isEmpty ? file.called : held.text('called');
     return FileLine(
       ref: _newRef(),

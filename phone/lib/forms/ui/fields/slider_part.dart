@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../a2ui/drawn_part.dart';
@@ -30,7 +32,7 @@ final class SliderPart extends StatelessWidget {
                   max: _most,
                   divisions: steps > 0 ? steps : null,
                   semanticFormatterCallback: _words,
-                  onChanged: part.change,
+                  onChanged: (value) => part.change(num.parse(_words(value))),
                 ),
               ),
             ),
@@ -48,5 +50,11 @@ final class SliderPart extends StatelessWidget {
 
   double get _most => part.part.value.number('max').toDouble();
 
-  String _words(double value) => value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  int get _decimals {
+    final steps = part.part.value.number('steps');
+    final smallest = (_most - _least) / (steps > 0 ? steps : 10);
+    return smallest > 0 ? (2 - (log(smallest) / ln10).floor()).clamp(2, 12) : 2;
+  }
+
+  String _words(double value) => value.toStringAsFixed(_decimals).replaceFirst(RegExp(r'\.?0+$'), '');
 }

@@ -50,16 +50,16 @@ final class AccessHub {
 
   Future<void> setUp(Choices choices) => _once(() async {
     _notices.say('Checking…');
-    await _enter(await _box.send(_setup, {...choices.toMap(), 'pin': choices.pin}));
+    await _enter(await _box.send(_setup, {...choices.toMap(), 'pin': choices.pin.value}));
   });
 
-  Future<void> change(Choices choices, {required String was}) => _once(() async {
+  Future<void> change(Choices choices, {required Pin was}) => _once(() async {
     _notices.say('Checking…');
-    await _enter(await _box.send(_setup, {...choices.toMap(), if (choices.pin.isNotEmpty) 'pin': choices.pin, 'was': was}));
+    await _enter(await _box.send(_setup, {...choices.toMap(), if (choices.pin.value.isNotEmpty) 'pin': choices.pin.value, 'was': was.value}));
   });
 
-  Future<void> takeOff({required String was}) => _once(() async {
-    switch (await _box.send(_off, {'pin': was})) {
+  Future<void> takeOff({required Pin was}) => _once(() async {
+    switch (await _box.send(_off, {'pin': was.value})) {
       case Trouble(:final words):
         _notices.wrong(words);
       case Given(:final value):
@@ -69,7 +69,7 @@ final class AccessHub {
     }
   });
 
-  Future<void> enter(String pin) => _once(() async => _enter(await _box.send(_pin, {'pin': pin})));
+  Future<void> enter(Pin pin) => _once(() async => _enter(await _box.send(_pin, {'pin': pin.value})));
 
   void openSettings(Settings settings) {
     _notices.quiet();
@@ -119,8 +119,11 @@ final class AccessHub {
     if (_working) return;
     _work(now: true);
     _notices.quiet();
-    await work();
-    _work(now: false);
+    try {
+      await work();
+    } finally {
+      _work(now: false);
+    }
   }
 
   void _work({required bool now}) {

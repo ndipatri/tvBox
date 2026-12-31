@@ -4,7 +4,16 @@ extension type const CompanyId(String value) {}
 
 extension type const ModelId(String value) {}
 
-extension type const Dollars(num value) {}
+extension type const ApiKey(String value) {}
+
+extension type const Pin(String value) {}
+
+extension type const Dollars(num value) {
+  factory Dollars.typed(String text) => switch (num.tryParse(text.trim().replaceFirst(',', '.'))) {
+    final num number when number.isFinite => Dollars(number),
+    _ => const Dollars(0),
+  };
+}
 
 final class AiModel {
   final ModelId id;
@@ -46,10 +55,15 @@ final class Settings {
 
 final class Choices {
   final Settings settings;
-  final String key;
-  final String pin;
+  final ApiKey key;
+  final Pin pin;
 
   const Choices({required this.settings, required this.key, required this.pin});
 
-  Json toMap() => {'provider': settings.company.value, 'model': settings.model.value, 'limit': settings.limit.value, if (key.trim().isNotEmpty) 'key': key};
+  Json toMap() => {
+    'provider': settings.company.value,
+    'model': settings.model.value,
+    'limit': settings.limit.value,
+    if (key.value.trim().isNotEmpty) 'key': key.value,
+  };
 }

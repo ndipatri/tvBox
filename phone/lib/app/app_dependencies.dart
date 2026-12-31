@@ -26,6 +26,7 @@ final class AppDependencies {
   final AccessHub _accessHub;
   final ConversationHub _conversationHub;
   final FormsHub _formsHub;
+  final PicturesHub _picturesHub;
 
   const AppDependencies._({
     required this.notices,
@@ -36,6 +37,7 @@ final class AppDependencies {
     required this._accessHub,
     required this._conversationHub,
     required this._formsHub,
+    required this._picturesHub,
   });
 
   factory AppDependencies.ofBrowser() {
@@ -55,19 +57,22 @@ final class AppDependencies {
       notices: notices,
       conversation: conversation,
     );
+    final pictures = PicturesHub(box: box, clock: clock, conversation: conversation);
     return AppDependencies._(
       notices: NoticesNotifier(notices),
       access: AccessNotifier(access),
       conversation: ConversationNotifier(conversation),
       forms: FormsNotifier(forms),
-      pictures: PicturesNotifier(PicturesHub(box: box, clock: clock)),
+      pictures: PicturesNotifier(pictures),
       accessHub: access,
       conversationHub: conversation,
       formsHub: forms,
+      picturesHub: pictures,
     );
   }
 
   void start() {
+    _picturesHub.start();
     _formsHub.start();
     _conversationHub.start();
     unawaited(_accessHub.start());

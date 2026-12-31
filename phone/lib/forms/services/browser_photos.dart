@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 import '../../box/domain/box.dart';
 import '../../box/domain/json.dart';
 import '../../box/domain/kept.dart';
+import '../../conversation/domain/talk.dart';
 import '../domain/photos.dart';
 
 final class _BrowserFile implements PhoneFile {
@@ -159,7 +160,7 @@ final class _BrowserSending implements Sending {
     if (event.lengthComputable && event.total > 0 && !_events.isClosed) _events.add(SentSoFar((event.loaded * 100) ~/ event.total));
   }
 
-  void _answered(web.Event event) => _end(_request.status == 200 ? Sent(_said('name', '')) : NotSent(_said('error', 'The box refused it.')));
+  void _answered(web.Event event) => _end(_request.status == 200 ? Sent(BoxFileName(_said('name', ''))) : NotSent(_said('error', 'The box refused it.')));
 
   void _lost(web.Event event) => _end(const SendingLost());
 

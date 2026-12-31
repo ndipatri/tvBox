@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../box/domain/box.dart';
+import '../../conversation/domain/talk.dart';
 
 enum Shape { portrait, landscape, square, unknown }
 
@@ -41,7 +42,7 @@ final class SentSoFar implements SendingEvent {
 }
 
 final class Sent implements SendingEvent {
-  final String name;
+  final BoxFileName name;
 
   const Sent(this.name);
 }

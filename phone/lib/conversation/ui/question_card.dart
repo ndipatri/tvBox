@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../../app/look.dart';
 import '../../pictures/ui/box_picture.dart';
-import '../domain/conversation_hub.dart';
 import '../domain/talk.dart';
 import 'conversation_notifier.dart';
 import 'message_view.dart';

@@ -44,7 +44,7 @@ final class _BoxPictureState extends State<BoxPicture> {
   };
 }
 
-final class DrawnPicture extends StatelessWidget {
+final class DrawnPicture extends StatefulWidget {
   final Uint8List bytes;
   final String name;
   final BoxFit fit;
@@ -53,11 +53,27 @@ final class DrawnPicture extends StatelessWidget {
   const DrawnPicture({super.key, required this.bytes, required this.name, required this.fit, required this.onShown});
 
   @override
+  State<DrawnPicture> createState() => _DrawnPictureState();
+}
+
+final class _DrawnPictureState extends State<DrawnPicture> {
+  bool _said = false;
+
+  @override
+  void didUpdateWidget(DrawnPicture old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.bytes, widget.bytes)) _said = false;
+  }
+
+  @override
   Widget build(BuildContext context) =>
-      Image.memory(bytes, semanticLabel: name, fit: fit, gaplessPlayback: true, frameBuilder: _frame, errorBuilder: _unreadable);
+      Image.memory(widget.bytes, semanticLabel: widget.name, fit: widget.fit, gaplessPlayback: true, frameBuilder: _frame, errorBuilder: _unreadable);
 
   Widget _frame(BuildContext context, Widget child, int? frame, bool now) {
-    if (frame == 0) onShown();
+    if (frame != null && !_said) {
+      _said = true;
+      widget.onShown();
+    }
     return child;
   }
 

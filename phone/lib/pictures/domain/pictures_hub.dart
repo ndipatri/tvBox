@@ -3,15 +3,19 @@ import 'dart:typed_data';
 
 import '../../box/domain/box.dart';
 import '../../box/domain/clock.dart';
+import '../../conversation/domain/conversation_event.dart';
+import '../../conversation/domain/conversation_hub.dart';
+import '../../conversation/domain/talk.dart';
 
 enum Wanting { form, list }
 
-sealed class PictureEvent {
-  BoxPath get path;
+sealed class PictureEvent {}
+
+final class PicturesForgotten implements PictureEvent {
+  const PicturesForgotten();
 }
 
 final class PictureCame implements PictureEvent {
-  @override
   final BoxPath path;
   final Uint8List bytes;
 
@@ -19,7 +23,6 @@ final class PictureCame implements PictureEvent {
 }
 
 final class PictureMissed implements PictureEvent {
-  @override
   final BoxPath path;
 
   const PictureMissed(this.path);
@@ -30,13 +33,17 @@ final class PicturesHub {
 
   final Box _box;
   final Clock _clock;
+  final ConversationHub _conversation;
   final StreamController<PictureEvent> _events = StreamController<PictureEvent>.broadcast(sync: true);
   final List<({BoxPath path, Wanting by})> _waiting = [];
   bool _making = false;
+  TalkId _talk = const TalkId('');
 
-  PicturesHub({required this._box, required this._clock});
+  PicturesHub({required this._box, required this._clock, required this._conversation});
 
   Stream<PictureEvent> get events => _events.stream;
+
+  void start() => _conversation.events.listen(_heard);
 
   Future<void> show(BoxPath path) async => _tell(path, await _box.picture(path));
 
@@ -46,6 +53,22 @@ final class PicturesHub {
   }
 
   void leave(BoxPath path, Wanting by) => _waiting.remove((path: path, by: by));
+
+  void _heard(ConversationEvent event) {
+    switch (event) {
+      case NoTalk():
+        _forget(const TalkId(''));
+      case TalkRead(:final talk) when talk.id != _talk:
+        _forget(talk.id);
+      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || TapRefused():
+        return;
+    }
+  }
+
+  void _forget(TalkId next) {
+    _talk = next;
+    _events.add(const PicturesForgotten());
+  }
 
   Future<void> _make() async {
     if (_making) return;

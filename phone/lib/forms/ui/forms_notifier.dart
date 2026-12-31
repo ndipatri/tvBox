@@ -40,6 +40,11 @@ final class FormsNotifier extends ChangeNotifier {
 
   List<Month> get months => _hub.months;
 
+  bool isOpen(SurfaceId id) => switch (_state) {
+    FormNow(:final form) => form.id == id,
+    NoFormNow() => false,
+  };
+
   bool isVideo(String name) => _hub.isVideo(name);
 
   void change(PartId part, Object? value) => _hub.change(part, value);

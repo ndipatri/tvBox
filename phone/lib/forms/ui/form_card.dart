@@ -54,7 +54,7 @@ final class FormCard extends StatelessWidget {
                 'TextField': TextPart.new,
                 'ChoicePicker': MenuPart.new,
                 'Slider': SliderPart.new,
-                'DateTimeInput': TimePart.new,
+                'DateTimeInput': (part) => TimePart(part, form: form.id),
                 'DayPicker': (part) => DayPart(part, months: forms.months),
                 'PhotoPicker': PhotoPart.new,
                 'FilePicker': FilesPart.new,

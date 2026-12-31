@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../a2ui/drawn_part.dart';
 import '../../../app/menu.dart';
+import '../../domain/day_of_year.dart';
 import '../../domain/form_rules.dart';
 import 'labelled.dart';
 
@@ -21,10 +22,10 @@ final class DayPart extends StatelessWidget {
           child: Menu(
             label: '${part.label}, month',
             heading: '',
-            picked: _month,
+            picked: _picked.month,
             options: [
               const MenuOption(value: '', label: 'Month'),
-              for (final (index, month) in months.indexed) MenuOption(value: _two(index + 1), label: month.name),
+              for (final (index, month) in months.indexed) MenuOption(value: DayOfYear.twoDigits(index + 1), label: month.name),
             ],
             onPicked: _pickMonth,
           ),
@@ -33,10 +34,10 @@ final class DayPart extends StatelessWidget {
           child: Menu(
             label: '${part.label}, day',
             heading: '',
-            picked: _day,
+            picked: _picked.day,
             options: [
               const MenuOption(value: '', label: 'Day'),
-              for (var day = 1; day <= _daysIn(_month); day++) MenuOption(value: _two(day), label: '$day'),
+              for (var day = 1; day <= DayOfYear.daysIn(_picked.month, months); day++) MenuOption(value: DayOfYear.twoDigits(day), label: '$day'),
             ],
             onPicked: _pickDay,
           ),
@@ -45,26 +46,9 @@ final class DayPart extends StatelessWidget {
     ),
   );
 
-  String get _month => part.text.split('-').first;
+  DayOfYear get _picked => DayOfYear.fromText(part.text);
 
-  String get _day => switch (part.text.split('-')) {
-    [_, final day] => day,
-    _ => '',
-  };
+  void _pickMonth(String month) => part.change(_picked.inMonth(month, months).toText());
 
-  int _daysIn(String month) => switch (int.tryParse(month)) {
-    final int number when number >= 1 && number <= months.length => months[number - 1].days,
-    _ => 0,
-  };
-
-  void _pickMonth(String month) {
-    final day = (int.tryParse(_day) ?? 0) <= _daysIn(month) ? _day : '';
-    part.change(month.isEmpty ? '' : '$month-$day');
-  }
-
-  void _pickDay(String day) {
-    if (_month.isNotEmpty) part.change('$_month-$day');
-  }
-
-  String _two(int number) => '$number'.padLeft(2, '0');
+  void _pickDay(String day) => part.change(_picked.on(day).toText());
 }

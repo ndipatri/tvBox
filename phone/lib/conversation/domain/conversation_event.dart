@@ -29,6 +29,12 @@ final class WorkChanged implements ConversationEvent {
   const WorkChanged(this.now);
 }
 
+final class WordsTaken implements ConversationEvent {
+  final String words;
+
+  const WordsTaken(this.words);
+}
+
 final class TapRefused implements ConversationEvent {
   const TapRefused();
 }

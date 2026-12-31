@@ -11,8 +11,6 @@ import '../../notices/domain/notices_hub.dart';
 import 'conversation_event.dart';
 import 'talk.dart';
 
-enum Reply { yes, both, no }
-
 final class ConversationHub {
   static const _whileDoing = Duration(seconds: 1);
   static const _whenLost = Duration(seconds: 5);
@@ -72,13 +70,14 @@ final class ConversationHub {
     }
   }
 
-  Future<bool> ask(String words) async {
-    if (_working.contains(Work.ask)) return false;
-    final answer = await _once(Work.ask, () => _box.send(const BoxPath('/api/chat/ask'), {'text': words}));
-    if (answer is! Given) return false;
-    holdTyped('');
-    return true;
-  }
+  Future<void> ask(String words) => _once(Work.ask, () async {
+    final answer = await _box.send(const BoxPath('/api/chat/ask'), {'text': words});
+    if (answer is Given) {
+      if (typed == words) holdTyped('');
+      _events.add(WordsTaken(words));
+    }
+    return answer;
+  });
 
   Future<void> tapList(SurfaceId list, PartId button) async {
     final answer = await _once(Work.list, () => _box.send(const BoxPath('/api/chat/tap'), {'id': list.value, 'button': button.value}));
@@ -96,12 +95,15 @@ final class ConversationHub {
     if (!_working.add(work)) return const Given({});
     _events.add(WorkChanged(Set.unmodifiable(_working)));
     _notices.quiet();
-    final answer = await does();
-    if (answer case Trouble(:final words)) _notices.wrong(words);
-    if (answer is Given || work == Work.list || work == Work.answer) await read();
-    _working.remove(work);
-    _events.add(WorkChanged(Set.unmodifiable(_working)));
-    return answer;
+    try {
+      final answer = await does();
+      if (answer case Trouble(:final words)) _notices.wrong(words);
+      if (answer is Given || work == Work.list || work == Work.answer) await read();
+      return answer;
+    } finally {
+      _working.remove(work);
+      _events.add(WorkChanged(Set.unmodifiable(_working)));
+    }
   }
 
   void _show(Talk talk) {

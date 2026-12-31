@@ -23,6 +23,7 @@ final class SetUpScreen extends StatefulWidget {
   const SetUpScreen({super.key, required this.kind, required this.companies, required this.settings});
 
   factory SetUpScreen.first(List<Company> companies) => SetUpScreen(
+    key: const ValueKey(SetUpKind.first),
     kind: SetUpKind.first,
     companies: companies,
     settings: Settings(company: companies.first.id, model: companies.first.models.first.id, limit: const Dollars(2)),
@@ -119,9 +120,9 @@ final class _SetUpScreenState extends State<SetUpScreen> {
   AiModel get _model => _company.models.firstWhere((model) => model.id == _modelId, orElse: () => _company.models.first);
 
   Choices get _choices => Choices(
-    settings: Settings(company: _company.id, model: _model.id, limit: Dollars(num.tryParse(_limit.text.trim().replaceFirst(',', '.')) ?? 0)),
-    key: _key.text,
-    pin: _pin.text,
+    settings: Settings(company: _company.id, model: _model.id, limit: Dollars.typed(_limit.text)),
+    key: ApiKey(_key.text),
+    pin: Pin(_pin.text),
   );
 
   void _ignore(String text) {}
@@ -137,11 +138,11 @@ final class _SetUpScreenState extends State<SetUpScreen> {
 
   void _leave() => unawaited(context.read<AccessNotifier>().leaveSettings());
 
-  void _takeOff() => unawaited(context.read<AccessNotifier>().takeOff(was: _was.text));
+  void _takeOff() => unawaited(context.read<AccessNotifier>().takeOff(was: Pin(_was.text)));
 
   void _save() {
     final access = context.read<AccessNotifier>();
-    unawaited(_changing ? access.change(_choices, was: _was.text) : access.setUp(_choices));
+    unawaited(_changing ? access.change(_choices, was: Pin(_was.text)) : access.setUp(_choices));
   }
 }
 
