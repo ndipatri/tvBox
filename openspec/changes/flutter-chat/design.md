@@ -199,7 +199,16 @@ To do differently, each found by a fault:
 - A button's words have to take the button's own colour, so our Text sets no style of its own for `body`.
 - Buttons, fields and the rest of Material are now in the package `material_ui`, no longer in Flutter itself.
 
-Not covered: emoji (the trial has no files for them), a real phone, dictation, and scrolling on one.
+Not covered there: emoji (the trial has no files for them), a real phone, dictation, and scrolling on one.
+
+December 31, 2026, on the owner's phone (Android, Chrome 159), over the home Wi‑Fi. The owner says it worked. The trial's own notes show:
+
+- the first opening took 1.0 second, with all 4.2 MB fetched;
+- the chat was set up, a form was drawn, and two questions were answered;
+- a long press and **Copy** put the words on the clipboard;
+- no fault, and nothing blocked by the page's rules.
+
+The notes can't show how typing, dictating and scrolling felt: for those there is the owner's word. They show no form sent and no photo sent from the phone, and no second opening. An iPhone wasn't tried.
 
 ## Design review
 
