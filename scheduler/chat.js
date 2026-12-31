@@ -296,7 +296,7 @@ const FIRST = {
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false, app = null,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
 }) {
   // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
@@ -1158,7 +1158,7 @@ function createChat({
   async function route({ method, path: asks, headers, body }) {
     const at = asks.split('?')[0].slice('/api/chat'.length);
     const hash = passOf(headers);
-    if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(hash), providers: providers() });
+    if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(hash), providers: providers(), app });
     const noPass = () => fail(403, 'Give the PIN first.');
     if (method === 'GET') {
       if (at === '/talk') return hash ? talkNow(talkOf(hash)) : noPass();

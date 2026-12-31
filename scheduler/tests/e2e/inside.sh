@@ -96,7 +96,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png -a -f /opt/tvbox/chat-app/files.json
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -241,7 +241,10 @@ check "it can read about the box" bash -c "agent tools/call '{\"name\":\"about_b
 check "and its guide" bash -c "agent tools/call '{\"name\":\"read_guide\",\"arguments\":{\"section\":\"Everyday tasks\"}}' | grep -qF 'ssh tvbox.local'"
 
 echo "== The owner's chat"
-check "its page opens" bash -c "curl -fsS $SITE/chat | grep -qF 'Set up the chat'"
+app="$(curl -fsS "$SITE/api/chat" | sed -E 's/.*"app":"([0-9a-f]{16})".*/\1/')"
+check "its page opens the app" bash -c "curl -fsS $SITE/chat | grep -qF '/chat-app/$app/'"
+check "which is given compressed" bash -c "curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' '$SITE/chat-app/$app/main.dart.js' | grep -qi 'content-encoding: gzip'"
+check "and another version of it isn't there" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$SITE/chat-app/0000000000000000/main.dart.js')\" = 404 ]"
 check "and isn't set up" bash -c "curl -fsS $SITE/api/chat | grep -qF '\"ready\":false'"
 # Anthropic's address is this computer here, where nothing answers: the made-up
 # key goes nowhere, and it is as if the internet were down.

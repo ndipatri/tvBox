@@ -1,1 +1,5 @@
 .DS_Store
+phone/.dart_tool/
+phone/.fvm/
+phone/build/
+phone/.flutter-plugins-dependencies

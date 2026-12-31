@@ -103,6 +103,16 @@ A number field SHALL show a 0 it starts with, and SHALL keep what was typed as i
 - **WHEN** the page draws it, then **Save** is tapped, then a name is typed
 - **THEN** nothing is said beside the name at first, `Give it a name.` after the tap, and nothing again once it is typed
 
+#### Scenario: a field tapped while the page glides takes what is typed
+- **GIVEN** a long form that glides after a flick
+- **WHEN** the person taps a field in it and types
+- **THEN** what was typed is in the form
+
+#### Scenario: nothing lies over a field
+- **GIVEN** a form with every part the box has
+- **WHEN** a finger is on a field
+- **THEN** the browser finds that field there
+
 ### Requirement: A form can ask for a time on a clock
 A form SHALL be able to ask for a time of day, as A2UI's `DateTimeInput`, picked whole on a clock, and one that isn't needed SHALL be able to be emptied again. The AI SHALL be given it as 24-hour `HH:MM`, or an empty text when none was picked, and the conversation SHALL show it as `5:00 PM`.
 

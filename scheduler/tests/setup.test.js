@@ -75,6 +75,27 @@ test('setup puts the designs for pages on the box', () => {
   assert.ok(!fs.existsSync(path.join(app, 'pages.new')));
 });
 
+test('setup puts the chat\'s app on the box, and takes the old one away', () => {
+  const m = machine();
+  const app = path.join(m.root, 'opt', 'tvbox');
+  fs.mkdirSync(path.join(app, 'chat-app', 'gone'), { recursive: true });
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  const list = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+  assert.deepEqual(list(path.join(app, 'chat-app')), list(path.join(__dirname, '..', 'chat-app')));
+  assert.ok(!fs.existsSync(path.join(app, 'chat-app.new')));
+});
+
+test('a copy of the app that fails leaves the one there', () => {
+  const m = machine();
+  const app = path.join(m.root, 'opt', 'tvbox');
+  fs.mkdirSync(path.join(app, 'chat-app'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'chat-app', 'files.json'), 'from before');
+  fs.writeFileSync(path.join(m.fakes, 'cp'), '#!/bin/bash\ncase "$*" in *chat-app*) exit 1;; esac\nexec /bin/cp "$@"\n', { mode: 0o755 });
+  assert.notEqual(m.run().status, 0);
+  assert.equal(fs.readFileSync(path.join(app, 'chat-app', 'files.json'), 'utf8'), 'from before');
+});
+
 test('a copy of the designs that fails leaves the ones there', () => {
   const m = machine();
   const app = path.join(m.root, 'opt', 'tvbox');
