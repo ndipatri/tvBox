@@ -1,7 +1,6 @@
 // Tests for what the chat's app shows and how it is read, copied and filled in,
 // on a phone (chat-phone.js), run with Node: node scheduler/tests/chat-app-words.test.js
 'use strict';
-process.env.TVBOX_CHAT_AT = process.env.TVBOX_CHAT_AT || '/chat-new'; // until today's page goes
 const assert = require('assert');
 const { suite, png, nap, TEXT } = require('./chat-phone.js');
 const { FAMILY, KEY, PIN, text, button, formOf, NAME, GRIND, STARTS, STOPS, FIRST_DAY, PICTURES, PICK, PICK_BOX, photosOf, listOf, FAMILY_ITEM } = require('./chat-box.js');

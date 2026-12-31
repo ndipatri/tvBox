@@ -10,7 +10,6 @@ const zlib = require('zlib');
 const { openBrowser, nap } = require('./browser.js');
 const { withChat } = require('./chat-box.js');
 
-const AT = process.env.TVBOX_CHAT_AT || '/chat';
 const PASS = 'tvbox-chat-pass';
 const TEXT = 'What would you like?'; // the chat's own field
 
@@ -85,7 +84,7 @@ function phoneOn(tab, folder, more) {
   };
   const isApp = () => tab.js('Boolean(document.querySelector("flutter-view, flt-glass-pane"))');
   const texts = async () => (await tab.tree()).filter((x) => x.role === 'StaticText').map((x) => x.name);
-  // The app gives a field's label as the field's name only.
+  // A field's label is given as the field's name only.
   const has = async (text) => (await tab.tree()).some((x) => ['StaticText', 'textbox'].includes(x.role) && x.name === text);
   const matches = (name) => (x) => (name instanceof RegExp ? name.test(x.name) : x.name === name);
   const all = async (role, name) => (await tab.tree()).filter((x) => [].concat(role).includes(x.role) && (name === undefined || matches(name)(x)));
@@ -93,10 +92,6 @@ function phoneOn(tab, folder, more) {
 
   // Brings something to where a finger can reach it: where it is then.
   async function reach(thing) {
-    if (!(await isApp())) {
-      await tab.ask('DOM.scrollIntoViewIfNeeded', { backendNodeId: thing.node });
-      return thing.at();
-    }
     let was = null;
     for (let i = 0; i < 60; i++) {
       const at = await thing.at();
@@ -138,7 +133,6 @@ function phoneOn(tab, folder, more) {
   }
   // What a field holds. The app tells the browser only about the one with the keyboard.
   async function holds(label) {
-    if (!(await isApp())) return (await field(label)).value;
     await goInto(label);
     return tab.js(FOCUSED + '.value');
   }
@@ -172,16 +166,15 @@ function phoneOn(tab, folder, more) {
     return dotsOf(Buffer.from(data, 'base64')).filter(([r, g, b]) => r > 150 && r > g + 60 && r > b + 40).length > 8;
   }
 
-  // ---- Parts that differ between a page of HTML and the app ----
+  // ---- What a form's parts hold ----
 
-  // A menu: a <select>, or a button that opens one and has its label and what is picked.
-  const menuOf = async (label) => find(['combobox', 'button'], await isApp() ? new RegExp('^' + escaped(label) + '(,? |$)') : label);
+  // A menu: a button that opens one, and has its label and what is picked.
+  const menuOf = async (label) => find('button', new RegExp('^' + escaped(label) + '(,? |$)'));
   async function picked(label) {
     const menu = await menuOf(label);
-    return menu.role === 'combobox' && menu.value ? menu.value : menu.name.slice(label.length).replace(/^,? /, '');
+    return menu.name.slice(label.length).replace(/^,? /, '');
   }
   async function offered(label) {
-    if (!(await isApp())) return inSelect(await menuOf(label), 'return [...this.options].map((o) => o.textContent)');
     await openMenu(label);
     const items = [];
     await throughMenu((got) => { for (const x of got) if (!items.includes(x.name)) items.push(x.name); });
@@ -212,12 +205,7 @@ function phoneOn(tab, folder, more) {
     }
     return null;
   }
-  const inSelect = async (menu, body, ...args) => {
-    const { object } = await tab.ask('DOM.resolveNode', { backendNodeId: menu.node });
-    return (await tab.ask('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function (...a) { ' + body + ' }', arguments: args.map((value) => ({ value })), returnByValue: true })).result.value;
-  };
   async function choose(label, option) {
-    if (!(await isApp())) return void assert.ok(await inSelect(await menuOf(label), 'const o = [...this.options].find((x) => x.textContent === a[0]); if (!o) return false; this.value = o.value; this.dispatchEvent(new Event("change")); return true;', option), option + ' is offered');
     await openMenu(label);
     const middle = await throughMenu(async (got) => {
       const item = got.find((x) => x.name === option);
@@ -228,17 +216,14 @@ function phoneOn(tab, folder, more) {
     await tab.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle] });
     await tab.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await until('the menu closes', async () => !(await all('menuitem')).length);
-    return undefined;
   }
-  const sliderAt = async (label) => { const s = await find('slider', label); return Number(await inSelect(s, 'return this.getAttribute("aria-valuetext") || this.value')); };
+  async function sliderAt(label) {
+    const { object } = await tab.ask('DOM.resolveNode', { backendNodeId: (await find('slider', label)).node });
+    return Number((await tab.ask('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function () { return this.getAttribute("aria-valuetext"); }', returnByValue: true })).result.value);
+  }
   // The time a field holds, as 9:00 PM.
-  async function time(label) {
-    if (await isApp()) return picked(label);
-    const at = await tab.js('(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === ' + JSON.stringify(label) + '); return document.getElementById(l.htmlFor).value; })()');
-    return at && (Number(at.slice(0, 2)) % 12 || 12) + at.slice(2) + (at < '12' ? ' AM' : ' PM');
-  }
+  const time = picked;
   async function setTime(label, hhmm, ends = 'OK') {
-    if (!(await isApp())) return tab.js('(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === ' + JSON.stringify(label) + '); const i = document.getElementById(l.htmlFor); i.value = ' + JSON.stringify(hhmm) + '; i.dispatchEvent(new Event("input")); })()');
     await tapThing(await menuOf(label));
     await find('button', 'OK');
     await nap(350);
@@ -261,7 +246,6 @@ function phoneOn(tab, folder, more) {
     const { middle } = await (await find('button', ends)).at();
     await tab.touch(middle.x, middle.y);
     await until('the clock closes', async () => !(await all('button', 'OK')).length);
-    return undefined;
   }
   // The pictures to tick: { name, on, picture, video, tap() }.
   async function tiles() {
@@ -282,7 +266,7 @@ function phoneOn(tab, folder, more) {
   // Picks files in the field with that label. Each is a path, or { name, bytes } to make.
   async function pick(label, ...files) {
     const paths = files.map((f) => { if (typeof f === 'string') return f; const p = path.join(folder, f.name); if (f.bytes) fs.writeFileSync(p, f.bytes); else { fs.closeSync(fs.openSync(p, 'w')); fs.truncateSync(p, f.size); } return p; });
-    const opens = await isApp() ? await find('button', new RegExp('^' + escaped(label))) : (await until(label + ' can be picked for', async () => (await tab.tree()).find((x) => x.role === 'button' && x.name.startsWith(label))));
+    const opens = await find('button', new RegExp('^' + escaped(label)));
     await tab.pickIn(() => tapThing(opens), paths);
   }
   // The files in the form: { name, note }.
@@ -347,7 +331,7 @@ function suite() {
       const tabs = [];
       browser.lead(Number(new URL(chat.box.site).port));
       // Another page of the phone `of`, or of a new one. `lost`: what it kept for this visit is gone.
-      chat.page = async ({ setup, new: fresh, of, first = '', waits = true, at = AT, ...options } = {}) => {
+      chat.page = async ({ setup, new: fresh, of, first = '', waits = true, at = '/chat', ...options } = {}) => {
         const phone = of ? of.phone : await browser.phone();
         if (!of) phones.push(phone);
         const pass = of ? of.pass : fresh ? null : await chat.ready(setup);

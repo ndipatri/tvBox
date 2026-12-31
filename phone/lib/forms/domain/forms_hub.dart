@@ -193,23 +193,26 @@ final class FormsHub {
     final to = BoxPath('/api/chat/file?${_query({'form': id.value, 'part': part.value, 'ref': ref.value, 'name': called})}');
     final sending = _photos.send(body, to: to, type: 'application/octet-stream');
     _sendings[ref] = sending;
-    var words = '';
-    await for (final event in sending.events) {
-      switch (event) {
-        case SentSoFar(:final percent):
-          _line(id, part, ref, (line) => line.at(BeingSent(percent)));
-        case Sent(:final name):
-          _isListed(id, part, ref) ? _arrived(id, part, ref, name) : unawaited(_drop(id, {'name': name}));
-        case NotSent(words: final why):
-          words = why;
-        case SendingLost():
-          words = "It didn't get to the box. Pick it again.";
-        case SendingStopped():
-          words = '';
-      }
-    }
+    final words = await sending.events.map((event) => _follow(id, part, ref, event)).last;
     _sendings.remove(ref);
     return _isListed(id, part, ref) ? words : '';
+  }
+
+  String _follow(SurfaceId id, PartId part, LineRef ref, SendingEvent event) {
+    switch (event) {
+      case SentSoFar(:final percent):
+        _line(id, part, ref, (line) => line.at(BeingSent(percent)));
+        return '';
+      case Sent(:final name):
+        _isListed(id, part, ref) ? _arrived(id, part, ref, name) : unawaited(_drop(id, {'name': name}));
+        return '';
+      case NotSent(:final words):
+        return words;
+      case SendingLost():
+        return "It didn't get to the box. Pick it again.";
+      case SendingStopped():
+        return '';
+    }
   }
 
   void _arrived(SurfaceId id, PartId part, LineRef ref, String name) {

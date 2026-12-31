@@ -241,9 +241,9 @@ check "it can read about the box" bash -c "agent tools/call '{\"name\":\"about_b
 check "and its guide" bash -c "agent tools/call '{\"name\":\"read_guide\",\"arguments\":{\"section\":\"Everyday tasks\"}}' | grep -qF 'ssh tvbox.local'"
 
 echo "== The owner's chat"
-check "its page opens" bash -c "curl -fsS $SITE/chat | grep -qF 'Set up the chat'"
 app="$(curl -fsS "$SITE/api/chat" | sed -E 's/.*"app":"([0-9a-f]{16})".*/\1/')"
-check "its app is given compressed" bash -c "curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' '$SITE/chat-app/$app/main.dart.js' | grep -qi 'content-encoding: gzip'"
+check "its page opens the app" bash -c "curl -fsS $SITE/chat | grep -qF '/chat-app/$app/'"
+check "which is given compressed" bash -c "curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' '$SITE/chat-app/$app/main.dart.js' | grep -qi 'content-encoding: gzip'"
 check "and another version of it isn't there" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$SITE/chat-app/0000000000000000/main.dart.js')\" = 404 ]"
 check "and isn't set up" bash -c "curl -fsS $SITE/api/chat | grep -qF '\"ready\":false'"
 # Anthropic's address is this computer here, where nothing answers: the made-up

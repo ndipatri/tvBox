@@ -73,7 +73,7 @@ test('a number field gives a number', (use) => use([{ calls: [formOf([GRIND, { .
 
 // ---- Times and days ----
 
-test('a time is picked on the phone\'s clock', (use) => use([{ calls: [formOf([STOPS], { stops: '21:00' })] }, { words: 'Saved.' }], async (chat) => {
+test('a time is picked on a clock', (use) => use([{ calls: [formOf([STOPS], { stops: '21:00' })] }, { words: 'Saved.' }], async (chat) => {
   const page = await formWith(chat, 'Stops');
   assert.equal(await page.time('Stops'), '9:00 PM');
   await page.setTime('Stops', '22:00');
@@ -92,17 +92,6 @@ test('a time can be left empty', (use) => use([{ calls: [formOf([STARTS, STOPS])
   await page.save();
   await chat.rest(page.pass);
   assert.ok(told(chat).includes('{"starts":"","stops":""}'));
-}));
-
-test('a time that is half typed isn\'t sent', (use) => use([{ calls: [formOf([STARTS])] }], async (chat) => {
-  const page = await formWith(chat, 'Starts');
-  await page.tab.js('document.querySelector("input[type=time]").focus()');
-  await page.tab.key('8', { code: 'Digit8', vk: 56, letters: '8' });
-  await page.until('it is half typed', () => page.tab.js('document.querySelector("input[type=time]").validity.badInput'));
-  await page.tap('Save');
-  await page.shows('Pick the whole time.');
-  none(page);
-  assert.ok((await chat.talk(page.pass)).form && chat.ai.sent.length === 1);
 }));
 
 test('a day is picked by month and day', (use) => use([{ calls: [formOf([FIRST_DAY], { first: '12-01' })] }], async (chat) => {

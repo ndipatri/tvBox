@@ -119,14 +119,15 @@ Only `phone/lib/a2ui/` knows its names. It has one widget, `Drawn`, that takes a
 
 | Part | Drawn by |
 |---|---|
-| Column, Card, Divider, List, CheckBox, and a form's Button | Google's |
-| Row, and a list's Button | ours: a row of buttons has to wrap, a picture in one is 60 px wide, and **Delete** is red |
+| Card, Divider, List, CheckBox | Google's |
+| Column | ours: the room between its parts, which Google's has none of |
+| Row, and a Button | ours: a row of buttons has to wrap, a picture in one is 60 px wide, **Delete** is red, and a screen reader hears a button once |
 | ChoicePicker | Google's for several answers, and for a needed one of up to 6; ours, a menu, for the rest |
 | TextField | ours, for its longest length, the comma, and no filling in by the phone |
 | Text, Slider, DateTimeInput, Image | ours, for the reasons in Context |
 | DayPicker, PhotoPicker, FilePicker, MediaPicker | ours; the library has no such parts |
 
-A field with something wrong isn't marked so for a screen reader, neither in Flutter nor in Google's parts. Ours and a wrapper around Google's say it.
+A field with something wrong isn't marked so for a screen reader, neither in Flutter nor in Google's parts. Ours and a wrapper around Google's say it. Flutter gives a field's value to the browser only while the field has the keyboard, so a filled-in field also says what it holds as its description.
 
 Our schemas and `form.js`'s `PARTS` must agree, as the library refuses what it doesn't know. The scenario with every part and everything it may have is built from `PARTS`, so one added there and not here fails.
 

@@ -296,6 +296,8 @@ To set it up, on your phone at home:
 3. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
 4. Back on the box's page, paste the key, choose a PIN of 6 to 12 digits, and say the most it may spend a day. Tap **Set up the chat**.
 
+The chat is an app that the box itself gives your phone, about 4 MB, so its first opening takes a few seconds longer. After that the phone keeps it. A box that was updated gives a new one the next time you open it. It needs a browser of the last few years.
+
 Once it is set up, the box's page (the one the QR code on the TV opens) has a link to it at the bottom, **Ask the box**. Visitors see the link too, but the chat needs your PIN.
 
 To keep it as an app, with its own icon and named after the box (such as **Ask tvbox**):
@@ -315,7 +317,7 @@ The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
 
 A tap on any button but **Play** is the same as typing the request, so it takes a few seconds and costs about as much. A list says when it was made, and doesn't change by itself: ask again for a new one.
 
-**It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. A time is picked on your phone's own clock, and a day by its month and number. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
+**It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. A time is picked on a clock, and a day by its month and number. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
 
 **It can add photos and videos.** Ask "Add pictures of the party and play them on Saturday evening". The form has a button to pick them from your phone, several at once, up to 20. Keep the page open while they go. Beside each it says if the picture is the wrong shape for the way your TV faces, and **Take out** drops one. Tap **Save**, and the box adds them and makes the playlist.
 

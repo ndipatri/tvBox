@@ -1,7 +1,6 @@
 // Tests for how the chat's app gets to a phone and is kept there
 // (chat-phone.js), run with Node: node scheduler/tests/chat-app-opening.test.js
 'use strict';
-process.env.TVBOX_CHAT_AT = process.env.TVBOX_CHAT_AT || '/chat-new'; // until today's page goes
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
