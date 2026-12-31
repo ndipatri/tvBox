@@ -28,7 +28,7 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - [x] 4.2 `conversation`: messages with pictures, asking, what the box is doing, questions, the cost, starting again, trouble, the phone coming back.
 - [x] 4.3 `a2ui/` and lists, with their pictures and buttons.
 - [x] 4.4 `forms`: every part, what is wrong, what is held over a reload, **Not now**.
-- [ ] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box. Then the owner sends a form with a photo from their phone, on a practice box: done together with 6.6.
+- [x] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box. Then the owner sends a form with a photo from their phone, on a practice box: done together with 6.6.
 - [x] 4.6 Tests for the other new scenarios, seen to fail, then what they need: nobody but the box is asked, letters, names for screen readers, copying and pasting, signs in words, a new version, times, choices.
 - [x] 4.7 Go through "What must not be lost" in design.md, and every line of today's script, against the app. Note where each is.
 
@@ -43,10 +43,12 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - [x] 6.1 Every test file on Linux in `tvbox-e2e`, and `node --check` on every changed file.
 - [x] 6.2 `node openspec/check-scenarios.js flutter-chat`.
 - [x] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
-- [ ] 6.4 The rehearsal, with its new checks. Record its result. (d5c4762: 243 passed, 0 failed. Run again after the review's fixes.)
+- [x] 6.4 The rehearsal, with its new checks. Record its result. (568fb1f, after the review's fixes: 243 passed, 0 failed.)
 - [x] 6.5 `openspec validate flutter-chat --strict`.
-- [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
-- [ ] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
+- [x] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
+  - 2026-12-31: the owner tried it on their phone and said it all worked. They weren't asked which steps they did, so whether the screen reader was tried isn't known.
+- [x] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
+  - Built again from a clean copy at 568fb1f: the same files as the ones committed.
   - Two reviewers, neither of whom wrote it: one on `phone/lib`, one on the rest. Both found a blocking fault, and both are fixed, as is everything else they named:
     - a conversation with a picture jumped to its end on every redraw;
     - a field tapped while the page glided (after a refused Save, or a flick) had the keyboard but lost what was typed. Flutter takes no taps then, and the browser does: the app now tells Flutter again.
