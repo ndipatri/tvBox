@@ -17,7 +17,7 @@ While a website has its turn, the TV SHALL show the page itself, running: what m
 - **THEN** it is laid out 1080 by 1920 and then 1920 by 1080, with no bars of the browser and no scroll bar
 
 ### Requirement: A page is ready before its turn
-The box SHALL load a page out of sight, and SHALL bring it up at its turn only once it has loaded. Its videos SHALL wait where they are until then, and start when it comes up. When its turn ends they SHALL wait again, and go on from there at its next turn unless the page has been loaded again since.
+The box SHALL load a page out of sight, and SHALL bring it up at its turn only once it has loaded. From then its videos SHALL wait, one that the page starts later too, and start when it comes up. When its turn ends they SHALL wait again, and go on from there at its next turn unless the page has been loaded again since.
 
 #### Scenario: a page comes up at its turn
 - **GIVEN** Morning playing the photo a and the website S1, whose page has loaded
@@ -26,9 +26,9 @@ The box SHALL load a page out of sight, and SHALL bring it up at its turn only o
 - **AND** the player is in front again when a comes back, once a is drawn
 
 #### Scenario: a video on a page waits for the page's turn
-- **GIVEN** a page with a video that starts by itself, loaded while a photo is on the TV
+- **GIVEN** a page that has loaded while a photo is on the TV, with a video that starts by itself and one its script starts 2 seconds later
 - **WHEN** 5 seconds pass, and then the page's turn comes
-- **THEN** the video has not moved on in those 5 seconds, and plays once the page is up
+- **THEN** neither has moved on in the last of those seconds, and both play once the page is up
 
 #### Scenario: a video goes on from where it was
 - **GIVEN** a page whose turn ended 10 seconds into its video, not due to be loaded again
@@ -44,6 +44,11 @@ The box SHALL load a page out of sight, and SHALL bring it up at its turn only o
 - **GIVEN** a site whose turn ended while its page was still loading
 - **WHEN** the page has loaded, with a video on the TV
 - **THEN** the video stays in front
+
+#### Scenario: a page doesn't stay up over black
+- **GIVEN** S1's page on the TV
+- **WHEN** black is picked by hand, or the schedule ends
+- **THEN** the TV is black within a second or two, with no page
 
 ### Requirement: The TV falls back to a page's picture
 Behind a live page SHALL be the site's last picture. When the page isn't ready, stops answering for 20 seconds, or its browser stops, the TV SHALL show that picture for what is left of the turn, never black or an error of the browser's, and the box SHALL load the page again. It SHALL log `WARNING: The page <url> stopped (<why>); showing its last picture.` once until the page runs again. Videos and photos SHALL play on through it.
@@ -68,6 +73,20 @@ Behind a live page SHALL be the site's last picture. When the page isn't ready, 
 - **WHEN** Morning plays for an hour
 - **THEN** its photos play and S1's kept picture has its turns
 - **AND** the browser is tried once a minute at most, and the warning is logged once
+
+### Requirement: Only a good load is shown live
+A load that failed, or that only half arrived while a good picture is kept, SHALL NOT be shown live.
+
+#### Scenario: a half-loaded page doesn't cover a good picture
+- **GIVEN** S1 with a good picture, taking turns with photos
+- **WHEN** its page is loaded again and only half arrives
+- **THEN** its next turn has the page from the load before, or its good picture, and not the half-loaded page
+- **AND** once it has only half loaded for an hour, the half-loaded page is shown, running
+
+#### Scenario: a page that fails to load again keeps running
+- **GIVEN** a page by itself on the TV, refreshed every minute
+- **WHEN** its next two loads fail
+- **THEN** the page that was up stays up, still running
 
 ### Requirement: A page isn't loaded again while its video plays
 A page on the TV that is due to be loaded again SHALL stay as it is while a video on it plays, for an hour at most after it was due. A video SHALL count when it isn't paused or ended and is at least 100 by 100 pixels on the screen. A page SHALL be loaded again out of sight, and take the old one's place with no black between. A page the box hosts whose files changed SHALL be loaded again whatever plays.
@@ -142,7 +161,7 @@ A page SHALL NOT be able to put anything on the TV outside itself or its turn. A
 - **THEN** the cookie is gone
 
 ### Requirement: Pages use only what they need of the box
-The box SHALL run no browser while nothing that plays has a website, and at most two at a time. A browser that has run for a day SHALL be replaced while it is out of sight.
+The box SHALL run no browser for pages while nothing that plays has a website, and at most two at a time. A note, and an agent's look at a page, are pictures made by themselves and don't count. A browser that has run for a day SHALL be replaced while it is out of sight.
 
 #### Scenario: a box that plays no website runs no browser
 - **GIVEN** a box playing Morning, with a website

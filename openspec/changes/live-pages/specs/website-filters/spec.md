@@ -26,7 +26,7 @@ A website in a playlist MAY have `showSeconds`, a whole number from 10 to 3600: 
 ## MODIFIED Requirements
 
 ### Requirement: The box shows a website playlist's page
-While a playlist with websites plays, on its schedule or picked by hand, the box SHALL load each of its sites out of sight at the TV's size, one at a time, and keep a picture of each. It SHALL load a site again once its last load is `refreshMinutes` old: while it is by itself on the TV, or else in time for its next turn. It SHALL do so at once for a new address, or for the page on the TV when the TV is turned. A playlist of one website and nothing else SHALL hold that site on screen, logging `<playlist>: showing <url>` once, and SHALL swap in each new load with no black between.
+While a playlist with websites plays, on its schedule or picked by hand, the box SHALL load each of its sites out of sight at the TV's size, one at a time, and keep a picture of each. It SHALL load a site again once its last load is `refreshMinutes` old: while it is by itself on the TV, or else once its next turn is among the next 3 things to play. It SHALL do so at once for a new address, or for the page on the TV when the TV is turned. A playlist of one website and nothing else SHALL hold that site on screen, logging `<playlist>: showing <url>` once, and SHALL swap in each new load with no black between.
 
 #### Scenario: the box takes a picture of a page at the TV's size
 - **WHEN** the box loads `https://example.com/weather` for a portrait TV, then for a landscape one
@@ -53,10 +53,10 @@ While a playlist with websites plays, on its schedule or picked by hand, the box
 #### Scenario: a page in a long round is loaded in time for its turn
 - **GIVEN** a playlist of 30 photos and one website, refreshed every minute
 - **WHEN** it goes round
-- **THEN** the page is loaded once each round, and is no more than a minute old when its turn starts
+- **THEN** the page is loaded once each round, with 3 photos or fewer before its turn
 
 ### Requirement: The box checks whether a site lets it in
-Before each load of a page, the box SHALL ask for it as itself (with the user agent its browser sends), reading at most the start of the answer. A site SHALL count as refusing the box when it answers with a status of 400 or above, or with a page under 512 bytes that has no HTML in it. A check that can't reach the site SHALL leave the load to the browser.
+Before each load of a page, the box SHALL ask for it as itself (with the user agent the browser that loads it sends), reading at most the start of the answer. A site SHALL count as refusing the box when it answers with a status of 400 or above, or with a page under 512 bytes that has no HTML in it. A check that can't reach the site SHALL leave the load to the browser.
 
 #### Scenario: the box checks whether a site lets it in
 - **GIVEN** a web server answering `/forbidden` with 403, `/blocked` with 200 and just `Unknown Error`, `/moved` with a redirect to `/page`, and `/page` with an HTML page

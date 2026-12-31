@@ -15,7 +15,7 @@ The box SHALL show the player and its web pages on one screen, with nothing else
 #### Scenario: keys on a keyboard change nothing
 - **GIVEN** a keyboard plugged into the box
 - **WHEN** its keys are pressed
-- **THEN** what is on the TV stays, and nothing opens
+- **THEN** what is on the TV stays, and nothing opens or closes, with a live page in front too
 
 ### Requirement: Recovers when the screen stops
 When what holds the screen exits, the box SHALL log `ERROR: The screen stopped (<why>). Exiting so the box restarts.` and exit with an error, so the system service starts all of it again. When a TV that was off is back and the player isn't on it within 30 seconds, the box SHALL do the same.
@@ -30,6 +30,14 @@ When what holds the screen exits, the box SHALL log `ERROR: The screen stopped (
 - **WHEN** it is back
 - **THEN** Christmas is on it, turned the right way
 - **AND** if the player isn't on it within 30 seconds, the box logs why and restarts
+
+### Requirement: Nothing of the player is left when it stops
+When the player ends, however it ends, everything it started for the TV SHALL end with it.
+
+#### Scenario: nothing is left running when the player is killed
+- **GIVEN** the box playing a video, under its service
+- **WHEN** the service is restarted, stopped, or its program killed
+- **THEN** what held the screen and the player before are gone, and at most one of each runs after
 
 ### Requirement: Setup installs what shares the screen
 Setup SHALL install what the player and pages share the screen with, and what takes a picture of it, and let the box's service have the screen from the moment it starts, without anyone signing in.

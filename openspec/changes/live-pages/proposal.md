@@ -7,8 +7,8 @@ A web page on the TV is a picture of the page, taken again every minute. Nothing
 ## What Changes
 
 - **A web page on the TV is the page itself**, running in a real browser: its clock ticks, its animations move and its videos play, without sound, as everything on the box.
-- **The page is ready before its turn.** It is loaded out of sight, its videos wait at the start, and it comes up at once.
-- **The picture stays as what is behind the page.** When a page can't be loaded, stops answering, or its browser stops, the TV shows its last picture, as it does today.
+- **The page is ready before its turn.** It is loaded out of sight, its videos wait near their start, and it comes up at once.
+- **The picture stays as what is behind the page.** When a page can't be loaded, only half loads, stops answering, or its browser stops, the TV shows its last picture, as it does today.
 - **A page can be given its own time on the TV**: 10 seconds, as now, unless the playlist says otherwise, up to an hour.
 - **A page isn't loaded again while a video on it plays**, for an hour at most. A page the box hosts is still loaded again at once when its files change.
 - **The box's QR code and the time and weather strip show over a live page** as they do over its picture.
@@ -33,7 +33,7 @@ Playlists, schedules, picking by hand, the visitor page and the addresses of eve
 
 ## Impact
 
-New: `screen.js` (the window manager), `browser.js` (a browser and what is said to it), `live_page.js` (the pages). Changed: `player.js`, `mpv.js`, `logic.js`, `webshot.js`, `website.js`, `mcp.js`, `chat.js`, `setup.sh`, `tvbox.service`, the emulator, the rehearsal, the README and the guides. `screen_signal.js` goes. Setup installs `sway`, `grim` and what they need, about 20 small packages, and needs running on both boxes. More of the box's memory is used while pages play: about 1 GB of its 4.
+New: `screen.js` (the window manager), `browser.js` (a browser and what is said to it), `live_page.js` (the pages). Changed: `player.js`, `mpv.js`, `logic.js`, `webshot.js`, `website.js`, `mcp.js`, `chat.js`, `setup.sh`, `tvbox.service`, the emulator, the rehearsal, the README and the guides. `screen_signal.js` goes. Setup installs `sway`, `grim` and what they need, about 20 small packages, and needs running on both boxes. More of the box's memory is used while a playlist with pages plays: up to about 2 GB of its 4, for two browsers. The trials measure it.
 
 ## Not in this change
 
