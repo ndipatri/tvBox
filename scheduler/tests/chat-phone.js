@@ -127,7 +127,8 @@ function phoneOn(tab, folder, more) {
   const FOCUSED = '(document.activeElement.shadowRoot && document.activeElement.shadowRoot.activeElement || document.activeElement)';
   // Taps a field, as a person does before typing in it.
   async function goInto(label) {
-    await tapThing(await field(label));
+    // The chat's own field starts afresh once the box took what was in it: then it is looked for again.
+    await tapThing(await field(label)).catch(async (e) => { if (!/is still there/.test(e.message)) throw e; await tapThing(await field(label)); });
     await until(label + ' has the keyboard', () => tab.js('/^(INPUT|TEXTAREA)$/.test(' + FOCUSED + '.tagName) && (!' + FOCUSED + '.getAttribute("aria-label") || ' + FOCUSED + '.getAttribute("aria-label").startsWith(' + JSON.stringify(label) + '))'));
     await nap(60);
   }

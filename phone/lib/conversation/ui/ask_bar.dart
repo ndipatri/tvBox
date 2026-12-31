@@ -26,6 +26,7 @@ final class _AskBarState extends State<AskBar> {
   late final TextEditingController _words = TextEditingController(text: context.read<ConversationNotifier>().typed);
   late final FocusNode _focus = FocusNode(onKeyEvent: _key);
   late final StreamSubscription<String> _taken;
+  int _emptied = 0;
 
   @override
   void initState() {
@@ -64,6 +65,7 @@ final class _AskBarState extends State<AskBar> {
             spacing: 10,
             children: [
               Expanded(
+                key: ValueKey(_emptied),
                 child: Semantics(
                   label: _asks,
                   child: TextField(
@@ -106,6 +108,8 @@ final class _AskBarState extends State<AskBar> {
   void _ask() => unawaited(context.read<ConversationNotifier>().ask(_words.text));
 
   void _clear(String taken) {
-    if (_words.text == taken) _words.clear();
+    if (_words.text != taken) return;
+    _words.clear();
+    if (!_focus.hasFocus) setState(() => _emptied++);
   }
 }

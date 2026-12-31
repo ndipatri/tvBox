@@ -172,6 +172,7 @@ test('a tapped button doesn\'t open the keyboard again', (use) => use([{ words: 
   await page.tap('Ask');
   await page.shows('Hi.');
   await nap(500);
+  assert.equal((await page.texts()).filter((t) => t === 'Hello').length, 1, 'the field is empty for a screen reader too');
   assert.equal(await page.tab.js('/^(INPUT|TEXTAREA)$/.test((document.activeElement.shadowRoot && document.activeElement.shadowRoot.activeElement || document.activeElement).tagName)'), false);
 }));
 
