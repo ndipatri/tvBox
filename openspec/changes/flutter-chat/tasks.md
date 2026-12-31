@@ -28,7 +28,7 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - [ ] 4.2 `conversation`: messages with pictures, asking, what the box is doing, questions, the cost, starting again, trouble, the phone coming back.
 - [ ] 4.3 `a2ui/` and lists, with their pictures and buttons.
 - [ ] 4.4 `forms`: every part, what is wrong, what is held over a reload, **Not now**.
-- [ ] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box.
+- [ ] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box. Then the owner sends a form with a photo from their phone, on a practice box.
 - [ ] 4.6 Tests for the other new scenarios, seen to fail, then what they need: nobody but the box is asked, letters, names for screen readers, copying and pasting, signs in words, a new version, times, choices.
 - [ ] 4.7 Go through "What must not be lost" in design.md, and every line of today's script, against the app. Note where each is.
 
@@ -45,7 +45,7 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - [ ] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
 - [ ] 6.4 The rehearsal, with its new checks. Record its result.
 - [ ] 6.5 `openspec validate flutter-chat --strict`.
-- [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; close the chat and open it again, in under 4 seconds; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
+- [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
 - [ ] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
 
 ## Workflow follow-up

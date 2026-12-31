@@ -203,14 +203,14 @@ Not covered there: emoji (the trial has no files for them), a real phone, dictat
 
 December 31, 2026, on the owner's phone (Android, Chrome 159), over the home Wi‑Fi. The owner says it worked. The trial's own notes show:
 
-- the first opening took 1.0 second, with all 4.2 MB fetched;
+- the first opening took 1.0 second, with all 4.2 MB fetched, and the second 0.9 seconds, with nothing fetched but the page;
 - the chat was set up, a form was drawn, and two questions were answered;
 - a long press and **Copy** put the words on the clipboard;
 - no fault, and nothing blocked by the page's rules.
 
-The notes can't show how typing, dictating and scrolling felt: for those there is the owner's word. They show no form sent and no photo sent from the phone, and no second opening. An iPhone wasn't tried.
+The notes can't show how typing, dictating and scrolling felt: for those there is the owner's word. They show a form drawn twice and never sent, and no photo sent from the phone. An iPhone wasn't tried.
 
-The owner chose to go on without a photo sent from the phone. Task 6.6 tries it before the merge, with the second opening.
+The owner chose to go on without a photo sent from the phone. Task 4.5 tries it on the phone as soon as the app can send files, and task 6.6 again before the merge.
 
 ## Design review
 
