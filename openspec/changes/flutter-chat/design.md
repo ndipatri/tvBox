@@ -210,6 +210,8 @@ December 31, 2026, on the owner's phone (Android, Chrome 159), over the home Wiâ
 
 The notes can't show how typing, dictating and scrolling felt: for those there is the owner's word. They show no form sent and no photo sent from the phone, and no second opening. An iPhone wasn't tried.
 
+The owner chose to go on without a photo sent from the phone. Task 6.6 tries it before the merge, with the second opening.
+
 ## Design review
 
 One round, December 30, 2026, by a fresh reviewer against the code and the library's source, with trials in Chromium. The approach held.

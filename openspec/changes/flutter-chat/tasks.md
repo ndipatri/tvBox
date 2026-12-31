@@ -6,7 +6,7 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 - [x] 1.1 With the owner's yes, install the Flutter that the library needs. Note its version and the room left on the Mac.
 - [x] 1.2 Outside the repository: a small app with the PIN, the conversation, typing, a list and a form with every part, drawn by `a2ui_flutter` from messages the box's own `form.js` and `list.js` made. Verify in Chromium, over `http` at a name that isn't `localhost`, each thing the design says was only read or not tried: messages as the box sends them, our own parts beside Google's, words beside a field, a button off, selecting and copying, a picked file sent without being read into memory. Write what differs into design.md.
-- [ ] 1.3 The owner tries it on their phone on a practice box: the list under "A small trial decides first". No real AI is needed, so it costs nothing. **Stop here and ask if any of it fails.**
+- [x] 1.3 The owner tries it on their phone on a practice box: the list under "A small trial decides first". No real AI is needed, so it costs nothing. **Stop here and ask if any of it fails.**
 
 ## 2. Tests that hold today's page and the app to the same thing
 
@@ -45,7 +45,7 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - [ ] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
 - [ ] 6.4 The rehearsal, with its new checks. Record its result.
 - [ ] 6.5 `openspec validate flutter-chat --strict`.
-- [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
+- [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; close the chat and open it again, in under 4 seconds; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
 - [ ] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
 
 ## Workflow follow-up
