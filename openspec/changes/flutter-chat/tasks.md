@@ -10,9 +10,9 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 ## 2. Tests that hold today's page and the app to the same thing
 
-- [ ] 2.1 `scheduler/tests/browser.js`: find by role and name, tap, type, pick files, hold or fail an answer, gather errors and anything blocked, and the parts that differ between the pages. Verify with a small page of its own on Linux (`tvbox-e2e`) and on the Mac, and that it says so when there is no browser.
-- [ ] 2.2 Move the shared helpers to `scheduler/tests/chat-box.js`. Verify `chat.test.js` still has 261 passed.
-- [ ] 2.3 Move the tests that use the page (listed below) to `chat-app-*.test.js`, with their names. Verify all pass with **today's** page on Linux and the Mac, that the files together still have 261, and that none takes over a minute. For six of them (a question, a list, a field, a picked file, a reload, the pictures in view), break the code each is about and see it fail.
+- [x] 2.1 `scheduler/tests/browser.js`: find by role and name, tap, type, pick files, hold or fail an answer, gather errors and anything blocked, and the parts that differ between the pages. Verify with a small page of its own on Linux (`tvbox-e2e`) and on the Mac, and that it says so when there is no browser.
+- [x] 2.2 Move the shared helpers to `scheduler/tests/chat-box.js`. Verify `chat.test.js` still has 261 passed.
+- [x] 2.3 Move the tests that use the page (listed below) to `chat-app-*.test.js`, with their names. Verify all pass with **today's** page on Linux and the Mac, that the files together still have 261, and that none takes over a minute. For six of them (a question, a list, a field, a picked file, a reload, the pictures in view), break the code each is about and see it fail.
 
 ## 3. The box gives out an app
 

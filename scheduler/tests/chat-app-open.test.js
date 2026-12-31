@@ -1,0 +1,92 @@
+// Tests for opening the chat's page, setting it up and its PIN, on a phone
+// (chat-phone.js), run with Node: node scheduler/tests/chat-app-open.test.js
+'use strict';
+const assert = require('assert');
+const { suite } = require('./chat-phone.js');
+const { KEY, PIN, BEACH, BEACH_ASK, SEE } = require('./chat-box.js');
+
+const { test, run } = suite();
+
+test('a box with no key shows how to set the chat up', (use) => use([], async (chat) => {
+  const { json } = await chat.call('/api/chat');
+  assert.deepEqual([json.ready, json.allowed], [false, false]);
+  assert.deepEqual(json.providers.map((p) => p.name), ['Anthropic', 'OpenAI']);
+  for (const p of json.providers) {
+    assert.match(p.keysPage, /^https:\/\//);
+    assert.ok(p.models.length > 0 && p.models.every((m) => m.id && m.name), p.name + ' has models');
+  }
+  const page = await chat.page({ new: true });
+  assert.equal(await page.picked('Company'), 'Anthropic');
+  assert.deepEqual(await page.offered('Model'), json.providers[0].models.map((m) => m.name));
+  await page.field('The key');
+  await page.field('PIN, 6 to 12 digits');
+  assert.equal(((await page.all(['textbox', 'spinbutton'], 'The most to spend a day, in dollars'))[0] || {}).value, '2');
+  assert.equal((await page.all('link', 'Open Anthropic\'s page for keys')).length, 1);
+}));
+
+test('the setup page says what is sent and who pays', (use) => use([], async (chat) => {
+  const page = await chat.page({ new: true });
+  const says = (await page.texts()).join(' ');
+  assert.match(says, /pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company/);
+  assert.match(says, /company charges your account/);
+  assert.match(says, /key should have a limit of its own there/);
+  assert.match(says, /without the encryption/);
+  const tree = await page.tab.tree();
+  assert.ok(tree.findIndex((x) => /can be sent to this company/.test(x.name)) < tree.findIndex((x) => x.role === 'textbox' && x.name === 'The key'), 'before the key');
+}));
+
+test('the page says that conversations are kept', (use) => use([], async (chat) => {
+  const other = await chat.page({ new: true });
+  assert.match((await other.texts()).join(' '), /The box keeps what is said in the chat for 90 days/);
+  const page = await chat.page();
+  await page.shows('The box\'s owner can read what is said here, for 90 days.');
+}));
+
+test('the chat opened out of reach tries again when it is opened next', (use) => use([], async (chat) => {
+  let away = true;
+  const page = await chat.page({ new: true, waits: false, meet: ({ path }) => (away && path.startsWith('/api/') ? 'fail' : undefined) });
+  const out = 'Can\'t reach the box. Is this phone on the home Wi-Fi?';
+  await page.shows(out);
+  assert.equal(await page.on(), '');
+  away = false;
+  await page.tab.leaveAndComeBack();
+  await page.until('the page shows the setup', async () => (await page.on()) === 'setup');
+  assert.ok(!(await page.has(out)));
+}));
+
+test('the page sets the chat up, asks, and waits for Yes', (use) => use([
+  { words: 'I see it.', calls: [SEE, BEACH] }, { words: 'It\'s gone.' },
+], async (chat) => {
+  const page = await chat.page({ new: true });
+  await page.type('The key', KEY);
+  await page.type('PIN, 6 to 12 digits', '12');
+  await page.tap('Set up the chat');
+  await page.shows('Choose a PIN of 6 to 12 digits.');
+  await page.type('PIN, 6 to 12 digits', PIN);
+  await page.tap('Set up the chat');
+  await page.until('the conversation opens', async () => (await page.on()) === 'talk');
+  await page.shows('The chat is set up.');
+  assert.ok(!(await page.tab.js('[...document.querySelectorAll("input, textarea")].map((e) => e.value).join()')).includes(PIN), 'nothing keeps the PIN');
+  await page.ask('Delete the beach photo');
+  await page.shows(BEACH_ASK);
+  await page.until('the photo shows', async () => (await page.all('image', 'A picture from the box')).length === 2); // the TV, and the photo
+  await page.until('Yes can be tapped', async () => !(await page.isOff('Yes')));
+  await page.tap('Yes');
+  await page.shows('It\'s gone.');
+  assert.ok(!(await page.has(BEACH_ASK)) || !(await page.all('button', 'Yes')).length);
+  const texts = await page.texts();
+  const said = ['Delete the beach photo', BEACH_ASK, 'Yes', 'It\'s gone.'];
+  assert.deepEqual(texts.filter((t) => said.includes(t)), said, 'in order');
+  const right = async (text) => { const x = (await page.tab.tree()).find((t) => t.role === 'StaticText' && t.name === text); return (await x.at()).right > 340; };
+  assert.deepEqual([await right('Delete the beach photo'), await right('It\'s gone.')], [true, false], 'what the person said is on the right');
+  assert.ok(texts.some((t) => /^About \$0\.\d\d of \$2\.00 today · key …1234$/.test(t)), texts.join(' / '));
+  // Another phone is asked for the PIN.
+  const other = await chat.page({ new: true, waits: false });
+  await other.until('the other phone is asked', async () => (await other.on()) === 'enter');
+  await other.type('PIN', PIN);
+  await other.tap('Open the chat');
+  await other.until('it opens', async () => (await other.on()) === 'talk');
+  assert.ok(!(await other.has('Delete the beach photo')));
+}));
+
+run();
