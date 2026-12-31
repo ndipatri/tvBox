@@ -24,27 +24,27 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 Each step is done when the moved tests about it pass against the app, and `fvm flutter analyze` has nothing to say.
 
-- [ ] 4.1 `access`: setting up, the PIN, the settings, taking the chat off.
-- [ ] 4.2 `conversation`: messages with pictures, asking, what the box is doing, questions, the cost, starting again, trouble, the phone coming back.
-- [ ] 4.3 `a2ui/` and lists, with their pictures and buttons.
-- [ ] 4.4 `forms`: every part, what is wrong, what is held over a reload, **Not now**.
-- [ ] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box. Then the owner sends a form with a photo from their phone, on a practice box.
-- [ ] 4.6 Tests for the other new scenarios, seen to fail, then what they need: nobody but the box is asked, letters, names for screen readers, copying and pasting, signs in words, a new version, times, choices.
-- [ ] 4.7 Go through "What must not be lost" in design.md, and every line of today's script, against the app. Note where each is.
+- [x] 4.1 `access`: setting up, the PIN, the settings, taking the chat off.
+- [x] 4.2 `conversation`: messages with pictures, asking, what the box is doing, questions, the cost, starting again, trouble, the phone coming back.
+- [x] 4.3 `a2ui/` and lists, with their pictures and buttons.
+- [x] 4.4 `forms`: every part, what is wrong, what is held over a reload, **Not now**.
+- [ ] 4.5 Photos and videos: picking, sending with progress, taking out, those the phone forgot, and picking from what is on the box. Then the owner sends a form with a photo from their phone, on a practice box: done together with 6.6.
+- [x] 4.6 Tests for the other new scenarios, seen to fail, then what they need: nobody but the box is asked, letters, names for screen readers, copying and pasting, signs in words, a new version, times, choices.
+- [x] 4.7 Go through "What must not be lost" in design.md, and every line of today's script, against the app. Note where each is.
 
 ## 5. Today's page goes
 
-- [ ] 5.1 Look at both pages side by side at phone size on a practice box: setting up, the PIN, a conversation, a question, a list, a form empty, filled in and wrong, files being sent.
-- [ ] 5.2 `/chat` opens the app. Take today's page and the stand-in elements in `chat.test.js` out. `inside.sh` looks for `Set up the chat` in `/chat`, which only the app draws now: it looks for the app's address there. Verify `the chat can't be shown in a frame` and `a phone can keep the chat as an app` pass against the new page.
-- [ ] 5.3 The tvbox-schedule guide: what `phone/` and `scheduler/chat-app/` are, how to build, how to change a version, that the box runs no packages, that tests need a browser. README: the first opening takes a little longer. Verify `agents.test.js` passes.
+- [x] 5.1 Look at both pages side by side at phone size on a practice box: setting up, the PIN, a conversation, a question, a list, a form empty, filled in and wrong, files being sent.
+- [x] 5.2 `/chat` opens the app. Take today's page and the stand-in elements in `chat.test.js` out. `inside.sh` looks for `Set up the chat` in `/chat`, which only the app draws now: it looks for the app's address there. Verify `the chat can't be shown in a frame` and `a phone can keep the chat as an app` pass against the new page.
+- [x] 5.3 The tvbox-schedule guide: what `phone/` and `scheduler/chat-app/` are, how to build, how to change a version, that the box runs no packages, that tests need a browser. README: the first opening takes a little longer. Verify `agents.test.js` passes.
 
 ## 6. Verification
 
-- [ ] 6.1 Every test file on Linux in `tvbox-e2e`, and `node --check` on every changed file.
-- [ ] 6.2 `node openspec/check-scenarios.js flutter-chat`.
-- [ ] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
+- [x] 6.1 Every test file on Linux in `tvbox-e2e`, and `node --check` on every changed file.
+- [x] 6.2 `node openspec/check-scenarios.js flutter-chat`.
+- [x] 6.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
 - [ ] 6.4 The rehearsal, with its new checks. Record its result.
-- [ ] 6.5 `openspec validate flutter-chat --strict`.
+- [x] 6.5 `openspec validate flutter-chat --strict`.
 - [ ] 6.6 On the owner's phone, on a practice box, before the merge: set up with a made-up key, the PIN, a long conversation, a list, a form with text, a number, a time, a day, a choice and photos to pick from; pick a photo and a video and send them, which the trial didn't show on a phone; load the page again half way; lock the phone and come back; the phone's screen reader on one form.
 - [ ] 6.7 The implementation review, until nothing is blocking. It also builds the app again and compares it with the one committed.
 
@@ -53,6 +53,39 @@ Each step is done when the moved tests about it pass against the app, and `fvm f
 - After the merge, setup on both boxes, on the owner's yes. Then on a phone: no PIN is asked for, and **Edit** on a playlist opens filled in and saves.
 - Whether to use `https` after all, if a shortcut on Android isn't enough.
 - Whether tabs or other parts would help the AI. Each is its own change.
+
+## Where today's script went
+
+| In today's page | In the app (`phone/lib/`) |
+|---|---|
+| the pass, what is kept for this visit | `box/services/browser_kept.dart`, under the names they had |
+| setting up, settings, the PIN, taking the chat off | `access/domain/access_hub.dart`, `access/ui/` |
+| a tap's button off while its work goes on | `_once` in `access_hub.dart` and `conversation_hub.dart`; `isBusy` in `forms/domain/open_form.dart` |
+| a question takes no tap for 1.2 seconds, and a tap answers the one it is on | `_ripen` and `answer` in `conversation_hub.dart` |
+| reading the conversation, again in 1 second while the box works and in 5 when it is out of reach | `read` in `conversation_hub.dart` |
+| a phone that comes back reads what it missed | `_cameBack` in `conversation_hub.dart` and `access_hub.dart` |
+| a new form or list from its top, else the end; pictures don't move the page off a list | `_show` in `conversation_hub.dart`, `_goTo` and `_grew` in `conversation/ui/talk_screen.dart` |
+| Enter sends, Shift and Enter makes a line | `_key` in `conversation/ui/ask_bar.dart` |
+| small pictures one at a time, a form's first, only those in view, asked for again when missed | `pictures/domain/pictures_hub.dart`, `pictures/ui/viewed.dart` |
+| a picture turned upright | `pictures/ui/box_picture.dart` |
+| lists, and which buttons are off | `conversation/ui/message_view.dart`, `canTapList` in `conversation_notifier.dart` |
+| a form's parts | `a2ui/parts.dart`, `forms/ui/fields/` |
+| what is typed is held, what is wrong, sending, **Not now** | `forms/domain/forms_hub.dart` |
+| photos drawn afresh, a video's shape, sending with progress | `forms/services/browser_photos.dart` |
+| a file taken out while it is sent is stopped, and let go on the box | `takeOut` and `_follow` in `forms_hub.dart` |
+| files the phone forgot | `_lineFor` in `forms_hub.dart` |
+
+## The new scenarios, and what was seen
+
+Each test was run on a copy with the code behind it taken out, and failed.
+
+| Scenario | Test file |
+|---|---|
+| the app asks nobody but the box; a screen reader finds everything by name; an answer is copied; a key is pasted; signs in words change nothing; a number field holding 0 shows it; a slider stops between whole numbers; a short choice shows its answers; a form says nothing is wrong before it is sent; a clock closed without picking changes nothing | `chat-app-words.test.js` |
+| letters the app can't show don't trouble the box; the app is kept by the phone; an address of another version isn't there; an open app takes the new version; the app is waited for; an app that didn't come is tried again; a slow phone isn't cut off; a browser that is too old is told so | `chat-app-opening.test.js` |
+| a time is picked on a clock; a time a playlist has as 9:00 is taken; a time can be left empty | `chat-app-form.test.js` |
+
+On Linux, all 34 test files: 1,045 passed, none failed.
 
 ## The tests that move
 
