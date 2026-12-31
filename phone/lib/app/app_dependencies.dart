@@ -43,7 +43,7 @@ final class AppDependencies {
   factory AppDependencies.ofBrowser() {
     const clock = BrowserClock();
     final kept = BrowserKept();
-    final page = BrowserPage();
+    final page = BrowserPage(clock);
     final box = BrowserBox(kept);
     final notices = NoticesHub();
     final access = AccessHub(box: box, kept: kept, page: page, notices: notices);

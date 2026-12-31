@@ -8,12 +8,12 @@ import 'package:web/web.dart' as web;
 import '../../box/domain/box.dart';
 import '../../box/domain/json.dart';
 import '../../box/domain/kept.dart';
-import '../../conversation/domain/talk.dart';
+import '../../box/domain/file_names.dart';
 import '../domain/photos.dart';
 
 final class _BrowserFile implements PhoneFile {
   @override
-  final String name;
+  final PhoneFileName name;
   final web.Blob blob;
 
   const _BrowserFile({required this.name, required this.blob});
@@ -113,7 +113,7 @@ final class BrowserPhotos implements Photos {
   List<PhoneFile> _filesOf(web.HTMLInputElement input) => switch (input.files) {
     final web.FileList files => [
       for (var i = 0; i < files.length; i++)
-        if (files.item(i) case final web.File file) _BrowserFile(name: file.name, blob: file),
+        if (files.item(i) case final web.File file) _BrowserFile(name: PhoneFileName(file.name), blob: file),
     ],
     null => const [],
   };

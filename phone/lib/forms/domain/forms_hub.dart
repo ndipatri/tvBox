@@ -4,6 +4,7 @@ import 'dart:math';
 
 import '../../box/domain/box.dart';
 import '../../box/domain/clock.dart';
+import '../../box/domain/file_names.dart';
 import '../../box/domain/json.dart';
 import '../../box/domain/kept.dart';
 import '../../box/domain/surface_message.dart';
@@ -178,18 +179,18 @@ final class FormsHub {
     return _upload(id, part, line.ref, body, called);
   }
 
-  Future<(String called, PhoneFile body, String words)> _ready(SurfaceId id, PartId part, PhoneFile file, FileLine line, {required bool isPhoto}) async {
+  Future<(PhoneFileName called, PhoneFile body, String words)> _ready(SurfaceId id, PartId part, PhoneFile file, FileLine line, {required bool isPhoto}) async {
     if (!isPhoto) return (line.called, file, '');
     switch (await _photos.redraw(file, longest: _longestForTv)) {
       case Unreadable():
         return (line.called, file, "This phone can't read that photo. Pick another.");
       case Redrawn(file: final drawn, :final bytes, :final shape):
         _line(id, part, line.ref, (line) => line.shaped(shape).showing(PhotoThumb(bytes)));
-        return ('${line.called.replaceFirst(RegExp(r'\.[^.]*$'), '')}.jpg', drawn, '');
+        return (PhoneFileName('${line.called.replaceFirst(RegExp(r'\.[^.]*$'), '')}.jpg'), drawn, '');
     }
   }
 
-  Future<String> _upload(SurfaceId id, PartId part, LineRef ref, PhoneFile body, String called) async {
+  Future<String> _upload(SurfaceId id, PartId part, LineRef ref, PhoneFile body, PhoneFileName called) async {
     final to = BoxPath('/api/chat/file?${_query({'form': id.value, 'part': part.value, 'ref': ref.value, 'name': called})}');
     final sending = _photos.send(body, to: to, type: 'application/octet-stream');
     _sendings[ref] = sending;
@@ -297,18 +298,23 @@ final class FormsHub {
 
   FileLine _lineFor(BoxFile file, Json files) {
     final held = files.inside(file.name.value);
-    final called = held.text('called').isEmpty ? file.called : held.text('called');
+    final called = held.text('called').isEmpty ? file.called : PhoneFileName(held.text('called'));
     return FileLine(
       ref: _newRef(),
-      called: called.isEmpty ? 'A file you picked' : called,
+      called: called.isEmpty ? const PhoneFileName('A file you picked') : called,
       shape: Shape.values.firstWhere((one) => one.name == held.text('shape'), orElse: () => Shape.unknown),
       thumb: const NoThumb(),
       stage: OnTheBox(file.name),
     );
   }
 
-  FileLine _lineOf(PhoneFile file) =>
-      FileLine(ref: _newRef(), called: file.name.isEmpty ? 'A file' : file.name, shape: Shape.unknown, thumb: const NoThumb(), stage: const GettingReady());
+  FileLine _lineOf(PhoneFile file) => FileLine(
+    ref: _newRef(),
+    called: file.name.isEmpty ? const PhoneFileName('A file') : file.name,
+    shape: Shape.unknown,
+    thumb: const NoThumb(),
+    stage: const GettingReady(),
+  );
 
   LineRef _newRef() => LineRef([for (var i = 0; i < 11; i++) _random.nextInt(36).toRadixString(36)].join());
 

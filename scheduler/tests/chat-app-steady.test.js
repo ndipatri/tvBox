@@ -88,6 +88,17 @@ test('a slider shows the number it sends', (use) => use([{ calls: [formOf([{ id:
   assert.equal(await page.sliderAt('Ratio'), '0.004');
 }));
 
+test('a slider can be moved to its very end', (use) => use([{ calls: [formOf([{ id: 'r', component: 'Slider', label: 'Ratio', path: '/r', min: 0, max: 10.125 }], { r: 4 })] }, { words: 'Saved.' }], async (chat) => {
+  const page = await chat.asked();
+  await page.shows('Ratio');
+  const { x, y, width, height } = await page.reach(await page.find('slider', 'Ratio'));
+  await page.tab.touch(x + width - 4, y + height / 2);
+  await page.until('it is at its end', async () => (await page.sliderAt('Ratio')) === 10.125);
+  await page.save();
+  await page.shows('Saved.');
+  assert.ok(chat.results(1)[0].parts[0].includes('{"r":10.125}'));
+}));
+
 test('a picture of the TV that was missed is asked for again', (use) => use([{ calls: [SEE] }, { words: 'Here.' }], async (chat) => {
   let away = true;
   const page = await chat.asked({ meet: ({ path }) => (away && path.startsWith('/api/chat/picture') ? 'fail' : undefined) });

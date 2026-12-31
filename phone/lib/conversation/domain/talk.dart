@@ -1,4 +1,5 @@
 import '../../access/domain/company.dart';
+import '../../box/domain/file_names.dart';
 import '../../box/domain/json.dart';
 import '../../box/domain/surface_message.dart';
 
@@ -87,16 +88,14 @@ final class OnlyBothOrNo implements Answers {
   const OnlyBothOrNo({required this.only, required this.both});
 }
 
-extension type const BoxFileName(String value) {}
-
 final class BoxFile {
   final BoxFileName name;
   final PartId part;
-  final String called;
+  final PhoneFileName called;
 
   const BoxFile({required this.name, required this.part, required this.called});
 
-  factory BoxFile.fromMap(Json map) => BoxFile(name: BoxFileName(map.text('name')), part: PartId(map.text('part')), called: map.text('called'));
+  factory BoxFile.fromMap(Json map) => BoxFile(name: BoxFileName(map.text('name')), part: PartId(map.text('part')), called: PhoneFileName(map.text('called')));
 }
 
 sealed class AskedForm {}

@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import '../../box/domain/json.dart';
 import '../../box/domain/surface_message.dart';
-import '../../conversation/domain/talk.dart';
+import '../../box/domain/file_names.dart';
 import 'photos.dart';
 
 extension type const LineRef(String value) {}
@@ -43,7 +43,7 @@ final class OnTheBox implements LineStage {
 
 final class FileLine {
   final LineRef ref;
-  final String called;
+  final PhoneFileName called;
   final Shape shape;
   final Thumb thumb;
   final LineStage stage;

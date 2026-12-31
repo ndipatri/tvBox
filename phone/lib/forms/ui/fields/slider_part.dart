@@ -1,9 +1,7 @@
-import 'dart:math';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../../a2ui/drawn_part.dart';
-import '../../../box/domain/json.dart';
+import '../../domain/slider_scale.dart';
 import 'labelled.dart';
 
 final class SliderPart extends StatelessWidget {
@@ -13,10 +11,12 @@ final class SliderPart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final steps = part.part.value.number('steps').toInt();
+    final scale = _scale;
+    final least = scale.least.toDouble();
+    final most = scale.most.toDouble();
     final now = switch (part.value) {
       final num value => value.toDouble(),
-      _ => _least,
+      _ => least,
     };
     return Labelled(
       part: part,
@@ -30,12 +30,12 @@ final class SliderPart extends StatelessWidget {
                   child: Semantics(
                     label: part.label,
                     child: Slider(
-                      value: now.clamp(_least, _most),
-                      min: _least,
-                      max: _most,
-                      divisions: steps > 0 ? steps : null,
-                      semanticFormatterCallback: _words,
-                      onChanged: (value) => part.change(num.parse(_words(value))),
+                      value: now.clamp(least, most),
+                      min: least,
+                      max: most,
+                      divisions: scale.steps > 0 ? scale.steps : null,
+                      semanticFormatterCallback: scale.inWords,
+                      onChanged: (value) => part.change(scale.nearest(value)),
                     ),
                   ),
                 ),
@@ -44,22 +44,12 @@ final class SliderPart extends StatelessWidget {
           ),
           SizedBox(
             width: 52,
-            child: ExcludeSemantics(child: Text(_words(now), textAlign: TextAlign.end)),
+            child: ExcludeSemantics(child: Text(scale.inWords(now), textAlign: TextAlign.end)),
           ),
         ],
       ),
     );
   }
 
-  double get _least => part.part.value.number('min').toDouble();
-
-  double get _most => part.part.value.number('max').toDouble();
-
-  int get _decimals {
-    final steps = part.part.value.number('steps');
-    final smallest = (_most - _least) / (steps > 0 ? steps : 10);
-    return smallest > 0 ? (2 - (log(smallest) / ln10).floor()).clamp(2, 12) : 2;
-  }
-
-  String _words(double value) => value.toStringAsFixed(_decimals).replaceFirst(RegExp(r'\.?0+$'), '');
+  SliderScale get _scale => SliderScale.fromMap(part.part.value);
 }

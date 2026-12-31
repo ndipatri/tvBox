@@ -3,6 +3,7 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import '../domain/clock.dart';
 import '../domain/phone_page.dart';
 
 @JS('tvboxApp')
@@ -12,9 +13,10 @@ final class BrowserPage implements PhonePage {
   static const _field = '[data-semantics-role=text-field]';
   static const _tellAgain = [100, 200, 400, 800, 1200];
 
+  final Clock _clock;
   final StreamController<void> _returns = StreamController<void>.broadcast(sync: true);
 
-  BrowserPage() {
+  BrowserPage(this._clock) {
     web.document.addEventListener('visibilitychange', _seen.toJS);
     web.document.addEventListener('focusin', _entered.toJS);
   }
@@ -58,7 +60,7 @@ final class BrowserPage implements PhonePage {
   void _entered(web.Event event) {
     if (event.composedPath().toDart.firstOrNull case final web.Element field when field.matches(_field)) {
       for (final wait in _tellAgain) {
-        Timer(Duration(milliseconds: wait), () => _tell(field));
+        _clock.after(Duration(milliseconds: wait), () => _tell(field));
       }
     }
   }

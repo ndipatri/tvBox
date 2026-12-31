@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import '../../box/domain/box.dart';
-import '../../conversation/domain/talk.dart';
+import '../../box/domain/file_names.dart';
 
 enum Shape { portrait, landscape, square, unknown }
 
@@ -14,7 +14,7 @@ Shape shapeOf(num width, num height) => switch ((width, height)) {
 };
 
 abstract interface class PhoneFile {
-  String get name;
+  PhoneFileName get name;
   int get size;
   bool get isImage;
 }
