@@ -176,7 +176,7 @@ function changedParts(old, next) {
   // The number it would be saved with: true keeps the one it has.
   const joins = (f) => (Number.isInteger(f.uploads_after) ? f.uploads_after : f.uploads_after !== true ? null : Number.isInteger(old.uploads_after) ? old.uploads_after : true);
   const holds = (f) => sorted([set(f.items), set(f.folders), set(f.leave_out), joins(f)]);
-  const sites = (f) => sorted(sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.showSeconds || 0, w.hideAddressCode === true]));
+  const sites = (f) => sorted(sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.showSeconds || 0, w.hideAddressCode === true, w.wholeVideo === true]));
   return { holds: holds(old) !== holds(next), sites: sites(old) !== sites(next), when: sorted(old.schedule || []) !== sorted(next.schedule || []) };
 }
 // Those changes as a question, or null when there are none.

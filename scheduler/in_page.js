@@ -7,6 +7,7 @@
 /* global document, window, HTMLMediaElement, addEventListener, innerWidth, innerHeight, atob, ImageData */
 function inPage() {
   const LEAST = 100; // pixels a side: a smaller video doesn't count as playing
+  const LONGEST = 600; // seconds: a longer video, or one with no end, has no say in the page's turn
   const waiting = new Set(); // what plays again at the page's turn
   let held = false;
 
@@ -87,13 +88,31 @@ function inPage() {
   }
 
   window.tvbox = {
-    hold() { held = true; mediaIn(document).filter((m) => !m.paused && !m.ended).forEach(hold); },
+    // With `restart`, the videos in view play from their beginning at the next
+    // go(), those that have ended too; one the page paused stays paused.
+    hold(restart) {
+      held = true;
+      const media = mediaIn(document);
+      media.filter((m) => !m.paused && !m.ended).forEach(hold);
+      if (!restart) return;
+      for (const m of media) {
+        if (m.tagName !== 'VIDEO' || !(waiting.has(m) || m.ended) || !Number.isFinite(m.duration) || !inView(m)) continue;
+        m.currentTime = 0;
+        waiting.add(m);
+      }
+    },
     go() {
       held = false;
       for (const m of waiting) m.play().catch(() => {});
       waiting.clear();
     },
     plays: () => mediaIn(document).some((m) => m.tagName === 'VIDEO' && !m.paused && !m.ended && inView(m)),
+    // The longest video in view, { seconds, or 0; known: none is still to say }.
+    longest() {
+      const shown = mediaIn(document).filter((m) => m.tagName === 'VIDEO' && inView(m));
+      const lengths = shown.map((m) => m.duration).filter((d) => d > 0 && d <= LONGEST);
+      return { seconds: Math.max(0, ...lengths), known: !shown.some((m) => Number.isNaN(m.duration) && !m.error && m.networkState !== m.NETWORK_NO_SOURCE) };
+    },
     isUp,
     draw,
   };

@@ -2057,6 +2057,18 @@ test("the website saves a website's time", async () => {
   assert.notEqual(other.json.version, given.version);
 });
 
+test("the website saves that a page shows its whole video", async () => {
+  const s = site({}, { filters: [] });
+  const sites = [{ url: WEATHER_URL, refreshMinutes: 5, wholeVideo: true }, { url: ABC, refreshMinutes: 1 }];
+  const r = await save(s, [Object.assign({}, WEATHER, { websites: sites })]);
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(savedOn(s)[0].websites, sites);
+  const given = (await s.call('GET', '/api/filters')).json;
+  assert.deepEqual(given.filters[0].websites, sites);
+  const other = await save(s, [Object.assign({}, WEATHER, { websites: [{ url: WEATHER_URL, refreshMinutes: 5 }, sites[1]] })]);
+  assert.notEqual(other.json.version, given.version);
+});
+
 test("a GitHub playlist edited to show only websites stays the box's edit", async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');
@@ -2119,7 +2131,7 @@ test('making a page gives its addresses', async () => {
   assert.ok(s.logs.includes('Pages: made cafe'), s.logs.join('\n'));
 });
 
-const pageFilter = (name, page, more = {}) => ({ name, websites: [{ url: 'http://tvbox.local:8090/' + page + '/', refreshMinutes: 60 }], schedule: [{ from: '01-01', to: '12-31' }], off: true, ...more });
+const pageFilter = (name, page, more = {}) => ({ name, websites: [{ url: 'http://tvbox.local:8090/' + page + '/', refreshMinutes: 60, wholeVideo: true }], schedule: [{ from: '01-01', to: '12-31' }], off: true, ...more });
 const madePage = async (s, name, more = {}) => (await s.call('POST', '/api/pages', { name, ...more })).json;
 
 test('making a page makes its playlist, turned off', async () => {

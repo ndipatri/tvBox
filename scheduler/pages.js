@@ -22,6 +22,7 @@ const MAX_FOLDERS = 5;
 const MAX_PATH = 200;
 const KEYS = '.keys.json'; // left by earlier software, when each page had a key
 const VERSIONS = '.versions';
+const MAKING = '.making'; // what is being made for a page, a folder each
 const NEW_PREFIX = '.new-'; // a version, or a page put back, not yet whole
 const VERSION = /^(\d{4}(?:-\d\d){5})(?:-(\d+))?$/;
 const MOST_VERSIONS = 10;
@@ -37,7 +38,7 @@ const TYPES = {
   html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
   json: 'application/json', webmanifest: 'application/manifest+json', txt: 'text/plain', svg: 'image/svg+xml',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
-  ico: 'image/x-icon', woff2: 'font/woff2',
+  ico: 'image/x-icon', woff2: 'font/woff2', mp4: 'video/mp4', webm: 'video/webm',
 };
 
 const MB = 1024 * 1024;
@@ -135,21 +136,24 @@ function createPages(options) {
   }
 
   // Before a page's files change: keeps it as it is, unless it changed in the
-  // last five minutes. A failure doesn't stop the change: a page that can't
-  // be changed is worse than one that can't be undone.
-  function keep(name) {
+  // last five minutes, or even then with `always`, for when a file is to go.
+  // A failure doesn't stop the change: a page that can't be changed is worse
+  // than one that can't be undone. Answers whether a version has it as it is.
+  function keep(name, always = false) {
     const last = lastChange.get(name);
     const quiet = last === undefined ? Infinity : now().getTime() - last;
     touched(name);
-    if (quiet >= 0 && quiet <= QUIET) return;
+    if (!always && quiet >= 0 && quiet <= QUIET) return false;
     let copy = null;
     try {
-      if (!allFilesOf(pageDir(name)).length) return;
+      if (!allFilesOf(pageDir(name)).length) return true;
       copy = linked(pageDir(name));
       dropOldest(name, [moveToVersions(name, copy)]);
+      return true;
     } catch (e) {
       if (copy) clear(copy);
       log("WARNING: Pages: couldn't keep the earlier " + name + ': ' + e.message);
+      return false;
     }
   }
   const touched = (name) => lastChange.set(name, now().getTime());
@@ -339,7 +343,7 @@ function createPages(options) {
     }
     return names.filter(exists).sort().map((name) => {
       const about = aboutOf(pageDir(name));
-      return Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }, about ? { about } : {});
+      return Object.assign({ name }, addresses(name), { bytes: bytesIn(pageDir(name)) }, about ? { about } : {}, formOf(name) ? { form: true } : {});
     });
   }
 
@@ -580,6 +584,124 @@ function createPages(options) {
     return answer(200, { message: 'Put ' + rel + ' on ' + name + '.' });
   }
 
+  // Puts a file the box made on a page, never over one that is there, by
+  // moving it. The page isn't loaded again: none of its files name it yet.
+  function addFile(name, file, from) {
+    const cant = add(name, file);
+    if (cant) return cant;
+    const full = inside(name, filePath(file.split('/')));
+    try {
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      keep(name);
+      rename(from, full);
+    } catch (e) {
+      prune(name, path.dirname(full));
+      if (e.code === 'ENOTDIR' || e.code === 'EEXIST') return answer(400, { error: 'Bad file name.' });
+      return cantSave(file, e);
+    }
+    return answer(200, { message: 'Put ' + file + ' on ' + name + '.' });
+  }
+
+  // A folder for what is being made for a page, on the same disk, to be
+  // deleted by who asked. What is there when the box starts is cleared away.
+  function workFolder() {
+    const dir = path.join(root, MAKING, crypto.randomBytes(6).toString('hex'));
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  // Changes a page all at once: `files` are new ones, [{ file, from }], moved
+  // there; `data` is { <JSON file>: changes } as change() takes them, where a
+  // file or a part of one that isn't there is made; `replaced` are files that
+  // go after that, unless one of the page's JSON files still names them. The
+  // page is kept first, and is as it was when anything fails.
+  function save(name, { files, data, replaced }) {
+    if (!exists(name)) return answer(404, { error: "There's no page called " + name + '.' });
+    const texts = [];
+    for (const [file, changes] of Object.entries(data)) {
+      const was = dataIn(name, file);
+      if (was.refused) return was.refused;
+      try { applyChanges(was.data, changes, file, true); } catch (e) {
+        if (!(e instanceof NoChange)) throw e;
+        return answer(e.status, { error: e.message });
+      }
+      texts.push({ full: inside(name, file), was: was.text, text: JSON.stringify(was.data, null, 2) + '\n' });
+    }
+    for (const { file } of files) {
+      const cant = add(name, file);
+      if (cant) return cant;
+    }
+    if (!makeRoom(texts.reduce((n, t) => n + Buffer.byteLength(t.text), 0), limits.keepFreeBytes)) return noRoom(name);
+    const undo = [];
+    const parts = [];
+    let kept = false;
+    try {
+      for (const t of texts) {
+        t.part = path.join(path.dirname(t.full), PART_PREFIX + crypto.randomBytes(6).toString('hex') + '-' + path.basename(t.full));
+        parts.push(t.part);
+        fs.mkdirSync(path.dirname(t.full), { recursive: true });
+        fs.writeFileSync(t.part, t.text, { flag: 'wx' });
+      }
+      kept = keep(name, true);
+      for (const { file, from } of files) {
+        const full = inside(name, file);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        undo.push(() => { fs.rmSync(full, { force: true }); prune(name, path.dirname(full)); });
+        rename(from, full);
+      }
+      for (const t of texts) {
+        undo.push(() => putBack(t));
+        rename(t.part, t.full);
+      }
+    } catch (e) {
+      for (const back of undo.reverse()) {
+        try { back(); } catch (e2) { log("ERROR: Pages: couldn't put " + name + ' back as it was: ' + e2.message); }
+      }
+      for (const part of parts) fs.rmSync(part, { force: true });
+      return cantSave(name, e);
+    }
+    if (kept) replaced.forEach((file) => dropUnnamed(name, file));
+    changed(name);
+    return answer(200, { message: 'Changed ' + name + '.' });
+  }
+  // A JSON file as it was before save(), whole at every moment.
+  function putBack({ full, was, part }) {
+    if (was === null) return fs.rmSync(full, { force: true });
+    fs.writeFileSync(part, was);
+    return fs.renameSync(part, full);
+  }
+  function dropUnnamed(name, file) {
+    const rel = filePath(file.split('/'));
+    const full = rel && inside(name, rel);
+    if (!full) return;
+    try {
+      const named = filesOf(pageDir(name), true).some((f) => f.path.endsWith('.json') &&
+        fs.readFileSync(path.join(pageDir(name), f.path), 'utf8').includes(JSON.stringify(path.basename(rel)).slice(1, -1)));
+      if (named || !fs.existsSync(full)) return;
+      fs.unlinkSync(full);
+      prune(name, path.dirname(full));
+    } catch (e) { log("WARNING: Pages: couldn't remove " + rel + ' from ' + name + ': ' + e.message); }
+  }
+  // One of a page's JSON files, to change: { text, data }, with no text and
+  // nothing in it when it isn't there; or { refused }, an answer.
+  function dataIn(name, file) {
+    const full = inside(name, file);
+    let text;
+    try {
+      if (fs.statSync(full).size > MOST_DATA) return { refused: tooBig(file) };
+      text = textOf(fs.readFileSync(full));
+    } catch (e) {
+      if (e.code === 'ENOENT') return { text: null, data: {} };
+      return { refused: cantSave(file, e) };
+    }
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { /* not JSON */ }
+    if (data === null || typeof data !== 'object' || Array.isArray(data) || !keepsNumbers(text)) {
+      return { refused: answer(400, { error: file + " isn't JSON with values to change." }) };
+    }
+    return { text, data };
+  }
+
   // A picture on a page, as { file, type, bytes }, or null.
   function picture(name, file) {
     const rel = exists(name) ? filePath(file.split('/')) : null;
@@ -600,7 +722,16 @@ function createPages(options) {
       return {};
     }
   }
-  const aboutOf = (dir) => aboutIn(startOf(path.join(dir, 'index.html'), ABOUT_WITHIN));
+  const headOf = (dir) => startOf(path.join(dir, 'index.html'), ABOUT_WITHIN);
+  const aboutOf = (dir) => aboutIn(headOf(dir));
+  // What can be changed on a page by a form (page_form.js), as the design it
+  // names in its index.html has it, or null.
+  function formOf(name) {
+    if (!exists(name)) return null;
+    const named = metaIn(headOf(pageDir(name)), 'tvbox-form').trim();
+    const all = named ? readDesigns() : {};
+    return (has(all, named) && all[named].form) || null;
+  }
   const designs = () => Object.entries(readDesigns()).map(([name, { parts }]) => ({ name, about: aboutOf(path.join(designsDir, name)), parts }));
   // { files (for make()), hideAddressCode }, or null when there is no such design.
   function design(name) {
@@ -659,7 +790,7 @@ function createPages(options) {
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
       for (const e of entries) {
         const p = path.join(dir, e.name);
-        if (e.isDirectory() && dir === versionsRoot && e.name.startsWith(NEW_PREFIX)) clear(p);
+        if (e.isDirectory() && ((dir === versionsRoot && e.name.startsWith(NEW_PREFIX)) || (dir === root && e.name === MAKING))) clear(p);
         else if (e.isDirectory()) walk(p);
         else if (e.name.startsWith(PART_PREFIX) || (dir === root && (e.name === KEYS || e.name.startsWith(KEYS + '.')))) drop(p);
       }
@@ -667,7 +798,7 @@ function createPages(options) {
     walk(root);
   }
 
-  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, add, picture, designs, design, ownAddress, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, add, addFile, save, dataIn, workFolder, picture, designs, design, formOf, ownAddress, clearLeftovers };
 }
 
 // ---- Whether a file is still as it was read ----
@@ -709,10 +840,12 @@ function said(value) {
 }
 
 // Checks every one of `changes` against `data`, then makes them in it, and
-// says what changed: `decaf.grind to 7`.
-function applyChanges(data, changes, file) {
+// says what changed: `decaf.grind to 7`. With `making`, what would hold a
+// value and isn't there is made.
+function applyChanges(data, changes, file, making = false) {
   if (!Array.isArray(changes) || !changes.length) throw new NoChange(400, 'Say what to change.');
-  const places = changes.map((c) => {
+  if (making) for (const c of changes) if (has(c, 'now')) makeHolders(data, c.at);
+  const places = changes.filter((c) => !making || has(c, 'was') || has(c, 'now')).map((c) => {
     const at = c && c.at;
     if (!Array.isArray(at) || !at.length || !at.every((k) => typeof k === 'string' && k !== '__proto__')) {
       throw new NoChange(400, 'Say where each value is, as a list of names.');
@@ -733,6 +866,14 @@ function applyChanges(data, changes, file) {
   if (!made.length) throw new NoChange(400, 'Say what at least one value should be now.');
   for (const { holder, key, change } of made) holder[key] = change.now;
   return made.map(({ at, change }) => at.join('.') + ' to ' + said(change.now)).join(' and ');
+}
+function makeHolders(data, at) {
+  let holder = data;
+  for (const key of at.slice(0, -1)) {
+    if (!has(holder, key)) holder[key] = {};
+    holder = holder[key];
+    if (holder === null || typeof holder !== 'object') return; // holderOf refuses it
+  }
 }
 // What holds the value at `at`. A list takes only the places it has.
 function holderOf(data, at, file) {
@@ -769,15 +910,18 @@ function startOf(file, most) {
 // What a page says it is about: its <meta name="description">, on one line
 // and cut short; '' when it has none. Anyone on the Wi-Fi can have written it.
 function aboutIn(html) {
+  const letters = Array.from(oneLine(decoded(metaIn(html, 'description'))));
+  return letters.length > MOST_ABOUT ? letters.slice(0, MOST_ABOUT - 1).join('') + '…' : letters.join('');
+}
+// The content of a page's first <meta> of that name, as written, or ''.
+function metaIn(html, called) {
   for (const [tag] of html.matchAll(MARKUP)) {
     if (!/^<meta/i.test(tag)) continue;
     const says = {};
     for (const [, name, ...values] of tag.slice(5).matchAll(/([^\s=<>"'/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g)) {
       says[name.toLowerCase()] = values.find((v) => v !== undefined) || '';
     }
-    if ((says.name || '').toLowerCase() !== 'description') continue;
-    const letters = Array.from(oneLine(decoded(says.content || '')));
-    return letters.length > MOST_ABOUT ? letters.slice(0, MOST_ABOUT - 1).join('') + '…' : letters.join('');
+    if ((says.name || '').toLowerCase() === called) return says.content || '';
   }
   return '';
 }

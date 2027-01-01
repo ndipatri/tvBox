@@ -11,6 +11,7 @@ const { takePagePicture, checkSite, newPicture } = require('./webshot.js');
 const LOAD_MS = 60 * 1000; // a page that takes longer counts as not loading
 const QUIET_MS = 500; // done once nothing has been fetched for this long,
 const SETTLE_MS = 8000; // or this long after its load event
+const LENGTH_MS = 3000; // for its videos to say how long they are
 const DRAWN_MS = 100; // for what was put over it to be drawn
 const SIZE_MS = 3000; // for its window to be the TV's size, after a turn
 const RESTART_MS = 60 * 1000; // a browser that didn't start is left alone this long
@@ -27,6 +28,7 @@ class LivePage {
   constructor({ screen, workspace, dir, pictures }) {
     Object.assign(this, { screen, workspace, dir, pictures });
     this.up = false; // a page has loaded, and is watched
+    this.whole = () => false; // whether its videos start again at each turn
     this.onStop = null; // (why): its page is gone, though nobody asked
     this.browser = null;
     this.failedAt = -Infinity;
@@ -165,12 +167,20 @@ class LivePage {
   }
 
   // Its videos wait, those it starts later too, until go().
-  hold() { this.held = true; return this.everywhere('tvbox.hold()'); }
+  hold() { this.held = true; return this.everywhere('tvbox.hold(' + Boolean(this.whole()) + ')'); }
 
   go(timeout) { this.held = false; return this.everywhere('tvbox.go()', timeout); }
 
   // Whether a video on it plays. Rejects when the page doesn't answer.
   async plays(timeout) { return (await this.everywhere('tvbox.plays()', timeout)).some(Boolean); }
+
+  // The seconds of the longest video in view on it, or 0.
+  async longest() {
+    for (const end = Date.now() + LENGTH_MS; ; await sleep(100)) {
+      const all = (await this.everywhere('tvbox.longest()')).filter(Boolean);
+      if (all.every((one) => one.known) || Date.now() >= end) return Math.max(0, ...all.map((one) => one.seconds));
+    }
+  }
 
   // Puts the address code and the strip over it: { key, code, strip }, drawn
   // again only under another key, or when they are gone.
@@ -194,9 +204,12 @@ class LivePage {
   // Loads a page, out of sight, and takes a picture of it: { file }, with
   // `incomplete` when pieces of it never arrived; or { file, refused }, where
   // the picture is a note, as the site won't let the box in.
-  // `over` is what will be over it (draw), drawn once the picture is taken.
-  async load(url, width, height, { signal, filterName, over } = {}) {
+  // With `video`, the seconds of its longest one, if it has any.
+  // `over` is what will be over it (draw), drawn once the picture is taken;
+  // `whole()` says whether its videos start again at each turn.
+  async load(url, width, height, { signal, filterName, over, whole = () => false } = {}) {
     await this.open();
+    this.whole = whole;
     if (signal && signal.aborted) throw new Error('it was stopped');
     return takePagePicture(url, width, height, {
       dir: this.pictures,
@@ -253,6 +266,8 @@ class LivePage {
     on();
     const { data } = await this.send('Page.captureScreenshot', { format: 'png', ...clip }, LOAD_MS);
     on();
+    const video = await this.longest().catch(() => 0);
+    on();
     await this.hold();
     on();
     if (over) {
@@ -264,7 +279,7 @@ class LivePage {
     this.up = true;
     const file = newPicture(this.pictures);
     fs.writeFileSync(file, Buffer.from(data, 'base64'));
-    return incomplete ? { file, incomplete } : { file };
+    return Object.assign({ file }, incomplete ? { incomplete } : {}, video ? { video } : {});
   }
 }
 
