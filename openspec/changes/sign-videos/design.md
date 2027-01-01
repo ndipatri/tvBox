@@ -54,6 +54,7 @@ Rejected: the AI making the cafe's form with `show_form`, as it does now. It has
 
 - It isn't in `PARTS`, which is what the AI is told of and what a refusal names, but in a list beside it for the box's own.
 - Choosing something new puts its `mover` at `middle`, as the phone page did. Choosing nothing again puts it back where the page has it.
+- The phone measures the picture it shows. Where its shape is within 1% of the room's, the slider would do nothing, so `This fits the space exactly.` stands in its place. One from the phone with no preview isn't measured, and keeps the slider.
 - Its value is `""`, or one name: of a thing on the box, or `chat-…` for one from the phone. `""` leaves what is there.
 - Its options are those of a `MediaPicker`, from `mediaToPick`, of the kinds it takes, and not two files joined by ` + `.
 - `takeFile` takes a file for it as for a `FilePicker`, photos redrawn at 1920 pixels by the phone as there. The one before is dropped once the new one has come.

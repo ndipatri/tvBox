@@ -17,6 +17,7 @@ const BEANS = { regular: { name: 'Milano', roaster: 'Old Mill', notes: 'cocoa', 
 const CAFE = { top: 'HARBOR', bottom: 'CAFE', line: 'Good morning', picture: 'cafe-1.png', position: 20 };
 // Red at its top, green in its middle and blue at its foot, four times as tall as wide.
 const STRIPES = png(100, 400, (y) => (y < 140 ? [220, 20, 20] : y < 260 ? [20, 220, 20] : [20, 20, 220]));
+const EXACT = png(587, 500); // the shape of the sign's top
 const signOn = (chat) => chat.box.page('mochi-cafe', { 'index.html': SIGN, 'beans.json': JSON.stringify(BEANS), 'cafe.json': JSON.stringify(CAFE), 'photos/cafe-1.png': STRIPES });
 const ADDRESS = '/chat#edit=mochi-cafe';
 const PICTURE = 'Picture or video';
@@ -172,6 +173,25 @@ test('another picture starts in the middle', (use) => use([], async (chat) => {
   await page.until('the slider is back', async () => await page.sliderAt(MOVE) === 20);
   await page.find('image', 'The one there now');
 }, TOP));
+
+test('a picture that fits has nothing to move', (use) => use([], async (chat) => {
+  const FITS = 'This fits the space exactly.';
+  await chat.box.page('mochi-cafe', { 'index.html': SIGN, 'beans.json': JSON.stringify(BEANS), 'cafe.json': JSON.stringify(CAFE), 'photos/cafe-1.png': EXACT });
+  const page = await chat.page({ at: ADDRESS });
+  await page.shows(FITS);
+  assert.deepEqual(await page.all('slider'), []);
+  await open(page, 'Added on this box', 2);
+  await choose(page, 'beach.jpg');
+  await page.isGone(FITS);
+  assert.equal(await page.sliderAt(MOVE), 50);
+  await choose(page, 'beach.jpg');
+  await page.shows(FITS);
+  await page.type('First line of the name', 'NEW YEAR');
+  await page.save();
+  await chat.rest(page.pass);
+  const { top, position } = JSON.parse(chat.box.file('mochi-cafe/cafe.json'));
+  assert.deepEqual([top, position], ['NEW YEAR', 20]);
+}, { ...TOP, smallPicture: async (file) => (/cafe-1/.test(JSON.stringify(file)) ? EXACT : STRIPES) }));
 
 // Moves the slider to one end, by dragging.
 async function slide(page, key) {

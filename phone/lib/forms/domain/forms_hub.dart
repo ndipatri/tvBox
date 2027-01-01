@@ -147,6 +147,8 @@ final class FormsHub {
     }
   }
 
+  void measure(SurfaceId id, PartId part, Measured measured) => _set(id, (form) => form.measuring(part, measured));
+
   Future<void> takeOut(PartId part, LineRef ref) async {
     if (_now case _Open(:final form) when !form.going) {
       final line = form.linesOf(part).where((one) => one.ref == ref).firstOrNull;
@@ -328,6 +330,7 @@ final class FormsHub {
         for (final part in parts)
           if (part.kind == 'PhotoPicker' && '${values[part.id.value] ?? ''}'.isNotEmpty) part.id: const PhotoOnBox(),
       },
+      measured: const {},
       picking: const {},
       sendingFiles: 0,
       going: false,

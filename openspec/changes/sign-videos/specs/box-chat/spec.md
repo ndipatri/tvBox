@@ -20,7 +20,7 @@ A form the box makes itself SHALL be able to have a field for one photo or video
 - **THEN** it is refused with 400, and the form is still there
 
 ### Requirement: A chosen picture is shown as it will be cut
-Where the page gives a picture less room than it needs, the field SHALL show the picture in that room's shape, moved as the form's slider says, so that the person sees what will show. For a video on the box or the page it SHALL show a still of it, and for one from the phone its name.
+Where the page gives a picture less room than it needs, the field SHALL show the picture in that room's shape, moved as the form's slider says, so that the person sees what will show. For a video on the box or the page it SHALL show a still of it, and for one from the phone its name. Where the picture shown has the room's shape already, the form SHALL say `This fits the space exactly.` in place of the slider, and keep the slider's value.
 
 #### Scenario: moving the slider moves the picture
 - **GIVEN** a cafe sign's form with a tall picture chosen for its top
@@ -31,6 +31,11 @@ Where the page gives a picture less room than it needs, the field SHALL show the
 - **GIVEN** a form with a picture moved to 20
 - **WHEN** another picture is chosen
 - **THEN** **Move the picture** is where the design starts it, and the field shows the new picture so
+
+#### Scenario: a picture that fits has nothing to move
+- **GIVEN** a cafe sign whose picture has the shape of the sign's top, moved to 20
+- **WHEN** its form is opened
+- **THEN** it says `This fits the space exactly.` and has no slider, a save leaves the 20, and the slider is there once a tall picture is chosen
 
 ### Requirement: The AI has the person choose a video
 The chat's AI SHALL have a tool, `choose_video`, for which the box shows a form with the videos on the box and one from the phone. The AI SHALL give only what the video is for, in words. Once one is chosen the AI SHALL be given its name, and what it can be used with: put on a page, or played on the TV.

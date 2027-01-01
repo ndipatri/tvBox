@@ -54,7 +54,7 @@ In place of a trial on tvbox, as the owner asked: a trial is over once it is run
 | agent-tools | `mcp.test.js` | an agent puts a video on a sign; an agent is told when a video takes long; an agent has a page show its whole video |
 | box-chat | `chat-app-files.test.js` | a file taken out as it arrives is let go; a long video can be given up |
 | box-chat | `chat-app-form.test.js` | a filled-in form goes to the AI; a form with something missing isn't sent; a number field gives a number; Not now closes a form; a form opens at its top; a form keeps what was typed; a form isn't lost at the daily limit |
-| box-chat | `chat-app-page.test.js` | one video is chosen from the box; a video from the phone takes the place of one from the box; moving the slider moves the picture; another picture starts in the middle |
+| box-chat | `chat-app-page.test.js` | one video is chosen from the box; a video from the phone takes the place of one from the box; moving the slider moves the picture; another picture starts in the middle; a picture that fits has nothing to move |
 | box-chat | `chat.test.js` | a question is answered by using a tool; the AI is given the box's own tools; a refusal by the box goes back to the AI; the picture of the TV shows in the chat; a follow-up question remembers the one before; a form sent twice counts once; an answer that doesn't fit the form is refused; a form isn't a Yes; nothing after a form is done before it is filled in; nothing after a form that is refused is done; a form that is no longer open says so; picked files go with their form; a file that can't be deleted doesn't stop the box; picked files are cleared when the box starts; a long video doesn't end its conversation |
 | box-chat | `page_form.test.js` | a choice the form didn't offer is refused; a video is chosen in the chat; a video from the phone is chosen in the chat; no video is chosen |
 | espresso-sign | `espresso.test.js` | a sign plays its video; a sign whose video is missing stays whole; a whole coffee is changed in the sign's form; a grind can be taken off the sign; the sign's code opens its form at the box's IP; the sign's template has no cafe's own names or pictures |
@@ -78,6 +78,7 @@ In place of a trial on tvbox, as the owner asked: a trial is over once it is run
 
 ## 7. On the boxes
 
+- [x] 7.0 Found by the owner on tvbox, January 1, 2027: the slider did nothing for a video that fits, with no word of why. The form says so now.
 - [ ] 7.1 After the merge, on the owner's yes: setup on tvbox, the new sign on `mochi-cafe` with its phone page taken off, and `wholeVideo` in Mochi Cafe, as design.md says, with its checks. Read in the log how long the first videos took, and tell the owner.
 
 ## Workflow follow-up
