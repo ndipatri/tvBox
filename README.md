@@ -313,7 +313,7 @@ The app works only on your home Wi‑Fi.
 
 <img src="docs/images/chat-suggestions.jpg" width="320" alt="The chat on a phone before anything is asked: five suggestions above the box to type in, such as Change the decaf grind size, and the link Add photos">
 
-The AI makes them from the last 50 questions anyone asked. It does that once nobody has asked anything for 10 minutes, if there was a new question, and each time costs about as much as one question. Everyone on your Wi‑Fi sees the same ones. The AI is told to leave out names and anything private, but it can get that wrong, so don't type in the chat what nobody else at home should see. A new box shows five of its own. In **Settings**, you can change how many questions they are made from: 10 to 200, or 0 for no suggestions.
+The AI makes them from the last 50 questions anyone asked. It does that once nobody has asked anything for 10 minutes, if there was a new question, and each time costs about a cent with Claude Opus 5.6. Everyone on your Wi‑Fi sees the same ones. The AI is told to leave out names and anything private, but it can get that wrong, so don't type in the chat what nobody else at home should see. A new box shows five of its own. In **Settings**, you can change how many questions they are made from: 10 to 200, or 0 for no suggestions.
 
 **It can show you a list.** Ask "Show me all playlists" or "What photos are on the box?", and you get a list with buttons on each thing:
 

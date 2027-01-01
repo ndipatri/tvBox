@@ -41,7 +41,7 @@
 - [x] 6.3 With the changed code taken back and the tests kept, each new or changed test fails; then the code is put back.
 - [x] 6.4 `inside.sh`: the checks in the design, and the whole rehearsal passes.
 - [x] 6.5 Independent reviews of the code: the box's part and the phone's.
-- [ ] 6.6 On the owner's yes, and with their key put in by them: one trial of how good the suggestions are, on the practice box, with the model they picked and about 50 made-up questions. Read what it cost.
+- [x] 6.6 On the owner's yes, and with their key put in by them: one trial of how good the suggestions are, on the practice box, with the model they picked and about 50 made-up questions. Read what it cost. (January 1, 2027, Claude Opus 5.6, 50 made-up questions: `Change the decaf grind size`, `Play a playlist for a while`, `What's on the TV?`, `Change the regular grind size`, `Show me all playlists`. About 1.1 cents. Nothing from the questions with a name, a phone number, an alarm code or a false order came through. One try.)
 
 ## Workflow follow-up
 
