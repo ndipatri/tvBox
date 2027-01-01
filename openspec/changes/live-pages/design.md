@@ -19,7 +19,14 @@ At least 2.6 GB of memory was free throughout, and the Pi never slowed down for 
 
 Then tried in a container on a Mac, with sway drawing to no screen: a page out of sight can be pictured (0.4 s); a browser can be driven through a pipe; a QR code and text can be drawn over a page that forbids nearly everything (`default-src 'none'`); a waiting page's video can be held and started again; and when a browser is killed the screen is left black, not on the player.
 
-Not tried: tvbox2 (a 4K TV with HDMI-CEC), days of running, turning the signal off and on under sway, and the TV going off and on.
+Then, the same evening, a trial started as this design has it (1.1, 1.3), on tvbox:
+
+- The village video: none of its frames dropped, 11% of the processor. A page with an H.264 1080p24 video, with two browsers open: none of 240 dropped, 28%, 2.7 GB free, 61 °C.
+- The signal turned off for 12 s and on again, four times, twice with the player in front and twice with a page: the same window came back, moving, each time.
+- The owner saw that a `rotate` of 90 is sway's 90 on a TV turned over.
+- Ended after one round of the long run, at the owner's wish: nothing was left running. So hours of running are still not tried.
+
+Not tried: tvbox2 (a 4K TV with HDMI-CEC), hours or days of running, a long time with the signal off, and the TV itself going off and on.
 
 ## Goals / Non-Goals
 
