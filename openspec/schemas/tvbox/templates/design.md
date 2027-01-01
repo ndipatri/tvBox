@@ -18,7 +18,7 @@
 
 ## Risks / Trade-offs
 
-<!-- Known risks and trade-offs -->
+<!-- [Risk] → Mitigation. Test: the scenario, test or rehearsal check that guards against it, or why no test can and how it would be noticed. An accepted trade-off says so. -->
 
 ## Getting it onto the box
 
