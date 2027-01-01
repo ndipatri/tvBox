@@ -49,7 +49,7 @@ Rejected: pages as items of their own, next to mpv's playlist. The player would 
 
 ### 2. sway has the screen
 
-sway starts first, then mpv as a window (`--vo=gpu --gpu-context=wayland`, no longer `--gpu-context=drm`). mpv is on workspace 1 and each browser on one of its own, all full screen with no borders and no pointer. Each asks for the whole screen itself: a `for_window` rule for it did nothing when tried, and sway refuses one while there is no TV, which kept a box started without one from starting at all. Bringing one to the front is one `workspace` command over sway's socket. Its windows are told apart by the process that opened them, not by title.
+sway starts first, then mpv as a window (`--vo=gpu --gpu-context=wayland`, no longer `--gpu-context=drm`). mpv is on workspace 1 and each browser on one of its own, all full screen with no borders and no pointer. Each asks for the whole screen itself: a `for_window … move …, fullscreen enable` rule was split at its comma by sway, which ran the second half at once, on no window. So it did nothing, and was refused while there was no TV, which kept a box started without one from starting at all. Bringing one to the front is one `workspace` command over sway's socket. Its windows are told apart by the process that opened them, not by title.
 
 - **`WLR_RENDER_DRM_DEVICE` must name the graphics chip's render node.** Without it mpv draws in software (91% of the processor) and HEVC shows nothing. `screen.js` finds it: the `renderD*` under `/dev/dri` whose driver is `v3d`. With none found the box logs a warning and goes on without it.
 - **If mpv's drawing is in software anyway, it is logged** (`WARNING: The player isn't using the graphics chip.`), as a picture alone wouldn't show it.

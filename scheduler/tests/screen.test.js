@@ -274,11 +274,7 @@ test('a real sway shows, turns and pictures a window', async () => {
     await screen.command('output ' + name + ' unplug');
     assert.deepEqual(await screen.look(), { there: false, on: false, size: null, shown: false });
     assert.equal(await screen.power(true), false);
-    // With none there, a player can be started, and the screen turned for when there is one.
-    await screen.turn(90);
-    const other = await screen.start('sleep', ['300']);
-    other.kill();
-    screen.player = child.pid;
+    await screen.turn(90); // for when there is one
     await screen.command('create_output');
     assert.ok(await until(async () => (await screen.look()).shown), 'mpv is back on it');
     assert.equal((await screen.outputs())[0].transform, '90');
@@ -289,6 +285,25 @@ test('a real sway shows, turns and pictures a window', async () => {
     assert.equal((await screen.outputs())[0].scale, 2);
     await sleep(500);
     assert.equal(size(await screen.picture()), '1080,1920');
+  } finally {
+    screen.child.kill('SIGKILL');
+  }
+});
+
+test('a real sway with no TV from the start has the player on one that comes', async () => {
+  if (!has('sway')) return console.log('   (not tried here: no sway)');
+  Object.assign(process.env, { WLR_BACKENDS: 'headless', WLR_RENDERER: 'pixman', WLR_HEADLESS_OUTPUTS: '0' });
+  const screen = await startScreen({ rotate: 270, dir: folder(), log: () => {} });
+  delete process.env.WLR_HEADLESS_OUTPUTS;
+  try {
+    assert.equal((await screen.look()).there, false);
+    await screen.turn(90);
+    assert.equal(await screen.power(true), false);
+    const child = await screen.start('sleep', ['300']); // some commands sway refuses while there is none
+    assert.ok(child.pid);
+    await screen.command('create_output');
+    assert.equal((await screen.look()).there, true);
+    assert.equal((await screen.outputs())[0].transform, '90');
   } finally {
     screen.child.kill('SIGKILL');
   }
