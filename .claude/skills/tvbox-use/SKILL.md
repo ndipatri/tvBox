@@ -65,10 +65,10 @@ curl -sS http://$BOX/api/filters > filters.json      # keep this: it is also you
 curl -sS -X POST --data-binary @new.json http://$BOX/api/filters
 ```
 
-- One of the box's own, on Fridays in December: `{"name":"Family","items":["photos/00001-beach.jpg"],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any playlist on at the same time, such as Christmas, or it never shows.
-- A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60}]`, with or without `items`.
+- One of the box's own, on Fridays in December: `{"name":"Family","items":["photos/00001-beach.jpg"],"schedule":[{"from":"12-01","to":"12-31","weekdays":["fri"],"times":[{"start":"17:00","stop":"21:00"}]}]}`. No `times` is all day; an empty `schedule` plays only when picked. Put it **above** any playlist on at the same time, or it never shows.
+- A web page: `"websites":[{"url":"https://example.com/","refreshMinutes":60,"showSeconds":30}]`, with or without `items`. It runs, silent, `showSeconds` (10 to 3600) each turn.
 - Leave `github` and `edited` as they came on playlists that have them: those come from the shared repo.
-- 409 means someone else changed the playlists: read them again and redo the change.
+- 409: someone else changed them: read again, redo.
 - `POST /api/github-filters` with `{"name":"Christmas","on":false}` turns any playlist's schedule off on this box; `true` turns it on. Leave `off` and `was` as they came.
 
 ## TV settings

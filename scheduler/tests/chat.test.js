@@ -1456,11 +1456,29 @@ test('the page asks before playing all the time turns another off', async () => 
 test('the AI is told to offer All the time', () => withChat([], async (chat) => {
   await chat.said(await chat.ready());
   const { instructions } = chat.ai.sent[0].read;
-  assert.match(instructions, /To make or edit a playlist, .*When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand\. Start it on what is so now\./);
+  assert.match(instructions, /To make or edit a playlist, .*When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand\..*Start it all on what is so now\./);
   assert.match(instructions, /All the time is saved as one entry from 01-01 to 12-31 with no weekdays and no times, and Only when picked by hand as an empty schedule, whatever the parts below hold\./);
   assert.match(instructions, /Only one playlist plays all the time: the box turns off any other that does\. It also hides those below it/);
   assert.match(instructions, /A playlist that is off stays off when it is saved: ask if they want it on, then use switch_playlist\./);
 }));
+
+test('the AI is told to ask how long a page stays', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready());
+  const { instructions } = chat.ai.sent[0].read;
+  assert.match(instructions, /For each website ask how many seconds it stays on the TV each time, its showSeconds, 10 when it isn't set: it counts only when the page takes turns with something else\./);
+}));
+
+test('a changed time is part of the question', () => {
+  const site = { url: 'https://s1.example/', refreshMinutes: 5 };
+  const files = { 'filters.json': JSON.stringify({ filters: [{ name: 'Morning', websites: [site], schedule: evening }] }) };
+  return withChat(saving({ name: 'Morning', websites: [{ ...site, showSeconds: 90 }] }), async (chat) => {
+    const pass = await chat.ready();
+    assert.equal((await chat.said(pass)).asking.words, 'Change what the playlist Morning plays?');
+    assert.equal(filterNamed(chat, 'Morning').websites[0].showSeconds, undefined, 'not before Yes');
+    await chat.answer(pass, true);
+    assert.equal(filterNamed(chat, 'Morning').websites[0].showSeconds, 90);
+  }, { files });
+});
 
 test('the AI is told to use the pickers', () => withChat([], async (chat) => {
   await chat.said(await chat.ready());

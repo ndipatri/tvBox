@@ -2044,6 +2044,19 @@ test("a website's hide setting is true or left out", async () => {
   assert.equal(r.json.error, 'Cafe: a website\'s "hideAddressCode" is true or left out.');
 });
 
+test("the website saves a website's time", async () => {
+  const s = site({}, { filters: [] });
+  const sites = [{ url: WEATHER_URL, refreshMinutes: 5, showSeconds: 90 }, { url: ABC, refreshMinutes: 1 }];
+  const r = await save(s, [Object.assign({}, WEATHER, { websites: sites })]);
+  assert.equal(r.status, 200, r.body);
+  assert.deepEqual(savedOn(s)[0].websites, sites);
+  const given = (await s.call('GET', '/api/filters')).json;
+  assert.deepEqual(given.filters[0].websites, sites);
+  // Another time is another version, so an old copy can't undo it.
+  const other = await save(s, [Object.assign({}, WEATHER, { websites: [Object.assign({}, sites[0], { showSeconds: 30 }), sites[1]] })]);
+  assert.notEqual(other.json.version, given.version);
+});
+
 test("a GitHub playlist edited to show only websites stays the box's edit", async () => {
   const s = site({}, { filters: [], github: JSON.parse(STARTING).filters });
   const theirs = JSON.parse(STARTING).filters.find((f) => f.name === 'Christmas');

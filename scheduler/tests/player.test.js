@@ -7,6 +7,7 @@ const config = require('../config.js');
 const { createPlayer, watchMpv, watchScreen, restartScreen } = require('../player.js');
 const { FakeMpv, FakeChild } = require('./fake_mpv.js');
 const { FakeScreen } = require('./fake_screen.js');
+const { FakePage } = require('./fake_pages.js');
 
 const ROOT = '/home/test/video-scheduler';
 const STARTING = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'playlists', 'filters.json'), 'utf8');
@@ -54,6 +55,7 @@ function box(dirs = {}, extra = {}) {
     readPowerSensor: extra.readPowerSensor,
     steady: extra.steady,
     webshot: extra.webshot,
+    pages: extra.pages && (b.pages = extra.pages(b)),
     savePicture: extra.savePicture,
     savedPicture: extra.savedPicture,
     videoRoot: ROOT,
@@ -2705,6 +2707,37 @@ test("a website's first picture isn't kept waiting behind repeats", async () => 
   assert.equal(c.logs.filter((m) => m.includes("won't let the box show it")).length, 1, c.logs.join('\n'));
 });
 
+test('a website stays for its own time', async () => {
+  const b = mixBox(['00001-a.jpg'], [S1, S2]);
+  const set = (showSeconds) => {
+    const given = JSON.parse(b.files[ROOT + '/filters.json']);
+    given.filters[0].websites[0].showSeconds = showSeconds;
+    b.files[ROOT + '/filters.json'] = JSON.stringify(given);
+  };
+  set(90);
+  for (let i = 0; i < 3; i++) await b.tick();
+  await b.played(6);
+  const times = {};
+  for (const [name, file, , , options] of b.mpv.commands) {
+    if (name === 'loadfile') times[file.split('/').pop()] = (/image-display-duration=(\d+)/.exec(options) || [])[1] || String(config.photoSeconds);
+  }
+  assert.deepEqual(times, { '00001-a.jpg': '10', 's1.example-1.png': '90', 's2.example-2.png': '10' });
+});
+
+test('the longer time counts when playlists play together', async () => {
+  const b = mixBox([], [S1, S2]);
+  const day = [{ from: '01-01', to: '12-31' }];
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [
+    { name: 'Morning', websites: [{ url: S1, showSeconds: 30 }], schedule: day },
+    { name: 'News', websites: [{ url: S1, showSeconds: 90 }, { url: S2 }], schedule: day }] });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Morning', 'News'], setAt: +b.now, expires: null, untilCleared: true });
+  for (let i = 0; i < 3; i++) await b.tick();
+  await b.played(3);
+  const s1 = b.mpv.commands.filter((c) => c[0] === 'loadfile' && c[1].includes('s1.example'));
+  assert.ok(s1.length, b.logs.join('\n'));
+  assert.ok(s1.slice(1).every((c) => /image-display-duration=90$/.test(c[4])), JSON.stringify(s1));
+});
+
 test('a playlist of only websites shows each in turn', async () => {
   const b = mixBox([], [S1, S2, S3]);
   for (let i = 0; i < 4; i++) await b.tick(); // all three taken
@@ -3058,6 +3091,403 @@ test("saving to another page leaves a website's refresh alone", async () => {
   assert.equal(b.shots.length, 1, 'no new picture before 10:00');
   await b.at(10, 0);
   assert.equal(b.shots.length, 2);
+});
+
+// ---- Live pages ----
+
+// A box playing Morning: the photos or videos named and the websites given
+// ({ url, showSeconds, … }), with two fake pages. run(seconds) goes on second
+// by second, each item staying for its time; `onTv()` says what is in front.
+function liveBox(items, sites, more = {}) {
+  const b = box(items.length ? { photos: items.slice() } : {}, Object.assign({ pages: (it) => [new FakePage(it, 2), new FakePage(it, 3)] }, more));
+  Object.assign(b, { seconds: 0, loadSeconds: 1, loads: [], waiting: [], result: {}, video: null, most: 0, since: null, on: null });
+  b.day = [{ from: '01-01', to: '12-31' }];
+  b.set = (filters) => { b.files[ROOT + '/filters.json'] = JSON.stringify({ filters }); };
+  b.set([{ name: 'Morning', uploads_after: items.length ? 0 : undefined, websites: sites, schedule: b.day }]);
+  b.settle = async () => { for (let i = 0; i < 20; i++) { await new Promise((r) => setImmediate(r)); await b.player.fronted(); } };
+  b.onTv = () => {
+    const page = b.pages.find((p) => p.workspace === b.screen.inFront);
+    if (page) return page.at ? 'live ' + page.at : 'an empty page';
+    const file = b.mpv.playing();
+    return file ? file.split('/').pop() : 'black';
+  };
+  b.front = () => b.pages.find((p) => p.workspace === b.screen.inFront);
+  b.run = async (seconds, each = () => {}) => {
+    for (let i = 0; i < seconds; i++) {
+      await b.tick();
+      await b.settle();
+      each(b.onTv());
+      b.now = new Date(+b.now + 1000);
+      b.seconds++;
+      for (const p of b.pages) if (!p.held && p.video > 0) p.video -= b.loops ? 0 : 1000;
+      for (const go of b.waiting.splice(0)) go();
+      await b.settle();
+      const entry = b.mpv.pos === -1 ? null : b.mpv.entries[b.mpv.pos];
+      if (!entry) { b.on = null; continue; }
+      if (b.on !== entry.id) Object.assign(b, { on: entry.id, since: b.seconds - 1 });
+      const stays = /image-display-duration=(\w+)/.exec(entry.options);
+      const lasts = stays ? (stays[1] === 'inf' ? Infinity : Number(stays[1])) : b.videoSeconds && /mp4$/.test(entry.filename) ? b.videoSeconds : 10;
+      if (b.seconds - b.since >= lasts) { b.mpv.finish(); await b.settle(); }
+    }
+  };
+  // Goes on until `what` is in front.
+  b.until = async (what, most = 120) => {
+    const there = () => (what instanceof RegExp ? what.test(b.onTv()) : b.onTv() === what);
+    for (let i = 0; i < most && !there(); i++) await b.run(1);
+    assert.ok(there(), b.onTv() + ', not ' + what + '\n' + b.logs.join('\n'));
+  };
+  return b;
+}
+const LIVE = 'live ' + S1;
+const warned = (b, text) => b.logs.filter((l) => l === 'WARNING: ' + text).length;
+const A = '00001-a.jpg';
+
+test('a page comes up at its turn', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60 }]);
+  await b.until(LIVE);
+  await b.until(A);
+  assert.ok(b.pages.every((p) => p.held || !p.at), 'its videos wait');
+  // a's time is over, between two ticks.
+  while (b.onTv() === A && !b.mpv.entries[b.mpv.pos + 1].filename.includes('/web/')) await b.run(1);
+  b.mpv.finish();
+  await b.settle();
+  assert.equal(b.onTv(), LIVE, 'without waiting for the next tick');
+  assert.equal(b.front().held, false);
+  // And a back once it is drawn.
+  await b.run(1);
+  b.mpv.draws = false;
+  b.mpv.finish();
+  await b.settle();
+  assert.equal(b.onTv(), LIVE, 'not before a is drawn');
+  b.mpv.drawn();
+  await b.settle();
+  assert.equal(b.onTv(), A);
+});
+
+test('a page that turns up during its turn is shown then', async () => {
+  const b = liveBox([A], [{ url: S1, showSeconds: 180 }]);
+  await b.until(LIVE);
+  await b.until(A, 200);
+  for (const p of b.pages) if (p.at) p.crash();
+  b.loadSeconds = 25;
+  await b.until(/^page-/);
+  const turn = b.mpv.entries[b.mpv.pos].id;
+  await b.until(LIVE, 150);
+  assert.equal(b.mpv.entries[b.mpv.pos].id, turn, 'in the same turn');
+});
+
+test("a page that loads too late doesn't cover the next item", async () => {
+  const b = liveBox(['00001-a.mp4'], [{ url: S1 }]);
+  b.videoSeconds = 40;
+  await b.until(LIVE);
+  await b.until('00001-a.mp4');
+  for (const p of b.pages) if (p.at) p.crash();
+  b.loadSeconds = 55; // past its turn
+  const seen = [];
+  await b.run(70, (on) => seen.push(on));
+  assert.ok(!seen.includes(LIVE), seen.join(' '));
+  assert.equal(b.onTv(), '00001-a.mp4');
+});
+
+test("a page doesn't stay up over black", async () => {
+  const b = liveBox([A], [{ url: S1 }]);
+  await b.until(LIVE);
+  b.files[ROOT + '/override.json'] = JSON.stringify({ black: true, setAt: +b.now, untilCleared: true });
+  await b.run(2);
+  assert.equal(b.onTv(), 'black');
+  assert.equal(b.screen.inFront, 1);
+  delete b.files[ROOT + '/override.json'];
+  await b.until(LIVE);
+  b.set([{ name: 'Morning', uploads_after: 0, websites: [{ url: S1 }], schedule: [] }]);
+  await b.run(2);
+  assert.equal(b.onTv(), 'black');
+});
+
+test('a page whose browser stops gives way to its picture', async () => {
+  const b = liveBox([A], [{ url: S1, showSeconds: 60 }]);
+  await b.until(LIVE);
+  const loads = b.loads.length;
+  const playing = b.mpv.playing();
+  b.front().crash();
+  await b.settle();
+  assert.equal(b.onTv(), playing.split('/').pop(), 'at once');
+  await b.run(1);
+  const said = 'The page ' + S1 + ' stopped (its browser stopped, signal SIGKILL); showing its last picture.';
+  assert.equal(warned(b, said), 1);
+  await b.until(LIVE);
+  assert.ok(b.loads.length > loads);
+  assert.equal(warned(b, said), 1);
+});
+
+test('a page that hangs gives way to its picture', async () => {
+  const b = liveBox([A], [{ url: S1, showSeconds: 600 }]);
+  await b.until(LIVE);
+  const loads = b.loads.length;
+  await b.run(3);
+  b.front().hung = true;
+  const seen = [];
+  await b.run(21, (on) => seen.push(on));
+  assert.ok(seen.some((on) => /^page-\d/.test(on)), seen.join(' '));
+  assert.equal(warned(b, 'The page ' + S1 + ' stopped (it stopped answering); showing its last picture.'), 1);
+  await b.until(LIVE, 70);
+  assert.ok(b.loads.length > loads);
+});
+
+test('a site that refused has no live page', async () => {
+  const b = liveBox([A], [{ url: S1 }]);
+  b.result = { refused: 'it answered 403 Forbidden' };
+  const seen = new Set();
+  await b.run(60, (on) => seen.add(on));
+  assert.deepEqual([...seen].filter((on) => on.startsWith('live') || on === 'an empty page'), []);
+  assert.ok([...seen].some((on) => /^page-/.test(on)), 'the note has its turns');
+});
+
+test("a browser that won't start leaves pictures as they are", async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 1 }], { savedPicture: () => '/run/tvbox/web/saved-1.png' });
+  b.wontStart = true;
+  const seen = {};
+  await b.run(3600, (on) => { seen[on] = (seen[on] || 0) + 1; });
+  assert.deepEqual(Object.keys(seen).sort(), [A, 'saved-1.png']);
+  assert.ok(seen['saved-1.png'] > 1500, JSON.stringify(seen));
+  assert.ok(b.loads.length <= 61 && b.loads.length > 30, String(b.loads.length));
+  for (let i = 1; i < b.loads.length; i++) assert.ok(b.loads[i].at - b.loads[i - 1].at >= 60);
+  assert.equal(b.logs.filter((l) => /^WARNING/.test(l)).length, 1, b.logs.join('\n'));
+});
+
+test("a half-loaded page doesn't cover a good picture", async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 1 }]);
+  await b.until(LIVE);
+  await b.run(30);
+  const good = b.pages.find((p) => p.at);
+  b.result = { incomplete: '/menu.js: ERR_NAME_NOT_RESOLVED' };
+  const half = new Set();
+  const load = FakePage.prototype.load;
+  for (const p of b.pages) p.load = async (...args) => { const r = await load.apply(p, args); half.add(p); return r; };
+  let shown = 0;
+  await b.run(600, () => { if (b.front() && half.has(b.front()) && b.front() !== good) shown++; });
+  assert.ok(half.size, 'it was loaded again');
+  assert.equal(shown, 0);
+  let live = 0;
+  await b.run(3600, (on) => { if (on === LIVE) live++; });
+  assert.ok(live > 0, 'after an hour it is shown, running');
+  assert.ok(half.has(b.pages.find((p) => p.at === S1)));
+});
+
+test('a page that fails to load again keeps running', async () => {
+  const b = liveBox([], [{ url: S1, refreshMinutes: 1 }]);
+  await b.until(LIVE);
+  const page = b.front();
+  const loads = b.loads.length;
+  b.result = { error: 'net::ERR_NAME_NOT_RESOLVED' };
+  await b.run(150, (on) => assert.equal(on, LIVE));
+  assert.ok(b.loads.length - loads >= 2, String(b.loads.length - loads));
+  assert.ok(b.front() === page && !page.held && page.at === S1);
+});
+
+test('a page waits for its video before it is loaded again', async () => {
+  const b = liveBox([], [{ url: S1, refreshMinutes: 1 }]);
+  b.video = 180 * 1000;
+  await b.until(LIVE);
+  const from = b.seconds;
+  await b.run(300);
+  const again = b.loads.filter((l) => l.at > from);
+  assert.ok(again.length >= 1 && again[0].at - from >= 180 && again[0].at - from <= 200, JSON.stringify(again.map((l) => l.at - from)));
+});
+
+test('a video that never ends holds a page for an hour', async () => {
+  const b = liveBox([], [{ url: S1, refreshMinutes: 1 }]);
+  b.video = 30000;
+  b.loops = true;
+  await b.until(LIVE);
+  const first = b.loads[0].at;
+  await b.run(62 * 60);
+  const again = b.loads.slice(1).map((l) => l.at - first);
+  assert.equal(again.length, 1, JSON.stringify(again));
+  assert.ok(again[0] >= 3660 && again[0] <= 3675, String(again[0]));
+});
+
+test('a page with no video is loaded again when due', async () => {
+  const b = liveBox([], [{ url: S1, refreshMinutes: 5 }]);
+  await b.until(LIVE);
+  const old = b.front();
+  b.loadSeconds = 8;
+  await b.run(299 - b.seconds + b.loads[0].at, (on) => assert.equal(on, LIVE));
+  assert.equal(b.loads.length, 1);
+  const seen = [];
+  await b.run(14, (on) => { assert.equal(on, LIVE, 'no black between'); seen.push(b.front() === old); });
+  assert.equal(b.loads.length, 2);
+  assert.equal(b.loads[1].front, old.workspace, 'out of sight');
+  assert.ok(seen.filter(Boolean).length >= 7 && !seen.pop(), seen.join());
+  assert.equal(old.at, null, 'and the old one goes');
+});
+
+test("a change to a page's files doesn't wait for its video", async () => {
+  const at = 'http://tvbox.local:8090/menu/';
+  const b = liveBox([], [{ url: at, refreshMinutes: 60 }]);
+  b.video = 30000;
+  b.loops = true;
+  await b.run(10);
+  assert.ok(b.front() && b.front().at, b.onTv());
+  b.player.pageChanged('menu');
+  const from = b.seconds;
+  await b.run(10);
+  assert.equal(b.loads.length, 2);
+  assert.ok(b.loads[1].at - from >= 5 && b.loads[1].at - from <= 6, String(b.loads[1].at - from));
+});
+
+const PLACE = { show: true, place: { name: 'Portland', region: 'Oregon', country: 'United States', latitude: 45.5, longitude: -122.7 } };
+const coded = { readAddress: () => '10.0.0.25', makeAddressCode: async () => ({ size: 116, stride: 464, pixels: Buffer.alloc(8) }) };
+test('the strip over a page keeps the time', async () => {
+  const b = liveBox([A], [{ url: S1, showSeconds: 600 }], coded);
+  b.files[ROOT + '/overlay.json'] = JSON.stringify(PLACE);
+  const over = [];
+  const show = FakePage.prototype.show;
+  for (const p of b.pages) p.show = () => { over.push(p.over); return show.call(p); };
+  await b.until(LIVE);
+  assert.ok(over.length && over.every((o) => o.code && o.strip), 'there from the moment it is up');
+  const said = () => b.front().over.strip.lines[0][0].text;
+  const before = said();
+  await b.run(61);
+  const { timeText } = require('../overlay.js');
+  assert.notEqual(said(), before);
+  assert.equal(said(), timeText(new Date(+b.now - 1000)));
+  const { strip, code } = b.front().over;
+  assert.deepEqual([strip.size, strip.margin, code.side, code.margin], [42, 24, 116, 24]);
+  // On a 4K TV a page's pixels are twice its own.
+  b.screen.panel = { width: 3840, height: 2160 };
+  await b.run(2);
+  assert.deepEqual([b.front().over.strip.size, b.front().over.code.side], [41.5, 58]);
+});
+
+test('a live page that hides the address code has none', async () => {
+  const b = liveBox([], [{ url: S1, hideAddressCode: true }, { url: S2 }], coded);
+  b.files[ROOT + '/overlay.json'] = JSON.stringify(PLACE);
+  await b.until(LIVE);
+  assert.ok(b.front().over.code === null && b.front().over.strip);
+  await b.until('live ' + S2);
+  assert.ok(b.front().over.code);
+});
+
+test('a box that plays no website runs no browser', async () => {
+  const b = liveBox([A], [{ url: S1 }]);
+  await b.until(LIVE);
+  b.set([{ name: 'Videos', uploads_after: 0, schedule: b.day }]);
+  await b.run(10);
+  assert.deepEqual(b.pages.map((p) => p.running), [false, false]);
+  assert.equal(b.onTv(), A);
+});
+
+test('a long round of pages uses two browsers', async () => {
+  const sites = Array.from({ length: 10 }, (_, i) => ({ url: 'https://s' + i + '.example/', refreshMinutes: 60 }));
+  const b = liveBox([], sites);
+  b.loadSeconds = 4;
+  await b.run(60); // a picture of each, once
+  const up = {};
+  await b.run(220, (on) => { up[on] = (up[on] || 0) + 1; });
+  assert.equal(b.most, 2);
+  for (const { url } of sites) assert.ok(up['live ' + url] >= 10, url + ': ' + JSON.stringify(up));
+});
+
+test('a browser is replaced after a day', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 1440, showSeconds: 30 }]);
+  await b.until(LIVE);
+  const page = b.front();
+  page.startedAt -= 24 * 60 * 60 * 1000;
+  const loads = b.loads.length;
+  await b.run(5);
+  assert.ok(page.running && b.onTv() === LIVE, 'not while it is on the TV');
+  await b.until(A);
+  await b.run(2);
+  assert.ok(!page.running || page.age < 10000);
+  await b.until(LIVE);
+  assert.ok(b.loads.length > loads && b.front().age < 60 * 1000);
+});
+
+test('a page in a long round is loaded in time for its turn', async () => {
+  const photos = Array.from({ length: 30 }, (_, i) => String(i + 1).padStart(5, '0') + '-p.jpg');
+  const b = liveBox(photos, [{ url: S1, refreshMinutes: 1 }]);
+  await b.run(330);
+  const from = b.loads.length;
+  const turns = [];
+  await b.run(930, () => { const on = b.mpv.playing(); if (turns[turns.length - 1] !== on) { turns.push(on); } });
+  assert.equal(b.loads.length - from, 3, 'once a round');
+  for (const l of b.loads.slice(from)) assert.equal(l.front, 1);
+  assert.equal(b.pages.filter((p) => p.at === S1).length, 1, 'the load before it is let go');
+  const shown = b.logs.filter((l) => l === 'Morning: showing ' + S1).length;
+  assert.ok(shown >= 4, String(shown));
+});
+
+test('the player comes back to the front though the screen failed once', async () => {
+  const b = liveBox([A], [{ url: S1, showSeconds: 60 }]);
+  await b.until(LIVE);
+  b.wontStart = true;
+  b.screen.frontErrors = 1;
+  b.front().crash();
+  await b.settle();
+  assert.notEqual(b.screen.inFront, 1);
+  await b.run(2);
+  assert.equal(b.screen.inFront, 1);
+});
+
+test('a page that stops as soon as it has loaded is loaded once a minute', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60 }]);
+  const load = FakePage.prototype.load;
+  for (const p of b.pages) p.load = async (...args) => { const r = await load.apply(p, args); p.crash(); return r; };
+  await b.run(300);
+  assert.ok(b.loads.length >= 4 && b.loads.length <= 6, String(b.loads.length));
+  assert.equal(b.logs.filter((l) => /^WARNING: The page/.test(l)).length, 1, b.logs.join('\n'));
+});
+
+test('a page on its way to the front is not loaded over', async () => {
+  const S3 = 'https://s3.example/';
+  const b = liveBox([], [{ url: S1, refreshMinutes: 60 }, { url: S2, refreshMinutes: 60 }, { url: S3, refreshMinutes: 60 }]);
+  await b.run(60);
+  await b.until('live ' + S1);
+  while (!b.pages.some((p) => p.at === S2)) await b.run(1);
+  const page = b.pages.find((p) => p.at === S2);
+  let go;
+  const held = new Promise((r) => { go = r; });
+  page.draw = async () => { await held; };
+  b.mpv.finish();
+  const loads = b.loads.length;
+  const nap = () => new Promise((r) => setTimeout(r, 20));
+  await b.tick(); await nap(); await b.tick(); await nap();
+  assert.ok(b.loads.slice(loads).every((l) => l.workspace !== page.workspace), JSON.stringify(b.loads.slice(loads)));
+  go();
+  await b.settle();
+  assert.equal(b.onTv(), 'live ' + S2);
+});
+
+test("a page that hangs before its turn shows its picture, not the page before it", async () => {
+  const b = liveBox([], [{ url: S1, refreshMinutes: 60 }, { url: S2, refreshMinutes: 60 }]);
+  await b.until('live ' + S2);
+  await b.until(LIVE);
+  b.pages.find((p) => p.at === S2).hung = true;
+  const seen = [];
+  await b.run(14, (on) => seen.push(on));
+  const from = seen.findIndex((on) => on !== LIVE);
+  assert.ok(from >= 0 && from <= 10 && /^page-/.test(seen[from]), seen.join(' '));
+});
+
+test('no page is loaded while there is no TV', async () => {
+  const b = liveBox([A], [{ url: S1 }]);
+  await b.until(LIVE);
+  await b.until(A);
+  b.screen.there = false;
+  const loads = b.loads.length;
+  await b.run(100);
+  assert.equal(b.loads.length, loads);
+  b.screen.there = true;
+  await b.run(100);
+  assert.ok(b.loads.length > loads);
+});
+
+test('a page shown by two playlists in turn is let go with the first', async () => {
+  const b = liveBox([A], [{ url: S1 }]);
+  await b.until(LIVE);
+  b.set([{ name: 'Evening', websites: [{ url: S1 }, { url: S2 }], schedule: b.day }]);
+  await b.until('live ' + S2);
+  await b.until(LIVE);
 });
 
 (async () => {

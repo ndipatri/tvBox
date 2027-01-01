@@ -6,6 +6,8 @@ class FakeScreen {
   constructor(turned, panel = { width: 1920, height: 1080 }) {
     this.panel = panel; // the TV's own pixels, before it is turned
     this.turned = turned;
+    this.inFront = 1; // the workspace in front: 1 is the player's
+    this.frontErrors = 0; // how many of the next changes of it fail
     this.there = true; // the TV is on the HDMI port
     this.on = true; // its picture signal
     this.shown = true; // the player is on it
@@ -31,6 +33,11 @@ class FakeScreen {
   async turn(degrees) {
     this.turns.push(degrees);
     this.turned = degrees;
+  }
+
+  async front(workspace = 1) {
+    if (this.frontErrors > 0) { this.frontErrors--; throw new Error("sway didn't answer"); }
+    this.inFront = workspace;
   }
 
   async power(on) {

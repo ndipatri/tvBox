@@ -94,6 +94,16 @@ function stripEvent(lines, placement) {
   return head + shown.join('\\N');
 }
 
+// The same for a live page (in_page.js draws it): each line as the texts on it
+// and their colours, and the outline mpv gives it: 1.65 on a screen 720 high.
+const OUTLINE = 1.65 / 720;
+function stripParts(lines) {
+  return lines.map((line, i) => {
+    const sky = i > 0 && SKIES.find(([, , icon]) => line.startsWith(icon + ' '));
+    return sky ? [{ text: sky[2], colour: sky[3] }, { text: line.slice(sky[2].length), colour: WHITE }] : [{ text: line, colour: WHITE }];
+  });
+}
+
 // ---------- Open-Meteo ----------
 
 async function getJson(url, fetchFn) {
@@ -173,6 +183,6 @@ function placeLabel(place) {
 }
 
 module.exports = {
-  WEATHER_KEEP_MS, skyFor, timeText, stripLines, stripPlacement, stripEvent,
+  WEATHER_KEEP_MS, skyFor, timeText, stripLines, stripPlacement, stripEvent, stripParts, OUTLINE,
   fetchWeather, geocode, splitPlace, pickPlace, placeLabel,
 };

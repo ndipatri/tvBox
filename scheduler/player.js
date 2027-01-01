@@ -10,6 +10,7 @@ const { addressUrl, codeCorner } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { uprightSize, howEnded } = require('./screen.js');
 const { PICTURE_SIZE } = require('./webshot.js');
+const { createPageSlots } = require('./page_slots.js');
 
 const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 
@@ -30,7 +31,9 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              tvPower() -> the same with `power`, whether the TV is on (see
 //              cec.js; without it, never looked at after an ask), and
 //              showBox(tv) -> promise (that TV to the box's input), and
-//              screen (screen.js: look, turn, power and picture), and
+//              screen (screen.js: look, turn, power, picture and front), and
+//              pages (two live_page.js's, for websites; without them a
+//              website is only a picture), and
 //              restart(why) (starts the box again, when the player stays off
 //              the screen), and
 //              wait(ms) -> promise (for the tests; otherwise a timer), and
@@ -471,7 +474,7 @@ function createPlayer(options) {
   const CODE_FILE = RUN_DIR + '/address-code.bgra';
   const CODE_STATE = RUN_DIR + '/address-code.json';
   const CODE_OVERLAY = 1;
-  const code = { size: null, entry: null, hiding: false, shownAt: null, lastShow: null, url: null, made: null, warned: null };
+  const code = { size: null, entry: null, hiding: false, shownAt: null, lastShow: null, lastMade: null, url: null, made: null, warned: null };
 
   function warnCode(message) {
     if (code.warned !== message) log('WARNING: ' + message);
@@ -486,22 +489,28 @@ function createPlayer(options) {
     await mpv.command('overlay-remove', CODE_OVERLAY);
   }
 
+  // Makes the code, unless it is the one there is. Answers whether there is one.
+  async function makeCode(url) {
+    if (url === code.url) return true;
+    code.lastMade = now().getTime();
+    try {
+      code.made = await options.makeAddressCode(url, codeSettings.size);
+    } catch (e) {
+      warnCode("Couldn't make the address code: " + e.message);
+      return false;
+    }
+    writeText(CODE_FILE, code.made.pixels);
+    code.url = url;
+    log('Address code: ' + url);
+    return true;
+  }
+
   async function showCode() {
     code.lastShow = now().getTime(); // tried now: the next try is CODE_RETRY_MS on
     if (!logic.addressCodeOn()) return;
     const url = addressUrl(options.readAddress(), options.config.box.webPort);
     if (!url) return;
-    if (url !== code.url) {
-      try {
-        code.made = await options.makeAddressCode(url, codeSettings.size);
-      } catch (e) {
-        warnCode("Couldn't make the address code: " + e.message);
-        return;
-      }
-      writeText(CODE_FILE, code.made.pixels);
-      code.url = url;
-      log('Address code: ' + url);
-    }
+    if (!(await makeCode(url))) return;
     const { width, height } = code.size = size;
     const { size: side, stride } = code.made;
     const { x, y } = codeCorner(width, height, side, codeSettings.margin);
@@ -559,9 +568,9 @@ function createPlayer(options) {
   // (any of those playing it) hides the address code.
   function pageHidesCode(file) {
     const site = active.siteOfFile[file];
-    if (!site || site.note) return false;
-    return logic.sitesOf(active).some((s) => s.url === site.url && s.hideAddressCode);
+    return Boolean(site) && !site.note && siteHidesCode(site.url);
   }
+  const siteHidesCode = (url) => logic.sitesOf(active).some((s) => s.url === url && s.hideAddressCode);
 
   // ---------- The time and weather strip ----------
 
@@ -630,6 +639,84 @@ function createPlayer(options) {
     writeText(STRIP_STATE, JSON.stringify(Object.assign({ showing: true, lines, width, height }, placement)) + '\n');
   }
 
+  // ---------- The live page in front ----------
+
+  // While mpv is on a website's picture, the page itself is in front of it
+  // if it is ready (page_slots.js). mpv goes on behind it, and keeps the time.
+  const slots = options.pages ? createPageSlots({ pages: options.pages, screen: options.screen, log, now: () => now().getTime() }) : null;
+  const DRAWN_MS = 2000; // mpv draws an item's first frame well within this
+  const drawing = { since: null }; // since when mpv has had an item it hasn't drawn yet
+
+  // What goes over a page, as mpv has it over everything else. A page's
+  // pixels are bigger than the TV's own on a 4K one.
+  function overPage(url) {
+    const k = Math.min(size.width, size.height) / PICTURE_SIZE.portrait[0];
+    const coded = codeUsed && code.made && logic.addressCodeOn() && !(active && siteHidesCode(url));
+    const setting = logic.readOverlay();
+    const lines = setting.show && setting.place ? overlay.stripLines(now(), weather.got) : null;
+    return {
+      key: JSON.stringify([coded && code.url, lines, k, size]),
+      code: coded ? { pixels: code.made.pixels.toString('base64'), size: code.made.size, side: code.made.size / k, margin: codeSettings.margin / k } : null,
+      strip: lines && {
+        lines: overlay.stripParts(lines),
+        size: overlay.stripPlacement(size.width, size.height).size / k,
+        margin: overlay.stripPlacement(size.width, size.height).x / k,
+        outline: overlay.OUTLINE * size.height / k,
+      },
+    };
+  }
+
+  // Brings what mpv is on now to the front: a website's page at once, and
+  // the player once it has drawn what it is on, or has nothing to play.
+  async function frontNow(stopped) {
+    if (seen && !seen.there) return;
+    const entry = ((await mpv.getProperty('playlist')) || []).find((e) => e.current);
+    if (!entry && active && !stopped && !idle) return; // between items
+    const site = entry && active && !signal.dark ? active.siteOfFile[entry.filename] : null;
+    const url = site && !site.note ? site.url : null;
+    const undrawn = entry && drawing.since !== null && now().getTime() - drawing.since < DRAWN_MS;
+    if (!(url && slots.live(url)) && undrawn && slots.inFront()) return;
+    await slots.bring(url, overPage);
+  }
+
+  // Asked for again while it runs, it runs once more after.
+  let fronting = null;
+  let frontAgain = null;
+  function followFront(stopped = false) {
+    if (!slots) return Promise.resolve();
+    if (fronting) {
+      frontAgain = { stopped: stopped || Boolean(frontAgain && frontAgain.stopped) };
+      return fronting;
+    }
+    fronting = (async () => {
+      for (let next = { stopped }; next; next = frontAgain) {
+        frontAgain = null;
+        try { await frontNow(next.stopped); } catch (e) { /* mpv or the screen: tried again next tick */ }
+      }
+      fronting = null;
+    })();
+    return fronting;
+  }
+  if (slots) {
+    mpv.onEvent = ({ event }) => {
+      if (event === 'start-file') drawing.since = now().getTime();
+      else if (event === 'playback-restart' || event === 'idle') drawing.since = null;
+      else return;
+      followFront(event === 'idle');
+    };
+  }
+
+  // Each tick, last.
+  async function followPages() {
+    if (!slots) return;
+    if (!active || signal.dark || !logic.sitesOf(active).length) {
+      slots.stop().catch(() => {}); // not waited for either
+      return;
+    }
+    slots.tick(overPage);
+    followFront(); // not waited for: a page that hangs doesn't hold up the box
+  }
+
   // ---------- Websites ----------
 
   // A filter's websites take turns with its items (logic.playlistItems):
@@ -650,6 +737,8 @@ function createPlayer(options) {
   const BAD_HOLD_MS = 60 * 60 * 1000;
   const SAVE_EVERY_MS = 60 * 60 * 1000; // a picture is kept on the card this often, to spare it
   const savedAt = {}; // website url + shape -> when its picture was last kept there
+  const VIDEO_HOLD_MS = 60 * 60 * 1000; // a video on a page puts off loading it again for this long
+  const SHORT_TURN = 60; // seconds: a page isn't changed in the middle of one
   let chromiumBusy = false; // Chromium is running
 
   // Pages the box hosts (pages.js): opened by the box's current IP, so links
@@ -701,6 +790,8 @@ function createPlayer(options) {
     delete playlist.sites[url];
     st.dropped = true;
     if (st.stop) st.stop.abort(); // Chromium needn't finish
+    if (st.done && st.done.slot) slots.release(st.done.slot);
+    if (slots) slots.forget(url);
     if (st.done && st.done.file) removeFile(st.done.file);
     const pic = playlist.sitePictures[url];
     delete playlist.sitePictures[url];
@@ -732,8 +823,20 @@ function createPlayer(options) {
   // warned about once until a load works again. Answers whether it is the
   // site's first picture.
   function usePicture(playlist, st, site, shape) {
-    const { file, error, refused, incomplete, shape: takenFor } = st.done;
+    const { file, error, refused, incomplete, shape: takenFor, slot } = st.done;
     st.done = null;
+    const first = usePictureOnly(playlist, st, site, shape, { file, error, refused, incomplete, takenFor });
+    if (slot) {
+      // The page is shown only if its own picture is.
+      const used = playlist.sitePictures[site.url];
+      if (refused && used && used.note) slots.forget(site.url);
+      if (!refused && file && used && used.file === file) slots.keep(slot, site.url);
+      else slots.release(slot);
+    }
+    return first;
+  }
+
+  function usePictureOnly(playlist, st, site, shape, { file, error, refused, incomplete, takenFor }) {
     if (takenFor !== shape) {
       if (file) removeFile(file); // for a shape gone meanwhile: neither used nor warned about
       return false;
@@ -808,7 +911,7 @@ function createPlayer(options) {
 
   // Starts Chromium on a site at the TV's shape; what it gives is kept in
   // st.done for the next tick.
-  function takePicture(st, site, shape, at) {
+  function takePicture(st, site, shape, at, slot) {
     chromiumBusy = true;
     st.tried = { shape, at, ended: null }; // ended: when Chromium finished
     const [width, height] = PICTURE_SIZE[shape] || PICTURE_SIZE.portrait;
@@ -817,27 +920,32 @@ function createPlayer(options) {
       chromiumBusy = false;
       st.tried.ended = now().getTime();
       if (result.file) st.pictured = st.tried.at;
+      st.tried.bad = Boolean(result.error || result.refused || result.incomplete);
       st.stop = null;
       if (st.dropped) {
+        if (result.slot) slots.release(result.slot);
         if (result.file) removeFile(result.file);
         return;
       }
       st.done = Object.assign(result, { shape });
     };
     Promise.resolve()
-      .then(() => options.webshot(ownAddress(site.url), width, height, st.stop.signal, site.filter))
+      .then(() => (slot
+        ? slots.load(slot, ownAddress(site.url), width, height, { signal: st.stop.signal, filterName: site.filter })
+        : options.webshot(ownAddress(site.url), width, height, st.stop.signal, site.filter)))
       .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }
 
   // Keeps the pictures of what plays up to date: sites gone are dropped,
   // pictures that arrived are used, and Chromium is started on the site
   // most in need: one with no picture at the TV's shape first, then the one due
-  // longest. A site is due on its refresh, or, with no picture yet, a minute
+  // that comes up soonest, once it is among the next things mpv plays. A site
+  // is due on its refresh, when its page is gone, or, with no picture yet, a minute
   // after its last try ended (so is one that half loaded, or that shows a
   // picture kept from before). Answers whether a site got its first picture.
-  function keepSitePictures(playlist) {
+  async function keepSitePictures(playlist) {
     const states = siteState(playlist);
-    const sites = options.webshot ? logic.sitesOf(playlist) : [];
+    const sites = options.webshot || slots ? logic.sitesOf(playlist) : [];
     const wanted = new Set(sites.map((site) => site.url));
     for (const url of Object.keys(states)) if (!wanted.has(url)) dropSite(playlist, url);
     const shape = logic.readScreen();
@@ -847,7 +955,7 @@ function createPlayer(options) {
       const st = states[site.url] || (states[site.url] = { tried: null, pictured: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
       if (st.done && usePicture(playlist, st, site, shape)) first = true;
     }
-    if (chromiumBusy) return first;
+    if (chromiumBusy || (slots && seen && !seen.there)) return first; // with no TV a page has no window
     const waiting = sites.filter((site) => !states[site.url].done);
     // No picture at the TV's shape, and not yet tried at it.
     const unshaped = waiting.find((site) => {
@@ -855,20 +963,53 @@ function createPlayer(options) {
       const t = states[site.url].tried;
       return (!pic || pic.shape !== shape) && (!t || t.shape !== shape);
     });
-    // Of the sites due, the one that has waited longest, so none is starved
-    // when Chromium can't keep up.
+    // Where each is in what mpv plays next: 0 for the one on the TV, by itself.
+    const entries = (await mpv.getProperty('playlist')) || [];
+    const from = entries.findIndex((e) => e.current);
+    const urlOf = (e) => (playlist.siteOfFile[e.filename] || { url: null }).url;
+    const onTv = from === -1 ? null : urlOf(entries[from]);
+    const order = from === -1 ? [] : entries.slice(from + 1).map(urlOf);
+    const alone = onTv !== null && logic.playlistItems(playlist).items.length === 1;
+    if (alone) order.unshift(onTv);
+    const turn = (site) => (order.includes(site.url) ? order.indexOf(site.url) : Infinity);
+    // When a site is due. Every try has ended here (Chromium isn't busy); t.at
+    // is only a fallback. A page that only half loaded is tried again as soon
+    // as one with no picture.
     const dueAt = (site) => {
       const st = states[site.url];
       const t = st.tried;
       const pic = playlist.sitePictures[site.url];
-      // Every try has ended here (Chromium isn't busy); t.at is only a fallback.
-      // A page that only half loaded is tried again as soon as one with no picture.
-      const changed = changeDueAt(site, st);
-      if (!pic || pic.saved || (st.badSince !== null && !pic.note)) return Math.min(changed, (t.ended || t.at) + MISSING_RETRY_MS);
-      return Math.min(changed, t.at + site.refreshMinutes * 60 * 1000);
+      if (!pic || pic.saved || (st.badSince !== null && !pic.note)) return (t.ended || t.at) + MISSING_RETRY_MS;
+      const due = t.at + site.refreshMinutes * 60 * 1000;
+      if (!slots || pic.note || slots.live(site.url)) return due;
+      // Its page isn't ready, as another needed the place, or it stopped.
+      if (t.bad) return Math.min(due, (t.ended || t.at) + MISSING_RETRY_MS);
+      return Math.min(due, slots.stoppedAt(site.url) !== undefined ? t.at + MISSING_RETRY_MS : t.at);
     };
-    const due = unshaped || waiting.filter((site) => at >= dueAt(site)).sort((x, y) => dueAt(x) - dueAt(y))[0];
-    if (due) takePicture(states[due.url], due, shape, at);
+    // One that isn't about to be shown can wait, and one on the TV isn't
+    // loaded again while a video on it plays, or in the middle of a short turn.
+    const ready = (site) => {
+      if (at >= changeDueAt(site, states[site.url])) return true;
+      const due = dueAt(site);
+      if (at < due) return false;
+      if (!playlist.sitePictures[site.url]) return true;
+      if (turn(site) === Infinity) return false;
+      const front = slots && slots.inFront();
+      if (!front || front.url !== site.url || front.old) return true;
+      if (!alone && site.showSeconds < SHORT_TURN) return false;
+      return front.plays === false || at >= due + VIDEO_HOLD_MS;
+    };
+    // Those with nothing to show first, the one that has waited longest before
+    // the others, so none is starved; then the one that comes up soonest.
+    const missing = (site) => !playlist.sitePictures[site.url];
+    const due = (unshaped ? [unshaped] : waiting.filter(ready).sort((x, y) => missing(y) - missing(x) ||
+      (missing(x) ? dueAt(x) - dueAt(y) : (turn(x) === turn(y) ? dueAt(x) - dueAt(y) : turn(x) - turn(y)))));
+    for (const site of due) {
+      const slot = slots && slots.pick(site.url, order, unshaped === site || missing(site), onTv);
+      if (slots && !slot) continue;
+      takePicture(states[site.url], site, shape, at, slot);
+      break;
+    }
     return first;
   }
 
@@ -961,7 +1102,7 @@ function createPlayer(options) {
       // A site's first picture takes its place in the round at once, not
       // after what was queued while it was being taken (a lone video, three
       // times over).
-      if (keepSitePictures(active)) await refilterNow();
+      if (await keepSitePictures(active)) await refilterNow();
       if (ready) {
         idle = !(await logic.keepPlaying(active, mpv));
         await cleanPictures(active);
@@ -971,7 +1112,13 @@ function createPlayer(options) {
       askTvOffForBlack();
     }
     if (codeUsed) await followCode();
+    if (codeUsed && slots && active && logic.addressCodeOn()) {
+      // Ready before the first page that has it comes up.
+      const url = addressUrl(options.readAddress(), options.config.box.webPort);
+      if (url && url !== code.url && (code.lastMade === null || now().getTime() - code.lastMade >= CODE_RETRY_MS)) await makeCode(url);
+    }
     await followStrip();
+    await followPages();
     if (signal.dark && signal.off && (!signal.closed || signal.lost)) await turnSignalOff();
     lookAtTv();
     lookAgainAtTv();
@@ -1063,6 +1210,7 @@ function createPlayer(options) {
       return refilterWaiting;
     },
     snapshot,
+    fronted: () => (fronting || Promise.resolve()).then(() => slots && slots.settled()), // for the tests
     powerReading,
     logic,
   };
@@ -1165,6 +1313,7 @@ async function main() {
   const { readTiltSwitch } = require('./tilt.js');
   const { boxAddress, makeAddressCode } = require('./address_code.js');
   const { takePagePicture, clearLeftovers, savePicture, savedPicture } = require('./webshot.js');
+  const { LivePage } = require('./live_page.js');
   const { createSmallPictures } = require('./small_picture.js');
   const { wakeTv, sleepTv, tvPower, showBox } = require('./cec.js');
   const { createPowerReader, openPort } = require('./power_sensor.js');
@@ -1177,7 +1326,8 @@ async function main() {
   const { screen, mpv } = await startAll(config, Object.assign({ startScreen, connect, write: (text) => process.stdout.write(text) }, ending));
 
   clearLeftovers(); // from a run cut short by a restart
-  // and websites' pictures from before it (on /run, which a reboot clears anyway)
+  // and pages' browsers and pictures from before it (on /run, which a reboot clears anyway)
+  for (const n of io.listFolder(path.dirname(box.mpvSocket)) || []) if (/^browser-\d/.test(n)) fs.rmSync(path.join(path.dirname(box.mpvSocket), n), { recursive: true, force: true });
   const webDir = path.dirname(box.mpvSocket) + '/web';
   try { for (const n of fs.readdirSync(webDir)) fs.rmSync(path.join(webDir, n), { force: true }); } catch (e) { /* none yet */ }
   // roboPower's readings are timed by a clock that only goes forward: the
@@ -1210,9 +1360,8 @@ async function main() {
     restart: (why) => restartScreen(why, ending),
     readPowerSensor: powerReader.latest, // roboPower, for a TV that follows a device
     steady,
-    // A picture of the page, or a note when the site won't let the box in.
-    webshot: (url, width, height, signal, filterName) =>
-      takePagePicture(url, width, height, { dir: webDir, signal, filterName }),
+    // Websites run in these, on the screen's workspaces after the player's.
+    pages: [2, 3].map((workspace) => new LivePage({ screen, workspace, dir: path.dirname(box.mpvSocket), pictures: webDir })),
     // Its last good pictures, kept on the card for a start with no network.
     savePicture: (url, shape, file) => savePicture(videoRoot + '/.web-pictures', url, shape, file),
     savedPicture: (url, shape) => savedPicture(videoRoot + '/.web-pictures', url, shape, webDir),

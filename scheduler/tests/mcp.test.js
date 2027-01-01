@@ -739,6 +739,26 @@ test('an agent changes a playlist in place', () => withBox(async (box) => {
   assert.deepEqual([after[0], after[2]], [before[0], before[2]]);
 }, own('Halloween', 'Family', 'Christmas')));
 
+const TIMED = { files: { 'filters.json': JSON.stringify({ filters: [{ name: 'Morning', websites: [{ url: 'http://s1.test/', showSeconds: 90 }], schedule: [] }] }) } };
+test('an agent gives a page a minute and a half', () => withBox(async (box) => {
+  const { version } = (await done(box, 'get_playlists')).data;
+  await done(box, 'save_playlist', { version, playlist: { name: 'Morning', websites: [{ url: 'http://s1.test/', showSeconds: 90 }] } });
+  const morning = (await done(box, 'get_playlists')).data.playlists.find((p) => p.name === 'Morning');
+  assert.equal(morning.websites[0].showSeconds, 90);
+  const tool = (await toolList(box)).find((t) => t.name === 'save_playlist');
+  const { showSeconds } = tool.inputSchema.properties.playlist.properties.websites.items.properties;
+  assert.match(showSeconds.description, /10 when left out/);
+  assert.match(showSeconds.description, /video/);
+}, { files: { 'filters.json': JSON.stringify({ filters: [{ name: 'Morning', websites: [{ url: 'http://s1.test/' }], schedule: [] }] }) } }));
+
+test('a time an agent leaves out stays as it was', () => withBox(async (box) => {
+  const { version } = (await done(box, 'get_playlists')).data;
+  await done(box, 'save_playlist', { version, playlist: { name: 'Morning', schedule: [{ from: '01-01', to: '12-31', times: [{ start: '07:00', stop: '09:00' }] }] } });
+  const morning = (await done(box, 'get_playlists')).data.playlists.find((p) => p.name === 'Morning');
+  assert.equal(morning.websites[0].showSeconds, 90);
+  assert.equal(morning.schedule.length, 1);
+}, TIMED));
+
 test('an agent renames a playlist', () => withBox(async (box) => {
   await done(box, 'save_playlist', { playlist: { name: 'Our family' }, replaces: 'Family', version: await versionOf(box) });
   assert.deepEqual(await names(box), ['Halloween', 'Our family', 'Christmas']);

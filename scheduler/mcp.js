@@ -70,13 +70,14 @@ const PLAYLIST = parts('The playlist. What is left out of it stays as it is now,
     anyOf: [{ type: 'boolean' }, { type: 'integer' }, { type: 'null' }],
   },
   leave_out: list('What would join by itself, but was taken out.', text('A photo or video.')),
-  websites: list('Web pages to show, with photos and videos or without. For a page this box hosts, use its address_for_a_playlist from list_pages.', parts('A web page.', {
+  websites: list('Web pages to show, with photos and videos or without. They run on the TV, moving and playing their videos, without sound. For a page this box hosts, use its address_for_a_playlist from list_pages.', parts('A web page.', {
     url: text('Its address, with http:// or https://.'),
     refreshMinutes: whole('How often to load it again, 1 to 1440. Every minute when left out.'),
+    showSeconds: whole('How many seconds it stays up each time it has its turn, 10 to 3600. 10 when left out. Set it for a page with a video on it, as long as the video is. A page that plays by itself stays up.'),
     hideAddressCode: flag('true takes the box\'s QR code down while this page shows. Leave it out otherwise.'),
   }, ['url'])),
   website: parts('An older form of websites, for one page.', {
-    url: text('Its address.'), refreshMinutes: whole('As in websites.'), hideAddressCode: flag('As in websites.'),
+    url: text('Its address.'), refreshMinutes: whole('As in websites.'), showSeconds: whole('As in websites.'), hideAddressCode: flag('As in websites.'),
   }, ['url']),
   schedule: list('When it plays: on when any entry is. An empty list plays only when picked by hand.', parts('Days, and times on those days.', {
     from: text('The first day: MM-DD, or such as 11-4thu (the fourth Thursday of November). Give from and to together. All year is 01-01 to 12-31.'),

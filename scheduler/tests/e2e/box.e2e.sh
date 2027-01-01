@@ -37,7 +37,7 @@ fi
 echo "== Building the box-like image ($platform; slow the first time)"
 docker build -q --platform "$platform" -t tvbox-e2e "$here" >/dev/null
 
-docker run --rm --platform "$platform" \
+docker run --rm --shm-size 1g --platform "$platform" \
   -v "$repo:/src:ro" \
   -v "$here/fakes:/opt/e2e-fakes:ro" \
   -v "$here/inside.sh:/opt/inside.sh:ro" \

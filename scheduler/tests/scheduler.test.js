@@ -740,6 +740,29 @@ test("a website's hide setting is true or left out", () => {
   }
 });
 
+test("a website's time is a whole number of seconds in range", async () => {
+  const { withBox } = require('./hosted_page.js');
+  const TIME = 'a website\'s "showSeconds" is a whole number of seconds from 10 to 3600';
+  for (const bad of [9, 3601, 12.5, '60']) {
+    const { T: t, logs } = load({ filters: [weather({ websites: [{ url: WEATHER, showSeconds: bad }] })] });
+    assert.deepEqual(t.readFilters(), [], JSON.stringify(bad));
+    t.readFilters();
+    assert.equal(logs.filter((l) => l === 'ERROR: Ignoring playlist 1 (Weather): ' + TIME + '.').length, 1, logs.join('\n'));
+  }
+  await withBox(async (box) => {
+    const { version } = await (await fetch(box.site + '/api/filters')).json();
+    for (const bad of [9, 3601, 12.5, '60']) {
+      const r = await fetch(box.site + '/api/filters', { method: 'POST', body: JSON.stringify({ version, filters: [weather({ websites: [{ url: WEATHER, showSeconds: bad }] })] }) });
+      assert.equal(r.status, 400, JSON.stringify(bad));
+      assert.ok((await r.json()).error.includes(TIME));
+    }
+  });
+  for (const good of [10, 3600]) {
+    const { T: t } = load({ filters: [weather({ websites: [{ url: WEATHER, showSeconds: good }] })] });
+    assert.deepEqual(t.readFilters()[0].websites, [{ url: WEATHER, refreshMinutes: 1, showSeconds: good }]);
+  }
+});
+
 test('a website playlist at the limits, or in the wrong form', () => {
   const usable = (f) => load({ filters: [f] }).T.readFilters().length === 1;
   assert.ok(usable(weather({ websites: [{ url: 'https://example.com/' + 'x'.repeat(2000 - 20) }] })), '2000 characters');
