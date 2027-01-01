@@ -6,7 +6,7 @@ How a video gets on a page the box hosts, how the box serves it, and how a page 
 ## ADDED Requirements
 
 ### Requirement: A video is put on a page
-The box's website SHALL put a video on a page it hosts: one on the box, from GitHub or uploaded, or one sent with the request. It SHALL NOT replace a file. The video it came from SHALL stay as it was, and one sent with the request SHALL NOT be kept or join any playlist.
+The box's website SHALL put a video on a page it hosts: one on the box, from GitHub or uploaded, or one picked from a phone in the chat. It SHALL NOT replace a file. A video on the box SHALL stay as it was, and one from a phone SHALL NOT be kept or join any playlist.
 
 #### Scenario: a video on the box is put on a page
 - **GIVEN** the page `harbor`, and the video `christmas/santa.mp4` from GitHub, with sound
@@ -28,7 +28,7 @@ What it saves SHALL be a copy the box made: H.264 in an `.mp4`, upright, in its 
 
 #### Scenario: a phone's video is put on a page without its notes
 - **GIVEN** the page `harbor`, and a 4K video from a phone, filmed on its side, that says where it was filmed
-- **WHEN** it is sent to be put on `harbor`
+- **WHEN** it is picked in the chat and put on `harbor`
 - **THEN** the page has it upright, 1080 by 1920, and nothing in it says where it was filmed
 - **AND** the box has no other copy, and no playlist or upload is added
 
@@ -45,11 +45,11 @@ The box SHALL refuse a video longer than 2 minutes, a file that isn't a video, o
 
 #### Scenario: a video there is no room for is refused
 - **GIVEN** a box that would have under 2 GB free with the video on it
-- **WHEN** the video is sent to be put on a page
+- **WHEN** the video is to be put on a page
 - **THEN** it is refused before it is made, saying there isn't enough room, and nothing is left behind
 
-### Requirement: Making a page's video never holds up the TV or the phone
-The box SHALL take and make one video at a time, at the lowest priority. It SHALL answer at once that it has begun, and then tell whoever asks how far it is, and how it ended. It SHALL go on when the phone goes away. One that takes over 10 minutes to make, whose phone stops sending, or that the box is restarted during, SHALL be given up with nothing left behind.
+### Requirement: Making a page's video never holds up the TV
+The box SHALL make one video at a time, at the lowest priority. It SHALL answer at once that it has begun, and then tell whoever asks how far it is, and how it ended. It SHALL go on when the phone goes away. One that takes over 10 minutes, or that the box is restarted during, SHALL be given up with nothing left behind.
 
 #### Scenario: a video is made while the box goes on
 - **GIVEN** a video being made for `harbor`
@@ -61,7 +61,6 @@ The box SHALL take and make one video at a time, at the lowest priority. It SHAL
 - **GIVEN** a video being made
 - **WHEN** another is asked for
 - **THEN** it is refused with `The box is making another video. Try again in a minute.`, and the first goes on
-- **AND** one from a phone is refused before the phone has sent it
 
 #### Scenario: a video being made when the box stops is cleared away
 - **GIVEN** a video half made

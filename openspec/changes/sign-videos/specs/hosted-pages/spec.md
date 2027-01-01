@@ -22,3 +22,25 @@ Making a page SHALL add a playlist of the box's own that shows it by its address
 - **WHEN** a page is made with `{ "name": "cafe", "hideAddressCode": true }`
 - **THEN** its playlist hides the box's QR code while the page shows
 - **AND** with `"hideAddressCode": "yes"` it answers 400 and makes no page and no playlist
+
+### Requirement: A page can start from a design
+`POST /api/pages` SHALL also take `design`, one of those in `pages/designs.json`. The page SHALL then have the design's files, and its data files with every value empty, before anyone can open it. The playlist made for it SHALL take the box's QR code down when the design has a code of its own. Changing the design later SHALL NOT change a page made from it.
+
+#### Scenario: a page starts from a design
+- **GIVEN** a box with the design `espresso-station` and no pages
+- **WHEN** the website is sent `POST /api/pages` with the name `harbor` and that design
+- **THEN** `harbor` has the design's 3 files, a `beans.json` and a `cafe.json` with every part there and empty, and its playlist Harbor is off and takes the box's QR code down
+
+#### Scenario: a design the box doesn't have is refused
+- **WHEN** a page is made with the design `menu-board`
+- **THEN** it answers 400 with `The box has no design called menu-board.`, and no page is made
+
+#### Scenario: a page that can't be filled isn't left half made
+- **GIVEN** a card with too little room for the design's files
+- **WHEN** a page is made from it
+- **THEN** it is refused, and there is no such page and no playlist for it
+
+#### Scenario: a sign made from the design looks like a new one
+- **GIVEN** `harbor`, just made from `espresso-station`
+- **WHEN** the sign reads its two files
+- **THEN** it shows the same stand-ins as a sign with neither file, and no error

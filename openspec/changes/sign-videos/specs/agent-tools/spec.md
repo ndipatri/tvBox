@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: An agent puts a video on a page
-`put_video` SHALL put a video that is on the box on a page, as the website does, by the name `what_can_play` gives. It SHALL answer once the video is there, saying that the page shows it only once its data names it; or, after 45 seconds, that it is still being made and that the same call says how it went. `list_pages` SHALL say that the big picture of a cafe sign can be a video.
+`put_video` SHALL put a video on a page, as the website does: one on the box, by the name `what_can_play` gives, or one picked in the chat, by the name the chat gives. It SHALL answer once the video is there, saying that the page shows it only once its data names it; or, after 45 seconds, that it is still being made and that the same call says how it went. `list_pages` SHALL say which pages have a form in the chat.
 
 #### Scenario: an agent puts a video on a sign
 - **GIVEN** the sign `harbor` and the video `christmas/santa.mp4`
