@@ -29,7 +29,7 @@ function ffmpeg(...args) {
   const out = path.join(dir, args.pop());
   if (!fs.existsSync(out)) {
     const r = spawnSync('ffmpeg', ['-v', 'error', '-nostdin', ...args, out]);
-    assert.equal(r.status, 0, String(r.stderr));
+    assert.equal(r.status, 0, r.signal ? 'ffmpeg was stopped (' + r.signal + '): too little memory?' : String(r.stderr));
   }
   return out;
 }
@@ -159,7 +159,8 @@ test("a phone's HDR video gets ordinary colours, and that takes little", filmed(
   const reading = time(['-nostdin', '-v', 'error', '-threads', '2', '-i', from, '-f', 'null', '-']);
   const making = time(makeArgs(from, seen, path.join(work, 'again.mp4')));
   if (process.env.TIMES) console.log('HDR: reading ' + reading + ', making ' + making + ', ' + (making / reading).toFixed(1) + ' times');
-  assert.ok(making < reading * 12, making + ' s, and only reading it ' + reading);
+  // 3.0 times in ten runs, and 6.6 to 6.9 with the colours changed first.
+  assert.ok(making < reading * 4.8, making + ' s, and only reading it ' + reading);
 }));
 
 // ---------- What is refused ----------
