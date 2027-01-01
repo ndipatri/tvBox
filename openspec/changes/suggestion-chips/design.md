@@ -148,3 +148,14 @@ An independent reviewer read the plan against the code on January 1, 2027, and h
 - **Settled by measuring:** the reviewer worked out a finer code for the longest address with the sign's `qr.js`. The box's `qrencode` packs it better, and its size stays as it is.
 - **For the owner to know:** what anyone on the Wi‑Fi can do with the settings now, in the proposal's assumed decisions.
 
+## Code review
+
+Two independent reviewers read the code on January 1, 2027, the box's part and the phone's. Neither found a way to stop the TV or lose a conversation. Settled, each with a test that failed first:
+
+- The chat taken off, or its key changed, while the questions were read: one request still went out with the key from before.
+- A setup page open since before there was a chat could write over it. **Settings** sent back every value it opened with, and so undid what another phone had changed.
+- A page whose chat was taken off stayed on **Settings**, or changed without saying why.
+- With the keyboard up on a small phone, suggestions came back out of sight.
+- With the box's clock behind, a new key could have been sent the questions from before it.
+
+**Left as it is:** after a change of the setup, suggestions may be made again, and paid for, from the same questions. The daily limit holds.
