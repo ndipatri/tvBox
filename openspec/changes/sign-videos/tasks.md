@@ -41,11 +41,11 @@ In place of a trial on tvbox, as the owner asked: a trial is over once it is run
 ## 6. Verification
 
 - [x] 6.1 README, the Purpose of the `espresso-sign` spec, and the espresso-station, mochi-cafe, tvbox-use and tvbox-schedule guides: changing a sign in the chat, choosing a video, what fits, that it has no sound, what a box with no chat does, how to put the new sign on an older page. Verify `agents.test.js`.
-- [ ] 6.2 Every test file on Linux, `node --check` on every changed file, the app's tests, and the rehearsal with its new check.
+- [x] 6.2 Every test file on Linux, `node --check` on every changed file, the app's tests, and the rehearsal with its new check.
 - [x] 6.3 `node openspec/check-scenarios.js sign-videos` and `openspec validate sign-videos --strict`.
 - [x] 6.4 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
 - [ ] 6.5 On the practice box, the owner tries it from their phone: the code, a grind, a video from the box and one from the phone. With the real AI only on their yes, and on the model they chose.
-- [ ] 6.6 The implementation review, until nothing is blocking. Then the pull request.
+- [x] 6.6 The implementation review, until nothing is blocking. Then the pull request.
 
 ### The scenarios and their tests
 
