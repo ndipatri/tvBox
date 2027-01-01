@@ -18,12 +18,12 @@ Made outside the repository, each on the owner's yes, with everything put back a
 - [x] 2.2 `screen.js`: sway's settings, starting it, its socket (turning, power, which window is in front, whether there is an output), finding the graphics chip, ending with the player, and `grim` with its time limit. Verify its tests, and against a real sway in the test image.
 - [x] 2.3 `mpv.js` and `player.js`: mpv as a window, turning by the screen, the picture of the TV, the picture signal, stopping when the screen stops. Take out `screen_signal.js` and what turned the code and the strip in `address_code.js` and `overlay.js`. Verify `player.test.js`, `overlay.test.js` and `address_code.test.js`.
 - [x] 2.4 `tvbox.service` and `setup.sh` (`sway` and `grim` without what they recommend, `kbd`, and its list of files), and the lists in `setup.test.js` and `inside.sh`. Verify `setup.test.js`, and `systemd-analyze verify` in the rehearsal.
-- [ ] 2.5 The rehearsal and the emulator under sway with no screen, `emulator/mpv` gone. Verify that the rehearsal passes, that the emulator's TV shows a video, the code and the strip upright both ways, and that setup from the commit before, then this one, then the one before again, plays each time with nothing of the other left running.
+- [x] 2.5 The rehearsal and the emulator under sway with no screen, `emulator/mpv` gone. Verify that the rehearsal passes, that the emulator's TV shows a video, the code and the strip upright both ways, and that setup from the commit before, then this one, then the one before again, plays each time with nothing of the other left running.
 - [x] 2.6 README and the tvbox-schedule and tvbox-emulator guides: what holds the screen, and what the log says. Verify `agents.test.js`.
 
 ## 3. The screen, on the boxes
 
-- [ ] 3.1 Every test file on Linux, `node --check` on every changed file, the rehearsal, and the implementation review until nothing is blocking. Then the pull request.
+- [x] 3.1 Every test file on Linux, `node --check` on every changed file, the rehearsal, and the implementation review until nothing is blocking. Then the pull request.
 - [ ] 3.2 After the merge, on the owner's yes: setup on tvbox, and what design.md says to check. Verify that it has run for 2 days with no restart in the log that wasn't asked for, then setup on tvbox2 and the same checks.
 
 ## 4. Pages
