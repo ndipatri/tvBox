@@ -40,7 +40,7 @@ fi
 echo "== Starting the box (Ctrl-C stops it)"
 tty=()
 [ -t 0 ] && tty=(-it) # from a terminal, so Ctrl-C reaches it
-exec docker run --rm ${tty[@]+"${tty[@]}"} --init --platform "$platform" \
+exec docker run --rm ${tty[@]+"${tty[@]}"} --init --shm-size 1g --platform "$platform" \
   --name tvbox-emulator --hostname tvbox \
   -p 8080:8080 -p 8081:8081 -p 8090:8090 \
   -e TZ="${TVBOX_TIMEZONE:-America/New_York}" \

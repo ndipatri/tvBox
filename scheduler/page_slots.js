@@ -16,7 +16,6 @@ function createPageSlots({ pages, screen, log, now }) {
   const slots = pages.map((page) => ({ page, url: null, old: false, loading: false, plays: null, askedAt: -Infinity, asking: false, drawing: false }));
   let front = null; // the one in front of the player
   const stoppedAt = new Map(); // website -> when its page stopped, until it runs again
-  const warned = new Set();
 
   // One change to what is in front at a time.
   let busy = Promise.resolve();
@@ -70,7 +69,6 @@ function createPageSlots({ pages, screen, log, now }) {
     forget(url);
     Object.assign(slot, { url, old: false });
     stoppedAt.delete(url);
-    warned.delete(url);
   }
 
   // The site's page isn't to be shown any more.
@@ -103,8 +101,7 @@ function createPageSlots({ pages, screen, log, now }) {
     slot.page.stop();
     if (!url || old) return;
     stoppedAt.set(url, now());
-    if (!warned.has(url)) log('WARNING: The page ' + url + ' stopped (' + why + '); showing its last picture.');
-    warned.add(url);
+    log('WARNING: The page ' + url + ' stopped (' + why + '); showing its last picture.');
   }
 
   // Brings a website's page to the front if it is ready, or else the player.

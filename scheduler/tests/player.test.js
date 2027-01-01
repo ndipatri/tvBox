@@ -3412,6 +3412,7 @@ test('a page in a long round is loaded in time for its turn', async () => {
   await b.run(930, () => { const on = b.mpv.playing(); if (turns[turns.length - 1] !== on) { turns.push(on); } });
   assert.equal(b.loads.length - from, 3, 'once a round');
   for (const l of b.loads.slice(from)) assert.equal(l.front, 1);
+  assert.equal(b.pages.filter((p) => p.at === S1).length, 1, 'the load before it is let go');
   const shown = b.logs.filter((l) => l === 'Morning: showing ' + S1).length;
   assert.ok(shown >= 4, String(shown));
 });
