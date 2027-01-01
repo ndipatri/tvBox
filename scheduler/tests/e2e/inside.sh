@@ -759,7 +759,13 @@ check "setup installs Chromium, for website playlists" bash -c "command -v chrom
 # A page served inside the container: magenta (a colour nothing before uses), with a word on it.
 mkdir -p "$E/site"
 cat > "$E/site/index.html" <<'HTML'
-<!doctype html><html><body style="margin:0;background:#ff00ff;color:#fff;font:200px sans-serif">Weather</body></html>
+<!doctype html><html><body style="margin:0;background:#ff00ff;color:#fff;font:200px sans-serif">Weather
+<div id="moves" style="position:absolute;top:900px;width:100px;height:100px;background:#fff"></div>
+<script>
+requestAnimationFrame(function move(t) { document.getElementById('moves').style.left = t / 5 % 900 + 'px'; requestAnimationFrame(move); });
+// What a phone's browser can't do from another page, a page on the TV can't either.
+fetch('http://localhost:8080/api/show', { method: 'POST', mode: 'no-cors', body: '{"target":"black","until":"cleared"}' });
+</script></body></html>
 HTML
 rm -f "$E/frames"/*.ppm # only frames from here on
 (cd "$E/site" && exec python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1) &
@@ -784,8 +790,18 @@ check "mpv holds the page's picture from /run/tvbox/web" \
   bash -c "case '$page_png' in /run/tvbox/web/*.png) [ \"\$(mpv_get playlist-count)\" = 1 ];; *) false;; esac"
 check "the picture is the portrait TV's size, 1080 x 1920" \
   test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$page_png")" = "1080,1920"
-check "Chromium ran headless at that size" bash -c "grep -q 'chromium .*--headless.*--window-size=1080,1920' $E/calls"
+check "the page runs in a Chromium of its own, not headless" bash -c "grep 'chromium .*--remote-debugging-pipe' $E/calls | grep -qv -- --headless"
 check "the TV shows the page (magenta frames)" within 10 bash -c "[ -n \"\$(frames_like 255 0 255)\" ]"
+check "and it moves" within 10 moving
+check "a page on the TV can't change the box" bash -c '[ "$(status)" = "Weather (override until cleared)" ]'
+pages_running() { pgrep -u pi -f -- '--remote-debugging-pipe' | wc -l; }
+pkill -KILL -u pi -f -- '--remote-debugging-pipe'
+check "its browser stopped, the page's picture is there, warned" within 10 bash -c "
+  logged 'WARNING: The page http://127.0.0.1:8099/ stopped (its browser stopped, signal SIGKILL); showing its last picture.' && ! moving"
+rm -f "$E/frames"/*.ppm
+sleep 2
+check "and it isn't black" test -n "$(frames_like 255 0 255)"
+check "the page runs again within a minute and a half" within 90 moving
 check "a minute on, the page is loaded again and the old picture deleted" \
   within 100 bash -c "[ \"\$(mpv_get path)\" != '$page_png' ] && [ ! -e '$page_png' ] && [ \"\$(ls /run/tvbox/web | wc -l)\" = 1 ]"
 # A site that won't let the box in (here a page the server doesn't have: 404) gets a note.
@@ -842,6 +858,7 @@ check "the TV shows both pages and the clips in turn (magenta, cyan and orange f
   [ -n \"\$(frames_like 255 0 255)\" ] && [ -n \"\$(frames_like 0 255 255)\" ] && [ -n \"\$(frames_like 255 165 0)\" ]"
 kill $pageserver 2>/dev/null
 echo "   $(post /api/schedule '{}')"
+check "back to the schedule, no browser runs" within 10 eval '[ "$(pages_running)" = 0 ]'
 check "back to the schedule, the page's picture is deleted" within 10 bash -c "[ -z \"\$(ls -A /run/tvbox/web)\" ]"
 
 echo "== A TV that missed being turned on"

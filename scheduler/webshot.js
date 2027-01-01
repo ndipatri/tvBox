@@ -137,6 +137,11 @@ async function missingPiece(netLog, url) {
 
 let picturesTaken = 0; // with the time, makes each picture's file name new
 
+function newPicture(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, 'page-' + Date.now() + '-' + (++picturesTaken) + '.png');
+}
+
 // Resolves with the picture's path (a new file in `dir` each time), or
 // rejects saying why the page couldn't be loaded. `signal` stops it (the
 // filter stopped showing the page); `runChromium` is for the tests' fake.
@@ -147,8 +152,7 @@ async function takePicture(url, width, height, options) {
 // The same, as { file }, or { file, incomplete: why } when pieces of the page
 // never arrived.
 async function capture(url, width, height, { dir, signal, runChromium = run }) {
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'page-' + Date.now() + '-' + (++picturesTaken) + '.png');
+  const file = newPicture(dir);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), PROFILE_PREFIX));
   const netLog = path.join(profile, 'net-log.json');
   try {
@@ -276,11 +280,11 @@ function noteHtml(filterName, url, why) {
 }
 
 // A picture of a website filter's page, or of the note when the site
-// refuses the box: { file }, { file, incomplete } or { file, refused }. `check` and `runChromium`
-// are for the tests' fakes.
-async function takePagePicture(url, width, height, { dir, signal, filterName, check = checkSite, runChromium = run }) {
+// refuses the box: { file }, { file, incomplete } or { file, refused }. `check` and
+// `take` are a live page's own (live_page.js), `runChromium` the tests' fake.
+async function takePagePicture(url, width, height, { dir, signal, filterName, check = checkSite, runChromium = run, take = () => capture(url, width, height, { dir, signal, runChromium }) }) {
   const { refused } = await check(url);
-  if (!refused) return capture(url, width, height, { dir, signal, runChromium });
+  if (!refused) return take();
   fs.mkdirSync(dir, { recursive: true });
   const notePage = path.join(dir, 'note-' + Date.now() + '-' + (++picturesTaken) + '.html');
   fs.writeFileSync(notePage, noteHtml(filterName || '', url, refused));
@@ -320,4 +324,4 @@ function savedPicture(savedDir, url, shape, dir) {
   return file;
 }
 
-module.exports = { takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, SMALL_PREFIX, PICTURE_SIZE, missingPiece, savePicture, savedPicture };
+module.exports = { newPicture, takePicture, takePagePicture, checkSite, noteHtml, run, clearLeftovers, SMALL_PREFIX, PICTURE_SIZE, missingPiece, savePicture, savedPicture };

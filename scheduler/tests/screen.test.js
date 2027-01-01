@@ -189,9 +189,9 @@ net.createServer((s) => s.on('data', (d) => {
   d.writeUInt32LE(body.length, 6);
   s.write(Buffer.concat([d.subarray(0, 14), body]));
 })).listen(dir + '/sway-ipc.0.1.sock');`;
-const onLinux = (name, fn) => test(name, () => (has('setpriv') ? fn() : console.log('   (not tried here: no setpriv)')));
+const onLinux = (fn) => () => (has('setpriv') ? fn() : console.log('   (not tried here: no setpriv)'));
 
-onLinux('nothing is left running when the player is killed', async () => {
+test('nothing is left running when the player is killed', onLinux(async () => {
   const dir = folder();
   fs.writeFileSync(dir + '/sway.js', SWAY_JS);
   fs.writeFileSync(dir + '/player.js', `
@@ -218,16 +218,16 @@ onLinux('nothing is left running when the player is killed', async () => {
     }
   });
   assert.equal(fs.readFileSync(dir + '/started', 'utf8'), '/dev/dri/renderD128|1|0\n'.repeat(3), 'on the graphics chip, in an empty folder');
-});
+}));
 
-onLinux("a screen that doesn't start says why", async () => {
+test("a screen that doesn't start says why", onLinux(async () => {
   await withPrograms({ sway: 'echo "[ERROR] no seat" >&2; exit 3' }, async () => {
     const logs = [];
     await assert.rejects(startScreen({ rotate: 0, dir: folder(), log: (m) => logs.push(m), chip: null }),
       { message: "The screen didn't start (exit code 3). Its last words: [ERROR] no seat" });
     assert.deepEqual(logs, ["WARNING: Couldn't find the graphics chip. Going on without it."]);
   });
-});
+}));
 
 // ---- With the real sway ----
 

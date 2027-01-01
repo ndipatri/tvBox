@@ -90,13 +90,14 @@ function connect(socketPath, timeoutMs = 20000) {
 }
 
 // The same interface as the tests' FakeMpv: command(...args),
-// getProperty(name), takeEvents().
+// getProperty(name), takeEvents(), onEvent.
 class MpvClient {
   constructor(socket) {
     this.socket = socket;
     this.nextId = 1;
     this.pending = new Map();
     this.events = [];
+    this.onEvent = null; // told of each at once; they are kept for takeEvents too
     let buffer = '';
     socket.setEncoding('utf8');
     socket.on('data', (chunk) => {
@@ -119,6 +120,7 @@ class MpvClient {
     try { message = JSON.parse(line); } catch (e) { return; }
     if (message.event) {
       this.events.push(message);
+      if (this.onEvent) this.onEvent(message);
     } else if (this.pending.has(message.request_id)) {
       const { resolve, reject, args } = this.pending.get(message.request_id);
       this.pending.delete(message.request_id);

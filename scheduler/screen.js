@@ -14,6 +14,7 @@ const START_MS = 20 * 1000;
 const ANSWER_MS = 2000; // for sway to answer
 const POWER_MS = 2000; // for it to say that the signal is off, or on
 const PICTURE_MS = 5000;
+const PLAYER = 1; // its workspace
 const PAGE_WIDTH = 1080; // the shorter side of a page on the TV, whatever the TV's own
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +34,7 @@ function swayConfig(rotate) {
     'default_border none',
     'seat * hide_cursor 1',
     'focus_on_window_activation none',
-    'workspace 1',
+    'workspace ' + PLAYER,
   ].join('\n') + '\n';
 }
 
@@ -93,6 +94,7 @@ class Screen {
     this.turned = rotate;
     this.words = words;
     this.player = null; // the pid of what start() started
+    this.pages = new Set(); // the pids of the pages' browsers
   }
 
   lastWords() { return this.words.slice(); }
@@ -114,8 +116,34 @@ class Screen {
     return child;
   }
 
+  // Starts a page's browser, whose windows go on a workspace of their own, out
+  // of sight until front(). The player's is 1.
+  startPage(command, args, workspace, options) {
+    const child = startTied(command, args, Object.assign({ env: this.env }, options));
+    const { pid } = child;
+    if (!pid) return child; // it didn't start, which its `error` says
+    this.pages.add(pid);
+    child.on('exit', () => this.pages.delete(pid));
+    // Without this its window would cover the player.
+    this.command('for_window [pid=' + pid + '] move container to workspace ' + workspace).catch(() => child.kill('SIGKILL'));
+    return child;
+  }
+
+  // Brings what is on a workspace to the front: the player's, or a page's,
+  // which has to have the window of `pid` filling the screen.
+  async front(workspace = PLAYER, pid = null) {
+    await this.command('workspace ' + workspace);
+    if (pid !== null && !(await this.fills((p) => p === pid))) throw new Error('its window is gone');
+  }
+
+  async fills(isIt) {
+    const filling = (node) => (isIt(node.pid) && node.visible && node.fullscreen_mode > 0) ||
+      [...(node.nodes || []), ...(node.floating_nodes || [])].some(filling);
+    return filling(await ask(this.socket, ASK.tree));
+  }
+
   // Whether the TV is there and its signal on, its size as people see it, and
-  // whether the player fills it. A TV that is new here gets its scale, which
+  // whether the player, or a page in front of it, fills it. A TV that is new here gets its scale, which
   // is for pages: mpv draws at the TV's own resolution whatever it is.
   async look() {
     const outputs = await this.outputs();
@@ -124,13 +152,11 @@ class Screen {
       const scale = Math.min(o.current_mode.width, o.current_mode.height) / PAGE_WIDTH;
       if (Math.abs(o.scale - scale) > 0.01) await this.command('output ' + o.name + ' scale ' + scale);
     }
-    const shown = (node) => (node.pid === this.player && node.visible && node.fullscreen_mode > 0) ||
-      [...(node.nodes || []), ...(node.floating_nodes || [])].some(shown);
     return {
       there: true,
       on: outputs.some((o) => o.power),
       size: uprightSize(outputs[0].current_mode, this.turned),
-      shown: shown(await ask(this.socket, ASK.tree)),
+      shown: await this.fills((pid) => pid === this.player || this.pages.has(pid)),
     };
   }
 

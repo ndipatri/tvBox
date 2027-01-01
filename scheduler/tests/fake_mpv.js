@@ -15,10 +15,29 @@ class FakeMpv {
     this.screen = null; // the FakeScreen it draws on, when a test has one
     this.window = true; // it has its window open
     this.windowSoon = null; // what it will be once it has been looked at (vo-configured) again: mpv takes a moment
+    this.onEvent = null; // told when an entry starts, is drawn, or there are none left
+    this.draws = true; // an entry is drawn as soon as it starts
+    this.on = null; // the id of the entry it last said had started
     this.osdOverlays = {}; // id -> { format, data, resX, resY } for osd-overlay
   }
 
+  // Says what has changed since it last did.
+  tell() {
+    const id = this.pos === -1 ? null : this.entries[this.pos].id;
+    if (id === this.on) return;
+    this.on = id;
+    if (!this.onEvent) return;
+    this.onEvent({ event: id === null ? 'idle' : 'start-file' });
+    if (id !== null && this.draws) this.drawn();
+  }
+
+  drawn() { if (this.onEvent) this.onEvent({ event: 'playback-restart' }); }
+
   async command(...args) {
+    try { return await this.run(...args); } finally { this.tell(); }
+  }
+
+  async run(...args) {
     this.commands.push(args);
     const [name, ...rest] = args;
     if (name === 'loadfile') {
@@ -103,6 +122,7 @@ class FakeMpv {
     this.events.push(Object.assign({ event: 'end-file', reason, playlist_entry_id: e.id },
       reason === 'error' ? { file_error: 'unrecognized file format' } : {}));
     this.pos = this.pos + 1 < this.entries.length ? this.pos + 1 : -1;
+    this.tell();
   }
 }
 
