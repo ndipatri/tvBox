@@ -2,11 +2,14 @@
 
 Each scenario's test has the scenario's name, and is seen to fail on an assertion before the code is written. Parts 2 to 6 are one pull request.
 
-## 1. A trial on tvbox, which decides
+## 1. The failures this could cause, as tests
 
-Made outside the repository, on the owner's yes, with nothing left behind.
+In place of a trial on tvbox, as the owner asked: a trial is over once it is run, and a test goes on guarding.
 
-- [ ] 1.1 With the cafe page playing, make the copy of design 7 from a 1-minute 1080p H.264 video, a 1-minute 4K HEVC one and a 1-minute HDR one, all test pictures with nobody in them. Note how long each takes, the processor, heat and memory, and the frames the TV drops meanwhile and without. Verify that the TV drops no more that are seen, and that each takes under 3 minutes. If not, change the limits in design 7 and ask the owner.
+- [ ] 1.1 The stand-in for the TV, and the test `a video being made leaves the TV its time`. Verify that it fails with an ordinary ffmpeg, 5 times of 5, and passes with the box's own, 20 times of 20. If not, make it longer or its margin wider, never skip it.
+- [ ] 1.2 The check of each thread's kind and cores. Verify that it fails without `chrt`, and without `taskset`.
+- [ ] 1.3 The test `a video that takes too long is given up`, with a stand-in for ffmpeg that never ends and a clock the test moves.
+- [ ] 1.4 A test that making a short 4K HDR video takes at most so many times the processor time of only reading it. Settle the number from 10 runs, with room, and write it here. Verify that it fails when the colours are changed before the video is made smaller.
 
 ## 2. Parts of files, and a page's whole video
 
@@ -46,7 +49,7 @@ Made outside the repository, on the owner's yes, with nothing left behind.
 
 ## 7. On the boxes
 
-- [ ] 7.1 After the merge, on the owner's yes: setup on tvbox, the new sign on `mochi-cafe` with its phone page taken off, and `wholeVideo` in Mochi Cafe, as design.md says, with its checks.
+- [ ] 7.1 After the merge, on the owner's yes: setup on tvbox, the new sign on `mochi-cafe` with its phone page taken off, and `wholeVideo` in Mochi Cafe, as design.md says, with its checks. Read in the log how long the first videos took, and tell the owner.
 
 ## Workflow follow-up
 
