@@ -3472,6 +3472,7 @@ test("a page that hangs before its turn shows its picture, not the page before i
 test('no page is loaded while there is no TV', async () => {
   const b = liveBox([A], [{ url: S1 }]);
   await b.until(LIVE);
+  await b.until(A);
   b.screen.there = false;
   const loads = b.loads.length;
   await b.run(100);
