@@ -2705,6 +2705,37 @@ test("a website's first picture isn't kept waiting behind repeats", async () => 
   assert.equal(c.logs.filter((m) => m.includes("won't let the box show it")).length, 1, c.logs.join('\n'));
 });
 
+test('a website stays for its own time', async () => {
+  const b = mixBox(['00001-a.jpg'], [S1, S2]);
+  const set = (showSeconds) => {
+    const given = JSON.parse(b.files[ROOT + '/filters.json']);
+    given.filters[0].websites[0].showSeconds = showSeconds;
+    b.files[ROOT + '/filters.json'] = JSON.stringify(given);
+  };
+  set(90);
+  for (let i = 0; i < 3; i++) await b.tick();
+  await b.played(6);
+  const times = {};
+  for (const [name, file, , , options] of b.mpv.commands) {
+    if (name === 'loadfile') times[file.split('/').pop()] = (/image-display-duration=(\d+)/.exec(options) || [])[1] || String(config.photoSeconds);
+  }
+  assert.deepEqual(times, { '00001-a.jpg': '10', 's1.example-1.png': '90', 's2.example-2.png': '10' });
+});
+
+test('the longer time counts when playlists play together', async () => {
+  const b = mixBox([], [S1, S2]);
+  const day = [{ from: '01-01', to: '12-31' }];
+  b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [
+    { name: 'Morning', websites: [{ url: S1, showSeconds: 30 }], schedule: day },
+    { name: 'News', websites: [{ url: S1, showSeconds: 90 }, { url: S2 }], schedule: day }] });
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Morning', 'News'], setAt: +b.now, expires: null, untilCleared: true });
+  for (let i = 0; i < 3; i++) await b.tick();
+  await b.played(3);
+  const s1 = b.mpv.commands.filter((c) => c[0] === 'loadfile' && c[1].includes('s1.example'));
+  assert.ok(s1.length, b.logs.join('\n'));
+  assert.ok(s1.slice(1).every((c) => /image-display-duration=90$/.test(c[4])), JSON.stringify(s1));
+});
+
 test('a playlist of only websites shows each in turn', async () => {
   const b = mixBox([], [S1, S2, S3]);
   for (let i = 0; i < 4; i++) await b.tick(); // all three taken

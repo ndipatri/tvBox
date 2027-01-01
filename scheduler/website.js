@@ -368,7 +368,7 @@ function createWebsite(options) {
     if (Number.isInteger(f.uploads_after)) out.uploads_after = f.uploads_after;
     if (sites.length) {
       out.websites = sites.map((site) => Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes || 1 },
-        site.hideAddressCode ? { hideAddressCode: true } : {}));
+        site.showSeconds ? { showSeconds: site.showSeconds } : {}, site.hideAddressCode ? { hideAddressCode: true } : {}));
     }
     out.schedule = [];
     for (const e of f.schedule || []) {
@@ -415,7 +415,7 @@ function createWebsite(options) {
   function filtersGiven() {
     const filters = logic.listFilters();
     const { github } = logic.readRawFilters();
-    const said = filters.filter((f) => !f.guest).map((f) => [f.name, f.github, sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true]), f.schedule || []]);
+    const said = filters.filter((f) => !f.guest).map((f) => [f.name, f.github, sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true].concat(w.showSeconds || [])), f.schedule || []]);
     const version = crypto.createHash('sha256').update(JSON.stringify([said, github])).digest('hex').slice(0, 16);
     const named = filters.map((f) => {
       const { website, ...rest } = f;

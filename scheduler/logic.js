@@ -362,12 +362,13 @@ function createScheduler(io) {
   }
   function websitesOf(f) {
     return rawWebsites(f).map((site) => Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes || 1 },
-      site.hideAddressCode ? { hideAddressCode: true } : {}));
+      site.showSeconds ? { showSeconds: site.showSeconds } : {}, site.hideAddressCode ? { hideAddressCode: true } : {}));
   }
 
   // What is wrong with a website filter's page, { url, refreshMinutes,
-  // hideAddressCode } (refreshed every minute when left out; the box's
-  // address code taken down while it shows when true), or null.
+  // showSeconds, hideAddressCode } (refreshed every minute when left out; up
+  // as long as a photo when left out; the box's address code taken down while
+  // it shows when true), or null.
   function websiteError(site) {
     if (!site || typeof site !== 'object' || Array.isArray(site)) return 'its website should be { url, refreshMinutes }';
     if (typeof site.url !== 'string' || !site.url) return 'it has no website address';
@@ -377,6 +378,8 @@ function createScheduler(io) {
     if (site.url.length > 2000) return 'a website address is at most 2000 characters';
     const r = site.refreshMinutes;
     if (r !== undefined && !(Number.isInteger(r) && r >= 1 && r <= 1440)) return 'a refresh is a whole number of minutes from 1 to 1440';
+    const s = site.showSeconds;
+    if (s !== undefined && !(Number.isInteger(s) && s >= 10 && s <= 3600)) return 'a website\'s "showSeconds" is a whole number of seconds from 10 to 3600';
     if (site.hideAddressCode !== undefined && site.hideAddressCode !== true) return 'a website\'s "hideAddressCode" is true or left out';
     return null;
   }
@@ -1150,7 +1153,7 @@ function createScheduler(io) {
       // While a site has no picture yet, the screen is just black (no
       // "Nothing in" message: the site's own warnings say what's wrong).
       const shown = sites.filter((site) => playlist.sitePictures[site.url])
-        .map((site) => ({ name: site.url, path: playlist.sitePictures[site.url].file, site: site.url, key: 'site:' + site.url }));
+        .map((site) => ({ name: site.url, path: playlist.sitePictures[site.url].file, site: site.url, key: 'site:' + site.url, showSeconds: site.showSeconds }));
       return { known: true, items: withSites(suiting.map(withKey), shown), none: null };
     }
     if (list.length && !suiting.length) {
@@ -1196,10 +1199,16 @@ function createScheduler(io) {
     for (const part of playlist.name.split(' + ')) {
       const f = findFilter(filters, part);
       for (const site of (f && f.websites) || []) {
-        // One entry per address; it hides the address code if any filter showing it does.
+        // One entry per address: up for the longest time any filter gives it,
+        // and hiding the address code if any filter showing it does.
         const known = out.find((s) => s.url === site.url);
-        if (known) { if (site.hideAddressCode) known.hideAddressCode = true; continue; }
-        out.push(Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes, filter: f.name },
+        const showSeconds = site.showSeconds || CONFIG.photoSeconds;
+        if (known) {
+          known.showSeconds = Math.max(known.showSeconds, showSeconds);
+          if (site.hideAddressCode) known.hideAddressCode = true;
+          continue;
+        }
+        out.push(Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes, showSeconds, filter: f.name },
           site.hideAddressCode ? { hideAddressCode: true } : {}));
       }
     }
@@ -1332,7 +1341,8 @@ function createScheduler(io) {
         playlist.lastQueued = queuedAs(videos, video);
         break;
       }
-      await command('loadfile', video.path, 'append-play', -1, panscan);
+      const time = video.showSeconds && video.showSeconds !== CONFIG.photoSeconds ? ',image-display-duration=' + video.showSeconds : '';
+      await command('loadfile', video.path, 'append-play', -1, panscan + time);
       playlist.lastQueued = queuedAs(videos, video);
       queued++;
     }
