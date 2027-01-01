@@ -39,6 +39,7 @@ const PAGES = {
   '/saves': '<body><script>setTimeout(() => { const a = document.createElement("a"); a.href = "/file.bin"; a.download = "kept.bin"; a.click(); navigator.geolocation.getCurrentPosition(() => { at = "given"; }, () => { at = "refused"; }); }, 100); at = "";</script>',
   '/counts': '<body bgcolor="#000000"><script>n = 20; setInterval(() => { n += 10; document.body.style.background = "rgb(" + [n, n, n] + ")"; }, 250)</script>',
   '/corner': '<body bgcolor="#224466" style="margin:0"><div style="width:200px;height:100px;background:#fff"></div>',
+  '/again': '<body>again<script>setTimeout(() => location.reload(), 1500)</script>',
   '/strict': '<body bgcolor="#224466">strict',
   '/empties': '<body><div>all</div><script>setTimeout(() => { document.documentElement.innerHTML = "<body>new"; }, 1000)</script>',
   '/part': '<body>part<img src="/gone.png">',
@@ -48,6 +49,7 @@ const PAGES = {
   '/cookie': '<body><script>had = document.cookie; document.cookie = "kept=yes; max-age=99999"</script>',
 };
 const seen = []; // [path, user agent]
+let lost = ''; // how /again fails once it has loaded
 function serve() {
   const clip = path.join(dir, 'clip.mp4');
   spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24:d=60', '-pix_fmt', 'yuv420p', '-g', '24', '-movflags', '+faststart', clip]);
@@ -60,6 +62,7 @@ function serve() {
       res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes ' + from + '-' + (video.length - 1) + '/' + video.length, 'Accept-Ranges': 'bytes' });
       return res.end(video.subarray(from));
     }
+    if (at === '/again' && seen.filter(([p]) => p === at).length > 2) return lost === 'refused' ? (res.writeHead(503), res.end('busy')) : req.socket.destroy();
     if (at === '/gone.png') return req.socket.destroy();
     if (at === '/refuses') { res.writeHead(403); return res.end('no'); }
     if (at === '/file.bin') { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end('x'.repeat(1000)); }
@@ -386,6 +389,42 @@ test('a page whose browser stops says so', async () => {
   await sleep(2000);
   await assert.rejects(page.plays(500), { message: 'it stopped answering' });
   page.stop();
+});
+
+test('a page that loads itself again and fails gives way', async () => {
+  for (const [how, why] of [['refused', 'it went to a page that answered 503'], ['cut off', "it went to a page that can't be reached"]]) {
+    const page = newPage();
+    let said = null;
+    page.onStop = (w) => { said = w; };
+    lost = how;
+    seen.length = 0;
+    await load(page, '/again');
+    assert.ok(await until(() => said, 6000), how);
+    assert.equal(said, why);
+    assert.equal(page.running, false);
+  }
+});
+
+test('an address with a # loads over itself', async () => {
+  const page = newPage();
+  await load(page, '/strict#a');
+  const from = Date.now();
+  await load(page, '/strict#a');
+  await load(page, '/strict#b');
+  assert.ok(Date.now() - from < 20000);
+  assert.equal(await own(page, 'location.hash'), '#b');
+});
+
+test('a page that is let go as it loads is not loaded', async () => {
+  const page = newPage();
+  await page.open();
+  seen.length = 0;
+  const stop = new AbortController();
+  const check = page.load(site + '/strict', 1080, 1000, { signal: stop.signal }); // never that size: 3 s
+  setTimeout(() => stop.abort(), 1000);
+  await assert.rejects(check, { message: 'it was stopped' });
+  await sleep(3500);
+  assert.equal(seen.filter(([at]) => at === '/strict').length, 1, 'only looked at');
 });
 
 test('a browser that will not start is left alone for a minute', async () => {

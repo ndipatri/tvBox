@@ -25,6 +25,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class LivePage {
   constructor({ screen, workspace, dir, pictures }) {
     Object.assign(this, { screen, workspace, dir, pictures });
+    this.up = false; // a page has loaded, and is watched
     this.onStop = null; // (why): its page is gone, though nobody asked
     this.browser = null;
     this.failedAt = -Infinity;
@@ -88,6 +89,7 @@ class LivePage {
 
   ended(why) {
     this.browser = null;
+    this.up = false;
     if (this.loading) this.loading.fail(new Error(why));
     else if (this.onStop) this.onStop(why);
   }
@@ -96,6 +98,7 @@ class LivePage {
   stop() {
     const { browser } = this;
     this.browser = null;
+    this.up = false;
     if (browser) browser.stop();
     if (this.loading) this.loading.fail(new Error('it was stopped'));
   }
@@ -129,6 +132,13 @@ class LivePage {
       this.ended('it crashed');
     } else if (this.loading && session === this.session) {
       this.loading.heard(method, params);
+    } else if (this.up && session === this.session) {
+      // One that loads itself again, or goes elsewhere, and can't get there.
+      const why = unreached(method, params, this.frame);
+      if (why) {
+        browser.stop();
+        this.ended(why);
+      }
     }
   }
 
@@ -176,6 +186,7 @@ class LivePage {
   // Nothing is on it.
   blank() {
     this.held = true;
+    this.up = false;
     this.send('Page.navigate', { url: 'about:blank' }).catch(() => {});
   }
 
@@ -195,6 +206,8 @@ class LivePage {
   }
 
   async capture(url, width, height, signal) {
+    if (signal && signal.aborted) throw new Error('it was stopped');
+    this.up = false;
     const loading = this.loading = new Loading(url, this.frame);
     const onAbort = () => loading.fail(new Error('it was stopped'));
     const timer = setTimeout(() => loading.fail(new Error('it took over ' + LOAD_MS / 1000 + ' seconds')), LOAD_MS);
@@ -209,30 +222,48 @@ class LivePage {
   }
 
   async loadNow(loading, url, width, height) {
-    if (signalled(loading)) return null;
+    // Once it has failed or been stopped, it does nothing more to the page,
+    // where the next load may have begun.
+    const on = () => { if (loading.over) throw new Error('it was stopped'); };
     this.held = false; // some pages aren't done until a video has begun
+    // From an empty page: an address with a # loads nothing over itself.
+    await this.send('Page.navigate', { url: 'about:blank' });
     for (const end = Date.now() + SIZE_MS; Date.now() < end; await sleep(100)) {
+      on();
       const { result } = await this.send('Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true });
       if (Math.abs(result.value[0] - width) <= 2 && Math.abs(result.value[1] - height) <= 2) break;
     }
+    on();
+    loading.gone = null;
     const { errorText, loaderId } = await this.send('Page.navigate', { url }, LOAD_MS);
     if (errorText) throw new Error(errorText);
     loading.first = loaderId;
     if (loading.newest !== loaderId) loading.newest = null; // the page before it
     await loading.done();
+    on();
+    if (loading.gone) throw new Error(loading.gone);
     const incomplete = loading.missing();
     const dpr = (await this.send('Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })).result.value;
     const clip = dpr === 1 ? {} : { clip: { x: 0, y: 0, width, height, scale: 1 / dpr } };
+    on();
     const { data } = await this.send('Page.captureScreenshot', { format: 'png', ...clip }, LOAD_MS);
+    on();
     await this.hold();
-    if (signalled(loading)) return null;
+    on();
+    if (loading.gone) throw new Error(loading.gone);
+    this.up = true;
     const file = newPicture(this.pictures);
     fs.writeFileSync(file, Buffer.from(data, 'base64'));
     return incomplete ? { file, incomplete } : { file };
   }
 }
 
-const signalled = (loading) => loading.over;
+// Why what the page went to can't be shown, or null.
+function unreached(method, p, frame) {
+  if (method === 'Page.frameNavigated' && p.frame.id === frame && p.frame.unreachableUrl) return "it went to a page that can't be reached";
+  if (method === 'Network.responseReceived' && p.type === 'Document' && p.frameId === frame && p.response.status >= 400) return 'it went to a page that answered ' + p.response.status;
+  return null;
+}
 
 // One load: whether it is done, and which pieces of the page never arrived.
 // Only those from the page's own host count (and where it redirects to): ads
@@ -249,10 +280,12 @@ class Loading {
     this.loads = new Set(); // documents whose load event has come
     this.newest = null; // the document it is on
     this.loadedAt = null;
+    this.gone = null; // why what it went to can't be shown
     this.quietSince = Date.now();
   }
 
   heard(method, p) {
+    this.gone = unreached(method, p, this.frame) || this.gone;
     if (method === 'Network.requestWillBeSent') {
       if (p.type === 'Document' && p.frameId === this.frame) { try { this.hosts.add(new URL(p.request.url).host); } catch (e) { /* not one */ } }
       // A frame from another site ends in its own session; the load event waits for it.

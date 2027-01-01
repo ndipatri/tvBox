@@ -669,6 +669,7 @@ function createPlayer(options) {
   // Brings what mpv is on now to the front: a website's page at once, and
   // the player once it has drawn what it is on, or has nothing to play.
   async function frontNow(stopped) {
+    if (seen && !seen.there) return;
     const entry = ((await mpv.getProperty('playlist')) || []).find((e) => e.current);
     if (!entry && active && !stopped && !idle) return; // between items
     const site = entry && active && !signal.dark ? active.siteOfFile[entry.filename] : null;
@@ -709,7 +710,7 @@ function createPlayer(options) {
   async function followPages() {
     if (!slots) return;
     if (!active || signal.dark || !logic.sitesOf(active).length) {
-      await slots.stop();
+      slots.stop().catch(() => {}); // not waited for either
       return;
     }
     slots.tick(overPage);
@@ -954,7 +955,7 @@ function createPlayer(options) {
       const st = states[site.url] || (states[site.url] = { tried: null, pictured: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
       if (st.done && usePicture(playlist, st, site, shape)) first = true;
     }
-    if (chromiumBusy) return first;
+    if (chromiumBusy || (slots && seen && !seen.there)) return first; // with no TV a page has no window
     const waiting = sites.filter((site) => !states[site.url].done);
     // No picture at the TV's shape, and not yet tried at it.
     const unshaped = waiting.find((site) => {
@@ -1004,7 +1005,7 @@ function createPlayer(options) {
     const due = (unshaped ? [unshaped] : waiting.filter(ready).sort((x, y) => missing(y) - missing(x) ||
       (missing(x) ? dueAt(x) - dueAt(y) : (turn(x) === turn(y) ? dueAt(x) - dueAt(y) : turn(x) - turn(y)))));
     for (const site of due) {
-      const slot = slots && slots.pick(site.url, order, unshaped === site || missing(site));
+      const slot = slots && slots.pick(site.url, order, unshaped === site || missing(site), onTv);
       if (slots && !slot) continue;
       takePicture(states[site.url], site, shape, at, slot);
       break;

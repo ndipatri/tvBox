@@ -3417,6 +3417,70 @@ test('a page in a long round is loaded in time for its turn', async () => {
   assert.ok(shown >= 4, String(shown));
 });
 
+test('the player comes back to the front though the screen failed once', async () => {
+  const b = liveBox([A], [{ url: S1, showSeconds: 60 }]);
+  await b.until(LIVE);
+  b.wontStart = true;
+  b.screen.frontErrors = 1;
+  b.front().crash();
+  await b.settle();
+  assert.notEqual(b.screen.inFront, 1);
+  await b.run(2);
+  assert.equal(b.screen.inFront, 1);
+});
+
+test('a page that stops as soon as it has loaded is loaded once a minute', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60 }]);
+  const load = FakePage.prototype.load;
+  for (const p of b.pages) p.load = async (...args) => { const r = await load.apply(p, args); p.crash(); return r; };
+  await b.run(300);
+  assert.ok(b.loads.length >= 4 && b.loads.length <= 6, String(b.loads.length));
+  assert.equal(b.logs.filter((l) => /^WARNING: The page/.test(l)).length, 1, b.logs.join('\n'));
+});
+
+test('a page on its way to the front is not loaded over', async () => {
+  const S3 = 'https://s3.example/';
+  const b = liveBox([], [{ url: S1, refreshMinutes: 60 }, { url: S2, refreshMinutes: 60 }, { url: S3, refreshMinutes: 60 }]);
+  await b.run(60);
+  await b.until('live ' + S1);
+  while (!b.pages.some((p) => p.at === S2)) await b.run(1);
+  const page = b.pages.find((p) => p.at === S2);
+  let go;
+  const held = new Promise((r) => { go = r; });
+  page.draw = async () => { await held; };
+  b.mpv.finish();
+  const loads = b.loads.length;
+  const nap = () => new Promise((r) => setTimeout(r, 20));
+  await b.tick(); await nap(); await b.tick(); await nap();
+  assert.ok(b.loads.slice(loads).every((l) => l.workspace !== page.workspace), JSON.stringify(b.loads.slice(loads)));
+  go();
+  await b.settle();
+  assert.equal(b.onTv(), 'live ' + S2);
+});
+
+test("a page that hangs before its turn shows its picture, not the page before it", async () => {
+  const b = liveBox([], [{ url: S1, refreshMinutes: 60 }, { url: S2, refreshMinutes: 60 }]);
+  await b.until('live ' + S2);
+  await b.until(LIVE);
+  b.pages.find((p) => p.at === S2).hung = true;
+  const seen = [];
+  await b.run(14, (on) => seen.push(on));
+  const from = seen.findIndex((on) => on !== LIVE);
+  assert.ok(from >= 0 && from <= 10 && /^page-/.test(seen[from]), seen.join(' '));
+});
+
+test('no page is loaded while there is no TV', async () => {
+  const b = liveBox([A], [{ url: S1 }]);
+  await b.until(LIVE);
+  b.screen.there = false;
+  const loads = b.loads.length;
+  await b.run(100);
+  assert.equal(b.loads.length, loads);
+  b.screen.there = true;
+  await b.run(100);
+  assert.ok(b.loads.length > loads);
+});
+
 test('a page shown by two playlists in turn is let go with the first', async () => {
   const b = liveBox([A], [{ url: S1 }]);
   await b.until(LIVE);
