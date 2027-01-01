@@ -49,7 +49,7 @@ Rejected: pages as items of their own, next to mpv's playlist. The player would 
 
 ### 2. sway has the screen
 
-sway starts first, then mpv as a window (`--vo=gpu --gpu-context=wayland`, no longer `--gpu-context=drm`). mpv is on workspace 1 and each browser on one of its own, all full screen with no borders and no pointer. Bringing one to the front is one `workspace` command over sway's socket. Its windows are told apart by the process that opened them, not by title.
+sway starts first, then mpv as a window (`--vo=gpu --gpu-context=wayland`, no longer `--gpu-context=drm`). mpv is on workspace 1 and each browser on one of its own, all full screen with no borders and no pointer. Each asks for the whole screen itself: a `for_window` rule for it did nothing when tried, and sway refuses one while there is no TV, which kept a box started without one from starting at all. Bringing one to the front is one `workspace` command over sway's socket. Its windows are told apart by the process that opened them, not by title.
 
 - **`WLR_RENDER_DRM_DEVICE` must name the graphics chip's render node.** Without it mpv draws in software (91% of the processor) and HEVC shows nothing. `screen.js` finds it: the `renderD*` under `/dev/dri` whose driver is `v3d`. With none found the box logs a warning and goes on without it.
 - **If mpv's drawing is in software anyway, it is logged** (`WARNING: The player isn't using the graphics chip.`), as a picture alone wouldn't show it.
@@ -63,7 +63,7 @@ Rejected: labwc. It needed no such setting, but can't be told which window to sh
 
 sway needs a login session on a terminal, so `tvbox.service` gets `PAMName=login`, `TTYPath=/dev/tty7` and an `ExecStartPre=+/usr/bin/chvt 7`. `player.js` starts sway, then mpv, then a browser when a page first needs one. When sway or mpv exits, so does the player, and systemd starts all of it again, as for mpv now. When a browser exits, only it is started again.
 
-**sway and mpv are started through `setpriv --pdeathsig KILL`**, so they end with the player however it ends. `PAMName` moves the service's programs into a login session, outside what systemd stops with the service: in a trial under systemd 257, a restart left the old sway and mpv running beside the new ones, and a stop left them all. With `setpriv` nothing was left, even after `SIGKILL`. `ExecStopPost` wouldn't do, as setup on an older commit replaces the service's file before it restarts it.
+**What the player starts and leaves running is started through `setpriv --pdeathsig KILL`** (`tied.js`: sway, mpv, Chromium, and the reader of roboPower's port), so it ends with the player however it ends. `PAMName` moves the service's programs into a login session, outside what systemd stops with the service: in a trial under systemd 257, a restart left the old sway and mpv running beside the new ones, and a stop left them all. With `setpriv` nothing was left, even after `SIGKILL`. `ExecStopPost` wouldn't do, as setup on an older commit replaces the service's file before it restarts it.
 
 Setup installs `sway` and `grim` with `--no-install-recommends`, or a terminal and a menu come along, and `kbd`, which has `chvt`.
 

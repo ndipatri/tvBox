@@ -13,6 +13,7 @@ class FakeScreen {
     this.signals = []; // 'off' or 'on', each time the signal changed
     this.pictures = 0;
     this.powerError = null; // why the signal can't be turned off
+    this.powerLate = false; // it goes off all the same, after that was said
     this.pictureError = null;
     this.lookError = null;
   }
@@ -33,7 +34,10 @@ class FakeScreen {
   }
 
   async power(on) {
-    if (!on && this.powerError) throw new Error(this.powerError);
+    if (!on && this.powerError) {
+      if (this.powerLate) this.on = false;
+      throw new Error(this.powerError);
+    }
     if (on !== this.on) this.signals.push(on ? 'on' : 'off');
     this.on = on;
     return this.there;

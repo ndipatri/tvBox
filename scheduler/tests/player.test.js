@@ -1008,6 +1008,13 @@ test("a box that can't turn the picture signal off plays on", async () => {
   await d.sleep();
   assert.equal(d.said(WHY), 1, d.logs.join('\n'));
   assert.equal(d.screen.on, true);
+  // One that goes off after all, too late to count: the show isn't left on a dark screen.
+  const e = monitorBox();
+  Object.assign(e.screen, { powerError: "sway didn't answer", powerLate: true });
+  await e.sleep();
+  await e.read(15);
+  assert.equal(e.screen.on, true);
+  assert.ok(e.mpv.playing());
 });
 
 test('a picture signal that comes back by itself is used', async () => {
@@ -1303,11 +1310,12 @@ test('the box starts the screen before the player', async () => {
   const { startAll } = require('../player.js');
   const did = [];
   const child = new FakeChild();
-  const screen = { child: new FakeChild(), start: (command, args) => { did.push([command, args]); return child; } };
+  const exits = [];
+  const screen = { child: new FakeChild(), lastWords: () => [], start: (command, args) => { did.push([command, args]); return child; } };
   const all = await startAll(config, {
     startScreen: async (how) => { did.push(['screen', how.rotate]); return screen; },
     connect: async (socket) => { did.push(['connect', socket]); return 'mpv'; },
-    log: () => {}, exit: () => {}, write: () => {},
+    log: () => {}, exit: (code) => exits.push(code), write: () => {},
   });
   assert.deepEqual([all.screen, all.mpv], [screen, 'mpv']);
   assert.deepEqual(did.map((d) => d[0]), ['screen', 'mpv', 'connect']);
@@ -1315,6 +1323,12 @@ test('the box starts the screen before the player', async () => {
   const args = did[1][1];
   for (const a of ['--fullscreen', '--force-window=yes', '--vo=gpu', '--gpu-context=wayland']) assert.ok(args.includes(a), a + ' of ' + args.join(' '));
   assert.ok(!args.some((a) => a.startsWith('--video-rotate')), 'mpv turns nothing itself');
+  // Either one ending ends the box.
+  assert.deepEqual(exits, []);
+  screen.child.exit(1);
+  assert.deepEqual(exits, [1]);
+  child.exit(1);
+  assert.deepEqual(exits, [1, 1]);
 });
 
 test('the box shows each photo for 10 seconds', () => {
@@ -1989,6 +2003,20 @@ test('the address code stays up on a black screen when nothing fits', async () =
   b.later(1);
   await b.tick();
   assert.equal(b.overlay(), null);
+  // Another TV, of another size: drawn again in its corner.
+  const t = await codeBox();
+  await t.tick();
+  t.screen.panel = { width: 3840, height: 2160 };
+  t.later(5);
+  await t.tick();
+  assert.deepEqual(t.overlay().slice(0, 2), [2160 - 116 - 24, 3840 - 116 - 24]);
+  // Turned while the screen doesn't answer: the shape it must have now.
+  const u = await codeBox();
+  await u.tick();
+  u.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
+  u.screen.lookError = "sway didn't answer";
+  for (let i = 0; i < 3; i++) { await u.tick(); u.later(1); }
+  assert.deepEqual(u.overlay().slice(0, 2), [1920 - 116 - 24, 1080 - 116 - 24]);
   // Every upload removed (nothing to play): black, and the code up from the first tick.
   const c = await codeBox({}, []);
   await c.tick();

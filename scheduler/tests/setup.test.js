@@ -174,9 +174,9 @@ test('setup installs what shares the screen', () => {
   assert.ok(screen && /\bgrim\b/.test(screen) && /\bkbd\b/.test(screen), installs.join('\n'));
   assert.ok(screen.includes('--no-install-recommends'), 'or a terminal and a menu come along: ' + screen);
   assert.ok(!installs.some((l) => /kms\+\+/.test(l)), installs.join('\n'));
-  assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'screen.js')), 'screen.js is copied to /opt/tvbox');
+  for (const f of ['screen.js', 'tied.js']) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), f + ' is copied to /opt/tvbox');
   const unit = fs.readFileSync(path.join(m.root, 'etc', 'systemd', 'system', 'tvbox.service'), 'utf8');
-  for (const line of ['User=tester', 'PAMName=login', 'TTYPath=/dev/tty7', 'ExecStartPre=+/usr/bin/chvt 7']) {
+  for (const line of ['User=tester', 'PAMName=login', 'TTYPath=/dev/tty7', 'ExecStartPre=+/usr/bin/chvt 7', 'After=systemd-timesyncd.service systemd-logind.service']) {
     assert.ok(unit.split('\n').includes(line), line + ' in\n' + unit);
   }
 });

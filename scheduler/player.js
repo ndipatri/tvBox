@@ -377,6 +377,8 @@ function createPlayer(options) {
       if (signal.warned !== e.message) log("WARNING: Couldn't turn the picture signal off: " + e.message);
       signal.warned = e.message;
       signal.off = false; // plays on, and is tried again when the device next stops
+      // It may still go off, a moment after it was given up on.
+      signal.closed = !(await options.screen.power(true).catch(() => false));
     }
   }
 
@@ -515,7 +517,7 @@ function createPlayer(options) {
   // can still find the page and add something; redrawn there as soon as the
   // address changes. Down when switched off, and on a black chosen on the
   // website or by the schedule (no filter playing), so the TV is dark then.
-  // Taken down for a turn, it is back next tick. Between items (no current
+  // Between items (no current
   // entry for a moment) it is left as it is. Taken down while the picture
   // of a website that hides it is on screen (not its note), and drawn again
   // as soon as the next item that isn't one starts.
@@ -525,7 +527,7 @@ function createPlayer(options) {
       code.entry = null;
       return hideCode();
     }
-    // Another TV, or the same one in another mode: its corner is elsewhere.
+    // Turned, or another TV: its corner is somewhere else now.
     if (code.shownAt !== null && (code.size.width !== size.width || code.size.height !== size.height)) await hideCode();
     // Black: nothing in what plays is there or fits, or (when switched so)
     // nothing plays at all. The code stays up, drawn only when needed.
@@ -898,7 +900,6 @@ function createPlayer(options) {
     turned = degrees;
     size = uprightSize(PANEL, degrees);
     await lookAtScreen();
-    await hideCode(); // its corner is somewhere else now
     const over = logic.readFlip()[orientation] ? ', turned over' : '';
     log('Screen: ' + orientation + over + ' (the picture turned ' + degrees + ' degrees).');
     if (!turning) return; // the same shape: nothing to refit
@@ -1097,7 +1098,7 @@ async function startAll(config, { startScreen, connect, log, exit, write }) {
   const screen = await startScreen({ rotate: box.rotate, dir: path.dirname(box.mpvSocket), log });
   watchScreen(screen, { log, exit });
   try { fs.rmSync(box.mpvSocket, { force: true }); } catch (e) { /* not there */ }
-  const child = await screen.start('mpv', mpvArgs(box, config));
+  const child = screen.start('mpv', mpvArgs(box, config));
   watchMpv(child, { log, exit });
   if (child.stdout) watchDrawing(child, { log, write });
   return { screen, mpv: await connect(box.mpvSocket) };

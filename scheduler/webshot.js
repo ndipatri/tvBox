@@ -3,7 +3,7 @@
 // the TV shows the picture, loaded again on the filter's refresh. A cookie
 // notice is turned down first, by decline_cookies/.
 'use strict';
-const { spawn, execFileSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const crypto = require('crypto');
+const { startTied } = require('./tied.js');
 
 const TIMEOUT_MS = 60 * 1000; // a page that takes longer counts as not loading
 const DECLINE = path.join(__dirname, 'decline_cookies'); // an extension that turns down cookie notices
@@ -31,7 +32,7 @@ function run(cmd, args, { timeout, signal, stdout = false }) {
       if (signal) signal.removeEventListener('abort', onAbort);
       fn(value);
     };
-    const child = spawn(cmd, args, { detached: true, stdio: ['ignore', stdout ? 'pipe' : 'ignore', 'pipe'] });
+    const child = startTied(cmd, args, { detached: true, stdio: ['ignore', stdout ? 'pipe' : 'ignore', 'pipe'] });
     const kill = (why) => {
       try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { /* gone already */ }
       child.stderr.destroy();

@@ -195,8 +195,14 @@ onLinux('nothing is left running when the player is killed', async () => {
   const dir = folder();
   fs.writeFileSync(dir + '/sway.js', SWAY_JS);
   fs.writeFileSync(dir + '/player.js', `
-    require(${JSON.stringify(path.join(__dirname, '..', 'screen.js'))}).startScreen({ rotate: 90, dir: ${JSON.stringify(dir)} + '/run', log: console.log, chip: '/dev/dri/renderD128' })
-      .then(async (screen) => { const mpv = await screen.start('sleep', ['300']); console.log('pids ' + screen.child.pid + ' ' + mpv.pid); setInterval(() => {}, 1000); });`);
+    const code = ${JSON.stringify(path.join(__dirname, '..'))};
+    require(code + '/screen.js').startScreen({ rotate: 90, dir: ${JSON.stringify(dir)} + '/run', log: console.log, chip: '/dev/dri/renderD128' })
+      .then(async (screen) => { await screen.start('sleep', ['300']);
+        // A page's picture being taken, and roboPower's port (a pipe that nobody writes to).
+        require(code + '/webshot.js').run('sleep', ['300'], { timeout: 300000 }).catch(() => {});
+        require(code + '/power_sensor.js').openPort(${JSON.stringify(dir + '/port')}, { data() {}, close() {} });
+        setTimeout(() => console.log('started'), 500); setInterval(() => {}, 1000); });`);
+  spawnSync('mkfifo', [dir + '/port']);
   const alive = (pid) => { try { return !/^State:\s+Z/m.test(fs.readFileSync('/proc/' + pid + '/status', 'utf8')); } catch (e) { return false; } };
   await withPrograms({ sway: SWAY(dir) }, async () => {
     // Killed, asked to end, and killed again: each start finds no old sockets.
@@ -204,11 +210,11 @@ onLinux('nothing is left running when the player is killed', async () => {
       const player = spawn('node', [dir + '/player.js'], { stdio: ['ignore', 'pipe', 'inherit'] });
       let said = '';
       player.stdout.on('data', (d) => { said += d; });
-      assert.ok(await until(() => /pids/.test(said)), 'it started');
-      const pids = /pids (\d+) (\d+)/.exec(said).slice(1);
-      assert.ok(pids.every(alive), 'both run');
+      assert.ok(await until(() => /started/.test(said)), 'it started');
+      const pids = spawnSync('pgrep', ['-P', player.pid], { encoding: 'utf8' }).stdout.trim().split('\n');
+      assert.equal(pids.length, 4, 'sway, mpv, the page and the port');
       player.kill(signal);
-      assert.ok(await until(() => !pids.some(alive), 3000), 'both are gone after ' + signal);
+      assert.ok(await until(() => !pids.some(alive), 3000), 'all are gone after ' + signal);
     }
   });
   assert.equal(fs.readFileSync(dir + '/started', 'utf8'), '/dev/dri/renderD128|1|0\n'.repeat(3), 'on the graphics chip, in an empty folder');
@@ -268,8 +274,14 @@ test('a real sway shows, turns and pictures a window', async () => {
     await screen.command('output ' + name + ' unplug');
     assert.deepEqual(await screen.look(), { there: false, on: false, size: null, shown: false });
     assert.equal(await screen.power(true), false);
+    // With none there, a player can be started, and the screen turned for when there is one.
+    await screen.turn(90);
+    const other = await screen.start('sleep', ['300']);
+    other.kill();
+    screen.player = child.pid;
     await screen.command('create_output');
     assert.ok(await until(async () => (await screen.look()).shown), 'mpv is back on it');
+    assert.equal((await screen.outputs())[0].transform, '90');
     // A 4K TV: pages twice the size, mpv at its own pixels.
     await screen.command('output * mode --custom 3840x2160');
     await screen.turn(270);

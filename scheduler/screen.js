@@ -4,10 +4,10 @@
 // pictures of it taken.
 // https://man.archlinux.org/man/sway.5 and https://man.archlinux.org/man/sway-ipc.7
 'use strict';
-const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
+const { startTied } = require('./tied.js');
 const { run } = require('./webshot.js');
 
 const START_MS = 20 * 1000;
@@ -47,12 +47,6 @@ function graphicsChip({ dev = '/dev/dri', sys = '/sys/class/drm' } = {}) {
   };
   const found = names.find((name) => driver(name) === 'v3d');
   return found ? path.join(dev, found) : null;
-}
-
-// Starts a program that ends with this one, however this one ends: the
-// service's login session puts it outside what systemd stops with the service.
-function startTied(command, args, options) {
-  return spawn('setpriv', ['--pdeathsig', 'KILL', command, ...args], options);
 }
 
 // ---------- sway's socket ----------
@@ -113,11 +107,10 @@ class Screen {
     return (await ask(this.socket, ASK.outputs)).filter((o) => o.active && o.current_mode);
   }
 
-  // Starts the player, as a window that fills the screen.
-  async start(command, args) {
+  // Starts the player, which is to ask for the whole screen itself (--fullscreen).
+  start(command, args) {
     const child = startTied(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: this.env });
     this.player = child.pid;
-    if (child.pid) await this.command('for_window [pid=' + child.pid + '] move container to workspace 1, fullscreen enable');
     return child;
   }
 
@@ -234,4 +227,4 @@ async function startScreen({ rotate, dir, log, chip = graphicsChip() }) {
   }
 }
 
-module.exports = { startScreen, Screen, swayConfig, graphicsChip, startTied, uprightSize, howEnded };
+module.exports = { startScreen, Screen, swayConfig, graphicsChip, uprightSize, howEnded };

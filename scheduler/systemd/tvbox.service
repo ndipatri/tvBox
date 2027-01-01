@@ -2,7 +2,7 @@
 # which fills in the __NAMES__.
 [Unit]
 Description=Window display: videos on the TV, and the website
-After=systemd-timesyncd.service
+After=systemd-timesyncd.service systemd-logind.service
 
 [Service]
 User=__USER__

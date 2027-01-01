@@ -74,7 +74,7 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js address_code.js overlay.js webshot.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js tied.js address_code.js overlay.js webshot.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 mkdir -p "$app/icons"

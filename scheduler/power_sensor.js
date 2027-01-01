@@ -8,7 +8,7 @@
 // would hold one of Node's few file threads.
 'use strict';
 const fs = require('fs');
-const { spawn } = require('child_process');
+const { startTied } = require('./tied.js');
 
 const BY_ID = '/dev/serial/by-id';
 const FALLBACK_PORT = '/dev/ttyACM0';
@@ -53,7 +53,7 @@ function openPort(port, { data, close }) {
   if (!fs.existsSync(port)) return failed(port + " isn't there"); // most boxes have none: start nothing
   let child;
   try {
-    child = spawn('sh', ['-c', 'exec <"$1" && stty raw -echo && exec cat', 'sh', port], {
+    child = startTied('sh', ['-c', 'exec <"$1" && stty raw -echo && exec cat', 'sh', port], {
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true, // a group of its own, so stop() reaches stty as well as sh
     });
