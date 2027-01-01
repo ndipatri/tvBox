@@ -29,6 +29,7 @@ function swayConfig(rotate) {
   return [
     'output * transform ' + rotate + ' bg #000000 solid_color',
     'input * events disabled',
+    'xwayland disable',
     'default_border none',
     'seat * hide_cursor 1',
     'focus_on_window_activation none',

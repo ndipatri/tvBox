@@ -358,7 +358,8 @@ check "no hardware-decoder probing errors are logged" bash -c "! grep -qi 'libcu
 sideways="$(frames_like 0 128 0 255 255 255)"
 echo "   the sideways photo's frames: ${sideways:-none}"
 check "a photo stored sideways (EXIF orientation 6) comes out upright, filling the screen" test "$sideways" = "108,192"
-check "behind a see-through PNG it is black" test -n "$(frames_like 0 0 255 0 0 0)"
+# Its top half is see-through, so the middle that is looked at is half blue.
+check "behind a see-through PNG it is black" test -n "$(frames_like 0 0 127 0 0 0)"
 if [ $hevc_ok -eq 1 ]; then
   check "the HEVC clip draws frames" test -n "$(frames_like 255 255 0)"
 fi
