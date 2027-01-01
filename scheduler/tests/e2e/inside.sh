@@ -708,11 +708,14 @@ ffmpeg -loglevel error -f lavfi -i "color=c=orange:s=320x240:d=12:r=24" -f lavfi
 film="$(upload "$E/top.mp4" Top.mp4 | grep -o '[0-9]*-top.mp4' | head -1)"
 echo "   $(agent tools/call "{\"name\":\"put_video\",\"arguments\":{\"name\":\"harbor\",\"file\":\"photos/cafe-1.mp4\",\"video\":\"photos/$film\"}}" | cut -c1-200)"
 check "an agent puts a video on the sign, without its sound" test "$(ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$VIDEOS/pages/harbor/photos/cafe-1.mp4")" = h264,320,240
+# With a photo beside it, as a page alone stays up.
+beside="$(upload "$E/red.jpg" Beside.jpg | grep -o '[0-9]*-beside.jpg' | head -1)"
+post /api/filters/items "{\"name\":\"Harbor\",\"add\":[\"photos/$beside\"]}" | sed 's/^/   /'; echo
 echo '{"picture":"cafe-1.mp4"}' | curl -fsS -X PUT --data-binary @- $SIGN/cafe.json >/dev/null
 whole_turn() { hosted_shown && node -e 'process.exit(Number(process.argv[1]) > 12 && Number(process.argv[1]) < 14 ? 0 : 1)' "$(mpv_get image-display-duration)"; }
 check "its turn on the TV is as long as the video" within 120 whole_turn; echo "   a turn takes $(mpv_get image-display-duration) s"
 curl -fsS -X DELETE $SIGN/cafe.json >/dev/null; curl -fsS -X DELETE $SIGN/photos/cafe-1.mp4 >/dev/null
-curl -sS -o /dev/null -X POST -d "{\"name\":\"$film\"}" "$SITE/api/uploads/remove"
+for name in "$film" "$beside"; do curl -sS -o /dev/null -X POST -d "{\"name\":\"$name\"}" "$SITE/api/uploads/remove"; done
 switched_off() { node -e '
   const f = JSON.parse(require("fs").readFileSync(process.argv[1])).filters.filter((x) => ["Rehearsal", "Harbor"].includes(x.name) && x.off);
   process.exit(f.length === 1 && f[0].name === process.argv[2] ? 0 : 1);' "$VIDEOS/filters.json" "$1"; }
