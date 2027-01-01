@@ -124,6 +124,29 @@ final class FormsHub {
     }
   }
 
+  Future<void> pickOne(PartId part) async {
+    if (_now case _Open(form: OpenForm(:final id) && final form)) {
+      final files = await _photos.pick(Picking.oneOf(_partOf(form, part).value.text('takes')));
+      if (files.isEmpty || !_canPick(id, part)) return;
+      final line = _lineOf(files.first);
+      _set(id, (form) => form.startsPicking(part, files: true).findingAt(part, '').listing(part, [...form.linesOf(part), line]));
+      final words = await _sendOne(id, part, files.first, line);
+      final isRefused = words.isNotEmpty && _isListed(id, part, line.ref);
+      if (isRefused) _unlist(id, part, line.ref);
+      _set(id, (form) => form.endsPicking(part, files: true).findingAt(part, isRefused ? '${line.called}: $words' : ''));
+    }
+  }
+
+  void choose(PartId part, String value) {
+    if (_now case _Open(:final form) when !form.going) {
+      final fromPhone = form.linesOf(part);
+      for (final line in fromPhone) {
+        unawaited(takeOut(part, line.ref));
+      }
+      _set(form.id, (now) => _choosing(now, part, fromPhone.isEmpty && form.values[part] == value ? '' : value));
+    }
+  }
+
   Future<void> takeOut(PartId part, LineRef ref) async {
     if (_now case _Open(:final form) when !form.going) {
       final line = form.linesOf(part).where((one) => one.ref == ref).firstOrNull;
@@ -134,7 +157,7 @@ final class FormsHub {
       };
       _unlist(form.id, part, ref);
       _sendings.remove(ref)?.stop();
-      if (name.value.isNotEmpty) _set(form.id, (form) => form.holding(part, _namesOf(form, part).where((one) => one != name.value).toList()));
+      if (name.value.isNotEmpty) _set(form.id, (form) => _without(form, part, name));
       await _drop(form.id, {'name': name.value, 'ref': ref.value});
     }
   }
@@ -218,7 +241,24 @@ final class FormsHub {
 
   void _arrived(SurfaceId id, PartId part, LineRef ref, BoxFileName name) {
     _line(id, part, ref, (line) => line.at(OnTheBox(name)));
-    _set(id, (form) => form.holding(part, [..._namesOf(form, part), name.value]));
+    _set(
+      id,
+      (form) => _partOf(form, part).picksOne
+          ? _choosing(form, part, name.value).listing(part, [...form.linesOf(part).where((line) => line.ref == ref)])
+          : form.holding(part, [..._namesOf(form, part), name.value]),
+    );
+  }
+
+  OpenForm _without(OpenForm form, PartId part, BoxFileName name) {
+    if (!_partOf(form, part).picksOne) return form.holding(part, _namesOf(form, part).where((one) => one != name.value).toList());
+    return form.values[part] == name.value ? _choosing(form, part, '') : form;
+  }
+
+  OpenForm _choosing(OpenForm form, PartId part, String value) {
+    final chosen = form.holding(part, value);
+    final picker = _partOf(form, part);
+    if (picker.mover.value.isEmpty) return chosen;
+    return chosen.holding(picker.mover, value.isEmpty ? _rules.startOf(_partOf(form, picker.mover), form.message.data) : picker.value['middle']);
   }
 
   Future<void> _drop(SurfaceId id, Json what) async {
@@ -260,7 +300,7 @@ final class FormsHub {
     final values = held.inside('values');
     final files = held.inside('files');
     final parts = [...message.parts.where(_rules.hasValue)];
-    final filePickers = [...parts.where((part) => part.kind == 'FilePicker')];
+    final filePickers = [...parts.where((part) => part.kind == 'FilePicker' || part.picksOne)];
     final form = OpenForm(
       message: message,
       values: {
@@ -270,6 +310,8 @@ final class FormsHub {
                   for (final file in picked)
                     if (file.part == part.id) file.name.value,
                 ]
+              : part.picksOne
+              ? _chosenOf(part, picked, values)
               : values.containsKey(part.id.value)
               ? values[part.id.value]
               : _rules.startOf(part, message.data),
@@ -279,7 +321,7 @@ final class FormsHub {
         for (final part in filePickers)
           part.id: [
             for (final file in picked)
-              if (file.part == part.id) _lineFor(file, files),
+              if (file.part == part.id && (!part.picksOne || _chosenOf(part, picked, values) == file.name.value)) _lineFor(file, files),
           ],
       },
       photos: {
@@ -294,6 +336,16 @@ final class FormsHub {
     );
     _take(form);
     if (picked.isNotEmpty) unawaited(_lookWhichWay());
+  }
+
+  String _chosenOf(Part part, List<BoxFile> picked, Json held) {
+    final fromPhone = [
+      for (final file in picked)
+        if (file.part == part.id) file.name.value,
+    ];
+    if (!held.containsKey(part.id.value)) return fromPhone.lastOrNull ?? '';
+    final value = held.text(part.id.value);
+    return fromPhone.contains(value) || part.value.maps('options').any((option) => option.text('value') == value) ? value : '';
   }
 
   FileLine _lineFor(BoxFile file, Json files) {

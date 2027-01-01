@@ -13,7 +13,7 @@ The sign by the espresso machine is a vintage racing poster, named for Mochi, th
 - **On the TV:** the website playlist `Mochi Cafe`, which takes turns with the Christmas village videos in season. The TV follows the espresso machine's power (roboPower), so it is off, on purpose, while the machine is.
 - **Turn it on and off** with its playlist's switch: `curl -sS -X POST -d '{"name":"Mochi Cafe","on":true}' http://$BOX/api/github-filters`, or the tool `switch_playlist`. It is all day, at the top of the list, so while it is on Christmas doesn't play. Something picked by hand still goes first. If it was picked until the schedule changes, it stays for as long as the sign's playlist is on, since nothing changes: **Back to the schedule** ends it.
 - **Nothing the player runs is cafe-specific: keep it that way.** New behaviour for the sign goes in `pages/espresso-station/`, then onto the page (step 5).
-- **The user's phone app** is `grind.html` on the page; the QR code in the sign's corner opens it. With it they change everything here themselves. Suggest it for quick changes.
+- **The user's own way** is the sign's form in the box's chat; the QR code in the sign's corner opens it (`/chat#edit=mochi-cafe`). With it they change everything here themselves, a video at the top too. Suggest it for quick changes.
 - It all works only from the home Wi-Fi.
 
 ```bash
@@ -33,7 +33,7 @@ If `tvbox.local` doesn't answer, use `BOX=10.0.0.25`.
 
 `grind` is the grinder's setting, a number shown on a dial over the bag (steps of 0.5), or `""` when the bean isn't dialed in yet. A new bean usually starts at `""` unless the user says otherwise: the old bean's number was for the old bean. `photo` is a file name in `photos/`. An empty field is left off the sign; an empty name reads "Coming soon"; a missing photo shows a plain stand-in bag.
 
-`cafe.json`: `top` and `bottom` (the board's two lines), `line` (the small line under NOW SERVING), `picture` (a file in `photos/`; a GIF moves in a browser, the TV shows a still) and `position` (0 to 100: which part of the picture shows).
+`cafe.json`: `top` and `bottom` (the board's two lines), `line` (the small line under NOW SERVING), `picture` (a `.jpg`, `.gif`, `.mp4` or `.webm` in `photos/`; a video plays round and round, without sound) and `position` (0 to 100: which part of the picture shows).
 
 ## 1. Know what changes
 
@@ -57,15 +57,18 @@ Look at the result (Read the JPEG) to check it's the bag, the right way up.
 
 ## 3. Save it to the box
 
-From this repo's folder, by the phone app's own rules: give the changed fields, and the photo if there is one. It reads what's on the box first, saves the photo before the coffees, and removes the photo it replaced. Changing only the words is fine: leave out the last argument.
+Put the photo on the page under a name that isn't there yet, then change what names it, then take the old one off. With `$SLOT` the slot (`regular` or `decaf`):
 
 ```bash
-node scheduler/sign.js $AT/ regular '{"name":"Ethiopia Yirgacheffe","roaster":"Counter Culture","notes":"blueberry · jasmine · honey","grind":""}' "$SCRATCH/bag.jpg"
+NEW=$SLOT-$(date +%Y-%m-%d-%H-%M-%S).jpg
+curl -sS -X PUT -H 'If-None-Match: *' --data-binary "@$SCRATCH/bag.jpg" $AT/photos/$NEW
 ```
 
-It prints the coffees as they are now. For the cafe's name or picture: `node scheduler/sign.js $AT/ cafe '{"top":"MOCHI"}'`, with a picture's file last if it changes too.
+Then the words, the grind and the photo's name, with the box's agent tools: `read_page` with `beans.json` gives the coffees as they are, and `change_page_data` changes them, only if each is still what you say it was. Check the coffee's `name` in the same call. Without the tools, `POST /api/pages/change` does the same (see the [tvbox-use](../tvbox-use/SKILL.md) guide). It takes any name and number, so get them right.
 
-Connected to the box's agent tools and changing only words or the grind? `read_page` with `beans.json` gives the coffees as they are, and `change_page_data` changes them, without this repo. It won't undo anyone else's change: check the coffee's `name` in the same call. It takes any name and number, so get them right. It answers with what changed. `see_page` then shows the sign, whatever the TV is doing. The box's chat (`/chat`) changes the sign too, with a form on the user's phone.
+Once nothing in `beans.json` or `cafe.json` names the old photo: `curl -sS -X DELETE $AT/photos/<old>`.
+
+The cafe's name and picture are in `cafe.json`, changed the same way. For a video on the box, `put_video` puts a copy of it on the page, without its sound.
 
 ## 4. Check it
 
@@ -96,6 +99,6 @@ node scheduler/page-copy.js put pages/espresso-station $AT/
 ## If something's refused
 
 - **"Couldn't reach":** the Mac isn't on the home Wi-Fi, or the box is off.
-- **"The coffees changed since this page opened":** the user saved from their phone in the same moment. Look at what's there now, then ask.
+- **A value isn't what you said it was (409):** the user saved from their phone meanwhile. Look at what's there now, then ask.
 
 Never put the user's town or family pictures anywhere in this repo.

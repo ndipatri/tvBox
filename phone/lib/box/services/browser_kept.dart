@@ -41,7 +41,7 @@ final class BrowserKept implements Kept {
 
   web.Storage _storage(KeptName name) => switch (name) {
     KeptName.pass => web.window.localStorage,
-    KeptName.form || KeptName.words || KeptName.version => web.window.sessionStorage,
+    KeptName.form || KeptName.words || KeptName.version || KeptName.edit => web.window.sessionStorage,
   };
 
   String _key(KeptName name) => switch (name) {
@@ -49,5 +49,6 @@ final class BrowserKept implements Kept {
     KeptName.form => 'tvbox-chat-form',
     KeptName.words => 'tvbox-chat-words',
     KeptName.version => 'tvbox-chat-version',
+    KeptName.edit => 'tvbox-chat-edit',
   };
 }

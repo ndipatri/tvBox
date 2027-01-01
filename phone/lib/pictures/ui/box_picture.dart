@@ -36,7 +36,7 @@ final class _BoxPictureState extends State<BoxPicture> {
           borderRadius: BorderRadius.circular(8),
           child: RotatedBox(
             quarterTurns: -widget.turned ~/ 90,
-            child: DrawnPicture(bytes: bytes, name: 'A picture from the box', fit: BoxFit.contain, onShown: widget.onShown),
+            child: DrawnPicture(bytes: bytes, name: 'A picture from the box', fit: BoxFit.contain, alignment: Alignment.center, onShown: widget.onShown),
           ),
         ),
       ),
@@ -48,9 +48,10 @@ final class DrawnPicture extends StatefulWidget {
   final Uint8List bytes;
   final String name;
   final BoxFit fit;
+  final Alignment alignment;
   final void Function() onShown;
 
-  const DrawnPicture({super.key, required this.bytes, required this.name, required this.fit, required this.onShown});
+  const DrawnPicture({super.key, required this.bytes, required this.name, required this.fit, required this.alignment, required this.onShown});
 
   @override
   State<DrawnPicture> createState() => _DrawnPictureState();
@@ -66,8 +67,15 @@ final class _DrawnPictureState extends State<DrawnPicture> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Image.memory(widget.bytes, semanticLabel: widget.name, fit: widget.fit, gaplessPlayback: true, frameBuilder: _frame, errorBuilder: _unreadable);
+  Widget build(BuildContext context) => Image.memory(
+    widget.bytes,
+    semanticLabel: widget.name,
+    fit: widget.fit,
+    alignment: widget.alignment,
+    gaplessPlayback: true,
+    frameBuilder: _frame,
+    errorBuilder: _unreadable,
+  );
 
   Widget _frame(BuildContext context, Widget child, int? frame, bool now) {
     if (frame != null && !_said) {

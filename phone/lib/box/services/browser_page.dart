@@ -15,10 +15,18 @@ final class BrowserPage implements PhonePage {
   static const _measureAgain = [100, 300, 700];
   static const _afterLettingGo = Duration(milliseconds: 60);
 
+  static final _asks = RegExp(r'^#edit=([a-z0-9][a-z0-9-]{0,39})$');
+
+  @override
+  final PageName askedFirst = _takeAsked();
+
   final Clock _clock;
   final StreamController<void> _returns = StreamController<void>.broadcast(sync: true);
+  final StreamController<PageName> _asked = StreamController<PageName>.broadcast(sync: true);
 
   BrowserPage(this._clock) {
+    web.window.addEventListener('popstate', _wentTo.toJS);
+    web.window.addEventListener('hashchange', _wentTo.toJS);
     web.document.addEventListener('visibilitychange', _seen.toJS);
     web.document.addEventListener('focusin', _entered.toJS);
     web.window.visualViewport?.addEventListener('resize', _resized.toJS);
@@ -29,6 +37,9 @@ final class BrowserPage implements PhonePage {
 
   @override
   Stream<void> get returns => _returns.stream;
+
+  @override
+  Stream<PageName> get asked => _asked.stream;
 
   @override
   Copying copy(String words) {
@@ -60,6 +71,19 @@ final class BrowserPage implements PhonePage {
     web.Element(shadowRoot: web.ShadowRoot(activeElement: final web.Element inside)) => inside,
     final at => at,
   };
+
+  static PageName _takeAsked() {
+    final page = PageName(_asks.firstMatch(web.window.location.hash)?.group(1) ?? '');
+    if (page.value.isNotEmpty) web.window.history.replaceState(web.window.history.state, '', web.window.location.pathname);
+    return page;
+  }
+
+  void _wentTo(web.Event event) {
+    final page = _takeAsked();
+    if (page.value.isEmpty) return;
+    event.stopImmediatePropagation();
+    _asked.add(page);
+  }
 
   void _seen(web.Event event) {
     if (!web.document.hidden) _returns.add(null);

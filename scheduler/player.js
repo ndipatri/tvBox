@@ -823,9 +823,9 @@ function createPlayer(options) {
   // warned about once until a load works again. Answers whether it is the
   // site's first picture.
   function usePicture(playlist, st, site, shape) {
-    const { file, error, refused, incomplete, shape: takenFor, slot } = st.done;
+    const { file, error, refused, incomplete, video, shape: takenFor, slot } = st.done;
     st.done = null;
-    const first = usePictureOnly(playlist, st, site, shape, { file, error, refused, incomplete, takenFor });
+    const first = usePictureOnly(playlist, st, site, shape, { file, error, refused, incomplete, video, takenFor });
     if (slot) {
       // The page is shown only if its own picture is.
       const used = playlist.sitePictures[site.url];
@@ -836,7 +836,7 @@ function createPlayer(options) {
     return first;
   }
 
-  function usePictureOnly(playlist, st, site, shape, { file, error, refused, incomplete, takenFor }) {
+  function usePictureOnly(playlist, st, site, shape, { file, error, refused, incomplete, video, takenFor }) {
     if (takenFor !== shape) {
       if (file) removeFile(file); // for a shape gone meanwhile: neither used nor warned about
       return false;
@@ -889,7 +889,7 @@ function createPlayer(options) {
     st.failing = Boolean(incomplete);
     const good = !refused && !incomplete;
     if (last) retire(playlist, last.file);
-    playlist.sitePictures[url] = { file, shape, note: Boolean(refused), good };
+    playlist.sitePictures[url] = { file, shape, note: Boolean(refused), good, video }; // video: how long the longest on the page is
     playlist.siteOfFile[file] = { url, note: Boolean(refused) };
     if (good) keepPicture(url, shape, file);
     return !last;
@@ -907,6 +907,12 @@ function createPlayer(options) {
 
   function keptPicture(url, shape) {
     try { return options.savedPicture ? options.savedPicture(url, shape) : null; } catch (e) { return null; }
+  }
+
+  // Whether the videos on a site's page start again at each turn, as what
+  // plays has it now.
+  function wholeVideoOf(url) {
+    return Boolean(active && logic.sitesOf(active).some((site) => site.url === url && site.wholeVideo));
   }
 
   // Starts Chromium on a site at the TV's shape; what it gives is kept in
@@ -931,7 +937,7 @@ function createPlayer(options) {
     };
     Promise.resolve()
       .then(() => (slot
-        ? slots.load(slot, ownAddress(site.url), width, height, { signal: st.stop.signal, filterName: site.filter, over: overPage(site.url) })
+        ? slots.load(slot, ownAddress(site.url), width, height, { signal: st.stop.signal, filterName: site.filter, over: overPage(site.url), whole: () => wholeVideoOf(site.url) })
         : options.webshot(ownAddress(site.url), width, height, st.stop.signal, site.filter)))
       .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }

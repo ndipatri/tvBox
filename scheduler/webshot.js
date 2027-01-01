@@ -42,7 +42,7 @@ function run(cmd, args, { timeout, signal, stdout = false }) {
     let stderr = '';
     const hear = (d) => { stderr = (stderr + d).slice(-4000); };
     child.stderr.on('data', hear);
-    if (stdout) child.stdout.on('data', hear); // where mpv says what went wrong
+    if (stdout) child.stdout.on('data', typeof stdout === 'function' ? (d) => stdout(String(d)) : hear); // where mpv says what went wrong
     const timer = setTimeout(() => kill('it took over ' + timeout / 1000 + ' seconds'), timeout);
     const onAbort = () => kill('it was stopped');
     if (signal) {

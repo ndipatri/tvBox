@@ -763,6 +763,25 @@ test("a website's time is a whole number of seconds in range", async () => {
   }
 });
 
+test('a wrong wholeVideo is refused', async () => {
+  const { withBox } = require('./hosted_page.js');
+  const WHOLE = 'a website\'s "wholeVideo" is true or left out';
+  for (const bad of ['yes', 1, false, null]) {
+    const { T: t, logs } = load({ filters: [weather({ websites: [{ url: WEATHER, wholeVideo: bad }] })] });
+    assert.deepEqual(t.readFilters(), [], JSON.stringify(bad));
+    t.readFilters();
+    assert.equal(logs.filter((l) => l === 'ERROR: Ignoring playlist 1 (Weather): ' + WHOLE + '.').length, 1, logs.join('\n'));
+  }
+  await withBox(async (box) => {
+    const { version } = await (await fetch(box.site + '/api/filters')).json();
+    const r = await fetch(box.site + '/api/filters', { method: 'POST', body: JSON.stringify({ version, filters: [weather({ websites: [{ url: WEATHER, wholeVideo: 'yes' }] })] }) });
+    assert.equal(r.status, 400);
+    assert.ok((await r.json()).error.includes(WHOLE));
+  });
+  const { T: t } = load({ filters: [weather({ websites: [{ url: WEATHER, wholeVideo: true }] })] });
+  assert.deepEqual(t.readFilters()[0].websites, [{ url: WEATHER, refreshMinutes: 1, wholeVideo: true }]);
+});
+
 test('a website playlist at the limits, or in the wrong form', () => {
   const usable = (f) => load({ filters: [f] }).T.readFilters().length === 1;
   assert.ok(usable(weather({ websites: [{ url: 'https://example.com/' + 'x'.repeat(2000 - 20) }] })), '2000 characters');

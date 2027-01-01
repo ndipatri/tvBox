@@ -49,7 +49,7 @@ owned() { [ -n "$root" ] || chown -R "$user:" "$@"; }
 
 say "Installing mpv, sway, Node.js, git, logrotate, gpiod, qrencode, Chromium, fonts and the HDMI tools"
 apt-get update -qq
-apt-get install -y -qq mpv nodejs git logrotate gpiod qrencode chromium fonts-dejavu-core v4l-utils >/dev/null
+apt-get install -y -qq mpv ffmpeg nodejs git logrotate gpiod qrencode chromium fonts-dejavu-core v4l-utils >/dev/null
 # Without what they recommend: a terminal and a menu. kbd has chvt (tvbox.service).
 apt-get install -y -qq --no-install-recommends sway grim kbd >/dev/null
 major="$(node -p 'process.versions.node.split(".")[0]')"
@@ -74,7 +74,7 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js tied.js address_code.js overlay.js webshot.js browser.js in_page.js live_page.js page_slots.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js tied.js address_code.js overlay.js webshot.js browser.js in_page.js live_page.js page_slots.js small_picture.js page_video.js page_form.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 mkdir -p "$app/icons"

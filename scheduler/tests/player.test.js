@@ -3125,7 +3125,7 @@ function liveBox(items, sites, more = {}) {
       const entry = b.mpv.pos === -1 ? null : b.mpv.entries[b.mpv.pos];
       if (!entry) { b.on = null; continue; }
       if (b.on !== entry.id) Object.assign(b, { on: entry.id, since: b.seconds - 1 });
-      const stays = /image-display-duration=(\w+)/.exec(entry.options);
+      const stays = /image-display-duration=([\w.]+)/.exec(entry.options);
       const lasts = stays ? (stays[1] === 'inf' ? Infinity : Number(stays[1])) : b.videoSeconds && /mp4$/.test(entry.filename) ? b.videoSeconds : 10;
       if (b.seconds - b.since >= lasts) { b.mpv.finish(); await b.settle(); }
     }
@@ -3231,6 +3231,100 @@ test('a page that hangs gives way to its picture', async () => {
   assert.equal(warned(b, 'The page ' + S1 + ' stopped (it stopped answering); showing its last picture.'), 1);
   await b.until(LIVE, 70);
   assert.ok(b.loads.length > loads);
+});
+
+// The seconds each turn of an item lasts, over `seconds`, without the first
+// and the last, which may be cut: { what is in front: [seconds, ...] }.
+async function turnsOf(b, seconds) {
+  const turns = [];
+  await b.run(seconds, (on) => {
+    const last = turns[turns.length - 1];
+    if (last && last.on === on) last.seconds++; else turns.push({ on, seconds: 1 });
+  });
+  const out = {};
+  for (const { on, seconds: n } of turns.slice(1, -1)) (out[on] = out[on] || []).push(n);
+  return out;
+}
+
+test('a page stays until its video has played', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60, wholeVideo: true }]);
+  b.length = 25.5;
+  await b.until(LIVE);
+  const turns = await turnsOf(b, 120);
+  assert.ok(turns[LIVE].length >= 2);
+  // The clock here goes by whole seconds: 26 of them hold 25.5 and the half more.
+  assert.deepEqual([[...new Set(turns[LIVE])], [...new Set(turns[A])]], [[26], [10]]);
+  const given = b.mpv.commands.filter((c) => c[0] === 'loadfile' && /web\/page-/.test(c[1])).map((c) => /image-display-duration=([\d.]+)/.exec(c[4])[1]);
+  assert.equal(given.pop(), '26');
+});
+
+test("a video shorter than the page's time doesn't cut it short", async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60, wholeVideo: true, showSeconds: 40 }]);
+  b.length = 15;
+  await b.until(LIVE);
+  assert.deepEqual([...new Set((await turnsOf(b, 160))[LIVE])], [40]);
+});
+
+test('a page that should not show its whole video has its own time', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60 }]);
+  b.length = 25;
+  await b.until(LIVE);
+  assert.deepEqual([...new Set((await turnsOf(b, 60))[LIVE])], [10]);
+  // Turned on, it needs no other load.
+  b.set([{ name: 'Morning', uploads_after: 0, websites: [{ url: S1, refreshMinutes: 60, wholeVideo: true }], schedule: b.day }]);
+  await b.run(60);
+  const loads = b.loads.length;
+  assert.deepEqual([...new Set((await turnsOf(b, 120))[LIVE])], [26]);
+  assert.equal(b.loads.length, loads);
+});
+
+test('a page with no video keeps its own time', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60, wholeVideo: true }, { url: S2, refreshMinutes: 60, wholeVideo: true, showSeconds: 40 }]);
+  await b.until('live ' + S2);
+  const turns = await turnsOf(b, 200);
+  assert.deepEqual([[...new Set(turns[LIVE])], [...new Set(turns['live ' + S2])]], [[10], [40]]);
+});
+
+test('a changed video changes the turn', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 1, wholeVideo: true }]);
+  b.length = 25;
+  await b.until(LIVE);
+  await b.until(A);
+  b.length = 15;
+  const before = b.loads.length;
+  while (b.loads.length === before) await b.run(1);
+  await b.run(b.loadSeconds + 1);
+  const turns = (await turnsOf(b, 200))[LIVE];
+  assert.ok(turns.length >= 3 && turns.slice(1).every((n) => n === 16), JSON.stringify(turns));
+});
+
+test('a page that stopped keeps its last length', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60, wholeVideo: true }]);
+  b.length = 25;
+  await b.until(LIVE);
+  await b.until(A);
+  for (const p of b.pages) if (p.at) p.crash();
+  b.wontStart = true;
+  const turns = await turnsOf(b, 90);
+  const [picture] = Object.keys(turns).filter((on) => /^page-/.test(on));
+  assert.ok(turns[picture].length && turns[picture].every((n) => n === 26), JSON.stringify(turns));
+});
+
+test('whether the whole video counts is as what plays has it now', async () => {
+  const b = liveBox([A], [{ url: S1, refreshMinutes: 60, wholeVideo: true }, { url: S2, refreshMinutes: 60 }]);
+  await b.until(LIVE);
+  await b.until('live ' + S2);
+  const [one, two] = [S1, S2].map((url) => b.pages.find((p) => p.at === url));
+  assert.deepEqual([one.whole(), two.whole()], [true, false]);
+  b.set([{ name: 'Morning', uploads_after: 0, websites: [{ url: S1, refreshMinutes: 60 }, { url: S2, refreshMinutes: 60, wholeVideo: true }], schedule: b.day }]);
+  await b.run(2);
+  assert.deepEqual([one.whole(), two.whole()], [false, true]);
+  // Two that play together: either is enough.
+  b.set([{ name: 'Morning', websites: [{ url: S1, wholeVideo: true }], schedule: b.day }, { name: 'News', websites: [{ url: S1 }, { url: S2 }], schedule: b.day }]);
+  b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['News', 'Morning'], setAt: +b.now, expires: null, untilCleared: true });
+  await b.run(30);
+  const again = b.pages.find((p) => p.at === S1);
+  assert.equal(again.whole(), true);
 });
 
 test('a site that refused has no live page', async () => {

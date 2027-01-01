@@ -17,8 +17,8 @@ const TEXT = 'What would you like?'; // the chat's own field
 
 const CRC = Array.from({ length: 256 }, (x, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (bytes) => { let c = 0xffffffff; for (const b of bytes) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-// A picture of one colour, as a PNG, with a note in the file.
-function png(width, height, [r, g, b] = [200, 90, 30], note = '') {
+// A picture of one colour, or of one for each of its lines (colour(y)), as a PNG, with a note in the file.
+function png(width, height, colour = [200, 90, 30], note = '') {
   const piece = (type, body) => {
     const all = Buffer.concat([Buffer.from(type), body]);
     const ends = Buffer.alloc(8);
@@ -30,8 +30,8 @@ function png(width, height, [r, g, b] = [200, 90, 30], note = '') {
   head.writeUInt32BE(width, 0);
   head.writeUInt32BE(height, 4);
   head.set([8, 2, 0, 0, 0], 8);
-  const line = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from([r, g, b]))]);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), piece('IHDR', head), piece('tEXt', Buffer.from('Comment\0' + note)), piece('IDAT', zlib.deflateSync(Buffer.alloc(line.length * height, line))), piece('IEND', Buffer.alloc(0))]);
+  const line = (y) => Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from(typeof colour === 'function' ? colour(y) : colour))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), piece('IHDR', head), piece('tEXt', Buffer.from('Comment\0' + note)), piece('IDAT', zlib.deflateSync(Buffer.concat(Array.from({ length: height }, (x, y) => line(y))))), piece('IEND', Buffer.alloc(0))]);
 }
 // The colours in a picture of the screen: [r, g, b] of each dot.
 function dotsOf(bytes) {
@@ -167,11 +167,15 @@ function phoneOn(tab, folder, more) {
   const wake = () => sends('/api/chat/talk', () => tab.leaveAndComeBack());
   // The buttons of the lists in the conversation: [name, off].
   const onLists = async () => (await buttons()).filter((b) => /^(Play|Edit|Delete|Turn on|Turn off)$/.test(b.name)).map((b) => [b.name, b.off]);
-  // Whether its words are red.
-  async function isRed(thing) {
+  // The dots a thing is drawn with, and its width and height.
+  async function drawn(thing) {
     const { x, y, width, height } = await reach(thing);
     const { data } = await tab.ask('Page.captureScreenshot', { format: 'png', clip: { x, y: y + await tab.js('scrollY'), width, height, scale: 1 } });
-    return dotsOf(Buffer.from(data, 'base64')).filter(([r, g, b]) => r > 150 && r > g + 60 && r > b + 40).length > 8;
+    return { dots: dotsOf(Buffer.from(data, 'base64')), width, height };
+  }
+  // Whether its words are red.
+  async function isRed(thing) {
+    return (await drawn(thing)).dots.filter(([r, g, b]) => r > 150 && r > g + 60 && r > b + 40).length > 8;
   }
 
   // ---- What a form's parts hold ----
@@ -299,7 +303,7 @@ function phoneOn(tab, folder, more) {
     shows: (text) => until('it says ' + text, () => has(text)),
     isGone: (text) => until('it no longer says ' + text, async () => !(await has(text))),
     ask: async (text) => { await type(TEXT, text); await tap('Ask'); },
-    sends, save, wake, keyboard, fills, onLists, isRed, dotsOf,
+    sends, save, wake, keyboard, fills, onLists, isRed, drawn, dotsOf,
     kept: (key) => tab.js('sessionStorage.getItem(' + JSON.stringify(key) + ')'),
     // How far down the screen some words are.
     y: async (text) => { const x = (await tab.tree()).find((t) => t.role === 'StaticText' && t.name === text); const at = x && await x.at(); return at ? at.y : null; },
@@ -377,4 +381,4 @@ function suite() {
   return { test, run: () => run().catch((e) => { console.error('FAIL: ' + (e.stack || e)); process.exit(1); }) };
 }
 
-module.exports = { suite, png, jpegSize, FILMS, TEXT, nap };
+module.exports = { dotsOf, suite, png, jpegSize, FILMS, TEXT, nap };

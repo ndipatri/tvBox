@@ -70,4 +70,4 @@ function createSmallPictures({ size = SIZE, shrinkOnly = false, command = '/usr/
   };
 }
 
-module.exports = { createSmallPictures };
+module.exports = { createSmallPictures, startsAsText };

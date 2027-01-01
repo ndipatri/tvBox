@@ -50,15 +50,15 @@ Rejected: the AI making the cafe's form with `show_form`, as it does now. It has
 
 ### 2. The field for one photo or video
 
-`PicturePicker` in `form.js`, made only by the box: `read` takes it when the caller says the form is its own, and refuses it from `show_form`. It has `label`, `path`, `takes` (`photos`, `videos` or `both`), and if there are any `now` (the page's present one), `shape` (the room's width over its height) and `place` (the path of the slider that moves it).
+`PicturePicker` in `form.js`, made only by the box: `read` takes it when the caller says the form is its own, and refuses it from `show_form`. It has `label`, `path`, `takes` (`photos`, `videos` or `both`), and if there are any `now` (the page's present one), `shape` (the room's width over its height), `mover` (the slider that moves it, by its part's id) and `middle` (where that slider starts).
 
 - It isn't in `PARTS`, which is what the AI is told of and what a refusal names, but in a list beside it for the box's own.
-- Choosing something new puts the slider in `place` back to its start, as the phone page did.
+- Choosing something new puts its `mover` at `middle`, as the phone page did. Choosing nothing again puts it back where the page has it.
 - Its value is `""`, or one name: of a thing on the box, or `chat-…` for one from the phone. `""` leaves what is there.
 - Its options are those of a `MediaPicker`, from `mediaToPick`, of the kinds it takes, and not two files joined by ` + `.
 - `takeFile` takes a file for it as for a `FilePicker`, photos redrawn at 1920 pixels by the phone as there. The one before is dropped once the new one has come.
 - Its present picture is asked for at `/api/chat/form/picture/<n>`, which counts the `Image`s of a form and now these too. For a video that answers with a still, made by `small_picture.js`.
-- On the phone it is a new `picture_choice_part.dart`, from the tiles of `media_part.dart` and the line of `files_part.dart`. The chosen one is drawn on top, `BoxFit.cover` in an `AspectRatio` of `shape`, aligned by the slider's value, 0 to 100 as CSS's `object-position` has it. A video from the phone has no still, so its name is shown.
+- On the phone it is a new `picture_choice_part.dart`. The tiles of `media_part.dart` and the line of `files_part.dart` are now in files of their own, which both use. The chosen one is drawn on top, `BoxFit.cover` in an `AspectRatio` of `shape`, aligned by the slider's value, 0 to 100 as CSS's `object-position` has it. A video from the phone has no still, so its name is shown, as it is for a photo from the phone once the page was loaded again.
 
 `put_picture` takes photos from forms by their bytes in memory. One from this field is a file, so the website asks `pickedFile` when there are none.
 
@@ -72,11 +72,11 @@ Rejected: the AI making the cafe's form with `show_form`, as it does now. It has
   { "label": "Grind", "at": "beans.json regular.grind", "kind": "number", "min": 0, "max": 50 },
   { "label": "The bag", "at": "beans.json regular.photo", "kind": "photo", "folder": "photos", "called": "regular" }] },
  { "title": "The cafe", "fields": [
-  { "label": "Picture or video", "at": "cafe.json picture", "kind": "photo or video", "folder": "photos", "called": "cafe", "shape": 1.2, "place": "cafe.json position" },
+  { "label": "Picture or video", "at": "cafe.json picture", "kind": "photo or video", "folder": "photos", "called": "cafe", "shape": 1.174, "place": "cafe.json position" },
   { "label": "Move the picture", "at": "cafe.json position", "kind": "slider", "min": 0, "max": 100, "steps": 20, "start": 50 }, …] }]
 ```
 
-`at` is written as in `parts`. The `shape` is measured on the sign when it is built; 1.2 is a stand-in. The data has a picture's name without its `folder`; showing, saving and deleting all put the folder in front. `called` begins the name of a new file, `photos/<called>-2027-01-01-08-15-30.jpg`, by the box's clock, with `-2` and so on if that is there.
+`at` is written as in `parts`. The `shape` is measured on the sign. The data has a picture's name without its `folder`; showing, saving and deleting all put the folder in front. `called` begins the name of a new file, `photos/<called>-2027-01-01-08-15-30.jpg`, by the box's clock, with `-2` and so on if that is there.
 
 A page says whose form it has with `<meta name="tvbox-form" content="espresso-station">` in its `index.html`, read as its description is (`aboutIn`), and only if the box has a design of that name. So a sign from before this has no form, and is told apart from a page that never had one by `list_pages`' way of knowing a design by its description. It can't be offered a video it couldn't play. Rejected: keeping the design's name beside the page. Pages copied from one box to another, or made before this, would have none.
 
@@ -96,8 +96,8 @@ Saving, in `sendForm` when `asking.edit` is there, in place of asking the AI:
 2. Before the form is taken, and with `working` and the one place for making a video held: the values of each changed section against the page now; that a picked video is one, and its length (`page_video.js`'s first look, a second or so); and the room. Then `notOpen` and `talk.over` once more, as **Not now** or **Start again** may have come meanwhile. Any refusal lets go of both, answers the phone with the reason, and leaves the form as it is.
 3. The form is taken, and all its picked files, photos too, are moved out of the chat's folder to the save's own. The conversation says what was filled in, as now, and is busy with `Putting the video on the page, 40%`, in `talk.doing`, which the phone already asks for each second.
 4. Photos and the video are made in the save's folder. Nothing is on the page yet.
-5. Then, with nothing awaited between: the changed sections are compared again; the page as it was is kept as a version, also within the five minutes in which `keep` otherwise makes none, as a file is about to go; the new files are renamed into place (`addFile`); and each changed JSON file is written beside the old one, all of them, before any is renamed over it. A file that wasn't there is made, with only the changed sections. If a step fails, what was renamed is put back from the version, the new files are taken off, and the page is as it was. Only now is the page loaded again, once.
-6. The replaced files go (`pages.drop`, taken out of `route`, where deleting a file is now), unless the text of any JSON file of the page still has their name.
+5. Then, with nothing awaited between: the changed sections are compared again; the page as it was is kept as a version, when a file is about to go also within the five minutes in which `keep` otherwise makes none; the new files are renamed into place (`addFile`); and each changed JSON file is written beside the old one, all of them, before any is renamed over it. A file that wasn't there is made, with only the changed sections. If a step fails, the JSON files are put back as they were read, the new files are taken off, and the page is as it was. Only now is the page loaded again, once.
+6. In the same step, the replaced files go, unless the text of any JSON file of the page still has their name.
 7. The conversation says `Saved: Decaf, grind.`, by the labels, and shows the page as `see_page` does. If that picture can't be made, only that is left out.
 
 A power cut within step 5 leaves each JSON file whole, old or new, and the version from before. New files nothing names may be left: wasted room, no more.
@@ -110,7 +110,7 @@ While a save is going the chat is busy for other phones, as with any request: fo
 
 ### 5. From the sign's code to its form
 
-`codeAddress` gives `http://<the same host>/chat#edit=<page>`, on port 80 as the phone page's link to the chat did. What follows `#` is never sent to a server, so the phone's app reads it: in `main()` before `runApp`, as Flutter may take what follows `#` for a route of its own, and again on `hashchange` in a tab that is open. It keeps it with the other things it keeps through a reload, as it reloads itself for a new version. After the PIN and the first read of the conversation it posts `/api/chat/edit`, again while the box is busy, and forgets it, and takes it out of the address, once the form is open or the box has refused. That Flutter leaves it alone is seen first in the built app (4.6). An address like it on some other website could open a form on the owner's phone, and do nothing more: only **Save** changes anything.
+`codeAddress` gives `http://<the same host>/chat#edit=<page>`, on port 80 as the phone page's link to the chat did. What follows `#` is never sent to a server, so the phone's app reads it: in `main()` before `runApp`, as Flutter may take what follows `#` for a route of its own, and again on `hashchange` in a tab that is open. It keeps it with the other things it keeps through a reload, as it reloads itself for a new version. After the PIN and the first read of the conversation it posts `/api/chat/edit`, again while the box is busy (503) or out of reach, and forgets it once the form is open or the box has refused. It is out of the address as soon as it is read, so neither a reload nor Flutter finds it there. An address like it on some other website could open a form on the owner's phone, and do nothing more: only **Save** changes anything.
 
 A chat that isn't set up yet shows its setup, as it does today, and a guest may now come there by the sign's code. It says that it is for the box's owner. Such a box's sign can be changed by an agent, and the guide says so.
 
@@ -134,7 +134,7 @@ ffmpeg is on tvbox only because another package suggests it, so `setup.sh` names
 
 Rejected: the Pi's own encoder, as the Pi 5 has none for H.264. Rejected: mpv for this too, as it is for stills. Its encoding is less used, and HDR there needs the graphics chip, which the TV is using.
 
-It is made in a folder of its own beside the pages, on the same disk, so that it is renamed into place by `pages.js` (a new `addFile`, which like `add` never replaces a file and keeps a version first, and which looks again that the page is there and the file isn't, in the same step as the rename). Unlike `add` it doesn't have the page loaded again: that happens 5 seconds after any change, whatever plays, and would cut off the video on the TV for a file nothing names. Changing the page's data does it. At start, `clearLeftovers` clears the folder, by a case of its own.
+It is made in a folder of its own beside the pages (`pages/.making`), on the same disk, so that it is renamed into place by `pages.js` (a new `addFile`, which like `add` never replaces a file and keeps a version first, and which looks again that the page is there and the file isn't, in the same step as the rename). Unlike `add` it doesn't have the page loaded again: that happens 5 seconds after any change, whatever plays, and would cut off the video on the TV for a file nothing names. Changing the page's data does it. At start, `clearLeftovers` clears the folder, by a case of its own.
 
 Room: 60 MB more than `keepFreeBytes` before it is made. A phone's file had its own room checked when it came, and goes as soon as the copy is made, or not.
 
@@ -191,14 +191,14 @@ A page that is due isn't loaded again while its video plays, and one whose files
 
 ## How the scenarios are tested
 
-- `page-videos`, the TV's time: `page_video.test.js`, on Linux only, as `live_page.test.js` is. The stand-in for the TV draws for 5 seconds alone, beside an ordinary ffmpeg, and beside the box's own, and the three counts are compared. If the ordinary one does no harm, as on a computer with many cores, the test has shown nothing and fails saying so; so it runs on four cores of its own, and by itself, after the files that run side by side. Beside it, a plain check that holds anywhere: each thread of the ffmpeg the box started is of the idle kind and on two cores only, as `/proc` has it.
+- `page-videos`, the TV's time: `tv_time.test.js`, on Linux only, as `live_page.test.js` is. The stand-in for the TV draws for 3 seconds alone, beside an ordinary ffmpeg, and beside the box's own, and the three counts are compared. A second test has programs that want every core all the time, and sees what share each ffmpeg gets of it. If the ordinary one does no harm, as on a computer with many cores, the test has shown nothing and fails saying so; so it runs on four cores of its own, and by itself, after the files that run side by side. Beside it, a plain check that holds anywhere: each thread of the ffmpeg the box started is of the idle kind and on two cores only, as `/proc` has it.
 - `page-videos`, the rest: making a copy with the real ffmpeg on small videos the test makes, in the test image (`page_video.test.js`); the routes, parts of files and refusals over HTTP (`pages.test.js`, `website.test.js`), with a stand-in for ffmpeg that can be slow or fail; lengths, ended videos and going back to the start with a real Chromium (`live_page.test.js`); turns with the fake player and pages and a clock the test moves (`player.test.js`); what is refused in a playlist (`scheduler.test.js`).
 - `live-pages`, `website-filters`, `hosted-pages`: the tests they have, changed where the rule is.
 - `page-forms`: what a form asks and what was changed, as plain functions (`page_form.test.js`), with the repo's designs and a made-up one; opening and saving over HTTP with a stand-in AI that counts what it is asked (`chat.test.js`), a real pages server, a clock the test moves, and stand-ins for ffmpeg and for the picture of a page.
 - `box-chat`: the same, and the built app in a real Chromium, as `chat-app-*.test.js` test it now: the field, its cutting, and the address.
 - `espresso-sign`: `store.js` and the design's form under Node (`espresso.test.js`), and the sign in the real Chromium.
 - `agent-tools`: `mcp.test.js`, with a clock the test moves.
-- The rehearsal (`inside.sh`) gets one more check, with everything installed by setup: a video with sound is put on a sign by its form in the chat, and its turn on the TV is as long as the video, with the sound gone. The check that now compares the sign's files with the repo's loses those that go.
+- The rehearsal (`inside.sh`) gets one more check, with everything installed by setup: an agent puts a video with sound on a sign, and its turn on the TV is as long as the video, with the sound gone. Not by the form in the chat: a chat is set up with a real key, which the rehearsal has none of. The check that now compares the sign's files with the repo's loses those that go.
 
 ## Getting it onto the box
 

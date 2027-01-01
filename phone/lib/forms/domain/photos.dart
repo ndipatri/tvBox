@@ -5,7 +5,18 @@ import '../../box/domain/file_names.dart';
 
 enum Shape { portrait, landscape, square, unknown }
 
-enum Picking { onePhoto, photosAndVideos }
+enum Picking {
+  onePhoto,
+  oneVideo,
+  onePhotoOrVideo,
+  photosAndVideos;
+
+  static Picking oneOf(String takes) => switch (takes) {
+    'photos' => Picking.onePhoto,
+    'videos' => Picking.oneVideo,
+    _ => Picking.onePhotoOrVideo,
+  };
+}
 
 Shape shapeOf(num width, num height) => switch ((width, height)) {
   (<= 0, _) || (_, <= 0) => Shape.unknown,

@@ -14,6 +14,8 @@ const { createScheduler } = require('./logic.js');
 const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
+const { createPageVideos, NoVideo } = require('./page_video.js');
+const { createPageForms } = require('./page_form.js');
 const { SMALL_PREFIX, PICTURE_SIZE } = require('./webshot.js');
 const mcp = require('./mcp.js');
 const { createChat } = require('./chat.js');
@@ -39,6 +41,7 @@ const CONTENT_TYPES = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
   mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v',
 };
+const NOT_A_VIDEO = 'That is a photo. Use a video here, and put_picture for a photo.';
 const MOST_AT_ONCE = 100; // photos and videos put in a filter, or taken out, in one go
 const NO_TAGS = 'The box has no tags now. A playlist holds its photos and videos itself.';
 const MOST_MINUTES = 366 * 24 * 60; // the longest something can be picked for
@@ -60,7 +63,7 @@ const GB = 1024 * MB;
 //              renamed(names), told of filters with new names: a Map of old to new,
 //              readAddress() -> the box's IPv4 address or null,
 //              powerReading() -> roboPower's { power, secondsAgo }, or null,
-//              pages (pages.js's, or none) }
+//              pages (pages.js's, or none), pageVideos (page_video.js's) }
 // Uploads are written with Node's fs directly, as they are streamed to disk.
 function createWebsite(options) {
   const { config, videoRoot, now, readText, writeText, removeFile, listFolder, readTail, startSync } = options;
@@ -368,7 +371,7 @@ function createWebsite(options) {
     if (Number.isInteger(f.uploads_after)) out.uploads_after = f.uploads_after;
     if (sites.length) {
       out.websites = sites.map((site) => Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes || 1 },
-        site.showSeconds ? { showSeconds: site.showSeconds } : {}, site.hideAddressCode ? { hideAddressCode: true } : {}));
+        site.showSeconds ? { showSeconds: site.showSeconds } : {}, site.hideAddressCode ? { hideAddressCode: true } : {}, site.wholeVideo ? { wholeVideo: true } : {}));
     }
     out.schedule = [];
     for (const e of f.schedule || []) {
@@ -415,7 +418,7 @@ function createWebsite(options) {
   function filtersGiven() {
     const filters = logic.listFilters();
     const { github } = logic.readRawFilters();
-    const said = filters.filter((f) => !f.guest).map((f) => [f.name, f.github, sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true].concat(w.showSeconds || [])), f.schedule || []]);
+    const said = filters.filter((f) => !f.guest).map((f) => [f.name, f.github, sitesIn(f).map((w) => [w.url, w.refreshMinutes || 1, w.hideAddressCode === true].concat(w.showSeconds || [], w.wholeVideo ? ['whole'] : [])), f.schedule || []]);
     const version = crypto.createHash('sha256').update(JSON.stringify([said, github])).digest('hex').slice(0, 16);
     const named = filters.map((f) => {
       const { website, ...rest } = f;
@@ -757,7 +760,7 @@ function createWebsite(options) {
       const taken = logic.listFilters().map((f) => String(f.name).toLowerCase());
       const title = name.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
       const called = logic.freeName(title, 'page', (n) => taken.includes(n.toLowerCase()));
-      const site = Object.assign({ url: address, refreshMinutes: 60 }, hideAddressCode ? { hideAddressCode: true } : {});
+      const site = Object.assign({ url: address, refreshMinutes: 60, wholeVideo: true }, hideAddressCode ? { hideAddressCode: true } : {});
       const filter = { name: called, websites: [site], schedule: [{ from: '01-01', to: '12-31' }], off: true };
       saveCustom([filter].concat(logic.readRawFilters().custom));
       log('Pages: made the playlist ' + called + ' for ' + name + ', off.');
@@ -814,6 +817,41 @@ function createWebsite(options) {
     } finally {
       if (own) fs.rmSync(own, { recursive: true, force: true });
     }
+  }
+
+  // { file, kind } of a photo or video on the box, by its name, or null.
+  const fileCalled = (name) => logic.items().find((i) => i.path === name) || null;
+  // The file of a video on the box, by its name, or of one picked in the chat;
+  // or an answer that refuses it.
+  function videoCalled(name) {
+    if (name.startsWith('chat-')) {
+      const picked = options.chatFile ? options.chatFile(name) : null;
+      if (!picked) return json(404, { error: 'No video called ' + name + '. One from the chat goes when its conversation does.' });
+      return picked.kind === 'video' ? picked.file : fail(NOT_A_VIDEO);
+    }
+    const found = fileCalled(name);
+    if (!found) return json(404, { error: 'No video called ' + name + ' on the box.' });
+    return found.kind === 'video' ? found.file : fail(NOT_A_VIDEO);
+  }
+  // POST /api/pages/video { name, file, video }: begins to put a video on a
+  // page, as a new .mp4 the box makes. GET says how it goes.
+  async function putVideo({ name, file, video }) {
+    if (typeof name !== 'string' || typeof file !== 'string' || typeof video !== 'string') return fail('Bad request.');
+    if (!/[^/]\.mp4$/.test(file)) return fail('Give the video a name that ends in .mp4, such as photos/cafe-1.mp4.');
+    const from = videoCalled(video);
+    if (typeof from !== 'string') return from;
+    try {
+      await options.pageVideos.begin({ name, file, video, from });
+      return json(202, { message: 'Making ' + file + ' for ' + name + '.' });
+    } catch (e) {
+      if (e instanceof NoVideo) return json(e.status, { error: e.message });
+      throw e;
+    }
+  }
+  function videoState(asked) {
+    const given = (k) => (asked.has(k) ? asked.get(k) : undefined);
+    const state = options.pageVideos.state(given('name'), given('file'), given('video'));
+    return state ? json(200, state) : json(404, { error: 'No such video was asked for lately.' });
   }
 
   // GET /api/pages/look?name=…: a picture of a page the box hosts, as the TV
@@ -1130,33 +1168,10 @@ function createWebsite(options) {
     if (size === null) return json(404, { error: 'Not found.' });
     const headers = {
       'Content-Type': CONTENT_TYPES[extensionOf(name)] || 'application/octet-stream',
-      'Accept-Ranges': 'bytes',
       // An upload's name never changes and is never reused.
       'Cache-Control': 'max-age=31536000, immutable',
     };
-    const m = typeof range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
-    if (!m || (m[1] === '' && m[2] === '')) {
-      return { status: 200, headers: Object.assign(headers, { 'Content-Length': size }), path: file, start: 0, end: size - 1 };
-    }
-    let start;
-    let end;
-    if (m[1] === '') {
-      start = Math.max(0, size - Number(m[2]));
-      end = size - 1;
-    } else {
-      start = Number(m[1]);
-      end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
-    }
-    if (start >= size || start > end) {
-      return { status: 416, headers: { 'Content-Range': 'bytes */' + size }, body: '' };
-    }
-    return {
-      status: 206,
-      headers: Object.assign(headers, { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size, 'Content-Length': end - start + 1 }),
-      path: file,
-      start,
-      end,
-    };
+    return Object.assign({ path: file }, inPart(headers, size, range));
   }
 
   // POST /api/show: { filters: [...], items: [...], until } plays everything the
@@ -1424,7 +1439,10 @@ function createWebsite(options) {
     if (route === 'GET /api/pages/look') {
       return pages ? lookAtPage(new URL(path, 'http://box').searchParams.get('name')) : json(404, { error: 'Not found.' });
     }
-    if (['POST /api/pages', 'POST /api/pages/remove', 'POST /api/pages/restore', 'POST /api/pages/change', 'POST /api/pages/picture'].includes(route)) {
+    if (route === 'GET /api/pages/video') {
+      return pages ? videoState(new URL(path, 'http://box').searchParams) : json(404, { error: 'Not found.' });
+    }
+    if (['POST /api/pages', 'POST /api/pages/remove', 'POST /api/pages/restore', 'POST /api/pages/change', 'POST /api/pages/picture', 'POST /api/pages/video'].includes(route)) {
       let parsed;
       try { parsed = JSON.parse(body || '{}'); } catch (e) { return fail('Bad request.'); }
       if (!pages) return json(404, { error: 'Not found.' });
@@ -1432,6 +1450,7 @@ function createWebsite(options) {
       if (route === 'POST /api/pages') return makePage(parsed || {});
       if (route === 'POST /api/pages/change') return pages.change(name, file, changes);
       if (route === 'POST /api/pages/picture') return putPicture(parsed || {});
+      if (route === 'POST /api/pages/video') return putVideo(parsed || {});
       return route === 'POST /api/pages/remove' ? pages.remove(name) : pages.restore(name, version);
     }
     if (route === 'GET /') return { status: 200, type: 'text/html', body: PAGE, headers: NO_FRAMES };
@@ -1549,7 +1568,7 @@ function createWebsite(options) {
       : json(507, { error: 'Not enough room on the box for ' + name + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
   }
 
-  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow, playsAllTheTime: logic.playsAllTheTime };
+  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow, fileCalled, playsAllTheTime: logic.playsAllTheTime };
 }
 
 function gbText(bytes) {
@@ -1592,6 +1611,24 @@ function sendAnswer(res, r) {
   res.end(r.body);
 }
 
+// What to send of a file of `size` bytes for a Range header, or without one:
+// { status, headers, start, end }, with end before start for nothing. More
+// than one range at once is answered with all of it, which is allowed.
+function inPart(headers, size, range) {
+  const m = typeof range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+  const all = Object.assign({ 'Accept-Ranges': 'bytes' }, headers);
+  if (!m || (m[1] === '' && m[2] === '')) {
+    return { status: 200, headers: Object.assign(all, { 'Content-Length': size }), start: 0, end: size - 1 };
+  }
+  const start = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1]);
+  const end = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  if (start >= size || start > end) return { status: 416, headers: { 'Content-Range': 'bytes */' + size }, start: 0, end: -1 };
+  return {
+    status: 206, start, end,
+    headers: Object.assign(all, { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size, 'Content-Length': end - start + 1 }),
+  };
+}
+
 // Serves the website, and the pages the box hosts (`options.pages`, or made
 // here from pagesRoot, hostname, readAddress and pageChanged(name), told when
 // a page's files change). A failure to listen is logged, not fatal: the TV
@@ -1603,6 +1640,7 @@ function startWebsite(options, port) {
   };
   const pages = options.pages || createPages({
     root: options.pagesRoot || options.videoRoot + '/pages',
+    designsDir: options.designsDir,
     config: options.config,
     hostname: options.hostname,
     readAddress: options.readAddress,
@@ -1615,14 +1653,17 @@ function startWebsite(options, port) {
   pages.forget();
   const daily = setInterval(pages.forget, 24 * 3600 * 1000);
   daily.unref();
+  const pageVideos = createPageVideos(Object.assign({
+    pages, keepFreeBytes: options.config.pages.keepFreeBytes, log: options.log, now: options.now,
+  }, options.pageVideo));
   const site = createWebsite(Object.assign({
     startSync: syncStarter(options),
     freeBytes,
     chatPhoto: (name) => chat.photo(name),
     chatFile: (name) => chat.pickedFile(name),
     chatFileAdded: (name) => chat.letGo(name),
-  }, options, { pages }));
-  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick });
+  }, options, { pages, pageVideos }));
+  const agents = mcp.createMcp({ handle: site.handle, log: options.log, hostname: options.hostname, pagesPort: options.config.box.pagesPort, tick: options.tick, wait: options.wait });
   // What `options.chat` has goes first (the tests' adapters, fetch, wait and tick).
   const { fetch: chatFetch = fetch, ...forChat } = options.chat || {};
   const app = readApp(options.chatApp || nodePath.join(__dirname, 'chat-app'), options.log);
@@ -1636,6 +1677,10 @@ function startWebsite(options, port) {
     file: options.videoRoot + '/chat.json',
     spentFile: options.videoRoot + '/chat-spent.json',
     pagePicture: pages.picture,
+    still: options.smallPicture,
+    pageForms: createPageForms({
+      pages, pageVideos, keepFreeBytes: options.config.pages.keepFreeBytes, pagePhoto: options.pagePicture, fileCalled: site.fileCalled, now: options.now || (() => new Date()), log: options.log,
+    }),
     filesDir: options.videoRoot + '/chat-files',
     logDir: options.videoRoot + '/chat-log',
     hasRoom: site.roomFor,
@@ -1749,9 +1794,12 @@ function startPagesServer(pages, port, log) {
       // Its length is read from the file opened, which a save can't change.
       fs.promises.open(r.response.file).then(async (fh) => {
         const { size } = await fh.stat();
-        res.writeHead(200, Object.assign({ 'Content-Type': contentType(r.response.type) }, r.response.headers, { 'Content-Length': size }));
-        if (req.method === 'HEAD') { await fh.close(); return res.end(); }
-        return pipeStreams(fh.createReadStream(), res, () => {});
+        // Part of a file, so a browser can go to any point of a video. There is
+        // nothing for an If-Range to be checked against.
+        const part = inPart(Object.assign({ 'Content-Type': contentType(r.response.type) }, r.response.headers), size, req.headers['if-range'] ? undefined : req.headers.range);
+        res.writeHead(part.status, part.headers);
+        if (req.method === 'HEAD' || part.end < part.start) { await fh.close(); return res.end(); }
+        return pipeStreams(fh.createReadStream({ start: part.start, end: part.end }), res, () => {});
       }).catch(() => send(json(404, { error: 'Not found.' })));
       return undefined;
     }

@@ -1,5 +1,6 @@
-// The one tool the chat's AI has that other agents don't: a form in the
-// conversation, for the person to fill in. What a form may be is in form.js.
+// The chat's own tools for forms in the conversation, for the person to fill
+// in, which other agents don't have: one the AI makes itself, and two the box
+// makes. What a form may be is in form.js.
 'use strict';
 const { PARTS, MOST_PARTS } = require('./form.js');
 
@@ -51,4 +52,36 @@ const SHOW_FORM = {
   },
 };
 
-module.exports = { SHOW_FORM, SAYS };
+const CHOOSE_VIDEO = {
+  name: 'choose_video',
+  description: 'Has the person choose one video, from those on the box, shown as pictures, or from their phone. Use it whenever a video is wanted and they didn\'t name one. You get back its name, or that they closed it. ' +
+    'Ask for this last in an answer: nothing asked for after it is done. Change nothing for it before one is chosen.',
+  inputSchema: {
+    type: 'object',
+    properties: { for: { type: 'string', description: 'What it is for, in a few words the person reads after "Choose a video for", such as: the page harbor.' } },
+    required: ['for'],
+  },
+};
+// The form for it, as show_form takes one.
+const videoForm = (what) => ({
+  components: [
+    { id: 'root', component: 'Column', children: ['what', 'video', 'use'] },
+    { id: 'what', component: 'Text', text: 'Choose a video for ' + what },
+    { id: 'video', component: 'PicturePicker', label: 'Video', path: '/video', takes: 'videos', checks: [{ call: 'required', message: 'Choose a video first.' }] },
+    { id: 'use', component: 'Button', child: 'use_words', event: { name: 'use' }, variant: 'primary' },
+    { id: 'use_words', component: 'Text', text: 'Use this video' },
+  ],
+});
+
+const EDIT_PAGE = {
+  name: 'edit_page',
+  description: 'Shows the person the form of a page this box hosts, filled in with all there is to change on it, its pictures and video too. Use it, and not show_form, to change a page that list_pages gives form_in_the_chat. ' +
+    'The box saves it by itself when they tap Save, so this ends your answer, and nothing asked for after it is done. You are told with the next question what they changed.',
+  inputSchema: {
+    type: 'object',
+    properties: { page: { type: 'string', description: 'The page, as list_pages gives it.' } },
+    required: ['page'],
+  },
+};
+
+module.exports = { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, SAYS, videoForm };

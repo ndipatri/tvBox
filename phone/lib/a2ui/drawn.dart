@@ -46,6 +46,7 @@ final class Drawn extends StatefulWidget {
 final class _DrawnState extends State<Drawn> {
   final Map<PartId, BuildContext> _where = {};
   final Map<PartId, Json> _drawnAs = {};
+  final Map<PartId, String> _paths = {};
   final List<DataSubscription<Object?>> _values = [];
   late final MessageProcessor<ComponentImplementation> _processor = MessageProcessor<ComponentImplementation>(
     catalogs: [catalogOf(widget.message.catalog, partsWith(widget.parts, _surroundings, gap: widget.gap))],
@@ -66,6 +67,7 @@ final class _DrawnState extends State<Drawn> {
   @override
   void didUpdateWidget(Drawn old) {
     super.didUpdateWidget(old);
+    _takeValues(old.values);
     final had = old.checks;
     final has = widget.checks;
     final changed = [
@@ -102,12 +104,11 @@ final class _DrawnState extends State<Drawn> {
 
   void _create() {
     final data = <String, Object?>{};
-    final paths = <PartId, String>{};
     for (final (index, part) in widget.message.parts.indexed) {
       final drawn = {...part.value}..remove('@checks');
       if (widget.values.containsKey(part.id)) {
         data['v$index'] = widget.values[part.id];
-        paths[part.id] = '/v$index';
+        _paths[part.id] = '/v$index';
         drawn['value'] = {'@path': '/v$index'};
       }
       if (part.eventName.isNotEmpty) {
@@ -127,8 +128,18 @@ final class _DrawnState extends State<Drawn> {
       },
     });
     if (_surface case final SurfaceModel<ComponentImplementation> surface) {
-      for (final MapEntry(key: part, value: path) in paths.entries) {
+      for (final MapEntry(key: part, value: path) in _paths.entries) {
         _values.add(surface.dataModel.subscribe<Object?>(path, (value) => widget.onChanged(part, value)));
+      }
+    }
+  }
+
+  void _takeValues(Map<PartId, Object?> had) {
+    if (_surface case final SurfaceModel<ComponentImplementation> surface) {
+      for (final MapEntry(key: part, value: path) in _paths.entries) {
+        final value = widget.values[part];
+        if (value is List || value == had[part] || value == surface.dataModel.get(path)) continue;
+        surface.dataModel.set(path, value);
       }
     }
   }

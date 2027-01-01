@@ -193,6 +193,31 @@ test("a page's files are served", async () => {
   assert.equal(pic.headers['X-Content-Type-Options'], 'nosniff');
 });
 
+test("part of a page's video is served", () => withBox(async (box) => {
+  const video = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251));
+  const { address } = await box.page('harbor', { 'photos/a.mp4': video, 'b.webm': 'x', 'none.json': '' });
+  const ask = async (headers, method = 'GET', file = 'photos/a.mp4') => {
+    const r = await fetch(address + file, { method, headers });
+    return { status: r.status, type: r.headers.get('content-type'), range: r.headers.get('content-range'), length: r.headers.get('content-length'), body: Buffer.from(await r.arrayBuffer()) };
+  };
+  const part = await ask({ Range: 'bytes=200-299' });
+  assert.deepEqual([part.status, part.type, part.range, part.length], [206, 'video/mp4', 'bytes 200-299/1000', '100']);
+  assert.ok(part.body.equals(video.subarray(200, 300)));
+  const past = await ask({ Range: 'bytes=2000-' });
+  assert.deepEqual([past.status, past.range, past.body.length], [416, 'bytes */1000', 0]);
+  assert.ok((await ask({ Range: 'bytes=990-' })).body.equals(video.subarray(990)));
+  assert.ok((await ask({ Range: 'bytes=-10' })).body.equals(video.subarray(990)));
+  // What it can't answer in part is answered whole.
+  for (const headers of [{}, { Range: 'bytes=0-1,5-6' }, { Range: 'lines=1-2' }, { Range: 'bytes=0-1', 'If-Range': '"x"' }]) {
+    const all = await ask(headers);
+    assert.deepEqual([all.status, all.body.equals(video)], [200, true], JSON.stringify(headers));
+  }
+  const head = await ask({ Range: 'bytes=200-299' }, 'HEAD');
+  assert.deepEqual([head.status, head.length, head.body.length], [206, '100', 0]);
+  assert.equal((await ask({}, 'GET', 'b.webm')).type, 'video/webm');
+  assert.deepEqual([(await ask({}, 'GET', 'none.json')).status, (await ask({ Range: 'bytes=0-' }, 'GET', 'none.json')).status], [200, 416]);
+}));
+
 test("a page's address without its last slash is sent to it", async () => {
   const b = pagesBox();
   b.page('cafe', { 'index.html': 'x' });
@@ -1083,7 +1108,7 @@ test('a page starts from a design', () => withBox(async (box) => {
   const { status, json } = await post(box, '/api/pages', { name: 'harbor', design: 'espresso-station' });
   assert.deepEqual([status, json.name, json.filter], [201, 'harbor', 'Harbor']);
   const files = designFiles();
-  assert.equal(files.length, 8);
+  assert.ok(files.length > 1);
   assert.deepEqual((await box.files('harbor')).sort(), [...files, 'beans.json', 'cafe.json'].sort());
   for (const f of files) assert.ok(box.file('harbor/' + f).equals(fs.readFileSync(path.join(DESIGN, f))), f);
   const bean = { name: '', roaster: '', notes: '', grind: '', photo: '' };

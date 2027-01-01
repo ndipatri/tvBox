@@ -58,7 +58,7 @@ final class _SetUpScreenState extends State<SetUpScreen> {
     return Sheet(
       children: [
         Heading(_changing ? 'Settings' : 'Set up the chat', level: HeadingLevel.page),
-        Text('Ask this TV box for things in your own words, such as "Play Christmas for an hour".', style: TextStyle(color: context.colors.onSurfaceVariant)),
+        Text('Ask this TV box for things in your own words, such as "Play Christmas for an hour". This is for the box\'s owner to set up.', style: TextStyle(color: context.colors.onSurfaceVariant)),
         Panel(
           children: [
             const Heading('1. Pick the AI', level: HeadingLevel.part),

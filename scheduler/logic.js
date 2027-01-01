@@ -84,6 +84,7 @@ function createScheduler(io) {
 
   // The uploads from the website live here.
   const PHOTOS = 'photos';
+  const PAGES = 'pages'; // the pages the box hosts: a video on one isn't an item
 
   const once = {}; // messages logged once, by key (cleared when they stop applying)
   function logOnce(key, message) {
@@ -170,7 +171,7 @@ function createScheduler(io) {
     };
     const tops = (listFolder(videoRoot) || []).filter(visible).sort(compareNames);
     for (const top of tops) {
-      if (top === PHOTOS || !isFolder(top)) continue;
+      if (top === PHOTOS || top === PAGES || !isFolder(top)) continue;
       folder(top);
       const subs = (listFolder(videoRoot + '/' + top) || []).filter(visible).sort(compareNames);
       for (const sub of subs) if (isFolder(top + '/' + sub)) folder(top + '/' + sub);
@@ -362,13 +363,14 @@ function createScheduler(io) {
   }
   function websitesOf(f) {
     return rawWebsites(f).map((site) => Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes || 1 },
-      site.showSeconds ? { showSeconds: site.showSeconds } : {}, site.hideAddressCode ? { hideAddressCode: true } : {}));
+      site.showSeconds ? { showSeconds: site.showSeconds } : {}, site.hideAddressCode ? { hideAddressCode: true } : {},
+      site.wholeVideo ? { wholeVideo: true } : {}));
   }
 
   // What is wrong with a website filter's page, { url, refreshMinutes,
-  // showSeconds, hideAddressCode } (refreshed every minute when left out; up
-  // as long as a photo when left out; the box's address code taken down while
-  // it shows when true), or null.
+  // showSeconds, hideAddressCode, wholeVideo } (refreshed every minute when
+  // left out; up as long as a photo when left out; the box's address code taken
+  // down while it shows when true; up until its video has played when true), or null.
   function websiteError(site) {
     if (!site || typeof site !== 'object' || Array.isArray(site)) return 'its website should be { url, refreshMinutes }';
     if (typeof site.url !== 'string' || !site.url) return 'it has no website address';
@@ -381,6 +383,7 @@ function createScheduler(io) {
     const s = site.showSeconds;
     if (s !== undefined && !(Number.isInteger(s) && s >= 10 && s <= 3600)) return 'a website\'s "showSeconds" is a whole number of seconds from 10 to 3600';
     if (site.hideAddressCode !== undefined && site.hideAddressCode !== true) return 'a website\'s "hideAddressCode" is true or left out';
+    if (site.wholeVideo !== undefined && site.wholeVideo !== true) return 'a website\'s "wholeVideo" is true or left out';
     return null;
   }
 
@@ -1153,7 +1156,7 @@ function createScheduler(io) {
       // While a site has no picture yet, the screen is just black (no
       // "Nothing in" message: the site's own warnings say what's wrong).
       const shown = sites.filter((site) => playlist.sitePictures[site.url])
-        .map((site) => ({ name: site.url, path: playlist.sitePictures[site.url].file, site: site.url, key: 'site:' + site.url, showSeconds: site.showSeconds }));
+        .map((site) => ({ name: site.url, path: playlist.sitePictures[site.url].file, site: site.url, key: 'site:' + site.url, showSeconds: turnOf(site, playlist.sitePictures[site.url]) }));
       return { known: true, items: withSites(suiting.map(withKey), shown), none: null };
     }
     if (list.length && !suiting.length) {
@@ -1164,6 +1167,12 @@ function createScheduler(io) {
     const none = single.length ? 'Nothing in ' + playlist.name + ' is on the box. Showing black until something is.'
       : 'Nothing in ' + playlist.name + ' yet. Showing black until something is.';
     return { known: true, items: list.map(withKey), none };
+  }
+  // How long a website's turn is: until the longest video on its page has
+  // played (`pic.video`, its seconds), if it is to, and its own time at least.
+  // mpv's clock starts a moment before the page is up, so half a second more.
+  function turnOf(site, pic) {
+    return site.wholeVideo && pic.video ? Math.max(site.showSeconds, pic.video + 0.5) : site.showSeconds;
   }
   // An item's key, its place in the round: its path (a website's is
   // site:<url>, as its picture's path changes on each refresh).
@@ -1206,10 +1215,11 @@ function createScheduler(io) {
         if (known) {
           known.showSeconds = Math.max(known.showSeconds, showSeconds);
           if (site.hideAddressCode) known.hideAddressCode = true;
+          if (site.wholeVideo) known.wholeVideo = true;
           continue;
         }
         out.push(Object.assign({ url: site.url, refreshMinutes: site.refreshMinutes, showSeconds, filter: f.name },
-          site.hideAddressCode ? { hideAddressCode: true } : {}));
+          site.hideAddressCode ? { hideAddressCode: true } : {}, site.wholeVideo ? { wholeVideo: true } : {}));
       }
     }
     return out;

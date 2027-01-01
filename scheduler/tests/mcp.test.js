@@ -309,7 +309,7 @@ const LOOK = ['see_tv', 'what_can_play', 'get_playlists', 'list_uploads', 'see_u
   'about_box', 'read_guide', 'read_log', 'see_page'];
 const DELETE = ['remove_playlist', 'remove_uploads', 'remove_page'];
 const CHANGE = ['play', 'back_to_schedule', 'save_playlist', 'move_playlist', 'switch_playlist', 'add_uploads', 'change_playlist_items', 'set_orientation', 'set_tv_setting',
-  'make_page', 'change_page_data', 'put_picture', 'restore_page', 'get_new_videos'];
+  'make_page', 'change_page_data', 'put_picture', 'put_video', 'restore_page', 'get_new_videos'];
 
 test('the box lists its tools', () => withBox(async (box) => {
   const tools = await toolList(box);
@@ -749,6 +749,15 @@ test('an agent gives a page a minute and a half', () => withBox(async (box) => {
   const { showSeconds } = tool.inputSchema.properties.playlist.properties.websites.items.properties;
   assert.match(showSeconds.description, /10 when left out/);
   assert.match(showSeconds.description, /video/);
+}, { files: { 'filters.json': JSON.stringify({ filters: [{ name: 'Morning', websites: [{ url: 'http://s1.test/' }], schedule: [] }] }) } }));
+
+test('an agent has a page show its whole video', () => withBox(async (box) => {
+  const { version } = (await done(box, 'get_playlists')).data;
+  await done(box, 'save_playlist', { version, playlist: { name: 'Morning', websites: [{ url: 'http://s1.test/', wholeVideo: true }] } });
+  const saved = JSON.parse(fs.readFileSync(path.join(box.root, 'filters.json'), 'utf8')).filters[0];
+  assert.equal(saved.websites[0].wholeVideo, true);
+  const morning = (await done(box, 'get_playlists')).data.playlists.find((p) => p.name === 'Morning');
+  assert.equal(morning.websites[0].wholeVideo, true);
 }, { files: { 'filters.json': JSON.stringify({ filters: [{ name: 'Morning', websites: [{ url: 'http://s1.test/' }], schedule: [] }] }) } }));
 
 test('a time an agent leaves out stays as it was', () => withBox(async (box) => {
@@ -1291,6 +1300,66 @@ test('an agent is told what is left to do with a picture', () => withBox(async (
   const { text } = await done(box, 'put_picture', { name: 'harbor', file: 'photos/decaf-1.jpg', picture: '00001-bag.jpg' });
   assert.ok(text.includes('photos/decaf-1.jpg') && text.includes('change_page_data'), text);
 }, { files: { 'photos/00001-bag.jpg': 'the bag' }, pagePicture: afresh }));
+
+// A script in ffmpeg's place that makes the video once `go` is there, one in
+// ffprobe's, and how many times the first was run.
+function film() {
+  const at = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tvbox-film-'));
+  const write = (name, text) => { fs.writeFileSync(path.join(at, name), '#!/bin/bash\n' + text + '\n', { mode: 0o755 }); return path.join(at, name); };
+  return {
+    pageVideo: {
+      ffmpeg: write('ffmpeg', 'for a in "$@"; do out="$a"; done; echo x >> ' + at + '/runs; echo out_time_us=500000; while [ ! -e ' + at + '/go ]; do sleep 0.02; done; [ -e ' + at + '/bad ] && exit 1; echo made > "$out"'),
+      ffprobe: write('ffprobe', `echo '{"streams":[{"index":0,"codec_type":"video","duration":"2.0"}]}'`),
+    },
+    go: () => fs.writeFileSync(path.join(at, 'go'), ''),
+    bad: () => fs.writeFileSync(path.join(at, 'bad'), ''),
+    runs: () => fs.readFileSync(path.join(at, 'runs'), 'utf8').length / 2,
+  };
+}
+const SANTA = { 'christmas/santa.mp4': '\0\0\0 a film' };
+const CAFE_1 = { name: 'harbor', file: 'photos/cafe-1.mp4', video: 'christmas/santa.mp4' };
+
+test('an agent puts a video on a sign', () => {
+  const { go, pageVideo } = film();
+  go();
+  return withBox(async (box) => {
+    await done(box, 'make_page', { name: 'harbor', design: 'espresso-station' });
+    const { text } = await done(box, 'put_video', CAFE_1);
+    assert.ok(text.includes('photos/cafe-1.mp4') && text.includes('change_page_data'), text);
+    assert.equal(String(box.file('harbor/photos/cafe-1.mp4')), 'made\n');
+    assert.match(await refused(box, 'put_video', Object.assign({}, CAFE_1, { file: 'photos/cafe-2.mp4', video: 'christmas/gone.mp4' })), /^No video called christmas\/gone\.mp4/);
+    assert.equal(await refused(box, 'put_video', Object.assign({}, CAFE_1, { file: 'photos/cafe.mov' })), 'Give the video a name that ends in .mp4, such as photos/cafe-1.mp4.');
+  }, { files: SANTA, pageVideo });
+});
+
+test('an agent is told when a video takes long', () => {
+  const { go, runs, pageVideo } = film();
+  let clock = 0;
+  const wait = async (ms) => { clock += ms; await new Promise((r) => { setTimeout(r, 2); }); };
+  return withBox(async (box) => {
+    await box.page('harbor', { 'index.html': 'the sign' });
+    const first = await done(box, 'put_video', CAFE_1);
+    assert.ok(clock > 40000 && clock < 50000, String(clock));
+    assert.match(first.text, /still making it, \d+% done.*put_video again/);
+    assert.equal(box.file('harbor/photos/cafe-1.mp4'), null);
+    go();
+    const second = await done(box, 'put_video', CAFE_1);
+    assert.match(second.text, /^Put photos\/cafe-1\.mp4 on harbor\./);
+    assert.equal(String(box.file('harbor/photos/cafe-1.mp4')), 'made\n');
+    assert.equal(runs(), 1, 'made once');
+  }, { files: SANTA, pageVideo, tick: () => clock, wait });
+});
+
+test('an agent is told when a video could not be made', () => {
+  const { go, bad, pageVideo } = film();
+  bad();
+  go();
+  return withBox(async (box) => {
+    await box.page('harbor', { 'index.html': 'the sign' });
+    assert.match(await refused(box, 'put_video', CAFE_1), /^The box couldn't read that video\..*another name/);
+    assert.equal(box.file('harbor/photos/cafe-1.mp4'), null);
+  }, { files: SANTA, pageVideo });
+});
 
 test('an agent sees a page that isn\'t on the TV', () => {
   const shot = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'tvbox-look-')), 'page.png');
