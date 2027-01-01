@@ -122,7 +122,7 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 curl -sS -X POST -d '{"name":"sign","file":"beans.json","changes":[{"at":["decaf","grind"],"was":6.5,"now":7},{"at":["decaf","name"],"was":"Colombian"}]}' http://$BOX/api/pages/change
 ```
 
-- Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, nor a page from someone the person doesn't trust: its script could change the others.
+- Anyone on the Wi‑Fi can see and change a page. Put nothing private on one, nor a stranger's page: its script could change the others.
 
 ## Ask first
 
