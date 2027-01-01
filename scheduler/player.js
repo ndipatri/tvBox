@@ -931,7 +931,7 @@ function createPlayer(options) {
     };
     Promise.resolve()
       .then(() => (slot
-        ? slots.load(slot, ownAddress(site.url), width, height, { signal: st.stop.signal, filterName: site.filter })
+        ? slots.load(slot, ownAddress(site.url), width, height, { signal: st.stop.signal, filterName: site.filter, over: overPage(site.url) })
         : options.webshot(ownAddress(site.url), width, height, st.stop.signal, site.filter)))
       .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }

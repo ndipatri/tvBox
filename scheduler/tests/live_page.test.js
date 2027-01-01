@@ -32,6 +32,7 @@ const VIDEO = '<video src="/clip.mp4" muted autoplay loop style="width:400px;hei
 const PAGES = {
   '/moves': '<body style="margin:0;height:5000px;background:#246">' + VIDEO + '<script>n=0;requestAnimationFrame(function f(){n++;requestAnimationFrame(f)})</script>',
   '/two': '<body>' + VIDEO + '<script>setTimeout(() => { v2 = document.createElement("video"); v2.muted = v2.loop = true; v2.src = "/clip.mp4"; document.body.append(v2); v2.play().catch(() => {}); }, 2000)</script>',
+  '/draws': '<body bgcolor="#ffffff"><script>n=0;requestAnimationFrame(function f(){ if (++n > 20) { document.body.append(new Image()); document.images[0].src = "/drawn.png"; } else requestAnimationFrame(f); })</script>',
   '/small': '<body><video src="/clip.mp4" muted autoplay loop style="width:60px;height:60px"></video>',
   '/frame': '<body><iframe src="http://localhost:PORT/moves" width=600 height=500></iframe>',
   '/asks': '<body><script>n=0;setInterval(() => { alert("hello"); n++; }, 300)</script>',
@@ -292,6 +293,41 @@ test("a page that loads doesn't cover the player", async () => {
   } finally {
     player.kill('SIGKILL');
   }
+});
+
+test('a page is drawn while it loads behind the player', async () => {
+  const page = newPage();
+  const player = screen.start('mpv', ['--no-config', '--fullscreen', '--vo=wlshm', '--idle=yes', '--force-window=yes', '--really-quiet']);
+  try {
+    assert.ok(await until(async () => (await screen.look()).shown), 'the player has the screen');
+    const names = async () => (await screen.outputs()).map((o) => o.name);
+    const before = await names();
+    let hidden = 0;
+    let loads = true;
+    const watch = (async () => { while (loads) { if (!(await screen.look()).shown) hidden++; assert.deepStrictEqual(await names(), before); await sleep(20); } })();
+    // It asks for its picture once it has been drawn 20 times.
+    await load(page, '/draws');
+    loads = false;
+    await watch;
+    assert.strictEqual(hidden, 0, 'the player stayed on the TV');
+    assert.ok(seen.some(([at]) => at === '/drawn.png'), 'it was drawn as it loaded');
+    // Behind the player again, with the screen it loaded on gone.
+    assert.strictEqual(screen.twins.size, 0);
+    assert.strictEqual(JSON.parse(spawnSync('swaymsg', ['-s', screen.socket, '-t', 'get_outputs', '-r'], { encoding: 'utf8' }).stdout).length, before.length);
+    await page.go();
+    await page.show();
+    await screen.front();
+  } finally {
+    player.kill('SIGKILL');
+  }
+});
+
+test('two pages load at once', async () => {
+  const [a, b] = [newPage(), newPage()];
+  const got = await Promise.all([load(a, '/corner'), load(b, '/strict')]);
+  for (const { file } of got) assert.strictEqual(look(file).width, 1080);
+  assert.strictEqual(screen.twins.size, 0);
+  for (const page of [a, b]) { await page.go(); await page.show(); }
 });
 
 test('a page that empties itself keeps the address code', async () => {
