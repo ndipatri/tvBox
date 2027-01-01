@@ -145,7 +145,7 @@ test('a picture that takes too long is given up', async () => {
     mpv: 'for a in "$@"; do case "$a" in --vo-image-outdir=*) out="${a#*=}" ;; esac; done; mkdir -p "$out"; { echo jpeg of; cat "${@: -1}"; } > "$out/00000001.jpg"',
   }, async () => {
     assert.equal((await screen.picture()).toString(), 'jpeg of\npicture\n');
-    assert.match(fs.readFileSync(dir + '/asked', 'utf8'), /^grim -s 1 -t ppm .*tv\.ppm wayland-1\n$/);
+    assert.match(fs.readFileSync(dir + '/asked', 'utf8'), /^grim -o HDMI-A-1 -s 1 -t ppm .*tv\.ppm wayland-1\n$/);
     fs.writeFileSync(dir + '/refuse', '');
     await assert.rejects(screen.picture(), { message: 'failed to copy output HDMI-A-1' });
     fs.writeFileSync(dir + '/hang', '');

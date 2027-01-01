@@ -14,7 +14,9 @@ const START_MS = 20 * 1000;
 const ANSWER_MS = 2000; // for sway to answer
 const POWER_MS = 2000; // for it to say that the signal is off, or on
 const PICTURE_MS = 5000;
+const WINDOW_MS = 10 * 1000; // for a browser that has started to have its window
 const PLAYER = 1; // its workspace
+const LOADING = 'loading-'; // and a page's own: the one it loads on, on a screen that isn't there
 const PAGE_WIDTH = 1080; // the shorter side of a page on the TV, whatever the TV's own
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,6 +97,9 @@ class Screen {
     this.words = words;
     this.player = null; // the pid of what start() started
     this.pages = new Set(); // the pids of the pages' browsers
+    this.twins = new Set(); // the names of the screens that aren't there (aside)
+    this.before = null; // the names of all there were, while one more is made
+    this.making = Promise.resolve();
   }
 
   lastWords() { return this.words.slice(); }
@@ -106,7 +111,7 @@ class Screen {
 
   // The TVs there are: one, or none.
   async outputs() {
-    return (await ask(this.socket, ASK.outputs)).filter((o) => o.active && o.current_mode);
+    return (await ask(this.socket, ASK.outputs)).filter((o) => o.active && o.current_mode && !this.twins.has(o.name) && (!this.before || this.before.includes(o.name)));
   }
 
   // Starts the player, which is to ask for the whole screen itself (--fullscreen).
@@ -130,6 +135,63 @@ class Screen {
     return child;
   }
 
+  // Puts a page's window on a screen that isn't there, the TV's twin, while the
+  // page loads: a browser draws nothing that no screen shows, so behind the
+  // player there would be no picture of it, and a flash of white as it comes
+  // to the front. Answers what puts it back behind the player.
+  async aside(workspace, pid) {
+    const [tv] = await this.outputs();
+    if (!tv) throw new Error('there is no TV');
+    const has = (node) => node.pid === pid || [...(node.nodes || []), ...(node.floating_nodes || [])].some(has);
+    for (const end = Date.now() + WINDOW_MS; !has(await ask(this.socket, ASK.tree)); await sleep(50)) {
+      if (Date.now() >= end) throw new Error('its window never came');
+    }
+    const twin = await this.makeTwin(tv);
+    const there = LOADING + workspace;
+    const back = async () => {
+      try {
+        const [now] = await this.outputs(); // it can have gone, or have another name
+        if (now) await this.command('workspace ' + workspace + ' output ' + now.name);
+        if (this.pages.has(pid)) await this.command('[pid=' + pid + '] move container to workspace ' + workspace);
+      } finally {
+        await this.command('output ' + twin + ' unplug');
+        this.twins.delete(twin);
+      }
+    };
+    try {
+      await this.command('focus output ' + twin);
+      await this.command('workspace ' + there);
+      await this.command('focus output ' + tv.name);
+      await this.command('[pid=' + pid + '] move container to workspace ' + there);
+    } catch (e) {
+      await back().catch(() => {});
+      throw e;
+    }
+    return back;
+  }
+
+  // Makes a screen that isn't there, like the TV's, and answers its name. One
+  // at a time, as sway doesn't say which one it made.
+  makeTwin(tv) {
+    const made = this.making.then(async () => {
+      const names = async () => (await ask(this.socket, ASK.outputs)).map((o) => o.name);
+      this.before = await names();
+      try {
+        await this.command('create_output');
+        const twin = (await names()).find((name) => !this.before.includes(name));
+        if (!twin) throw new Error('sway made no screen');
+        this.twins.add(twin);
+        const { width, height } = tv.current_mode;
+        await this.command('output ' + twin + ' mode --custom ' + width + 'x' + height + ' scale ' + tv.scale + ' transform ' + this.turned);
+        return twin;
+      } finally {
+        this.before = null;
+      }
+    });
+    this.making = made.catch(() => {});
+    return made;
+  }
+
   // Brings what is on a workspace to the front: the player's, or a page's,
   // which has to have the window of `pid` filling the screen.
   async front(workspace = PLAYER, pid = null) {
@@ -138,14 +200,15 @@ class Screen {
   }
 
   async fills(isIt) {
-    const filling = (node) => (isIt(node.pid) && node.visible && node.fullscreen_mode > 0) ||
-      [...(node.nodes || []), ...(node.floating_nodes || [])].some(filling);
+    const filling = (node) => !String(node.name).startsWith(LOADING) && ((isIt(node.pid) && node.visible && node.fullscreen_mode > 0) ||
+      [...(node.nodes || []), ...(node.floating_nodes || [])].some(filling));
     return filling(await ask(this.socket, ASK.tree));
   }
 
   // Whether the TV is there and its signal on, its size as people see it, and
-  // whether the player, or a page in front of it, fills it. A TV that is new here gets its scale, which
-  // is for pages: mpv draws at the TV's own resolution whatever it is.
+  // whether the player, or a page in front of it, fills it. A TV that is new
+  // here gets its scale, which is for pages: mpv draws at the TV's own
+  // resolution whatever it is.
   async look() {
     const outputs = await this.outputs();
     if (!outputs.length) return { there: false, on: false, size: null, shown: false };
@@ -193,7 +256,8 @@ class Screen {
       }
     };
     try {
-      await tool('grim', ['-s', '1', '-t', 'ppm', shot]);
+      const [tv] = await this.outputs();
+      await tool('grim', [...(tv ? ['-o', tv.name] : []), '-s', '1', '-t', 'ppm', shot]);
       await tool('mpv', ['--no-config', '--msg-level=all=error', '--hwdec=no', '--frames=1', '--vo=image', '--vo-image-format=jpg', '--vo-image-outdir=' + out, '--', shot]);
       const [made] = fs.readdirSync(out);
       if (!made) throw new Error('mpv saved nothing');

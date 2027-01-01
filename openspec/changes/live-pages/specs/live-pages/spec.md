@@ -35,6 +35,11 @@ The box SHALL load a page out of sight, and SHALL bring it up at its turn only o
 - **WHEN** its next turn comes
 - **THEN** the video goes on from 10 seconds
 
+#### Scenario: a page is drawn while it loads behind the player
+- **WHEN** a page loads while the player has the TV
+- **THEN** the page is drawn as it would be on the TV, so it can be pictured and comes up whole
+- **AND** the player stays on the TV all the while
+
 #### Scenario: a page that turns up during its turn is shown then
 - **GIVEN** a site whose turn has started with only its picture there
 - **WHEN** its page has loaded, with some of the turn left

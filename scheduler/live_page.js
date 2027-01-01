@@ -11,6 +11,7 @@ const { takePagePicture, checkSite, newPicture } = require('./webshot.js');
 const LOAD_MS = 60 * 1000; // a page that takes longer counts as not loading
 const QUIET_MS = 500; // done once nothing has been fetched for this long,
 const SETTLE_MS = 8000; // or this long after its load event
+const DRAWN_MS = 100; // for what was put over it to be drawn
 const SIZE_MS = 3000; // for its window to be the TV's size, after a turn
 const RESTART_MS = 60 * 1000; // a browser that didn't start is left alone this long
 const NOT_WAITED_FOR = ['Media', 'EventSource', 'WebSocket', 'Ping']; // they may never end
@@ -193,7 +194,8 @@ class LivePage {
   // Loads a page, out of sight, and takes a picture of it: { file }, with
   // `incomplete` when pieces of it never arrived; or { file, refused }, where
   // the picture is a note, as the site won't let the box in.
-  async load(url, width, height, { signal, filterName } = {}) {
+  // `over` is what will be over it (draw), drawn once the picture is taken.
+  async load(url, width, height, { signal, filterName, over } = {}) {
     await this.open();
     if (signal && signal.aborted) throw new Error('it was stopped');
     return takePagePicture(url, width, height, {
@@ -201,27 +203,30 @@ class LivePage {
       signal,
       filterName,
       check: (at) => checkSite(at, { userAgent: this.browser ? this.browser.userAgent : undefined }),
-      take: () => this.capture(url, width, height, signal),
+      take: () => this.capture(url, width, height, signal, over),
     });
   }
 
-  async capture(url, width, height, signal) {
+  async capture(url, width, height, signal, over) {
     if (signal && signal.aborted) throw new Error('it was stopped');
     this.up = false;
+    const back = await this.screen.aside(this.workspace, this.pid);
     const loading = this.loading = new Loading(url, this.frame);
     const onAbort = () => loading.fail(new Error('it was stopped'));
     const timer = setTimeout(() => loading.fail(new Error('it took over ' + LOAD_MS / 1000 + ' seconds')), LOAD_MS);
     if (signal) signal.addEventListener('abort', onAbort);
+    if (signal && signal.aborted) onAbort();
     try {
-      return await Promise.race([loading.failed, this.loadNow(loading, url, width, height)]);
+      return await Promise.race([loading.failed, this.loadNow(loading, url, width, height, over)]);
     } finally {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
       this.loading = null;
+      await back().catch(() => this.stop()); // it would stay where nobody sees it
     }
   }
 
-  async loadNow(loading, url, width, height) {
+  async loadNow(loading, url, width, height, over) {
     // Once it has failed or been stopped, it does nothing more to the page,
     // where the next load may have begun.
     const on = () => { if (loading.over) throw new Error('it was stopped'); };
@@ -250,6 +255,11 @@ class LivePage {
     on();
     await this.hold();
     on();
+    if (over) {
+      await this.draw(over);
+      await sleep(DRAWN_MS);
+      on();
+    }
     if (loading.gone) throw new Error(loading.gone);
     this.up = true;
     const file = newPicture(this.pictures);

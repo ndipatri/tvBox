@@ -15,7 +15,9 @@ const DIR = '/run/tvbox/screen';
 const inDir = (is) => fs.readdirSync(DIR).find((n) => is.test(n));
 const env = () => Object.assign({}, process.env, { XDG_RUNTIME_DIR: DIR, WAYLAND_DISPLAY: inDir(/^wayland-\d+$/), SWAYSOCK: DIR + '/' + inDir(/^sway-ipc/) });
 const call = (command, args) => execFileSync(command, args, { env: env(), timeout: 5000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-const grim = (...args) => call('grim', [...args, '-']);
+// The TV's: a page that loads has a screen of its own beside it for a moment.
+const outputs = () => JSON.parse(call('swaymsg', ['-t', 'get_outputs', '-r']));
+const grim = (...args) => call('grim', ['-o', outputs()[0].name, ...args, '-']);
 
 // A PPM picture's size, and its mean colour from one height to another (0 to 1).
 function read(ppm) {
@@ -54,7 +56,7 @@ function like(folder, colours) {
 }
 
 const [what, ...rest] = process.argv.slice(2);
-const output = () => JSON.parse(call('swaymsg', ['-t', 'get_outputs', '-r']))[0];
+const output = () => outputs()[0];
 if (what === 'frames') frames(rest[0]);
 else if (what === 'like') console.log(like(rest[0], rest.slice(1).map(Number)));
 else if (what === 'turned') console.log(output().transform.replace('normal', '0'));
