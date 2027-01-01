@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { suite, png, FILMS, nap } = require('./chat-phone.js');
-const { waiting, held, PIN } = require('./chat-box.js');
+const { waiting, held } = require('./chat-box.js');
 
 const { test, run } = suite();
 
@@ -234,18 +234,6 @@ test("an address opens a page's form", (use) => use(() => { throw new Error('not
   assert.deepEqual(page.tab.errors, []);
 }, TOP));
 
-test('an address asks for the PIN first', (use) => use([], async (chat) => {
-  await chat.ready();
-  const page = await opened(chat, { new: true, waits: false });
-  await page.until('it asks for the PIN', async () => (await page.on()) === 'enter');
-  await page.tab.reload(); // as the app does for a new version
-  await page.until('it asks for the PIN', async () => (await page.on()) === 'enter');
-  await page.type('PIN', PIN);
-  await page.tap('Open the chat');
-  await page.shows('The page mochi-cafe');
-  assert.equal(chat.ai.sent.length, 0);
-}, TOP));
-
 test('an address leaves an open form alone', (use) => use([CHOOSE], async (chat) => {
   await signOn(chat);
   const page = await chat.page();
@@ -267,9 +255,6 @@ test('an address waits while the box is busy', (use) => {
     await signOn(chat);
     await chat.ask(other.pass, 'Wait');
     const page = await chat.page({ new: true, waits: false, at: ADDRESS });
-    await page.until('it asks for the PIN', async () => (await page.on()) === 'enter');
-    await page.type('PIN', PIN);
-    await page.tap('Open the chat');
     await page.shows('The box is busy with another request. Try again in a moment.');
     answer.go({ words: 'Done.' });
     await page.shows('The page mochi-cafe');

@@ -5,7 +5,8 @@
 // also show a form there (form.js), and gets back what was filled in, or a
 // list (list.js), whose buttons ask for things as typed words do, but for Play,
 // which the box does at once with no AI. So is the form of a page (page_form.js),
-// which the box fills in and saves.
+// which the box fills in and saves. A new conversation starts with a few
+// suggestions to tap (chat-suggestions.js).
 //
 // This knows no AI company: it speaks the Port (chat-port.js), and an adapter
 // for each company does the rest. website.js names the adapters.
@@ -14,7 +15,6 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { pipeline } = require('stream/promises');
-const { promisify } = require('util');
 const { setTimeout: pause } = require('timers/promises');
 const port = require('./chat-port.js');
 const forms = require('./form.js');
@@ -23,12 +23,12 @@ const { NotSaved, changedWords } = require('./page_form.js');
 const { NoVideo } = require('./page_video.js');
 const lists = require('./list.js');
 const { createChatLog } = require('./chat-log.js');
+const { createSuggestions, QUESTIONS } = require('./chat-suggestions.js');
+const { readPrivate, writePrivate } = require('./private_file.js');
 
 const LIMIT = { start: 2, least: 0.5, most: 50 }; // dollars a day
-const PIN = /^\d{6,12}$/;
-const MOST_WRONG = 5; // wrong PINs in a row, from any phones
+const PHONE = /^[0-9a-f]{64}$/; // a phone's own number, which it makes up and keeps
 const MINUTE = 60 * 1000;
-const LOCKED = 10 * MINUTE; // and then none is taken for this long
 const ASKING = 10 * MINUTE; // how long Yes is waited for
 const IDLE = 60 * MINUTE; // a conversation without a message goes
 const REPLY = 2 * MINUTE; // how long an AI has to answer
@@ -38,7 +38,7 @@ const LONGEST_WAIT = 20; // seconds before a second try: longer, and there is no
 // drops for some seconds at a time. None starts after GIVE_UP.
 const DROPOUT = [2, 4, 8, 15];
 const GIVE_UP = MINUTE;
-const MOST_PHONES = 20;
+const MOST_PHONES = 50; // with a conversation
 const MOST_LETTERS = 2000; // in a question
 const MOST_ANSWERS = 15; // from the AI, for one question
 const MOST_QUESTIONS = 40; // in a conversation
@@ -116,22 +116,8 @@ const fail = (status, error) => json(status, { error });
 const dollars = (n) => '$' + n.toFixed(2);
 const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const scrypt = promisify(crypto.scrypt);
-const hashOf = async (pin, salt) => (await scrypt(pin, salt, 32)).toString('hex');
-
-// Written whole or not at all, and only the box's own user can read it.
-function writePrivate(file, value) {
-  const part = file + '.part';
-  fs.rmSync(part, { force: true });
-  fs.writeFileSync(part, JSON.stringify(value), { mode: 0o600 });
-  fs.renameSync(part, file);
-}
-// Its value, null when there is no file, or undefined when it can't be read.
-function readPrivate(file) {
-  let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? null : undefined; }
-  try { const v = JSON.parse(text); return port.isPlain(v) ? v : undefined; } catch (e) { return undefined; }
-}
+const noPhone = () => fail(400, 'That didn\'t say which phone it is from. Open the chat again.');
+const notSetUp = () => fail(403, 'The chat isn\'t set up yet.');
 
 // ---- What was spent ----
 
@@ -302,18 +288,26 @@ const FIRST = {
 //   bytes } of a picture on a page the box hosts, or null, playNow({ playlist }
 //   or { item }, each with called) -> { until } or { no }, playsAllTheTime(playlist) ->
 //   whether it is scheduled so, still(file) -> promise of a JPEG's bytes, one
-//   frame of a video on a page, pageForms (page_form.js's), wait(ms, signal) -> promise }
+//   frame of a video on a page, pageForms (page_form.js's), suggestionsFile,
+//   wait(ms, signal) -> promise, every(ms, work) which does it every so often }
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false, still, pageForms, app = null,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false, still, pageForms, suggestionsFile, app = null,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
+  every = (ms, work) => setInterval(work, ms).unref(),
 }) {
-  // { provider, model, key, pin: { salt, hash }, limit, passes: [sha256, the last used at the end] }, or null
+  // { provider, model, key, limit, since (when the key was put in), questions
+  // (how many the suggestions are made from) }, or null
   let saved = readPrivate(file);
   if (saved === undefined) {
     log('ERROR: Chat: its setup can\'t be read, so it has to be set up again: ' + file);
     saved = null;
+  }
+  if (saved && (saved.pin || saved.passes)) { // from before the chat had no PIN
+    const { pin, passes, ...rest } = saved;
+    saved = rest;
+    try { writePrivate(file, saved); } catch (e) { log('ERROR: Chat: couldn\'t take the old PIN out of its setup: ' + e.message); }
   }
   const spending = createSpending({ file: spentFile, now, log });
   const tools = [...agents.tools, SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, lists.SHOW_LIST];
@@ -327,43 +321,21 @@ function createChat({
     saved = null;
   }
 
-  // ---- The PIN and the passes ----
-
-  let wrongPins = 0;
-  let lockedAt = null;
-  // Null when right, or a refusal. Counted as wrong before it is looked at, so
-  // many at once don't get more tries.
-  async function checkPin(pin) {
-    if (lockedAt !== null && tick() - lockedAt >= LOCKED) { lockedAt = null; wrongPins = 0; }
-    if (lockedAt !== null) return fail(429, 'Too many wrong PINs. Try again in 10 minutes.');
-    wrongPins += 1;
-    if (wrongPins >= MOST_WRONG) lockedAt = tick();
-    const against = saved;
-    const right = typeof pin === 'string' && PIN.test(pin) && same(await hashOf(pin, against.pin.salt), against.pin.hash);
-    if (!right || saved !== against) return fail(403, 'That isn\'t the PIN.');
-    wrongPins = 0;
-    lockedAt = null;
-    return null;
-  }
-
   function save(next) {
     if (next) writePrivate(file, next); else fs.rmSync(file, { force: true });
     saved = next;
   }
-  // The hash of the pass a request came with, when it is a good one.
-  function passOf(headers) {
+  const questionsOf = (setup) => (setup.questions === undefined ? QUESTIONS.start : setup.questions);
+  // Phones are only told apart, each by a number of its own: who may use the
+  // chat is whoever is on the home Wi-Fi. Null without a good one.
+  function phoneOf(headers) {
     const given = headers['x-chat-pass'];
-    if (!saved || typeof given !== 'string' || !given) return null;
-    const hash = sha(given);
-    const at = saved.passes.findIndex((p) => same(p, hash));
-    if (at < 0) return null;
-    saved.passes.push(saved.passes.splice(at, 1)[0]);
-    return hash;
+    return typeof given === 'string' && PHONE.test(given) ? sha(given) : null;
   }
 
   // ---- Conversations ----
 
-  const talks = new Map(); // by the pass's hash
+  const talks = new Map(); // by the hash of the phone's number
   let working = null; // the conversation being worked on
   // The one whose page's form is being saved. Ending it doesn't end the save.
   let saving = null;
@@ -390,6 +362,7 @@ function createChat({
   function newTalk() {
     return {
       id: crypto.randomBytes(8).toString('hex'), // so the page knows a new one
+      suggestions: suggestions.now(), // they stay as they are under a finger
       host: '', instructions: null, turns: [], owed: [], unanswered: [], did: [], messages: [], lists: new Map(), pictures: new Map(), asking: null, sent: new Set(), doing: null,
       asked: 0, changed: false, tokens: 0, full: false, over: false, last: tick(), provider: saved.provider, model: saved.model, key: saved.key,
     };
@@ -404,15 +377,29 @@ function createChat({
     talks.delete(hash);
   }
   const dropAll = (but) => { for (const hash of [...talks.keys()]) if (hash !== but) drop(hash); };
-  function dropIdle() {
+  // Those that nothing is being done for, as [hash, talk].
+  function resting() {
     const sending = new Set([...photos.values()].filter((p) => p.coming).map((p) => p.talk));
-    for (const [h, t] of talks) if (t !== working && t !== saving && !sending.has(t) && tick() - t.last > IDLE) drop(h);
+    return [...talks].filter(([, t]) => t !== working && t !== saving && !sending.has(t));
+  }
+  function dropIdle() {
+    for (const [h, t] of resting()) if (tick() - t.last > IDLE) drop(h);
+  }
+  // Ends the one that is missed least: an empty one first, and one with a form
+  // open last, as a lot may be typed in it. Of those, the longest quiet.
+  function makeRoom() {
+    const missed = (t) => (t.asking && t.asking.form ? 2 : t.messages.length ? 1 : 0);
+    const [least] = resting().sort(([, a], [, b]) => missed(a) - missed(b) || a.last - b.last);
+    if (least) drop(least[0]);
   }
   // Photos are big, so they don't wait for the next phone to look.
   setInterval(dropIdle, 10 * MINUTE).unref();
   function talkOf(hash) {
     dropIdle();
-    if (!talks.has(hash)) talks.set(hash, newTalk());
+    if (!talks.has(hash)) {
+      if (talks.size >= MOST_PHONES) makeRoom();
+      talks.set(hash, newTalk());
+    }
     const talk = talks.get(hash);
     if (talk.asking && !talk.asking.form && tick() - talk.asking.since > ASKING) leave(talk, 'Nobody tapped Yes, so nothing was done.');
     return talk;
@@ -489,6 +476,26 @@ function createChat({
   // undefined: no more of them. `tried`: how often it was, since `first`.
   const dropout = (tried, first) => (tick() - first < GIVE_UP ? DROPOUT[tried - 1] : undefined);
 
+  // One try at an answer, as the Port reads it back. Trouble when it takes too long.
+  async function once(adapter, request) {
+    const stop = new AbortController();
+    const done = new AbortController();
+    let given;
+    try {
+      given = await Promise.race([
+        adapter.ask(port.buildAsk(Object.assign({ signal: stop.signal }, request))),
+        wait(REPLY, done.signal).then(() => ({ trouble: 'unreachable' })),
+      ]);
+    } catch (e) {
+      // Only its kind: its words could have the key in them.
+      log('ERROR: Chat: the ' + adapter.name + ' adapter failed: ' + (e && e.name));
+      given = null;
+    }
+    stop.abort();
+    done.abort();
+    return port.readBack(given);
+  }
+
   // Sends one turn, and again when that is right: twice at most, but for one
   // that never left the box (dropout). Gives what came back.
   async function send(talk, turn, aside, spent) {
@@ -497,24 +504,7 @@ function createChat({
     const first = tick();
     let dropped = 0; // tries that never left the box
     for (let tries = 1; ; tries += 1) {
-      const stop = new AbortController();
-      const done = new AbortController();
-      let given;
-      try {
-        given = await Promise.race([
-          adapter.ask(port.buildAsk({
-            key: talk.key, model, instructions: talk.instructions, tools, turns: [...talk.turns, turn], signal: stop.signal,
-          })),
-          wait(REPLY, done.signal).then(() => ({ trouble: 'unreachable' })),
-        ]);
-      } catch (e) {
-        // Only its kind: its words could have the key in them.
-        log('ERROR: Chat: the ' + adapter.name + ' adapter failed: ' + (e && e.name));
-        given = null;
-      }
-      stop.abort();
-      done.abort();
-      const got = port.readBack(given);
+      const got = await once(adapter, { key: talk.key, model, instructions: talk.instructions, tools, turns: [...talk.turns, turn] });
       const cost = got.used ? port.costOf(model.prices, got.used) : aside.most;
       aside.settle(cost);
       spent.cost += cost;
@@ -789,8 +779,8 @@ function createChat({
   }
 
   // What the person typed, or what a button on a list asks for: then `on` is
-  // the thing it was on.
-  async function ask(talk, { text }, host, on = null) {
+  // the thing it was on. `suggested`: it was a suggestion, as the phone says.
+  async function ask(talk, { text, suggested }, host, on = null) {
     const said = typeof text === 'string' ? text.trim() : '';
     if (!said) return fail(400, 'Type what you\'d like first.');
     if (said.length > MOST_LETTERS) return fail(400, 'That\'s too long. Ask in fewer words.');
@@ -829,7 +819,9 @@ function createChat({
     talk.asked += 1;
     talk.changed = false; // by this question
     talk.messages.push({ who: 'you', text: said });
-    note(talk, { who: 'you', text: said, tapped: on ? true : undefined });
+    // Only what is marked as asked counts for the suggestions.
+    note(talk, { who: 'you', text: said, tapped: on ? true : undefined, asked: on ? undefined : suggested === true ? 'suggestion' : 'typed' });
+    if (!on) suggestions.asked();
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, aside, spent));
   }
@@ -1062,8 +1054,8 @@ function createChat({
   // so many at once can't fill the box, and given back if it doesn't come.
   async function takePhoto({ headers, path: asks, stream }) {
     const refuse = (status, error) => { stream.resume(); return fail(status, error); };
-    const hash = passOf(headers);
-    if (!hash) return refuse(403, 'Give the PIN first.');
+    const { hash, no: why } = whoAsks(headers);
+    if (why) { stream.resume(); return why; }
     const talk = talkOf(hash);
     const asked = new URL(asks, 'http://box').searchParams;
     const [id, part] = [asked.get('form'), asked.get('part')];
@@ -1104,8 +1096,8 @@ function createChat({
   // checked before a byte is read, and goes to the disk as it comes.
   async function takeFile({ headers, path: asks, stream }) {
     const refuse = (r) => { stream.resume(); return r; };
-    const hash = passOf(headers);
-    if (!hash) return refuse(fail(403, 'Give the PIN first.'));
+    const { hash, no: unknown } = whoAsks(headers);
+    if (unknown) return refuse(unknown);
     const talk = talkOf(hash);
     const asked = new URL(asks, 'http://box').searchParams;
     const [id, part, called, ref] = ['form', 'part', 'name', 'ref'].map((k) => asked.get(k));
@@ -1184,58 +1176,49 @@ function createChat({
   }));
 
   let settingUp = false;
-  async function setup(given, hash) {
+  async function setup(given) {
     if (settingUp) return fail(409, BUSY); // one at a time, so a second first setup finds the first's
     settingUp = true;
-    try { return await changeSetup(given, hash); } finally { settingUp = false; }
+    try { return await changeSetup(given); } finally { settingUp = false; }
   }
-  async function changeSetup(given, hash) {
-    const { provider = saved && saved.provider, model: modelId = saved && saved.model, key: pasted, pin, limit = saved ? saved.limit : LIMIT.start, was, ...strange } = given;
-    const had = Boolean(saved);
-    if (had) {
-      const no = await checkPin(was);
-      if (no) return no;
-    }
+  async function changeSetup(given) {
+    const old = saved;
+    const {
+      provider = old && old.provider, model: modelId = old && old.model, key: pasted, limit = old ? old.limit : LIMIT.start, questions = old ? questionsOf(old) : QUESTIONS.start, ...strange
+    } = given;
     const adapter = adapterOf(provider);
     const model = modelOf(adapter, modelId);
     if (!model || Object.keys(strange).length) return fail(400, 'The box doesn\'t know that AI. Pick one from the list.');
-    if (pin === undefined ? !saved : typeof pin !== 'string' || !PIN.test(pin)) return fail(400, 'Choose a PIN of 6 to 12 digits.');
     if (typeof limit !== 'number' || !(limit >= LIMIT.least && limit <= LIMIT.most)) {
       return fail(400, 'Choose a daily limit from ' + dollars(LIMIT.least) + ' to $' + LIMIT.most + '.');
     }
+    if (questions !== 0 && !(Number.isInteger(questions) && questions >= QUESTIONS.least && questions <= QUESTIONS.most)) {
+      return fail(400, 'Choose ' + QUESTIONS.least + ' to ' + QUESTIONS.most + ' questions, or 0 for no suggestions.');
+    }
     const key = typeof pasted === 'string' ? pasted.trim() : '';
-    const stays = saved && saved.provider === provider;
+    const stays = old && old.provider === provider;
     if (!key && !stays) return fail(400, 'Put in a key from ' + adapter.name + '.');
     const badKey = () => fail(400, adapter.name + ' didn\'t accept that key. Copy it again, all of it.');
     if (key && !/^[\x21-\x7e]{1,500}$/.test(key)) return badKey();
-    const next = {
-      provider, model: modelId, key: key || saved.key, limit, pin: saved && saved.pin, passes: saved ? saved.passes : [],
-    };
-    const changed = !saved || ['provider', 'model', 'key'].some((k) => next[k] !== saved[k]);
+    const next = { provider, model: modelId, key: key || old.key, limit, questions };
+    const newKey = !stays || next.key !== old.key;
+    // What was asked before isn't sent with another key: its account may be someone else's.
+    next.since = newKey ? now().toISOString() : old.since;
+    const changed = newKey || next.model !== old.model;
     if (changed) {
       const no = await checkKey(adapter, model, next.key);
       if (no) return no === 'key' ? badKey() : no;
     }
-    let pass = null;
-    if (pin !== undefined) {
-      const salt = crypto.randomBytes(16).toString('hex');
-      next.pin = { salt, hash: await hashOf(pin, salt) };
-      next.passes = had ? [hash] : [];
-    }
-    // Taken off, or this phone's pass ended, while the key was checked.
-    if (had && (!saved || !saved.passes.includes(hash))) return fail(403, 'Give the PIN first.');
-    if (had && pin === undefined) next.passes = saved.passes;
-    if (!had) {
-      pass = crypto.randomBytes(32).toString('hex');
-      next.passes = [sha(pass)];
-    }
-    const old = saved;
+    if (old && !saved) return notSetUp(); // taken off while the key was checked
     save(next);
     if (changed) dropAll();
-    else if (pin !== undefined) dropAll(hash);
+    if (changed || questions !== questionsOf(old)) suggestions.changed();
     log(old ? 'The chat\'s setup was changed.' : 'The chat was set up.');
+    // Anyone on the Wi-Fi can change these, so the owner can see that it was done.
+    if (old && old.limit !== limit) log('The chat\'s daily limit was changed from ' + dollars(old.limit) + ' to ' + dollars(limit) + '.');
+    if (old && old.key !== next.key) log('The chat\'s key was changed.');
     const left = old && old.key !== next.key ? ' Delete the old key at ' + adapterOf(old.provider).name + ' too: it works until you do.' : '';
-    return json(200, Object.assign({ message: (old ? 'Saved.' : 'The chat is set up.') + left }, pass ? { pass } : {}));
+    return json(200, { message: (old ? 'Saved.' : 'The chat is set up.') + left });
   }
   // Null when the key can use the model, 'key', or a refusal.
   async function checkKey(adapter, model, key, tries = 1, first = tick()) {
@@ -1263,25 +1246,13 @@ function createChat({
     return fail(502, TROUBLE[trouble === 'conversation' ? 'request' : trouble](adapter.name));
   }
 
-  async function off({ pin }) {
-    const no = await checkPin(pin);
-    if (no) return no;
+  function off() {
     const { name } = adapterOf(saved.provider);
     save(null);
     dropAll();
+    suggestions.changed();
     log('The chat was taken off.');
     return json(200, { message: 'The chat is off. Delete the key at ' + name + ' too: it works until you do.' });
-  }
-
-  async function givePin({ pin }) {
-    if (!saved) return fail(409, 'The chat isn\'t set up yet.');
-    const no = await checkPin(pin);
-    if (no) return no;
-    const pass = crypto.randomBytes(32).toString('hex');
-    const passes = [...saved.passes, sha(pass)];
-    for (const old of passes.slice(0, -MOST_PHONES)) drop(old);
-    save(Object.assign({}, saved, { passes: passes.slice(-MOST_PHONES) }));
-    return json(200, { pass });
   }
 
   // ---- The addresses ----
@@ -1291,6 +1262,7 @@ function createChat({
     return json(200, {
       id: talk.id,
       messages: talk.messages,
+      suggestions: talk.messages.length || !questionsOf(saved) ? [] : talk.suggestions,
       doing: working === talk || saving === talk ? talk.doing || 'Thinking…' : null,
       asking: asking && !asking.form ? Object.assign({ id: asking.id, words: asking.words, pictures: asking.pictures }, alsoOf(asking)) : null,
       form: asking && asking.form ? forms.message(asking.id, asking.form) : null,
@@ -1298,44 +1270,50 @@ function createChat({
       full: talk.full,
       today: Number.isFinite(spending.today()) ? Math.round(spending.today() * 100) / 100 : null,
       limit: saved.limit,
+      questions: questionsOf(saved),
       provider: saved.provider,
       model: saved.model,
       key: saved.key.slice(-4),
     });
   }
 
+  // { hash } of the phone that asks, or { no }: why it can't.
+  function whoAsks(headers) {
+    const hash = phoneOf(headers);
+    return !hash ? { no: noPhone() } : saved ? { hash } : { no: notSetUp() };
+  }
+
   async function route({ method, path: asks, headers, body }) {
     const at = asks.split('?')[0].slice('/api/chat'.length);
-    const hash = passOf(headers);
-    if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(hash), providers: providers(), app });
-    const noPass = () => fail(403, 'Give the PIN first.');
+    // `allowed` is for an app from when there was a PIN, so it doesn't ask for one.
+    if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(saved), providers: providers(), app });
+    const { hash, no } = whoAsks(headers);
     if (method === 'GET') {
-      if (at === '/talk') return hash ? talkNow(talkOf(hash)) : noPass();
+      if (at === '/talk') return no || talkNow(talkOf(hash));
       const shown = /^\/form\/picture\/(\d{1,2})$/.exec(at);
-      if (shown) return hash ? formPicture(talkOf(hash), Number(shown[1])) : noPass();
+      if (shown) return no || formPicture(talkOf(hash), Number(shown[1]));
       const m = /^\/picture\/([0-9a-f]{16})$/.exec(at);
       if (!m) return fail(404, 'Not found.');
-      if (!hash) return noPass();
+      if (no) return no;
       const picture = talkOf(hash).pictures.get(m[1]);
       return picture ? { status: 200, type: picture.type, body: picture.data } : fail(404, 'Not found.');
     }
     const steps = {
-      'POST /api/chat/setup': (given) => (saved && !hash ? noPass() : setup(given, hash)),
-      'POST /api/chat/pin': givePin,
-      'POST /api/chat/ask': (given) => (hash ? ask(talkOf(hash), given, headers.host) : noPass()),
-      'POST /api/chat/tap': (given) => (hash ? tap(talkOf(hash), given, headers.host) : noPass()),
-      'POST /api/chat/answer': (given) => (hash ? answer(talkOf(hash), given) : noPass()),
-      'POST /api/chat/form': (given) => (hash ? sendForm(talkOf(hash), given) : noPass()),
-      'POST /api/chat/edit': (given) => (hash ? openPage(talkOf(hash), given, headers.host) : noPass()),
-      'POST /api/chat/form/close': (given) => (hash ? closeForm(talkOf(hash), given) : noPass()),
-      'POST /api/chat/file/drop': (given) => (hash ? dropFile(talkOf(hash), given) : noPass()),
+      'POST /api/chat/setup': (given) => (phoneOf(headers) ? setup(given) : noPhone()),
+      'POST /api/chat/ask': (given) => no || ask(talkOf(hash), given, headers.host),
+      'POST /api/chat/tap': (given) => no || tap(talkOf(hash), given, headers.host),
+      'POST /api/chat/answer': (given) => no || answer(talkOf(hash), given),
+      'POST /api/chat/form': (given) => no || sendForm(talkOf(hash), given),
+      'POST /api/chat/edit': (given) => no || openPage(talkOf(hash), given, headers.host),
+      'POST /api/chat/form/close': (given) => no || closeForm(talkOf(hash), given),
+      'POST /api/chat/file/drop': (given) => no || dropFile(talkOf(hash), given),
       'POST /api/chat/again': () => {
-        if (!hash) return noPass();
+        if (no) return no;
         if (talks.has(hash) && talks.get(hash).messages.length) note(talks.get(hash), { who: 'you', text: 'Start again' });
         drop(hash);
         return json(200, { message: 'Started again.' });
       },
-      'POST /api/chat/off': (given) => (hash ? off(given) : noPass()),
+      'POST /api/chat/off': () => no || off(),
     };
     const name = method + ' /api/chat' + at;
     if (!Object.prototype.hasOwnProperty.call(steps, name)) return fail(404, 'Not found.');
@@ -1344,6 +1322,12 @@ function createChat({
     if (!port.isPlain(given)) return fail(400, 'Bad request.');
     return steps[name](given);
   }
+
+  // Made in between, beside the conversations: it is never the one being worked on.
+  const suggestions = createSuggestions({
+    file: suggestionsFile, logDir, log, note, now, tick, clockIsSet, every, isBusy, spending, once,
+    setup: () => saved && Object.assign({}, saved, { adapter: adapterOf(saved.provider), model: modelOf(adapterOf(saved.provider), saved.model), questions: questionsOf(saved) }),
+  });
 
   return { route, takePhoto, photo, takeFile, pickedFile, letGo };
 }

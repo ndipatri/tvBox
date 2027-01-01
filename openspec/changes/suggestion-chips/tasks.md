@@ -8,7 +8,7 @@
 - [ ] 1.2 `chat.test.js` and `website.test.js`: one test for each new scenario of `box-chat`, named as it is, and the changed ones without a PIN; a `chat.json` exactly as the version before writes it for "a box that had a PIN keeps its chat". Tests of removed scenarios go. Verify each new one fails on an assertion.
 - [ ] 1.3 `chat-suggestions.test.js` (new): the scenarios of `chat-suggestions` about what is sent, when, what is taken, its cost, its setting and its file. Verify each fails on an assertion.
 - [ ] 1.4 `chat-app-suggestions.test.js` (new) and `chat-app-open.test.js`, in a browser: "suggestions are there when the chat is opened", "suggestions make room for the conversation", "suggestions don't change while they are looked at", "long suggestions fit a small phone", "a tapped suggestion is asked", "a suggestion that can't be asked isn't lost", "a tap on an old page still counts as a tap", "a guest finds the way to add photos", "one stray tap doesn't take the chat off". Verify each fails on an assertion.
-- [ ] 1.5 `address_code.test.js`, `player.test.js` and `espresso_station.test.js`: the code's address, with `qrencode`'s real output for the longest address, and "the sign's code is the box's code". Verify they fail.
+- [ ] 1.5 `address_code.test.js`, `player.test.js` and `espresso.test.js`: the code's address, with `qrencode`'s real output for the longest address, and "the sign's code is the box's code". Verify they fail.
 - [ ] 1.6 Run `node openspec/check-scenarios.js suggestion-chips`: no test is missing.
 
 ## 2. No PIN

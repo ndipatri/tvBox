@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/add_photos_link.dart';
 import '../../app/heading.dart';
 import '../../app/let_go.dart';
 import '../../app/look.dart';
@@ -27,7 +28,7 @@ final class SetUpScreen extends StatefulWidget {
     key: const ValueKey(SetUpKind.first),
     kind: SetUpKind.first,
     companies: companies,
-    settings: Settings(company: companies.first.id, model: companies.first.models.first.id, limit: const Dollars(2)),
+    settings: Settings(company: companies.first.id, model: companies.first.models.first.id, limit: const Dollars(2), questions: const QuestionCount(50)),
   );
 
   @override
@@ -36,18 +37,17 @@ final class SetUpScreen extends StatefulWidget {
 
 final class _SetUpScreenState extends State<SetUpScreen> {
   final TextEditingController _key = TextEditingController();
-  final TextEditingController _pin = TextEditingController();
-  final TextEditingController _was = TextEditingController();
   late final TextEditingController _limit = TextEditingController(text: '${widget.settings.limit.value}');
+  late final TextEditingController _questions = TextEditingController(text: '${widget.settings.questions.value}');
   late CompanyId _companyId = widget.settings.company;
   late ModelId _modelId = widget.settings.model;
+  bool _askedToTakeOff = false;
 
   @override
   void dispose() {
     _key.dispose();
-    _pin.dispose();
-    _was.dispose();
     _limit.dispose();
+    _questions.dispose();
     super.dispose();
   }
 
@@ -58,7 +58,11 @@ final class _SetUpScreenState extends State<SetUpScreen> {
     return Sheet(
       children: [
         Heading(_changing ? 'Settings' : 'Set up the chat', level: HeadingLevel.page),
-        Text('Ask this TV box for things in your own words, such as "Play Christmas for an hour". This is for the box\'s owner to set up.', style: TextStyle(color: context.colors.onSurfaceVariant)),
+        Text(
+          'Ask this TV box for things in your own words, such as "Play Christmas for an hour". This is for the box\'s owner to set up.',
+          style: TextStyle(color: context.colors.onSurfaceVariant),
+        ),
+        const AddPhotosLink(),
         Panel(
           children: [
             const Heading('1. Pick the AI', level: HeadingLevel.part),
@@ -78,10 +82,12 @@ final class _SetUpScreenState extends State<SetUpScreen> {
             ),
             _Hint(_model.about),
             const _Hint(
-              'What you type, what the box answers, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company.',
+              'What you type, what the box answers, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company. So can the last questions anyone asked, for the suggestions.',
             ),
             WebLink('What it keeps', onTap: () => _open(company.dataPage)),
-            const _Hint("The box keeps what is said in the chat for 90 days, so its owner can look back at it. Pictures aren't kept."),
+            const _Hint(
+              "The box keeps what is said in the chat for 90 days, so its owner can look back at it. Pictures aren't kept. The suggestions everyone sees are made from what was asked.",
+            ),
             const _Hint('The company charges your account there for use: from under a cent to about 20 cents a request, by model.'),
             const Heading('2. Get a key', level: HeadingLevel.part),
             WebLink("Open ${company.name}'s page for keys", onTap: () => _open(company.keysPage)),
@@ -91,21 +97,18 @@ final class _SetUpScreenState extends State<SetUpScreen> {
             const _Hint(
               'The key is sent over your home Wi-Fi to the box once, without the encryption websites use. Do this at home, not on a Wi-Fi you share with strangers.',
             ),
-            const Heading('3. Choose a PIN and a limit', level: HeadingLevel.part),
-            if (_changing) PlainField(label: 'The PIN now', kind: FieldKind.digits, longest: 12, controller: _was, onSubmitted: _ignore),
-            PlainField(
-              label: _changing ? 'A new PIN, 6 to 12 digits, or empty to keep it' : 'PIN, 6 to 12 digits',
-              kind: FieldKind.digits,
-              longest: 12,
-              controller: _pin,
-              onSubmitted: _ignore,
-            ),
-            const _Hint('Any other phone needs it to use the chat.'),
+            const Heading('3. Choose a limit', level: HeadingLevel.part),
             PlainField(label: 'The most to spend a day, in dollars', kind: FieldKind.amount, longest: 6, controller: _limit, onSubmitted: _ignore),
+            _Hint("Anyone on your Wi-Fi can use the chat, and change these settings. Only the key's own limit at ${company.name} is out of their reach."),
+            PlainField(label: 'Questions to make suggestions from', kind: FieldKind.count, longest: 3, controller: _questions, onSubmitted: _ignore),
+            const _Hint('How many of the last ones: 10 to 200, or 0 for no suggestions.'),
             FilledButton(onPressed: off ? null : lettingGo(_save), child: Text(_changing ? 'Save' : 'Set up the chat')),
             if (_changing) ...[
               OutlinedButton(onPressed: off ? null : lettingGo(_leave), child: const Text('Back to the chat')),
-              OutlinedButton(onPressed: off ? null : lettingGo(_takeOff), child: const Text('Take the chat off this box')),
+              if (_askedToTakeOff)
+                _TakeOffQuestion(onYes: off ? null : lettingGo(_takeOff), onNo: off ? null : lettingGo(_keepIt))
+              else
+                OutlinedButton(onPressed: off ? null : lettingGo(_askToTakeOff), child: const Text('Take the chat off this box')),
             ],
           ],
         ),
@@ -121,9 +124,8 @@ final class _SetUpScreenState extends State<SetUpScreen> {
   AiModel get _model => _company.models.firstWhere((model) => model.id == _modelId, orElse: () => _company.models.first);
 
   Choices get _choices => Choices(
-    settings: Settings(company: _company.id, model: _model.id, limit: Dollars.typed(_limit.text)),
+    settings: Settings(company: _company.id, model: _model.id, limit: Dollars.typed(_limit.text), questions: QuestionCount.typed(_questions.text)),
     key: ApiKey(_key.text),
-    pin: Pin(_pin.text),
   );
 
   void _ignore(String text) {}
@@ -139,12 +141,44 @@ final class _SetUpScreenState extends State<SetUpScreen> {
 
   void _leave() => unawaited(context.read<AccessNotifier>().leaveSettings());
 
-  void _takeOff() => unawaited(context.read<AccessNotifier>().takeOff(was: Pin(_was.text)));
+  void _askToTakeOff() => setState(() => _askedToTakeOff = true);
 
-  void _save() {
-    final access = context.read<AccessNotifier>();
-    unawaited(_changing ? access.change(_choices, was: Pin(_was.text)) : access.setUp(_choices));
-  }
+  void _keepIt() => setState(() => _askedToTakeOff = false);
+
+  void _takeOff() => unawaited(context.read<AccessNotifier>().takeOff());
+
+  void _save() => unawaited(context.read<AccessNotifier>().setUp(_choices));
+}
+
+final class _TakeOffQuestion extends StatelessWidget {
+  final void Function()? onYes;
+  final void Function()? onNo;
+
+  const _TakeOffQuestion({required this.onYes, required this.onNo});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 10,
+    children: [
+      Semantics(
+        container: true,
+        liveRegion: true,
+        child: const Text('Take the chat off this box? Its key is deleted, and nobody can ask until it is set up again.'),
+      ),
+      Row(
+        spacing: 10,
+        children: [
+          Expanded(
+            child: FilledButton(onPressed: onYes, child: const Text('Yes')),
+          ),
+          Expanded(
+            child: OutlinedButton(onPressed: onNo, child: const Text('No')),
+          ),
+        ],
+      ),
+    ],
+  );
 }
 
 final class _Hint extends StatelessWidget {

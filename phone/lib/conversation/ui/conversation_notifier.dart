@@ -24,6 +24,7 @@ final class ConversationNotifier extends ChangeNotifier {
   final ConversationHub _hub;
   final StreamController<News> _news = StreamController<News>.broadcast(sync: true);
   final StreamController<String> _taken = StreamController<String>.broadcast(sync: true);
+  final StreamController<String> _put = StreamController<String>.broadcast(sync: true);
   late final StreamSubscription<ConversationEvent> _listening;
   TalkState _state = const NotRead();
   Set<Work> _working = const {};
@@ -39,11 +40,18 @@ final class ConversationNotifier extends ChangeNotifier {
 
   Stream<String> get taken => _taken.stream;
 
+  Stream<String> get put => _put.stream;
+
   String get typed => _hub.typed;
 
   bool get canAsk => switch (_state) {
     TalkOpen(:final talk) => !_working.contains(Work.ask) && !talk.isDoing && !talk.full,
     NotRead() => false,
+  };
+
+  List<Suggestion> get suggestions => switch (_state) {
+    TalkOpen(:final talk) when canAsk && talk.messages.isEmpty && talk.form is NoForm && _hub.typed.isEmpty => talk.suggestions,
+    _ => const [],
   };
 
   bool get canStartAgain => !_working.contains(Work.again);
@@ -64,6 +72,8 @@ final class ConversationNotifier extends ChangeNotifier {
 
   Future<void> ask(String words) => _hub.ask(words);
 
+  Future<void> askSuggestion(Suggestion suggestion) => _hub.askSuggestion(suggestion);
+
   Future<void> tapList(SurfaceId list, PartId button) => _hub.tapList(list, button);
 
   Future<void> answer(QuestionId question, Reply reply) => _hub.answer(question, reply);
@@ -75,6 +85,7 @@ final class ConversationNotifier extends ChangeNotifier {
     unawaited(_listening.cancel());
     unawaited(_news.close());
     unawaited(_taken.close());
+    unawaited(_put.close());
     super.dispose();
   }
 
@@ -90,7 +101,9 @@ final class ConversationNotifier extends ChangeNotifier {
         _working = now;
       case WordsTaken(:final words):
         return _taken.add(words);
-      case TapRefused():
+      case WordsPut(:final words):
+        return _put.add(words);
+      case TypingChanged() || TapRefused():
         break;
     }
     notifyListeners();

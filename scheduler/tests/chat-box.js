@@ -2,6 +2,7 @@
 // that AI for, for chat.test.js and the chat-app-*.test.js files. Not a test itself.
 'use strict';
 const assert = require('assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -14,7 +15,7 @@ const PROVIDERS = chatAdapters(() => {});
 const [ANTHROPIC, OPENAI] = PROVIDERS;
 const OPUS = ANTHROPIC.models.find((m) => m.id === 'claude-opus-5-6'); // whose prices the sums below are in
 const KEY = 'sk-ant-test-1234';
-const PIN = '482913';
+const newPass = () => crypto.randomBytes(32).toString('hex'); // a phone's own number
 const evening = [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
 const FAMILY = { name: 'Family', items: ['photos/00001-beach.jpg'], schedule: evening };
 
@@ -25,6 +26,7 @@ const FILES = {
 };
 
 const MONDAY = '2026-12-21';
+const MINUTE = 60000;
 const BEACH = ['remove_uploads', { names: ['photos/00001-beach.jpg'] }];
 const SEE = ['see_tv', {}];
 const BEACH_ASK = 'Delete beach.jpg? This can\'t be undone.';
@@ -39,6 +41,7 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
   const ai = standIn((read, one) => (list ? list.shift() || { words: 'Done.' } : steps(read, one)), { check });
   const clock = { ms: 0, day: new Date(2026, 11, 21, 18, 0) };
   const waits = []; // what was waited for: { ms, over() }
+  const timers = []; // what the chat does every so often: { ms, work() }
   const wait = (ms, signal) => new Promise((resolve, reject) => {
     const w = { ms, over: resolve };
     waits.push(w);
@@ -48,7 +51,7 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
   const given = Object.assign({}, FILES, spent === undefined ? {} : { 'chat-spent.json': JSON.stringify({ [MONDAY]: spent }) }, files);
   await withBox(async (box) => {
     const chat = {
-      box, ai, lines, waits, clock,
+      box, ai, lines, waits, clock, timers,
       on: (file) => fs.existsSync(path.join(box.root, file)),
       text: (file) => fs.readFileSync(path.join(box.root, file), 'utf8'),
       picked: () => { try { return JSON.parse(fs.readFileSync(path.join(box.root, 'override.json'), 'utf8')); } catch (e) { return null; } },
@@ -72,14 +75,25 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
         if (body !== undefined) req.write(JSON.stringify(body));
         req.end();
       }),
-      setup: (body = {}, pass) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', model: OPUS.id, key: KEY, pin: PIN, limit: 2 }, body), pass),
-      // Sets it up, and gives the phone's pass.
+      setup: (body = {}, pass = newPass()) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', model: OPUS.id, key: KEY, limit: 2 }, body), pass),
+      // Changes only what is given.
+      change: (body, pass = newPass()) => chat.call('/api/chat/setup', body, pass),
+      // Sets it up, and gives the phone's number.
       ready: async (body) => {
-        const r = await chat.setup(body);
+        const pass = newPass();
+        const r = await chat.setup(body, pass);
         assert.equal(r.status, 200, r.status + ' ' + r.bytes);
-        return r.json.pass;
+        return pass;
       },
-      phone: async () => (await chat.call('/api/chat/pin', { pin: PIN })).json.pass,
+      phone: newPass,
+      // So many minutes go by, and whatever the chat does every minute is done.
+      later: async (minutes) => {
+        for (let i = 0; i < minutes; i++) {
+          clock.ms += MINUTE;
+          clock.day = new Date(clock.day.getTime() + MINUTE);
+          for (const t of timers) if (t.ms === MINUTE) await t.work();
+        }
+      },
       ask: (pass, text = 'Do it') => chat.call('/api/chat/ask', { text }, pass),
       talk: async (pass) => {
         const r = await chat.call('/api/chat/talk', undefined, pass);
@@ -113,7 +127,7 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
     files: given, now: () => clock.day, log: (l) => lines.push(l), clockIsSet: () => true,
     snapshot: async () => ({ jpeg: Buffer.from('the TV'), turned: 90 }),
     smallPicture: async (file) => Buffer.from('small ' + path.basename(file)),
-    chat: Object.assign(offered ? { fetch: ai.fetch } : { adapters: chatAdapters(ai.fetch) }, { wait, tick: () => clock.ms }, forChat),
+    chat: Object.assign(offered ? { fetch: ai.fetch } : { adapters: chatAdapters(ai.fetch) }, { wait, tick: () => clock.ms, every: (ms, work) => { timers.push({ ms, work }); } }, forChat),
   }, more));
 }
 
@@ -242,7 +256,7 @@ const ASKS = 'Delete the playlist Party? This can\'t be undone. ';
 const without = (more) => { const { files, ...rest } = boxOf([FAMILY, TOGO], more); return { ...rest, files }; };
 
 module.exports = {
-  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, PIN, evening, FAMILY, FILES, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
+  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, newPass, evening, FAMILY, FILES, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
   CAKE, filterNamed, text, button, formOf, NAME, GRIND, BAG, COFFEE, BEANS, JPEG, formNow, mcpUse, CHANGE, beansOf, withCafe, STARTS, STOPS, FIRST_DAY,
   TWO_PHOTOS, PICTURES, PARTY, MB, filesDir, waiting, uploads, sendFile, CLIP, TOO_BIG, FAMILY_ITEM, CHRISTMAS_ITEM, listOf, PLAYLISTS, photosOf,
   SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT, CAKE_AT, boxOf, TOGO, removing, ASKS, without,

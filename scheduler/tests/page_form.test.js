@@ -10,7 +10,7 @@ const path = require('path');
 const forms = require('../form.js');
 const { KINDS, fieldsOf, formOf } = require('../page_form.js');
 const {
-  withChat, until, words, last, refusal, JPEG, formNow, mcpUse, sendFile, waiting, uploads,
+  withChat, until, words, last, refusal, JPEG, formNow, mcpUse, sendFile, waiting, uploads, held,
 } = require('./chat-box.js');
 
 const CLIP = Buffer.from('\0\0\0\x18ftypisom a film of the party'); // no film starts as text does
@@ -51,7 +51,7 @@ let shots = 0;
 // Goes on once the test says go.
 const WAITS = 'echo out_time_us=800000; while [ ! -e "$(dirname "$0")/go" ]; do sleep 0.02; done; echo made > "$out"';
 
-// Runs use(chat, pass) on a box with the sign mochi-cafe and a phone that has given the PIN.
+// Runs use(chat, pass) on a box with the sign mochi-cafe and a phone.
 function withSign(use, { steps = [], pages = { 'mochi-cafe': SIGN_FILES }, videos = film(), files = {}, ...more } = {}) {
   return withChat(steps, async (chat) => {
     for (const [name, of] of Object.entries(pages)) await chat.box.page(name, of);
@@ -199,8 +199,34 @@ test("nothing after a page's form is done", () => withSign(async (chat, pass) =>
   assert.match(after.parts[0], /^Not done: the form comes first/);
 }, { steps: [{ calls: [['edit_page', { page: 'mochi-cafe' }], ['switch_playlist', { name: 'Family', on: false }]] }] }));
 
-test('a phone without the PIN opens no form', () => withSign(async (chat, pass) => {
-  refusal(await openPage(chat, null), 403, 'Give the PIN first.');
+test("many phones don't fill the box", () => {
+  const gate = held();
+  return withSign(async (chat) => {
+    const [slow, withForm, quietest, ...others] = Array.from({ length: 50 }, () => chat.phone());
+    const began = chat.clock.ms;
+    for (const [i, pass] of [quietest, ...others].entries()) {
+      chat.clock.ms = began + 10000 + i * 1000;
+      await chat.said(pass, 'Hello');
+    }
+    // The quietest of all is being worked on, and the next quietest has only a form.
+    chat.clock.ms = began + 2000;
+    const { id } = await opened(chat, withForm);
+    chat.clock.ms = began + 1000;
+    await chat.ask(slow, 'Something slow');
+    chat.clock.ms = began + 120000;
+    const another = chat.phone();
+    assert.deepEqual((await chat.talk(another)).messages, []);
+    gate.go({ words: 'At last.' });
+    assert.equal(last(await chat.rest(slow)), 'At last.');
+    assert.equal(last(await chat.said(another, 'And me?')), 'Hi.');
+    assert.equal((await chat.talk(withForm)).form.createSurface.surfaceId, id, 'the form is still open');
+    for (const pass of [slow, another, ...others]) assert.ok((await chat.talk(pass)).messages.length, 'the rest are as they were');
+    assert.deepEqual((await chat.talk(quietest)).messages, [], 'the quietest starts empty');
+  }, { steps: (read) => (/Something slow/.test(read.turns.at(-1).said) ? gate.promise : { words: 'Hi.' }) });
+});
+
+test('a request from no phone opens no form', () => withSign(async (chat, pass) => {
+  assert.equal((await openPage(chat, null)).status, 400);
   assert.equal((await chat.talk(pass)).form, null);
 }));
 

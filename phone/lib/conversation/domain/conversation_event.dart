@@ -35,6 +35,16 @@ final class WordsTaken implements ConversationEvent {
   const WordsTaken(this.words);
 }
 
+final class WordsPut implements ConversationEvent {
+  final String words;
+
+  const WordsPut(this.words);
+}
+
+final class TypingChanged implements ConversationEvent {
+  const TypingChanged();
+}
+
 final class TapRefused implements ConversationEvent {
   const TapRefused();
 }

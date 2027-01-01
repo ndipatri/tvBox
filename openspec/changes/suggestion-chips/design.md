@@ -104,7 +104,7 @@ The tests load `chat.js` with a stand-in provider, clock and files, and the buil
 | When, from what, checks, cost, file | `chat-suggestions.test.js` (new) | the chat with its stand-in provider, and its clock and `every` moved by hand; what was sent is read back |
 | No PIN, phones, settings, other sites | `chat.test.js`, `website.test.js` | through `route()`, and for hosts and origins through the real server |
 | Shown, hidden, tapped, held still, small phone, **Add photos**, taking off | `chat-app-suggestions.test.js` (new), `chat-app-open.test.js` | the built app in a browser |
-| The two codes alike | `player.test.js`, `espresso_station.test.js` | the player's address and the sign's function, compared |
+| The two codes alike | `player.test.js`, `espresso.test.js` | the player's address and the sign's function, compared |
 
 `chat-phone.js` and `chat-box.js` give a PIN today in nearly every test. That step goes from both, so the whole suite runs as a phone new to the box.
 

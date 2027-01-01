@@ -5,14 +5,14 @@ import 'package:web/web.dart' as web;
 
 import '../domain/box.dart';
 import '../domain/json.dart';
-import '../domain/kept.dart';
+import 'own_number.dart';
 
 final class BrowserBox implements Box {
   static const Duration _longestPicture = Duration(seconds: 20);
 
-  final Kept _kept;
+  final OwnNumber _number;
 
-  const BrowserBox(this._kept);
+  const BrowserBox(this._number);
 
   @override
   Future<BoxAnswer> read(BoxPath path) => _ask(path, web.RequestInit(headers: _headers()));
@@ -37,11 +37,7 @@ final class BrowserBox implements Box {
     }
   }
 
-  web.Headers _headers() {
-    final headers = web.Headers();
-    if (_kept.read(KeptName.pass) case Held(:final text)) headers.set('X-Chat-Pass', text);
-    return headers;
-  }
+  web.Headers _headers() => web.Headers()..set('X-Chat-Pass', _number.read());
 
   Future<BoxAnswer> _ask(BoxPath path, web.RequestInit init) async {
     try {

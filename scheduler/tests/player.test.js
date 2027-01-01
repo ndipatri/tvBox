@@ -1876,10 +1876,10 @@ async function codeBox(more = {}, photos = ['00001-a.jpg', '00002-b.jpg']) {
 test('the address code stays up while items play', async () => {
   const b = await codeBox();
   await b.tick(); // a starts
-  assert.deepEqual(b.made, [['http://10.0.0.25/', 120]]);
-  assert.equal(b.files['/run/tvbox/address-code.bgra'].toString(), 'http://10.0.0.25/');
+  assert.deepEqual(b.made, [['http://10.0.0.25/chat', 120]]);
+  assert.equal(b.files['/run/tvbox/address-code.bgra'].toString(), 'http://10.0.0.25/chat');
   assert.deepEqual(b.overlay(), [1080 - 116 - 24, 1920 - 116 - 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464]);
-  assert.deepEqual(b.state(), { showing: true, x: 940, y: 1780, size: 116, width: 1080, height: 1920, url: 'http://10.0.0.25/' });
+  assert.deepEqual(b.state(), { showing: true, x: 940, y: 1780, size: 116, width: 1080, height: 1920, url: 'http://10.0.0.25/chat' });
   const started = [];
   for (let s = 1; s <= 60; s++) {
     b.later(1);
@@ -1890,7 +1890,7 @@ test('the address code stays up while items play', async () => {
   assert.ok(started.includes(ROOT + '/photos/00002-b.jpg') && started.includes(ROOT + '/photos/00001-a.jpg'), 'a and b took turns');
   assert.equal(b.adds, 1, 'drawn once, not again as each item starts');
   assert.equal(b.made.length, 1, 'made once');
-  assert.equal(b.logs.filter((l) => l === 'Address code: http://10.0.0.25/').length, 1, b.logs.join('\n'));
+  assert.equal(b.logs.filter((l) => l === 'Address code: http://10.0.0.25/chat').length, 1, b.logs.join('\n'));
 });
 
 test('the address code follows a new address', async () => {
@@ -1899,9 +1899,9 @@ test('the address code follows a new address', async () => {
   b.setAddress('10.0.0.31');
   b.mpv.finish();
   await b.tick();
-  assert.deepEqual(b.made.map((m) => m[0]), ['http://10.0.0.25/', 'http://10.0.0.31/']);
-  assert.equal(b.files['/run/tvbox/address-code.bgra'].toString(), 'http://10.0.0.31/');
-  assert.equal(b.state().url, 'http://10.0.0.31/');
+  assert.deepEqual(b.made.map((m) => m[0]), ['http://10.0.0.25/chat', 'http://10.0.0.31/chat']);
+  assert.equal(b.files['/run/tvbox/address-code.bgra'].toString(), 'http://10.0.0.31/chat');
+  assert.equal(b.state().url, 'http://10.0.0.31/chat');
 });
 
 test('no address code without an address or when switched off', async () => {
@@ -1965,7 +1965,7 @@ test('the address code stays up on a dark screen when the box is set to', async 
   await b.tick(); // nothing scheduled
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.overlay(), [1080 - 116 - 24, 1920 - 116 - 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464], 'up on the dark screen');
-  assert.equal(b.state().url, 'http://10.0.0.25/');
+  assert.equal(b.state().url, 'http://10.0.0.25/chat');
   assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black except for its QR code: nothing is on now.' });
   // Black picked by hand: still up, never redrawn.
   b.files[ROOT + '/override.json'] = JSON.stringify({ black: true, setAt: +b.now, expires: null, untilCleared: true });
@@ -1999,7 +1999,7 @@ test('the address code stays up on a black screen when nothing fits', async () =
   b.setAddress('10.0.0.31');
   b.later(1);
   await b.tick();
-  assert.equal(b.state().url, 'http://10.0.0.31/');
+  assert.equal(b.state().url, 'http://10.0.0.31/chat');
   // No address: taken away.
   b.setAddress(null);
   b.later(1);
@@ -2024,7 +2024,7 @@ test('the address code stays up on a black screen when nothing fits', async () =
   await c.tick();
   assert.equal(c.mpv.playing(), null);
   assert.ok(c.overlay(), 'up with nothing to play');
-  assert.equal(c.state().url, 'http://10.0.0.25/');
+  assert.equal(c.state().url, 'http://10.0.0.25/chat');
 });
 
 // A box with the code on, playing `filters` (the first picked by hand):

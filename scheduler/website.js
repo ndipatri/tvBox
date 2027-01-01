@@ -150,7 +150,7 @@ function createWebsite(options) {
   }
 
   // GET /api/box: the box itself. What isn't known is null. Nothing of the
-  // chat's key, PIN or spending: anyone on the Wi-Fi can ask for this.
+  // chat's key or spending: anyone on the Wi-Fi can ask for this.
   function aboutBox() {
     const at = now();
     const host = options.hostname || require('os').hostname();
@@ -1676,6 +1676,7 @@ function startWebsite(options, port) {
     clockIsSet: options.clockIsSet,
     file: options.videoRoot + '/chat.json',
     spentFile: options.videoRoot + '/chat-spent.json',
+    suggestionsFile: options.videoRoot + '/chat-suggestions.json',
     pagePicture: pages.picture,
     still: options.smallPicture,
     pageForms: createPageForms({
@@ -1700,7 +1701,9 @@ function startWebsite(options, port) {
       req.resume();
       return send(json(403, { error: PAGES_REFUSED }));
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !fromOwnAddress(req.headers)) {
+    // What the chat has to read is somebody's too: other sites can't.
+    const ofChat = urlPath === '/api/chat' || urlPath.startsWith('/api/chat/');
+    if ((ofChat || (req.method !== 'GET' && req.method !== 'HEAD')) && !fromOwnAddress(req.headers)) {
       req.resume();
       return send(json(403, { error: OWN_ADDRESS }));
     }
@@ -1759,7 +1762,7 @@ function startWebsite(options, port) {
       // The owner's chat: not among the website's own, so an agent can't use it.
       const file = req.method === 'GET' && chatFile(urlPath, options.hostname || require('os').hostname(), app, req.headers);
       if (file) return send(file);
-      if (urlPath === '/api/chat' || urlPath.startsWith('/api/chat/')) {
+      if (ofChat) {
         return chat.route({ method: req.method, path: urlPath, headers: req.headers, body }).then(send, failed);
       }
       site.handle({ method: req.method, path: req.url, headers: req.headers, body }).then(send, failed);

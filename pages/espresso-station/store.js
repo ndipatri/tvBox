@@ -6,11 +6,11 @@
   const WAIT = 15000; // for the box, in ms
   const within = (ms) => (AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}); // not on an older phone
 
-  // The form that changes the sign, in the chat on the box the sign was opened
-  // from: by the same name or number, on the website's own port.
+  // What the sign's code opens: the chat on the box the sign was opened from, by
+  // the same name or number, on the website's own port. So it is the box's code.
   function codeAddress(href) {
-    const { protocol, hostname, pathname } = new URL(href);
-    return protocol + '//' + hostname + '/chat#edit=' + (pathname.split('/').filter(Boolean)[0] || '');
+    const { protocol, hostname } = new URL(href);
+    return protocol + '//' + hostname + '/chat';
   }
 
   // One of the page's JSON files, {} when it isn't there yet. `base` is the

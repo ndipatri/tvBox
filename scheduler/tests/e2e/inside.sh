@@ -253,14 +253,15 @@ check "and isn't set up" bash -c "curl -fsS $SITE/api/chat | grep -qF '\"ready\"
 # Anthropic's address is this computer here, where nothing answers: the made-up
 # key goes nowhere, and it is as if the internet were down.
 echo "127.0.0.1 api.anthropic.com" >> /etc/hosts
-chat="$(curl -sS -X POST -d '{"provider":"anthropic","model":"claude-opus-5-6","key":"made-up","pin":"482913","limit":2}' "$SITE/api/chat/setup")"
+phone=$(printf 'ab%.0s' {1..32}) # the number a phone made for itself
+chat="$(curl -sS -X POST -d '{"provider":"anthropic","model":"claude-opus-5-6","key":"made-up","limit":2}' -H "X-Chat-Pass: $phone" "$SITE/api/chat/setup")"
 echo "   $chat"
 check "a key that can't be checked is refused in words" test "$chat" = "{\"error\":\"The box can't reach Anthropic right now. Check its internet and try again.\"}"
 check "and isn't kept" test ! -e "$VIDEOS/chat.json"
 check "and the TV goes on" bash -c '[ -n "$(status)" ]'
-check "a file for its form needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary film '$SITE/api/chat/file?form=x&part=y&name=a.mp4')\" = 403 ]"
+check "a file for its form needs a phone's number" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary film '$SITE/api/chat/file?form=x&part=y&name=a.mp4')\" = 400 ]"
 check "and nothing of it is kept" test ! -e "$VIDEOS/chat-files"
-check "a tap on its list needs the PIN" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{\"id\":\"x\",\"button\":\"y\"}' '$SITE/api/chat/tap')\" = 403 ]"
+check "a tap on its list needs a phone's number" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{\"id\":\"x\",\"button\":\"y\"}' '$SITE/api/chat/tap')\" = 400 ]"
 check "a file that was never picked can't be added" bash -c "agent tools/call '{\"name\":\"add_uploads\",\"arguments\":{\"files\":[\"chat-0\"],\"playlists\":[\"Christmas\"]}}' | grep -qF 'No file called chat-0'"
 
 echo "== Photos and videos added from a phone"
@@ -484,8 +485,8 @@ site_url="$(curl -fsS $SITE/api/address-code | node -pe 'JSON.parse(require("fs"
 check "the website gives the box's address, and the code is on at first" \
   bash -c "curl -fsS $SITE/api/address-code | grep -q '\"show\":true' && [[ '$site_url' =~ ^http://[0-9.]+:8080/$ ]]"
 # Logged as the first item started, so maybe before the log was rotated above.
-check "the box makes the code of its address, logged" within 20 bash -c "cat '$LOG'* | grep -qF 'Address code: $site_url'"
-check "the code is a QR code of the address" \
+check "the address code is of the chat, logged" within 20 bash -c "cat '$LOG'* | grep -qF 'Address code: ${site_url}chat'"
+check "the code is a QR code" \
   bash -c "size=\$(node -pe 'JSON.parse(require(\"fs\").readFileSync(\"$CODE\",\"utf8\")).size || 232'); [ \$((size * size * 4)) = \$(stat -c %s /run/tvbox/address-code.bgra) ] && ffmpeg -loglevel error -y -f rawvideo -pix_fmt bgra -s \${size}x\${size} -i /run/tvbox/address-code.bgra $E/code.png && [ \"\$(cd $E && node -e '
     // A dark finder pattern in the corner, light around it: the first row of the code proper.
     const { execFileSync } = require(\"child_process\");
@@ -1022,8 +1023,13 @@ check "it logs why" logged "ERROR: The screen stopped ("
 check "and mpv is gone with it" within 5 bash -c '[ "$(running)" = 0 ]'
 
 echo "== The player is killed"
+# A chat set up when it still had a PIN. Nothing is asked of Anthropic, and its address is this computer anyway.
+sudo -u pi bash -c "umask 077; echo '{\"provider\":\"anthropic\",\"model\":\"claude-opus-5-6\",\"key\":\"made-up-key\",\"limit\":2,\"pin\":{\"salt\":\"00\",\"hash\":\"00\"},\"passes\":[\"$phone\"]}' > '$VIDEOS/chat.json'"
 start_player
 check "it plays again" within 30 moving
+check "a chat.json with a PIN loses it at start, and keeps its key" within 10 bash -c "grep -q made-up-key '$VIDEOS/chat.json' && ! grep -q 'passes\|salt' '$VIDEOS/chat.json' && [ \"\$(stat -c %a '$VIDEOS/chat.json')\" = 600 ]"
+other=$(printf 'cd%.0s' {1..32}) # a phone that was never there
+check "the chat can be used without a PIN" bash -c "curl -fsS -H 'X-Chat-Pass: $other' '$SITE/api/chat/talk' | grep -q '\"suggestions\":\[\"'"
 pkill -9 -u pi -f '^node /opt/tvbox/player.js'
 check "sway and mpv are gone with it" within 5 bash -c '[ "$(running)" = 0 ]'
 

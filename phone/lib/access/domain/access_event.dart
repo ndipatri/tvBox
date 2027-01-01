@@ -27,10 +27,6 @@ final class ChangingSettings implements Place {
   const ChangingSettings({required this.companies, required this.settings});
 }
 
-final class AskingPin implements Place {
-  const AskingPin();
-}
-
 final class Inside implements Place {
   const Inside();
 }

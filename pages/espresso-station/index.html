@@ -115,7 +115,7 @@
   .oops:empty { display: none; }
 
   /* Room at the bottom for what the TV draws over the page (the time and weather), and the sign's own
-     QR code in the corner: a phone that scans it opens the form that changes the sign, in the box's chat. */
+     QR code in the corner: a phone that scans it opens the box's chat, where the sign is changed. */
   .foot { flex: 0 0 calc(12 * var(--u)); position: relative; }
   .change {
     position: absolute; right: calc(2.4 * var(--u)); bottom: calc(1.6 * var(--u));
@@ -245,7 +245,7 @@
       .catch((e) => { document.getElementById('oops').textContent += e.message + ' '; });
   }
 
-  // The QR code that opens this sign's form, with a white border two modules wide, and the link in its place on a phone.
+  // The QR code that opens the box's chat, with a white border two modules wide, and the link in its place on a phone.
   function showCode() {
     const address = espressoStore.codeAddress(location.href);
     document.querySelector('.change').href = address;

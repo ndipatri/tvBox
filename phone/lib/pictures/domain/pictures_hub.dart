@@ -60,7 +60,7 @@ final class PicturesHub {
         _forget(const TalkId(''));
       case TalkRead(:final talk) when talk.id != _talk:
         _forget(talk.id);
-      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || TapRefused():
+      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || WordsPut() || TypingChanged() || TapRefused():
         return;
     }
   }

@@ -50,13 +50,13 @@ The same box works in three quite different ways, and can switch between them wh
 
 A playlist with just the one page keeps it on screen all the time. Put photos and videos in it as well, and the sign takes turns with them: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
-The espresso sign is changed in [the box's chat](#ask-the-box-from-your-phone), from a phone on the same Wi‑Fi. Scan the QR code on the sign, and its form opens: swap a coffee's photo and words, change its grind setting, or change the cafe's name and the picture or video at the top. Tap **Save**, and the TV follows. The box does this itself, so it costs nothing and works without the internet. The chat has to be set up once, and each phone gives its PIN once. Without the chat, an [assistant](#ask-an-ai-assistant) can change the sign.
+The espresso sign is changed in [the box's chat](#ask-the-box-from-your-phone), from a phone on the same Wi‑Fi. Scan the QR code on the sign, which opens the chat, and ask "Change the cafe sign". Its form opens: swap a coffee's photo and words, change its grind setting, or change the cafe's name and the picture or video at the top. Tap **Save**, and the TV follows. The chat has to be set up once. Without the chat, an [assistant](#ask-an-ai-assistant) can change the sign.
 
 <img src="docs/images/sign-form.jpg" width="320" alt="The sign's form in the chat on a phone: the cafe's picture or video, a snowy village cut as the sign will show it, with a button to pick one from this phone and the videos on the box to choose from">
 
 **As a picture frame at home.** The TV sits in a room, portrait or landscape, and shows your own photos and videos. Anyone at home can add pictures whenever they like, straight from their phone, with no app and no password:
 
-- scan the QR code in the corner of the TV, type a name, pick some photos or videos, and tap **Put them on the TV**: they start playing straight away, under that name;
+- scan the QR code in the corner of the TV, tap **Add photos**, type a name, pick some photos or videos, and tap **Put them on the TV**: they start playing straight away, under that name;
 - or ask your assistant to add some from your computer, and to put them in a playlist, like Favorites, Family or Summer 2026.
 
 Then say what the frame should show: "Play our favorites until I say otherwise", or "Show the kids' pictures every morning". If you don't want the QR code on screen, ask for it to be off. While the screen is black, the TV is fully dark, with no QR code; for a frame, ask to keep the code up when the screen is dark, so anyone can always scan it and add a picture.
@@ -69,14 +69,14 @@ One thing to know when using it as a sign or a frame: the shared holiday schedul
 - **Plays what you pick, now.** Play any playlist, photo or video right away, for as many minutes as you like, until the schedule changes, or until you say otherwise. Or show black.
 - **Shows web pages.** Put a menu, a sign, the news or any other page on the TV, on its own or taking turns with photos and videos. The box loads it again as often as you say.
 - **Shows your own photos and videos.** Add them from your phone's camera roll. Put them in playlists, like Favorites, and play those whenever you like or on a schedule.
-- **Lets visitors add theirs.** A small QR code in the corner of the TV opens a simple page on their phone: they type their name, pick photos or videos, and tap **Put them on the TV**. Their pictures play straight away, under their own name. Each thumbnail shows whether it's portrait or landscape, with a warning if none fit the way the TV faces.
+- **Lets visitors add theirs.** A small QR code in the corner of the TV opens the box's chat on their phone. **Add photos** there opens a simple page: they type their name, pick photos or videos, and tap **Put them on the TV**. Their pictures play straight away, under their own name. Each thumbnail shows whether it's portrait or landscape, with a warning if none fit the way the TV faces.
 - **Works portrait or landscape.** Turn the TV on its mount and tell your assistant (or fit a tiny tilt switch so the box notices by itself). The picture turns to match, and the box plays only what fits that shape.
 - **Shows the time and weather, if you like.** Ask for them, and say your town (e.g. *Portland, OR*, or a ZIP code). The time and today's weather show in the bottom corner of the TV over whatever plays, and go away when the screen is dark. Your town stays on the box.
 - **Keeps itself up to date.** New videos and shared playlists come from this repo; every box picks them up within the hour.
 - **Is easy to set up, many times over.** One command on a Mac writes ready-to-go SD cards, one per box; each box sets itself up the first time it's plugged in.
 - **Does what you ask.** An AI assistant on your Wi‑Fi has the box's own tools: it can look at the TV, play something, change the schedule, look after your photos and change a sign.
-- **Takes requests from your phone, if you like.** With a key from Anthropic, the box has a chat page of its own: type "Play Christmas for an hour", with no computer needed.
-- **No passwords on the home Wi‑Fi.** The box is open to anyone on your Wi‑Fi, and only to them. (The chat has a PIN, since its requests cost its owner money.)
+- **Takes requests from your phone, if you like.** With a key from Anthropic, the box has a chat page of its own: type "Play Christmas for an hour", or tap one of its suggestions, with no computer needed.
+- **No passwords on the home Wi‑Fi.** The box is open to anyone on your Wi‑Fi, and only to them. That goes for the chat too, so its owner sets the most it may spend a day.
 
 ## How it works
 
@@ -294,18 +294,26 @@ To set it up, on your phone at home:
 1. Type the box's address, then `/chat`: `http://tvbox.local/chat`, or its number, such as `http://10.0.0.25/chat`.
 2. Pick the model.
 3. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
-4. Back on the box's page, paste the key, choose a PIN of 6 to 12 digits, and say the most it may spend a day. Tap **Set up the chat**.
+4. Back on the box's page, paste the key, and say the most it may spend a day. Tap **Set up the chat**.
 
 The chat is an app that the box itself gives your phone, about 4 MB, so its first opening takes a few seconds longer. After that the phone keeps it. A box that was updated gives a new one the next time you open it. It needs a browser of the last few years.
 
-Once it is set up, the box's page (the one the QR code on the TV opens) has a link to it at the bottom, **Ask the box**. Visitors see the link too, but the chat needs your PIN.
+Every QR code the box shows on the TV opens the chat. The page for [adding photos](#put-photos-and-videos-on-the-tv) has a link to it at the bottom, **Ask the box**, and the chat has the link **Add photos**.
+
+**There is no password.** Anyone on your Wi‑Fi can use the chat, and can change its settings: its model, its key, its daily limit, or take it off the box. They can't see the key. The one limit they can't change is the key's own, on Anthropic's page, so always set one there.
 
 To keep it as an app, with its own icon and named after the box (such as **Ask tvbox**):
 
-- **iPhone:** in Safari, tap **Share**, then **Add to Home Screen**. Opened from there, it asks for the PIN once more.
+- **iPhone:** in Safari, tap **Share**, then **Add to Home Screen**. Opened from there, it has a conversation of its own.
 - **Android:** in Chrome's menu, tap **Add to Home screen**, then **Create shortcut**. **Install** says the app can't be installed, as the box has no encrypted address. The shortcut opens the chat in Chrome.
 
-The app works only on your home Wi‑Fi. Any other phone needs the PIN too.
+The app works only on your home Wi‑Fi.
+
+**It suggests what to ask.** Before you type, there are up to five buttons with things people often ask of this box, such as "Change the decaf grind size". Tap one, and it is asked:
+
+<img src="docs/images/chat-suggestions.jpg" width="320" alt="The chat on a phone before anything is asked: five suggestions above the box to type in, such as Change the decaf grind size, and the link Add photos">
+
+The AI makes them from the last 50 questions anyone asked, about every time ten new ones have come in, for about the price of one question. Everyone on your Wi‑Fi sees the same ones. The AI is told to leave out names and anything private, but it can get that wrong, so don't type in the chat what nobody else at home should see. A new box shows five of its own. In **Settings**, you can change how many questions they are made from: 10 to 200, or 0 for no suggestions.
 
 **It can show you a list.** Ask "Show me all playlists" or "What photos are on the box?", and you get a list with buttons on each thing:
 
@@ -319,9 +327,9 @@ A tap on any button but **Play** is the same as typing the request, so it takes 
 
 **It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. A time is picked on a clock, and a day by its month and number. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
 
-**A page's own form.** The cafe sign comes with a form for everything on it, which the box fills in and saves by itself. Ask "Change the cafe sign", or scan the sign's code. If someone else changed the same thing meanwhile, the box says so and nothing is lost.
+**A page's own form.** The cafe sign comes with a form for everything on it, which the box fills in and saves by itself. Ask "Change the cafe sign". If someone else changed the same thing meanwhile, the box says so and nothing is lost.
 
-**You can choose a video.** Ask "Let me choose a video for the cafe page", or open the sign's form: tap one of the videos on the box, or pick one from your phone. The box makes its own copy for the page, which can take a few minutes and says how far it is. A page's video has no sound, and nothing in it says where it was filmed. It can be 2 minutes long at most. The video you picked from stays as it was. One that doesn't fit the space is cut off at its edges: **Move the picture** chooses the part that shows. Anyone on your Wi‑Fi can see what is on a page.
+**You can choose a video.** Ask "Let me choose a video for the cafe page", or ask to change the sign: tap one of the videos on the box, or pick one from your phone. The box makes its own copy for the page, which can take a few minutes and says how far it is. A page's video has no sound, and nothing in it says where it was filmed. It can be 2 minutes long at most. The video you picked from stays as it was. One that doesn't fit the space is cut off at its edges: **Move the picture** chooses the part that shows. Anyone on your Wi‑Fi can see what is on a page.
 
 **It can add photos and videos.** Ask "Add pictures of the party and play them on Saturday evening". The form has a button to pick them from your phone, several at once, up to 20. Keep the page open while they go. Beside each it says if the picture is the wrong shape for the way your TV faces, and **Take out** drops one. Tap **Save**, and the box adds them and makes the playlist.
 
@@ -330,22 +338,21 @@ A tap on any button but **Play** is the same as typing the request, so it takes 
 
 - **It asks before it deletes anything**, changes a playlist you have, or shows a new website: nothing happens until you tap **Yes**.
 - **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. With forms and Claude Opus 5.6, a new cafe sign with three photos came to about 16 cents, and a change to one 8 to 13 cents. The page shows about how much went today, and the box stops at your daily limit. Anthropic's own bill is the true one.
-- **What is sent:** what you type, what the box answers, what you fill in on a form, and, when a request needs them, pictures of the TV, of the photos on the box and of the pages it hosts. They go to Anthropic. So a photo you put on a sign can be seen by the AI when it checks the sign. Photos and videos you add for the TV stay on the box, unless the AI needs to look at one to do what you ask. Where a photo was taken is removed before it leaves your phone. The setup page links to what it keeps.
+- **What is sent:** what you type, what the box answers, what you fill in on a form, and, when a request needs them, pictures of the TV, of the photos on the box and of the pages it hosts. The last questions anyone asked are sent too, to make the suggestions. They go to Anthropic. So a photo you put on a sign can be seen by the AI when it checks the sign. Photos and videos you add for the TV stay on the box, unless the AI needs to look at one to do what you ask. Where a photo was taken is removed before it leaves your phone. The setup page links to what it keeps.
 - **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
-- **Changing it:** tap **Settings** for another model, key, PIN or limit, or to take the chat off. Then delete the old key on Anthropic's page too.
+- **Changing it:** tap **Settings** for another model, key or limit, or to take the chat off. Then delete the old key on Anthropic's page too.
 - **See what was asked:** the box keeps every conversation for 90 days, without the pictures. Only you can read them, on a computer: `ssh tvbox.local 'node ~/tvBox/scheduler/chat-log.js'` shows the last day with a chat; add a date, such as `2026-12-27`, or `all`, at the end for others, and `full` to see everything the box's tools answered.
-- **Forgot the PIN?** On a computer: `ssh tvbox.local`, `rm ~/video-scheduler/chat.json`, then `sudo systemctl restart tvbox`, and set it up again.
-- **Not from a sign's link.** Anyone on your Wi‑Fi can change a page the box hosts, such as a sign (its address has `:8090` in it), so don't type the PIN or a key after following a link from one. The box's own page, your Home Screen and the address you type are fine.
+- **Not from a sign's link.** Anyone on your Wi‑Fi can change a page the box hosts, such as a sign (its address has `:8090` in it), so don't type a key after following a link from one. The box's own page, your Home Screen and the address you type are fine.
 
 ### When tvbox.local doesn't open
 
-Some phones and computers (many Android phones among them) can't open names ending in `.local`. For those, the TV shows the box's number address as a small QR code in its bottom-right corner, the whole time something plays, and also when the screen is black only because there's nothing to play yet (say every photo was removed, or none fit the way the TV faces), so someone can still scan it and add some: point the phone's camera at it and tap the link. Your assistant can turn the code off and on, and can keep it up even when the TV is dark because nothing is scheduled or black was picked: leave that off for a window (so it goes fully dark at night), and have it on for a picture frame. A web page in a playlist can also hide the code while it shows, for a page with its own QR code.
+Some phones and computers (many Android phones among them) can't open names ending in `.local`. For those, the TV shows a small QR code with the box's number address, which opens the chat, in its bottom-right corner, the whole time something plays, and also when the screen is black only because there's nothing to play yet (say every photo was removed, or none fit the way the TV faces), so someone can still scan it and add some with **Add photos**: point the phone's camera at it and tap the link. Your assistant can turn the code off and on, and can keep it up even when the TV is dark because nothing is scheduled or black was picked: leave that off for a window (so it goes fully dark at night), and have it on for a picture frame. A web page in a playlist can also hide the code while it shows, for a page with its own QR code.
 
 The router can give the box a new number now and then (the code always shows the current one). To keep it the same, so a bookmark and your assistant keep working, reserve the box's address in your router's settings (often called a DHCP reservation or reserved IP).
 
 ### Put photos and videos on the TV
 
-The box's address, **http://tvbox.local/**, and the QR code on the TV open a page made for someone standing at the TV with their phone:
+The box's address, **http://tvbox.local/**, opens a page made for someone standing at the TV with their phone. So does **Add photos** in the chat, which the QR code on the TV opens:
 
 1. They type **their name** and tap **Choose photos or videos**. Each one shows as a thumbnail marked **Portrait**, **Landscape** or **Square**. If none of them fit the way the TV faces now (say, all landscape on a portrait TV), the page warns them: those won't show until the TV is turned.
 2. They tap **Put them on the TV** and keep the page open until it says **Done**. A long video takes a while. Once they're all added the TV plays their pictures, and only theirs, until someone changes it.

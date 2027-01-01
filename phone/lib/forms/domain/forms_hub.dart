@@ -285,7 +285,7 @@ final class FormsHub {
           _now = const _None();
           _events.add(const FormGone());
         }
-      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || TapRefused():
+      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || WordsPut() || TypingChanged() || TapRefused():
         return;
     }
   }

@@ -14,6 +14,7 @@ const { withChat, formNow, JPEG, sendFile } = require('./chat-box.js');
 
 const TEMPLATE = path.join(__dirname, '..', '..', 'pages', 'espresso-station');
 const store = require('../../pages/espresso-station/store.js');
+const { chatUrl } = require('../address_code.js');
 
 let passed = 0;
 const tests = [];
@@ -137,12 +138,13 @@ test("a sign whose coffees can't be read says so", async () => {
   });
 });
 
-test("the sign's code opens its form at the box's IP", () => {
+test("the sign's code is the box's code", () => {
   const to = use('codeAddress');
-  assert.equal(to('http://10.0.0.25:8090/mochi-cafe/'), 'http://10.0.0.25/chat#edit=mochi-cafe');
-  assert.equal(to('http://tvbox.local:8090/harbor/index.html'), 'http://tvbox.local/chat#edit=harbor');
+  assert.equal(to('http://10.0.0.25:8090/mochi-cafe/'), 'http://10.0.0.25/chat');
+  assert.equal(to('http://10.0.0.25:8090/mochi-cafe/'), chatUrl('10.0.0.25'));
+  assert.equal(to('http://tvbox.local:8090/harbor/index.html'), 'http://tvbox.local/chat');
   const sign = open('http://127.0.0.1:1/harbor/');
-  assert.equal(sign.doc.querySelector('.change').href, 'http://127.0.0.1/chat#edit=harbor', 'the sign uses it');
+  assert.equal(sign.doc.querySelector('.change').href, 'http://127.0.0.1/chat', 'the sign uses it');
 });
 
 // Red to 90 of its 400, green to 130, then blue. At 20 the top of the sign has all three.

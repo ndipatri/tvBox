@@ -11,7 +11,6 @@ import 'company.dart';
 final class AccessHub {
   static const _chat = BoxPath('/api/chat');
   static const _setup = BoxPath('/api/chat/setup');
-  static const _pin = BoxPath('/api/chat/pin');
   static const _off = BoxPath('/api/chat/off');
 
   final Box _box;
@@ -41,8 +40,7 @@ final class AccessHub {
         _takeNewVersion(value);
         _companies = List.unmodifiable(value.maps('providers').map(Company.fromMap));
         _go(switch (value) {
-          {'ready': true, 'allowed': true} => const Inside(),
-          {'ready': true} => const AskingPin(),
+          {'ready': true} => const Inside(),
           _ => FirstSetUp(_companies),
         });
     }
@@ -50,26 +48,10 @@ final class AccessHub {
 
   Future<void> setUp(Choices choices) => _once(() async {
     _notices.say('Checking…');
-    await _enter(await _box.send(_setup, {...choices.toMap(), 'pin': choices.pin.value}));
+    await _enter(await _box.send(_setup, choices.toMap()));
   });
 
-  Future<void> change(Choices choices, {required Pin was}) => _once(() async {
-    _notices.say('Checking…');
-    await _enter(await _box.send(_setup, {...choices.toMap(), if (choices.pin.value.isNotEmpty) 'pin': choices.pin.value, 'was': was.value}));
-  });
-
-  Future<void> takeOff({required Pin was}) => _once(() async {
-    switch (await _box.send(_off, {'pin': was.value})) {
-      case Trouble(:final words):
-        _notices.wrong(words);
-      case Given(:final value):
-        _kept.forget(KeptName.pass);
-        await begin();
-        _notices.say(value.text('message'));
-    }
-  });
-
-  Future<void> enter(Pin pin) => _once(() async => _enter(await _box.send(_pin, {'pin': pin.value})));
+  Future<void> takeOff() => _once(() async => _enter(await _box.send(_off, const {})));
 
   void openSettings(Settings settings) {
     _notices.quiet();
@@ -88,7 +70,7 @@ final class AccessHub {
     switch (_place) {
       case Opening():
         await begin();
-      case Inside() || AskingPin() || FirstSetUp() || ChangingSettings():
+      case Inside() || FirstSetUp() || ChangingSettings():
         await lookAtVersion();
     }
   }
@@ -98,7 +80,6 @@ final class AccessHub {
       case Trouble(:final words):
         _notices.wrong(words);
       case Given(:final value):
-        if (value.text('pass') case final pass when pass.isNotEmpty) _kept.keep(KeptName.pass, pass);
         await begin();
         if (value.text('message') case final message when message.isNotEmpty) _notices.say(message);
     }
@@ -132,7 +113,6 @@ final class AccessHub {
   }
 
   void _go(Place place) {
-    if (place is AskingPin || place is FirstSetUp) _kept.forget(KeptName.pass);
     _place = place;
     _events.add(place);
   }
