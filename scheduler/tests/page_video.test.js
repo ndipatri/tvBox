@@ -288,6 +288,19 @@ test('a second video waits its turn', async () => {
   }, { pageVideo: made });
 });
 
+test('a video that left the page is made again when asked for', async () => {
+  const made = scripts('echo made > "$out"');
+  await withHarbor(SANTA, async (box) => {
+    assert.equal((await ask(box, 'christmas/santa.mp4')).status, 202);
+    assert.deepEqual(await ended(box), { state: 'done' });
+    fs.rmSync(path.join(box.root, 'pages', 'harbor', 'photos', 'cafe-1.mp4'));
+    assert.ok((await how(box)).error, 'it is no longer said to be done');
+    assert.equal((await ask(box, 'christmas/santa.mp4')).status, 202);
+    assert.deepEqual(await ended(box), { state: 'done' });
+    assert.ok(everything(box).includes('pages/harbor/photos/cafe-1.mp4'));
+  }, { pageVideo: made });
+});
+
 test('a video that takes the box too long is stopped, and nothing of it is left', async () => {
   const made = scripts('echo half > "$out"; echo $$ > "$(dirname "$0")/pid"; exec sleep 60');
   await withHarbor(SANTA, async (box) => {

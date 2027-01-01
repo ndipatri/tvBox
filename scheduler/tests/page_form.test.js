@@ -42,7 +42,8 @@ function film({ script = 'echo made > "$out"', seconds = 2 } = {}) {
   const write = (name, text) => { fs.writeFileSync(path.join(at, name), '#!/bin/bash\n' + text + '\n', { mode: 0o755 }); return path.join(at, name); };
   return {
     ffmpeg: write('ffmpeg', 'for a in "$@"; do out="$a"; done\n' + script),
-    ffprobe: write('ffprobe', `echo '{"streams":[{"index":0,"codec_type":"video","duration":"${seconds}","avg_frame_rate":"30/1"}]}'`),
+    ffprobe: write('ffprobe', `while [ -e "$(dirname "$0")/hold" ]; do sleep 0.02; done; echo '{"streams":[{"index":0,"codec_type":"video","duration":"${seconds}","avg_frame_rate":"30/1"}]}'`),
+    holdProbe: () => { fs.writeFileSync(path.join(at, 'hold'), ''); return () => fs.rmSync(path.join(at, 'hold')); },
     go: () => fs.writeFileSync(path.join(at, 'go'), ''),
   };
 }
@@ -414,6 +415,7 @@ test('a video that takes too long is given up', () => withSign(async (chat, pass
     const talk = await saved(chat, pass, form, [['The cafe', 'Picture or video', SNOWY]]);
     assert.equal(last(talk), 'That video took the box too long. Try a shorter one. Nothing was changed.');
     assert.deepEqual([dataOf(chat, 'cafe.json'), await photosOn(chat)], [CAFE, ['photos/bag.jpg', 'photos/cafe-1.jpg']]);
+    assert.deepEqual(everything(chat).filter((f) => /^\.making./.test(f)), []);
     assert.equal((await openPage(chat, pass)).status, 200, 'the box is free again');
   }, { videos: { ...film({ script: 'echo half > "$out"; exec sleep 60' }), timeout: 300 } }));
 
@@ -464,17 +466,53 @@ test('a form closed as it is saved is saved or closed, not both', async () => {
   }
 });
 
-test('a file taken out as the form is saved is asked for again', () => withSign(async (chat, pass) => {
-  const form = await opened(chat, pass);
-  const { name } = (await sendFile(chat, pass, form.id, 'a.mp4', CLIP, { part: form.part('The cafe', 'Picture or video').id })).json;
-  const sent = send(chat, pass, form, [['The cafe', 'Picture or video', name]]);
-  const [s] = await Promise.all([sent, chat.call('/api/chat/file/drop', { form: form.id, name }, pass)]);
-  if (s.status !== 202) {
-    assert.ok([400, 409].includes(s.status), json(s.json));
+test('a file taken out as the form is saved is asked for again', () => {
+  const videos = film();
+  return withSign(async (chat, pass) => {
+    const form = await opened(chat, pass);
+    const { name } = (await sendFile(chat, pass, form.id, 'a.mp4', CLIP, { part: form.part('The cafe', 'Picture or video').id })).json;
+    const letGo = videos.holdProbe();
+    const sent = send(chat, pass, form, [['The cafe', 'Picture or video', name]]);
+    await until('the box looks at it', async () => (await chat.talk(pass)).doing === 'Looking…');
+    await chat.call('/api/chat/file/drop', { form: form.id, name }, pass);
+    letGo();
+    const s = await sent;
+    assert.equal(s.status, 409, json(s.json));
     assert.ok((await chat.talk(pass)).form);
     assert.equal(dataOf(chat, 'cafe.json').picture, 'cafe-1.jpg');
-  } else await chat.rest(pass);
+    assert.equal((await send(chat, pass, form, [GRIND])).status, 202, 'the box is free');
+    await chat.rest(pass);
+  }, { videos });
+});
+
+test('a folder that can\'t be deleted holds up nothing', () => withSign(async (chat, pass) => {
+  const { rmSync } = fs;
+  fs.rmSync = (at, ...more) => { if (/\.making[/\\]/.test(String(at))) throw new Error('EIO'); return rmSync(at, ...more); };
+  try {
+    const talk = await saved(chat, pass, await opened(chat, pass), [['The cafe', 'Picture or video', SNOWY]]);
+    assert.doesNotMatch(last(talk), /Nothing was changed/);
+    assert.equal(dataOf(chat, 'cafe.json').picture, 'cafe-' + NOW + '.mp4');
+    assert.ok(chat.lines.some((l) => /couldn't clear away/.test(l)));
+  } finally { fs.rmSync = rmSync; }
+  assert.equal((await send(chat, pass, await opened(chat, pass), [['The cafe', 'Picture or video', 'photos/00001-beach.jpg']])).status, 202);
+  await chat.rest(pass);
+  assert.equal((await send(chat, pass, await opened(chat, pass), [['The cafe', 'Picture or video', SNOWY]])).status, 202, 'another video can be made');
+  await chat.rest(pass);
 }));
+
+test('a part that is null is filled in', () => withSign(async (chat, pass) => {
+  await saved(chat, pass, await opened(chat, pass), [GRIND]);
+  assert.deepEqual(dataOf(chat, 'beans.json'), { ...BEANS, decaf: { grind: 6.5 } });
+}, { pages: { 'mochi-cafe': { ...SIGN_FILES, 'beans.json': json({ ...BEANS, decaf: null }) } } }));
+
+test('a form makes no file too big to open again', () => {
+  const big = json({ ...BEANS, extra: Array(300000).fill(1) }); // each on its own line once written
+  return withSign(async (chat, pass) => {
+    const talk = await saved(chat, pass, await opened(chat, pass), [GRIND]);
+    assert.match(last(talk), /too big/);
+    assert.equal(String(chat.box.file('mochi-cafe/beans.json')), big);
+  }, { pages: { 'mochi-cafe': { ...SIGN_FILES, 'beans.json': big } } });
+});
 
 // ---- What is replaced ----
 
@@ -492,6 +530,13 @@ test('a replaced picture can be brought back', () => withSign(async (chat, pass)
   assert.equal((await chat.call('/api/pages/restore', { name: 'mochi-cafe', version })).status, 200);
   assert.deepEqual([dataOf(chat, 'cafe.json').picture, String(chat.box.file('mochi-cafe/photos/top.mp4'))], ['top.mp4', 'film']);
 }, { pages: { 'mochi-cafe': { ...SIGN_FILES, 'cafe.json': json({ ...CAFE, picture: 'top.mp4' }), 'photos/top.mp4': 'film' } } }));
+
+test('words changed again and again push out no earlier version', () => withSign(async (chat, pass) => {
+  const before = await versionsOf(chat);
+  for (const grind of [6, 6.5, 8]) await saved(chat, pass, await opened(chat, pass), [['Decaf', 'Grind', grind]]);
+  assert.equal(dataOf(chat, 'beans.json').decaf.grind, 8);
+  assert.deepEqual(await versionsOf(chat), before);
+}));
 
 // ---- The field for one picture ----
 

@@ -136,6 +136,13 @@ curl -sS -X PUT -H 'If-None-Match: *' --data-binary @bag.jpg http://$BOX:8090/$P
 
 The one before stays on the page: once nothing names it, take it off (`curl -sS -X DELETE http://$BOX:8090/$PAGE/photos/regular-1.jpg`). Look at the result with `see_page`.
 
+A sign put on by hand (step 3, **Without them**) has no `beans.json` or `cafe.json` until its form is first saved. Without a chat, give it its first ones, empty, and then change them as above:
+
+```bash
+curl -sS -X PUT -H 'If-None-Match: *' -d '{"regular":{"name":"","roaster":"","notes":"","grind":"","photo":""},"decaf":{"name":"","roaster":"","notes":"","grind":"","photo":""}}' http://$BOX:8090/$PAGE/beans.json
+curl -sS -X PUT -H 'If-None-Match: *' -d '{"top":"","bottom":"","line":"","picture":"","position":""}' http://$BOX:8090/$PAGE/cafe.json
+```
+
 Shrink a photo to 1600 px or less first, and take out where it was taken, since anyone on the Wi-Fi can see it. On a Mac, going through BMP does that (a straight `sips` to JPEG keeps the place):
 
 ```bash
@@ -156,7 +163,7 @@ Work from the page to the TV, and stop at the first thing that's wrong:
 
 In the form:
 
-- **It asks for a key, or says it is for the box's owner:** the box's chat isn't set up (step 5).
+- **It says Set up the chat:** nobody has set the box's chat up yet (step 5).
 - **The page has no form:** its `index.html` is from before there was one. Put the newest sign on the page (step 6).
 - **"Can't reach the box":** the phone is on mobile data or another Wi-Fi, or the box's number address has changed: scan the sign's code again.
 - **It says something changed meanwhile:** someone else changed the same coffee. Open the form again: it has theirs.

@@ -139,10 +139,11 @@ final class FormsHub {
 
   void choose(PartId part, String value) {
     if (_now case _Open(:final form) when !form.going) {
-      for (final line in form.linesOf(part)) {
+      final fromPhone = form.linesOf(part);
+      for (final line in fromPhone) {
         unawaited(takeOut(part, line.ref));
       }
-      _set(form.id, (now) => _choosing(now, part, form.values[part] == value ? '' : value));
+      _set(form.id, (now) => _choosing(now, part, fromPhone.isEmpty && form.values[part] == value ? '' : value));
     }
   }
 
@@ -320,7 +321,7 @@ final class FormsHub {
         for (final part in filePickers)
           part.id: [
             for (final file in picked)
-              if (file.part == part.id) _lineFor(file, files),
+              if (file.part == part.id && (!part.picksOne || _chosenOf(part, picked, values) == file.name.value)) _lineFor(file, files),
           ],
       },
       photos: {
@@ -338,10 +339,13 @@ final class FormsHub {
   }
 
   String _chosenOf(Part part, List<BoxFile> picked, Json held) {
-    final fromPhone = picked.where((file) => file.part == part.id).lastOrNull;
-    if (fromPhone != null) return fromPhone.name.value;
+    final fromPhone = [
+      for (final file in picked)
+        if (file.part == part.id) file.name.value,
+    ];
+    if (!held.containsKey(part.id.value)) return fromPhone.lastOrNull ?? '';
     final value = held.text(part.id.value);
-    return part.value.maps('options').any((option) => option.text('value') == value) ? value : '';
+    return fromPhone.contains(value) || part.value.maps('options').any((option) => option.text('value') == value) ? value : '';
   }
 
   FileLine _lineFor(BoxFile file, Json files) {

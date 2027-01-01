@@ -104,6 +104,39 @@ test('one from the box takes the place of one from the phone', (use) => use([CHO
   assert.equal(chat.ai.sent.length, 1);
 }, VIDEOS));
 
+test('what was chosen last stays chosen', (use) => use([CHOOSE], async (chat) => {
+  let drops = 0;
+  const page = await chat.page({ meet: ({ path: at }) => (at.startsWith('/api/chat/file/drop') ? (drops++, 'fail') : undefined) });
+  await page.ask('Do it');
+  await page.shows('Choose a video for the page harbor');
+  await open(page, 'From GitHub');
+  await choose(page, /snow/i);
+  await page.pick('Video', FILMS.tall);
+  await page.until('it is on the box', async () => (await page.files()).some((f) => f.name === 'tall.mp4') && waiting(chat).length === 1);
+  await choose(page, /snow/i);
+  // The Wi-Fi drops, so the box still has the phone's.
+  await page.until('the box was asked to let go', () => drops > 0);
+  await page.until('the tile is chosen', async () => /snow/i.test((await chosen(page)).join()));
+  await page.tab.reload();
+  await page.until('the form is there again', async () => (await chosen(page)).length === 1);
+  assert.match((await chosen(page)).join(), /snow/i);
+  assert.deepEqual(await page.files(), []);
+}, VIDEOS));
+
+test('a tile tapped while a file is on its way is kept', (use) => use([CHOOSE], async (chat) => {
+  const gate = held();
+  const page = await chat.page({ meet: ({ path: at }) => (at.startsWith('/api/chat/file?') ? gate.promise : undefined) });
+  await page.ask('Do it');
+  await open(page, 'From GitHub');
+  await choose(page, /snow/i);
+  await page.pick('Video', FILMS.tall);
+  await page.until('it is going', async () => (await page.files()).length === 1);
+  await choose(page, /snow/i);
+  await page.until('the file is off the page', async () => !(await page.files()).length);
+  assert.match((await chosen(page)).join(), /snow/i);
+  gate.go();
+}, VIDEOS));
+
 test('sixty videos can be chosen from', (use) => use([CHOOSE], async (chat) => {
   const page = await chat.asked();
   await open(page, 'From GitHub');

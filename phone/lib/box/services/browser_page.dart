@@ -17,12 +17,12 @@ final class BrowserPage implements PhonePage {
 
   static final _asks = RegExp(r'^#edit=([a-z0-9][a-z0-9-]{0,39})$');
 
-  final Clock _clock;
-  final StreamController<void> _returns = StreamController<void>.broadcast(sync: true);
-
-  final StreamController<PageName> _asked = StreamController<PageName>.broadcast(sync: true);
   @override
   final PageName askedFirst = _takeAsked();
+
+  final Clock _clock;
+  final StreamController<void> _returns = StreamController<void>.broadcast(sync: true);
+  final StreamController<PageName> _asked = StreamController<PageName>.broadcast(sync: true);
 
   BrowserPage(this._clock) {
     web.window.addEventListener('popstate', _wentTo.toJS);

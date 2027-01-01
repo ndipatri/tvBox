@@ -172,7 +172,7 @@ function createPageVideos(options) {
     const letGo = hold();
     if (!letGo) throw new NoVideo(503, BUSY);
     let dir = null;
-    const finish = () => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); letGo(); };
+    const finish = () => { letGo(); if (dir) pages.clearWork(dir); };
     const job = { video, state: 'making', part: 0 };
     asked.delete(name + '/' + file);
     asked.set(name + '/' + file, job);
@@ -198,11 +198,12 @@ function createPageVideos(options) {
   }
 
   // How a video asked for went: { state: 'making', part }, { state: 'done' },
-  // { state: 'failed', error }, or null when it wasn't asked for lately.
+  // { state: 'failed', error }, or null when it wasn't asked for lately, or
+  // has left the page since.
   // `video` is what it was asked for by, if that matters.
   function state(name, file, video) {
     const job = asked.get(name + '/' + file);
-    if (!job || (video !== undefined && job.video !== video)) return null;
+    if (!job || (video !== undefined && job.video !== video) || (job.state === 'done' && !pages.hasFile(name, file))) return null;
     return job.state === 'making' ? { state: 'making', part: job.part }
       : job.state === 'failed' ? { state: 'failed', error: job.error } : { state: 'done' };
   }

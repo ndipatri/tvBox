@@ -182,10 +182,10 @@ function createPageForms({ pages, pageVideos, keepFreeBytes, pagePhoto, fileCall
         m.file = mine;
       });
     } catch (e) {
-      fs.rmSync(dir, { recursive: true, force: true });
+      pages.clearWork(dir);
       throw e;
     }
-    return { save: (onDoing) => save(edit, changes, media, dir, onDoing).finally(() => { fs.rmSync(dir, { recursive: true, force: true }); letGo(); }) };
+    return { save: (onDoing) => save(edit, changes, media, dir, onDoing).finally(() => { letGo(); pages.clearWork(dir); }) };
   }
 
   // Makes what was picked ready, and then changes the page in one step: throws

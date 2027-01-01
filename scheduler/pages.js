@@ -610,11 +610,20 @@ function createPages(options) {
     return dir;
   }
 
+  // Deletes such a folder. What can't be is cleared at the next start: the TV
+  // must go on.
+  function clearWork(dir) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { log("WARNING: Pages: couldn't clear away what was made: " + e.message); }
+  }
+  // Whether a page has the file, by its name.
+  const hasFile = (name, file) => { const full = exists(name) && inside(name, file); return Boolean(full) && fs.existsSync(full); };
+
   // Changes a page all at once: `files` are new ones, [{ file, from }], moved
   // there; `data` is { <JSON file>: changes } as change() takes them, where a
   // file or a part of one that isn't there is made; `replaced` are files that
   // go after that, unless one of the page's JSON files still names them. The
-  // page is kept first, and is as it was when anything fails.
+  // page is kept first, always when a file is to go, and is as it was when
+  // anything fails.
   function save(name, { files, data, replaced }) {
     if (!exists(name)) return answer(404, { error: "There's no page called " + name + '.' });
     const texts = [];
@@ -625,7 +634,9 @@ function createPages(options) {
         if (!(e instanceof NoChange)) throw e;
         return answer(e.status, { error: e.message });
       }
-      texts.push({ full: inside(name, file), was: was.text, text: JSON.stringify(was.data, null, 2) + '\n' });
+      const text = JSON.stringify(was.data, null, 2) + '\n';
+      if (Buffer.byteLength(text) > MOST_DATA) return tooBig(file);
+      texts.push({ full: inside(name, file), was: was.text, text });
     }
     for (const { file } of files) {
       const cant = add(name, file);
@@ -642,7 +653,7 @@ function createPages(options) {
         fs.mkdirSync(path.dirname(t.full), { recursive: true });
         fs.writeFileSync(t.part, t.text, { flag: 'wx' });
       }
-      kept = keep(name, true);
+      kept = keep(name, replaced.length > 0);
       for (const { file, from } of files) {
         const full = inside(name, file);
         fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -798,7 +809,7 @@ function createPages(options) {
     walk(root);
   }
 
-  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, add, addFile, save, dataIn, workFolder, picture, designs, design, formOf, ownAddress, clearLeftovers };
+  return { make, list, remove, versions, restore, removed, forget, hasRoom, makeRoom, route, receive, read, change, add, addFile, save, dataIn, workFolder, clearWork, hasFile, picture, designs, design, formOf, ownAddress, clearLeftovers };
 }
 
 // ---- Whether a file is still as it was read ----
@@ -870,7 +881,7 @@ function applyChanges(data, changes, file, making = false) {
 function makeHolders(data, at) {
   let holder = data;
   for (const key of at.slice(0, -1)) {
-    if (!has(holder, key)) holder[key] = {};
+    if (!has(holder, key) || holder[key] === null) holder[key] = {};
     holder = holder[key];
     if (holder === null || typeof holder !== 'object') return; // holderOf refuses it
   }
