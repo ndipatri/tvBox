@@ -30,6 +30,13 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
 
 const VIDEO = '<video src="/clip.mp4" muted autoplay loop style="width:400px;height:300px"></video>';
 const PAGES = {
+  '/whole': '<body>' + VIDEO.replace('/clip', '/short'),
+  '/once': '<body>' + VIDEO.replace('/clip', '/short').replace(' loop', ''),
+  '/stands': '<body>' + VIDEO.replace('/clip', '/short').replace(' autoplay', ' preload=auto'),
+  '/three': '<body>' + VIDEO.replace('/clip', '/short') + VIDEO.replace('400px;height:300', '60px;height:60') + VIDEO.replace('style="', 'style="position:absolute;top:-900px;'),
+  '/late': '<body>' + VIDEO.replace('/clip', '/slow'),
+  '/broken': '<body>' + VIDEO.replace('/clip', '/gone-clip') + VIDEO.replace('src="/clip.mp4"', ''),
+  '/endless': '<body><canvas width=400 height=300></canvas>' + VIDEO.replace('src="/clip.mp4"', '') + '<script>c = document.querySelector("canvas"); d = c.getContext("2d"); setInterval(() => d.fillRect(Math.random() * 300, 0, 9, 9), 40); document.querySelector("video").srcObject = c.captureStream();</script>',
   '/moves': '<body style="margin:0;height:5000px;background:#246">' + VIDEO + '<script>n=0;requestAnimationFrame(function f(){n++;requestAnimationFrame(f)})</script>',
   '/two': '<body>' + VIDEO + '<script>setTimeout(() => { v2 = document.createElement("video"); v2.muted = v2.loop = true; v2.src = "/clip.mp4"; document.body.append(v2); v2.play().catch(() => {}); }, 2000)</script>',
   '/draws': '<body bgcolor="#ffffff"><script>n=0;requestAnimationFrame(function f(){ if (++n > 20) { document.body.append(new Image()); document.images[0].src = "/drawn.png"; } else requestAnimationFrame(f); })</script>',
@@ -50,18 +57,22 @@ const PAGES = {
   '/cookie': '<body><script>had = document.cookie; document.cookie = "kept=yes; max-age=99999"</script>',
 };
 const seen = []; // [path, user agent]
+let slowly = 0; // ms /slow.mp4 takes to say anything
 let lost = ''; // how /again fails once it has loaded
 function serve() {
   const clip = path.join(dir, 'clip.mp4');
   spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24:d=60', '-pix_fmt', 'yuv420p', '-g', '24', '-movflags', '+faststart', clip]);
-  const video = fs.readFileSync(clip);
+  const short = path.join(dir, 'short.mp4');
+  spawnSync('ffmpeg', ['-v', 'error', '-i', clip, '-t', '5', '-c', 'copy', '-movflags', '+faststart', short]);
+  const videos = { '/clip.mp4': fs.readFileSync(clip), '/short.mp4': fs.readFileSync(short), '/slow.mp4': fs.readFileSync(short) };
   const server = http.createServer((req, res) => {
     const at = req.url.split('?')[0];
     seen.push([at, req.headers['user-agent']]);
-    if (at === '/clip.mp4') {
+    if (videos[at]) {
+      const video = videos[at];
       const from = Number((/bytes=(\d+)-/.exec(req.headers.range || '') || [0, 0])[1]);
       res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes ' + from + '-' + (video.length - 1) + '/' + video.length, 'Accept-Ranges': 'bytes' });
-      return res.end(video.subarray(from));
+      return at === '/slow.mp4' ? setTimeout(() => res.end(video.subarray(from)), slowly) : res.end(video.subarray(from));
     }
     if (at === '/again' && seen.filter(([p]) => p === at).length > 2) return lost === 'refused' ? (res.writeHead(503), res.end('busy')) : req.socket.destroy();
     if (at === '/gone.png') return req.socket.destroy();
@@ -185,6 +196,97 @@ test('a video goes on from where it was', async () => {
   await sleep(700);
   const now = await time(page);
   assert.ok(now > at && now < at + 2, at + ' then ' + now);
+});
+
+test("the length of a page's longest video is known once it has loaded", async () => {
+  const page = newPage();
+  const length = async (at) => { const { video } = await load(page, at); return video === undefined ? null : Math.round(video); };
+  assert.equal(await length('/whole'), 5);
+  assert.equal(await length('/moves'), 60);
+  assert.equal(await length('/three'), 5, 'not one too small, or out of view');
+  assert.equal(await length('/frame'), 60, 'one in a frame too');
+  assert.equal(await length('/corner'), null, 'a page without one');
+  slowly = 2000;
+  assert.equal(await length('/late'), 5, 'one that is slow to say');
+});
+
+test("a video with no end doesn't hold the TV", async () => {
+  const page = newPage();
+  assert.equal((await load(page, '/endless')).video, undefined);
+  assert.equal(await own(page, 'document.querySelector("video").duration === Infinity'), true);
+  assert.equal((await load(page, '/broken')).video, undefined, 'nor one that is not there');
+});
+
+test('a whole video starts again at each turn', async () => {
+  const [one, two] = [newPage(), newPage()];
+  await load(one, '/moves', { whole: () => true });
+  await load(two, '/moves', { whole: () => false });
+  for (const page of [one, two]) {
+    assert.equal(await page.plays(), false);
+    await page.go();
+    await page.show();
+    await own(page, 'document.querySelector("video").currentTime = 10');
+    await sleep(700);
+    await page.hold();
+    await screen.front();
+  }
+  await sleep(300);
+  assert.equal(await time(one), 0, 'at its beginning already, as its first frame has to be there');
+  const at = await time(two);
+  assert.ok(at >= 10, String(at));
+  for (const page of [one, two]) { await page.go(); await page.show(); await sleep(700); }
+  assert.ok((await time(one)) > 0.3 && (await time(one)) < 3, String(await time(one)));
+  assert.ok((await time(two)) > at && (await time(two)) < at + 2, String(await time(two)));
+});
+
+test('a video that had ended plays again', async () => {
+  const page = newPage();
+  await load(page, '/once', { whole: () => true });
+  await page.go();
+  await page.show();
+  const ended = () => own(page, 'document.querySelector("video").ended');
+  assert.ok(await until(ended, 15000), 'it plays once');
+  await page.hold();
+  await sleep(300);
+  assert.deepEqual([await time(page), await page.plays()], [0, false]);
+  await page.go();
+  await sleep(500);
+  assert.equal(await page.plays(), true);
+  assert.ok((await time(page)) > 0.1 && (await time(page)) < 3);
+  // Without the whole video, it stays as it ended.
+  page.whole = () => false;
+  assert.ok(await until(ended, 15000));
+  await page.hold();
+  await page.go();
+  await sleep(300);
+  assert.equal(await ended(), true);
+});
+
+test('a video that ended while its page loaded plays at the first turn', async () => {
+  const page = newPage();
+  const shot = page.send.bind(page);
+  page.send = async (method, ...rest) => { // as on a slow box: 6 seconds to take its picture
+    if (method === 'Page.captureScreenshot') await sleep(6000);
+    return shot(method, ...rest);
+  };
+  await load(page, '/once', { whole: () => true });
+  await sleep(300);
+  assert.equal(await time(page), 0);
+  await page.go();
+  await sleep(500);
+  assert.equal(await page.plays(), true);
+});
+
+test('a video the page has paused stays paused', async () => {
+  const page = newPage();
+  assert.equal(Math.round((await load(page, '/stands', { whole: () => true })).video), 5);
+  await own(page, 'document.querySelector("video").currentTime = 2');
+  await page.go();
+  await page.hold();
+  await page.go();
+  await sleep(300);
+  assert.equal(await page.plays(), false);
+  assert.equal(await time(page), 2, 'where the page put it');
 });
 
 test('a video in a frame from another site waits too', async () => {

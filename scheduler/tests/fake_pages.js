@@ -12,12 +12,14 @@ class FakePage {
   get age() { return this.running ? +this.box.now - this.startedAt : 0; }
 
   // `box.result`: { error, incomplete, refused } for what loads next;
+  // `box.length`: the seconds of the longest video on it, as the page says;
   // `box.video`: how long the video on it is; `box.loadSeconds`: how long it takes.
-  async load(url, width, height, { signal }) {
+  async load(url, width, height, { signal, whole = () => false }) {
     const { box } = this;
     box.loads.push({ url, at: box.seconds, workspace: this.workspace, front: box.screen.inFront });
     const result = Object.assign({}, box.result);
     const video = box.video;
+    const says = box.length ? { video: box.length } : {};
     if (box.wontStart) throw new Error("the browser didn't start: exit code 1");
     if (!this.running) Object.assign(this, { running: true, startedAt: +box.now, hung: false });
     box.most = Math.max(box.most, box.pages.filter((p) => p.running).length);
@@ -29,10 +31,10 @@ class FakePage {
       if (!this.running) throw new Error('its browser stopped');
     }
     if (result.error) throw new Error(result.error);
-    Object.assign(this, { at: url, held: true, video, over: null });
+    Object.assign(this, { at: url, held: true, video, over: null, whole });
     const file = '/run/tvbox/web/page-' + box.loads.length + '.png';
     box.files[file] = 'png';
-    return Object.assign({ file }, result);
+    return Object.assign({ file }, says, result);
   }
 
   answer(value) { return this.hung ? new Promise(() => {}) : Promise.resolve(value); }
