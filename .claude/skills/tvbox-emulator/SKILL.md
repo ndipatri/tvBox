@@ -10,7 +10,7 @@ For ndipatri/tvBox. `scheduler/tests/e2e/emulate.sh` runs the box's own software
 ## What it is
 
 - **The website:** http://localhost:8080/ (the box's http://tvbox.local/): the page for visitors. Everything else is done with the tools at http://localhost:8080/mcp, or with plain HTTP, as on a real box. From a phone on the same Wi‑Fi: `http://<this-mac>.local:8080/`.
-- **The TV:** http://localhost:8081/ (`scheduler/tests/e2e/emulator/tv.js`): the newest frame mpv drew (about twice a second, no sound), turned and shaped as the TV shows it (portrait, or landscape once `POST /api/screen` says so), plus the status line. Black there when nothing has been drawn in the last two seconds.
+- **The TV:** http://localhost:8081/ (`scheduler/tests/e2e/emulator/tv.js`): a picture of the whole screen (about twice a second, no sound), upright and shaped as the TV shows it (portrait, or landscape once `POST /api/screen` says so), with the address code and the strip on it, plus the status line.
 - **A picture of the TV:** `GET /api/tv`, and the agent tool `see_tv`, give the playing picture, or black (`emulator/window.js`). What the player draws over it, such as the QR code and the weather, shows only on the TV page.
 - **Code:** this folder as it is when the emulator **starts**, uncommitted changes included. Sync "pulls" from this folder's current branch (its `origin` is the mounted folder), never from GitHub.
 - **Clock:** the Mac's, in `TVBOX_TIMEZONE` (default America/New_York), so today's schedule applies. To see another season, pick its playlist (`POST /api/show`).

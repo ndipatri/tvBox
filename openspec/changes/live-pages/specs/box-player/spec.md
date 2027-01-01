@@ -31,6 +31,11 @@ When what holds the screen exits, the box SHALL log `ERROR: The screen stopped (
 - **THEN** Christmas is on it, turned the right way
 - **AND** if the player isn't on it within 30 seconds, the box logs why and restarts
 
+#### Scenario: a box started with no TV there plays once there is one
+- **GIVEN** a box started with no TV on the HDMI port while Christmas is scheduled
+- **WHEN** the TV is there
+- **THEN** nothing was played or skipped meanwhile, `WARNING: There is no TV on the HDMI port. Nothing plays until there is.` was logged once, and Christmas is on the TV
+
 ### Requirement: Nothing of the player is left when it stops
 When the player ends, however it ends, everything it started for the TV SHALL end with it.
 

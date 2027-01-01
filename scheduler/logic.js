@@ -1051,7 +1051,7 @@ function createScheduler(io) {
     return off;
   }
 
-  // How far mpv turns the picture for the way the TV faces: `rotate` or
+  // How far the screen is turned for the way the TV faces: `rotate` or
   // `landscapeRotate` from the configuration, and 180 degrees more when the
   // picture is turned over for that way.
   function rotationFor(orientation) {

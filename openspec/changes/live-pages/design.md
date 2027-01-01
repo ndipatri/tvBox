@@ -126,9 +126,9 @@ What a page can do to the box itself doesn't grow: the pages shown today already
 
 ### 12. The picture of the TV, and the signal
 
-- `grim` takes the picture of the TV, from sway, so it has everything on it and is upright. It is stopped after 5 seconds: in a trial it hung for good after the power was off and on with no real screen, and pictures wait for one another. `X-Turned` stays in the answer, always 0.
+- `grim` takes the picture of the TV, from sway, so it has everything on it and is upright. It is stopped after 5 seconds: in a trial it hung for good after the power was off and on with no real screen, and pictures wait for one another. Debian's `grim` can't write JPEG, so it gives a plain picture (19 ms) and a second mpv makes it a JPEG (104 ms). It is at a page's size (`-s 1`), 1080 wide on a portrait TV, 4K or not. `X-Turned` stays in the answer, always 0.
 - For roboPower, sway turns the output's power off and on. mpv needn't let go of the screen first, so that dance and `screen_signal.js` go, and `kms++-utils` with them. The words in the log and when it happens stay.
-- A TV that goes off may drop off the HDMI port. sway then has no output, and gives the windows back when there is one. 1.3 tries it.
+- A TV that goes off may drop off the HDMI port. sway then has no output, and gives the windows back when there is one: an mpv that had its window played on and was back on the new output by itself. An mpv started with no output never opened one, and what it was given failed, so the player waits for a TV, plays a tenth of a second of black to open the window, and only then the show. 1.3 tries it on the boxes.
 
 ### 13. Tests
 
