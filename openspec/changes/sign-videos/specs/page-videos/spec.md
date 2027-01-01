@@ -49,13 +49,23 @@ The box SHALL refuse a video longer than 2 minutes, a file that isn't a video, o
 - **THEN** it is refused before it is made, saying there isn't enough room, and nothing is left behind
 
 ### Requirement: Making a page's video never holds up the TV
-The box SHALL make one video at a time, at the lowest priority. It SHALL answer at once that it has begun, and then tell whoever asks how far it is, and how it ended. It SHALL go on when the phone goes away. One that takes over 10 minutes, or that the box is restarted during, SHALL be given up with nothing left behind.
+The box SHALL make one video at a time, on at most half of its processor, and only with time the TV doesn't want. It SHALL answer at once that it has begun, and then tell whoever asks how far it is, and how it ended. It SHALL go on when the phone goes away. One that takes over 10 minutes, or that the box is restarted during, SHALL be given up with nothing left behind.
 
 #### Scenario: a video is made while the box goes on
 - **GIVEN** a video being made for `harbor`
 - **WHEN** the box is asked how far it is, and then asked for its status
 - **THEN** it answers both at once, the first with a part from 0 to 1
 - **AND** once it is done, it says the name of the file on the page
+
+#### Scenario: a video being made leaves the TV its time
+- **GIVEN** something that draws 60 times a second, as the TV's player and browser do, and a 4K video being made for a page
+- **WHEN** both go on at once
+- **THEN** it has no more late pictures than without the video, but for a few
+
+#### Scenario: a video that takes too long is given up
+- **GIVEN** a page's form saved with a video that still isn't made after 10 minutes
+- **WHEN** the 10 minutes are over
+- **THEN** the making is stopped and nothing of it is left, the page is as it was, and the conversation says `That video took the box too long. Try a shorter one.`
 
 #### Scenario: a second video waits its turn
 - **GIVEN** a video being made

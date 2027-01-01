@@ -123,7 +123,7 @@ A chat that isn't set up yet shows its setup, as it does today, and a guest may 
 
 ### 7. Making the copy
 
-`page_video.js` runs ffmpeg with `nice -n 19`, two threads, one at a time:
+`page_video.js` runs ffmpeg one at a time, as `taskset -c <the last two cores> chrt --idle 0 ionice -c 3 ffmpeg …`, with two threads. Linux then gives it only time nothing else wants, and two of the four cores never have it at all. `nice` alone still takes a share. It is always started through one function, so a test of that one covers every video:
 
 - `ffprobe` first: it is a video, its length, its turn and its colours. Over 2 minutes is refused. That is only what the file says of itself, so what is made is held to 125 seconds and 60 MB too (`-t`, `-fs`), and one that reaches either is refused. So is a file that starts as text, which ffmpeg would take for a list of other files (`startsAsText`, which `small_picture.js` must export); and ffmpeg is held to files (`-protocol_whitelist file`) and to the one format that `.mp4`, `.m4v` and `.mov` all are (`-format_whitelist mov,mp4,m4a,3gp,3g2,mj2`).
 - Only the first stream that is really a video, not a cover picture. Two threads each for reading, filters and writing.
@@ -177,9 +177,9 @@ A page that is due isn't loaded again while its video plays, and one whose files
 
 ## Risks / Trade-offs
 
-- [The TV stutters while a video is made] → Lowest priority and two threads. Measured on a box first (1.1). If frames drop, one thread.
-- [It takes too long] → Not known: a 2-minute 4K HEVC video may take several minutes on a Pi. Measured first. If a 1-minute one takes over 3 minutes, the limit becomes 1 minute, and the owner is asked.
-- [Heat] → Measured at the same time. The Pi slows itself at 80 °C.
+- [The TV stutters while a video is made] → Two cores are kept from it, and the rest it has only when idle (7). A test makes it happen and sees that it doesn't. Tried in the rehearsal's image on January 1, 2027, with four cores and a stand-in for the TV that draws 60 times a second on two threads, 722 pictures each time, twice: 2 and 2 late alone, 77 and 10 with an ordinary ffmpeg beside it, 4 and 2 with this one.
+- [It takes too long] → Given up after 10 minutes, with the page as it was and words that say so. A test moves the clock. Another holds the work of making a 4K HDR video to so many times that of only reading it, which finds a step put in the wrong order on any computer.
+- [What no test here can tell: how many minutes a Pi takes, its heat, and its memory's speed with 4K] → None of these can break the page or the TV's schedule. The log says of each video how long it was and how long it took, such as `Pages: made a video of 0:25 for mochi-cafe in 0:48.`, so the first real ones tell, and the limit of 2 minutes can be changed then. The Pi slows itself at 80 °C.
 - [A family video is on a page for anyone on the Wi-Fi to see] → So is every upload and every page today. The form says that anyone on the Wi-Fi can see what is put on a page.
 - [Guests can't change the sign any more, and the owner needs the PIN once on each phone] → What the owner asked for follows from it, and is said to them.
 - [The chat is busy for other phones while a video is made] → One at a time, 10 minutes at most; they are told so, and the TV goes on.
@@ -191,7 +191,8 @@ A page that is due isn't loaded again while its video plays, and one whose files
 
 ## How the scenarios are tested
 
-- `page-videos`: making a copy with the real ffmpeg on small videos the test makes, in the test image (`page_video.test.js`); the routes, parts of files and refusals over HTTP (`pages.test.js`, `website.test.js`), with a stand-in for ffmpeg that can be slow or fail; lengths, ended videos and going back to the start with a real Chromium (`live_page.test.js`); turns with the fake player and pages and a clock the test moves (`player.test.js`); what is refused in a playlist (`scheduler.test.js`).
+- `page-videos`, the TV's time: `page_video.test.js`, on Linux only, as `live_page.test.js` is. The stand-in for the TV draws for 5 seconds alone, beside an ordinary ffmpeg, and beside the box's own, and the three counts are compared. If the ordinary one does no harm, as on a computer with many cores, the test has shown nothing and fails saying so; so it runs on four cores of its own, and by itself, after the files that run side by side. Beside it, a plain check that holds anywhere: each thread of the ffmpeg the box started is of the idle kind and on two cores only, as `/proc` has it.
+- `page-videos`, the rest: making a copy with the real ffmpeg on small videos the test makes, in the test image (`page_video.test.js`); the routes, parts of files and refusals over HTTP (`pages.test.js`, `website.test.js`), with a stand-in for ffmpeg that can be slow or fail; lengths, ended videos and going back to the start with a real Chromium (`live_page.test.js`); turns with the fake player and pages and a clock the test moves (`player.test.js`); what is refused in a playlist (`scheduler.test.js`).
 - `live-pages`, `website-filters`, `hosted-pages`: the tests they have, changed where the rule is.
 - `page-forms`: what a form asks and what was changed, as plain functions (`page_form.test.js`), with the repo's designs and a made-up one; opening and saving over HTTP with a stand-in AI that counts what it is asked (`chat.test.js`), a real pages server, a clock the test moves, and stand-ins for ffmpeg and for the picture of a page.
 - `box-chat`: the same, and the built app in a real Chromium, as `chat-app-*.test.js` test it now: the field, its cutting, and the address.
