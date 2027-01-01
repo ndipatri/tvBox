@@ -2,10 +2,66 @@
 // (chat-phone.js), run with Node: node scheduler/tests/chat-app-open.test.js
 'use strict';
 const assert = require('assert');
-const { suite } = require('./chat-phone.js');
+const { suite, TEXT } = require('./chat-phone.js');
 const { KEY, BEACH, BEACH_ASK, SEE } = require('./chat-box.js');
 
 const { test, run } = suite();
+
+const setUpIsShown = (page) => page.until('it can be set up', async () => (await page.all('heading', 'Set up the chat')).length > 0);
+
+test('an old page goes to the chat that was set up meanwhile', (use) => use([], async (chat) => {
+  const [woken, tapped] = [await chat.page({ new: true }), await chat.page({ new: true })];
+  await chat.ready({ limit: 10 });
+  await woken.tab.leaveAndComeBack();
+  await woken.field(TEXT);
+  await tapped.tap('Set up the chat');
+  await tapped.field(TEXT);
+  await tapped.shows('The chat was set up meanwhile, so nothing was changed.');
+  assert.equal(JSON.parse(chat.text('chat.json')).limit, 10);
+}));
+
+test('settings change only what was changed on the page', (use) => use([], async (chat) => {
+  const page = await chat.page();
+  await page.tap('Settings');
+  await chat.change({ limit: 5 });
+  await page.type('Questions to make suggestions from', '20');
+  await page.tap('Save');
+  await page.shows('Saved.');
+  const { limit, questions } = JSON.parse(chat.text('chat.json'));
+  assert.deepEqual([limit, questions], [5, 20]);
+}));
+
+test('a page whose chat was taken off says so', (use) => use([], async (chat) => {
+  const [asks, settings] = [await chat.page(), await chat.page({ new: true })];
+  await settings.tap('Settings');
+  await settings.tap('Take the chat off this box');
+  await chat.call('/api/chat/off', {}, chat.phone());
+  await settings.tap('Yes');
+  await asks.ask('Hello');
+  for (const page of [asks, settings]) {
+    await setUpIsShown(page);
+    await page.shows('The chat isn\'t set up yet.');
+  }
+}));
+
+test('a phone that can\'t keep its number still has one', (use) => use([], async (chat) => {
+  await chat.ready();
+  const page = await chat.page({ new: true, first: 'Storage.prototype.setItem = () => { throw new Error("full"); };' });
+  await page.ask('Hello');
+  await page.shows('Done.');
+  await page.ask('Another');
+  await page.shows('Another');
+  await page.shows('Hello');
+  assert.equal(new Set(chat.ai.sent.map((s) => s.read.turns.length)).size, 2, 'the second came after the first');
+}));
+
+test('a number that isn\'t one is made again', (use) => use([], async (chat) => {
+  await chat.ready();
+  const page = await chat.page({ new: true, first: 'if (!localStorage.getItem("seen")) { localStorage.setItem("seen", "1"); localStorage.setItem("tvbox-chat-pass", "482913"); }' });
+  await page.ask('Hello');
+  await page.shows('Done.');
+  assert.match(page.pass, /^[0-9a-f]{64}$/);
+}));
 
 test('a box with no key shows how to set the chat up', (use) => use([], async (chat) => {
   const { json } = await chat.call('/api/chat');

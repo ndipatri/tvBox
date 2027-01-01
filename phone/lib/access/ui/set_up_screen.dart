@@ -106,7 +106,7 @@ final class _SetUpScreenState extends State<SetUpScreen> {
             if (_changing) ...[
               OutlinedButton(onPressed: off ? null : lettingGo(_leave), child: const Text('Back to the chat')),
               if (_askedToTakeOff)
-                _TakeOffQuestion(onYes: off ? null : lettingGo(_takeOff), onNo: off ? null : lettingGo(_keepIt))
+                _TakeOffQuestion(working: off, onYes: _takeOff, onNo: _keepIt)
               else
                 OutlinedButton(onPressed: off ? null : lettingGo(_askToTakeOff), child: const Text('Take the chat off this box')),
             ],
@@ -123,10 +123,13 @@ final class _SetUpScreenState extends State<SetUpScreen> {
 
   AiModel get _model => _company.models.firstWhere((model) => model.id == _modelId, orElse: () => _company.models.first);
 
-  Choices get _choices => Choices(
-    settings: Settings(company: _company.id, model: _model.id, limit: Dollars.typed(_limit.text), questions: QuestionCount.typed(_questions.text)),
-    key: ApiKey(_key.text),
-  );
+  Settings get _settings =>
+      Settings(company: _company.id, model: _model.id, limit: Dollars.typed(_limit.text), questions: QuestionCount.typed(_questions.text));
+
+  Choices get _choices => switch (widget.kind) {
+    SetUpKind.first => FirstChoices(settings: _settings, key: ApiKey(_key.text)),
+    SetUpKind.change => ChangedChoices(settings: _settings, was: widget.settings, key: ApiKey(_key.text)),
+  };
 
   void _ignore(String text) {}
 
@@ -151,10 +154,11 @@ final class _SetUpScreenState extends State<SetUpScreen> {
 }
 
 final class _TakeOffQuestion extends StatelessWidget {
-  final void Function()? onYes;
-  final void Function()? onNo;
+  final bool working;
+  final VoidCallback onYes;
+  final VoidCallback onNo;
 
-  const _TakeOffQuestion({required this.onYes, required this.onNo});
+  const _TakeOffQuestion({required this.working, required this.onYes, required this.onNo});
 
   @override
   Widget build(BuildContext context) => Column(
@@ -170,10 +174,10 @@ final class _TakeOffQuestion extends StatelessWidget {
         spacing: 10,
         children: [
           Expanded(
-            child: FilledButton(onPressed: onYes, child: const Text('Yes')),
+            child: FilledButton(onPressed: working ? null : lettingGo(onYes), child: const Text('Yes')),
           ),
           Expanded(
-            child: OutlinedButton(onPressed: onNo, child: const Text('No')),
+            child: OutlinedButton(onPressed: working ? null : lettingGo(onNo), child: const Text('No')),
           ),
         ],
       ),

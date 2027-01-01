@@ -96,6 +96,15 @@ test('another key doesn\'t get the earlier questions', () => withChat(answers(ma
   assert.deepEqual(await shown(chat), NEW);
 }, { files: boxWith(EIGHT) }));
 
+test('another key doesn\'t get them when the box\'s clock was behind', () => withChat(answers(made(NEW)), async (chat) => {
+  chat.clock.day = new Date(2026, 11, 21, 12, 0);
+  assert.equal((await chat.change({ key: 'sk-ant-other-5678' })).status, 200);
+  chat.clock.day = new Date(2026, 11, 21, 18, 0);
+  for (const q of numbered(5)) await chat.said(chat.phone(), q);
+  await chat.later(10);
+  assert.deepEqual(requests(chat).map(wordsIn), [numbered(5)]);
+}, { files: boxWith(EIGHT) }));
+
 test('a long question is sent by its start', () => withChat(answers(made(NEW)), async (chat) => {
   await chat.later(10);
   const [long] = wordsIn(requests(chat)[0]);
@@ -273,6 +282,21 @@ test('suggestions made for a setup that is gone are dropped', () => {
     assert.deepEqual(await shown(chat), OWN);
   }, { files: boxWith(EIGHT) });
 });
+
+test('a setup that goes while the questions are read gets no request', () => withChat(answers(made(NEW)), async (chat) => {
+  await chat.later(9);
+  const { open } = fs.promises;
+  let off = 0;
+  fs.promises.open = async (...of) => {
+    if (!off++) assert.equal((await chat.call('/api/chat/off', {}, chat.phone())).status, 200);
+    return open(...of);
+  };
+  try { await chat.later(1); } finally { fs.promises.open = open; }
+  assert.ok(off, 'the questions were read');
+  assert.equal(requests(chat).length, 0);
+  assert.ok(!chat.on('chat-suggestions.json'));
+  assert.equal(chat.spentToday(), 0);
+}, { files: boxWith(EIGHT) }));
 
 // ---- The box's own ----
 

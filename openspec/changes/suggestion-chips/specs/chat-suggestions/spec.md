@@ -85,7 +85,7 @@ The box SHALL take a list of one to five different suggestions, each one line of
 - **THEN** each time the suggestions are as they were, and the log has `Chat: no new suggestions: ` with why
 
 ### Requirement: Suggestions are made while nobody is waiting
-The box SHALL make new suggestions once nothing was asked for 10 minutes, if something was asked since the last ones, and not otherwise. Opening the chat SHALL never wait for it, and a question asked meanwhile SHALL be worked on as ever, and count as new the next time. A try that cost nothing SHALL be made again after an hour; one that cost something, only after another question. With the date unknown none SHALL be made.
+The box SHALL make new suggestions once nothing was asked for 10 minutes, if something was asked since the last ones, and not otherwise. Opening the chat SHALL never wait for it, and a question asked meanwhile SHALL be worked on as ever, and count as new the next time. A try that cost nothing SHALL be made again after an hour; one that cost something, only after another question or a change of the setup. With the date unknown none SHALL be made.
 
 #### Scenario: suggestions are made after a conversation
 - **GIVEN** 8 questions, the last at 7:00 PM
@@ -163,3 +163,11 @@ What making suggestions costs SHALL count toward the day's limit, and none SHALL
 - **GIVEN** suggestions made from 8 questions for $0.021
 - **WHEN** it is done
 - **THEN** the log has `Chat: suggestions made from 8 questions, about $0.02 ($0.02 today)`, no line has any of their words, and `chat-log.js` shows them
+
+### Requirement: Nothing is sent for a setup that is gone
+Once the chat is taken off or its setup changed, the box SHALL send no request with the setup from before.
+
+#### Scenario: a setup that goes while the questions are read gets no request
+- **GIVEN** the box reading the questions to make suggestions
+- **WHEN** the chat is taken off
+- **THEN** nothing is sent, nothing is spent, and there is no file of suggestions

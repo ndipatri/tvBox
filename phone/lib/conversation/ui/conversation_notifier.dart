@@ -29,6 +29,7 @@ final class ConversationNotifier extends ChangeNotifier {
   TalkState _state = const NotRead();
   Set<Work> _working = const {};
   QuestionId _ripe = const QuestionId('');
+  bool _isAnswerComing = false;
 
   ConversationNotifier(this._hub) {
     _listening = _hub.events.listen(_changed);
@@ -50,7 +51,7 @@ final class ConversationNotifier extends ChangeNotifier {
   };
 
   List<Suggestion> get suggestions => switch (_state) {
-    TalkOpen(:final talk) when canAsk && talk.messages.isEmpty && talk.form is NoForm && _hub.typed.isEmpty => talk.suggestions,
+    TalkOpen(:final talk) when canAsk && !_isAnswerComing && talk.messages.isEmpty && talk.form is NoForm && _hub.typed.isEmpty => talk.suggestions,
     _ => const [],
   };
 
@@ -95,12 +96,14 @@ final class ConversationNotifier extends ChangeNotifier {
         _state = const NotRead();
       case TalkRead(:final talk):
         _state = TalkOpen(talk);
+        _isAnswerComing = false;
       case QuestionCanBeAnswered(:final id):
         _ripe = id;
       case WorkChanged(:final now):
         _working = now;
       case WordsTaken(:final words):
-        return _taken.add(words);
+        _isAnswerComing = true;
+        _taken.add(words);
       case WordsPut(:final words):
         return _put.add(words);
       case TypingChanged() || TapRefused():

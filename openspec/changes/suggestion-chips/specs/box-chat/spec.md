@@ -99,6 +99,29 @@ Any phone on the Wi‑Fi SHALL be able to change the provider, the model, the ke
 - **WHEN** the box starts
 - **THEN** the key, the model and the limit are as they were, a new phone can ask, and the file has nothing of the PIN or the passes
 
+### Requirement: A page that was open meanwhile undoes nothing
+The setup page of a box without a chat SHALL change nothing once there is one. **Settings** SHALL send only what was changed on it. A page whose chat was taken off SHALL say so and show how to set it up.
+
+#### Scenario: an old page can't set the chat up over another
+- **GIVEN** a chat set up with a limit of $10, and a page opened before that
+- **WHEN** **Set up the chat** is tapped on that page
+- **THEN** it is refused with `The chat was set up meanwhile, so nothing was changed.`, the limit is $10, and no conversation ended
+
+#### Scenario: an old page goes to the chat that was set up meanwhile
+- **GIVEN** the setup page open on a phone
+- **WHEN** another phone sets the chat up, and the first one is used again
+- **THEN** it shows the chat, ready to ask
+
+#### Scenario: settings change only what was changed on the page
+- **GIVEN** **Settings** open on a phone, and a limit that another phone then changed to $5
+- **WHEN** the number of questions is changed to 20 and saved
+- **THEN** the number is 20 and the limit is $5
+
+#### Scenario: a page whose chat was taken off says so
+- **GIVEN** the chat open on one phone and **Settings** on another
+- **WHEN** a third takes the chat off, and both are used
+- **THEN** both show how to set it up, and say `The chat isn't set up yet.`
+
 ## MODIFIED Requirements
 
 ### Requirement: The key never leaves the box but to its provider

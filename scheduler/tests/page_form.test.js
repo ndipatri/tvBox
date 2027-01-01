@@ -225,6 +225,19 @@ test("many phones don't fill the box", () => {
   }, { steps: (read) => (/Something slow/.test(read.turns.at(-1).said) ? gate.promise : { words: 'Hi.' }) });
 });
 
+test('an empty conversation makes room first', () => withSign(async (chat) => {
+  const phones = Array.from({ length: 49 }, () => chat.phone());
+  for (const pass of phones) {
+    chat.clock.ms += 1000;
+    await chat.said(pass, 'Hello');
+  }
+  chat.clock.ms += 1000;
+  await chat.talk(chat.phone());
+  chat.clock.ms += 1000;
+  await chat.said(chat.phone(), 'Hello');
+  assert.ok((await chat.talk(phones[0])).messages.length, 'the quietest is still there');
+}, { steps: () => ({ words: 'Hi.' }) }));
+
 test('a request from no phone opens no form', () => withSign(async (chat, pass) => {
   assert.equal((await openPage(chat, null)).status, 400);
   assert.equal((await chat.talk(pass)).form, null);

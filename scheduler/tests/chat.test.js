@@ -297,6 +297,14 @@ test('two phones can\'t both set it up at once', async () => {
   }, { chat: { adapters: [slow] } });
 });
 
+test('an old page can\'t set the chat up over another', () => withChat([], async (chat) => {
+  const pass = await chat.ready({ limit: 10 });
+  await chat.said(pass);
+  refusal(await chat.setup({ first: true, limit: 2, key: undefined }), 409, 'The chat was set up meanwhile, so nothing was changed.');
+  const talk = await chat.talk(pass);
+  assert.deepEqual([talk.limit, last(talk)], [10, 'Done.']);
+}));
+
 // ---- Changing it ----
 
 test('only the limit is changed', () => withChat([], async (chat) => {

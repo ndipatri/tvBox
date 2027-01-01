@@ -126,6 +126,7 @@ final class _SaidState extends State<_Said> {
       child: LayoutBuilder(
         builder: (context, room) => SingleChildScrollView(
           controller: _scroll,
+          reverse: _isNew,
           padding: const EdgeInsets.fromLTRB(16, 0, 16, _below),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: max(0, room.maxHeight - _below)),
@@ -172,6 +173,8 @@ final class _SaidState extends State<_Said> {
     );
   }
 
+  bool get _isNew => widget.talk.messages.isEmpty && widget.talk.form is NoForm;
+
   News get _first => switch (widget.talk) {
     Talk(form: BoxForm()) => News.form,
     Talk(endsInList: true) => News.list,
@@ -195,6 +198,6 @@ final class _SaidState extends State<_Said> {
       News.words || News.nothing => null,
     };
     if (at case final BuildContext at when at.mounted) return Scrollable.ensureVisible(at);
-    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    _scroll.jumpTo(_isNew ? _scroll.position.minScrollExtent : _scroll.position.maxScrollExtent);
   }
 }

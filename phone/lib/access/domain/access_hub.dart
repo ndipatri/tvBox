@@ -71,12 +71,30 @@ final class AccessHub {
       case Opening():
         await begin();
       case Inside() || FirstSetUp() || ChangingSettings():
-        await lookAtVersion();
+        if (await _box.read(_chat) case Given(:final value)) {
+          _takeNewVersion(value);
+          _follow(value);
+        }
+    }
+  }
+
+  void _follow(Json value) {
+    if (_working) return;
+    switch ((_place, value)) {
+      case (FirstSetUp(), {'ready': true}):
+        _go(const Inside());
+      case (ChangingSettings(), {'ready': false}):
+        _go(FirstSetUp(_companies));
+      case _:
+        return;
     }
   }
 
   Future<void> _enter(BoxAnswer answer) async {
     switch (answer) {
+      case Refused(:final status, :final words) when status == 403 || (status == 409 && _place is FirstSetUp):
+        await begin();
+        _notices.wrong(words);
       case Trouble(:final words):
         _notices.wrong(words);
       case Given(:final value):

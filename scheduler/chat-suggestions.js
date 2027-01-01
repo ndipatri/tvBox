@@ -105,7 +105,9 @@ function createSuggestions({ file, logDir, log, note, now, tick, clockIsSet, eve
 
   async function make({ adapter, model, key, limit, since, questions }) {
     fresh = false; // until something is asked, from here on
+    const which = setups;
     const { asked } = await lastAsked(logDir, { most: questions, since });
+    if (which !== setups) return; // taken off or changed meanwhile: nothing is sent for it
     const newest = asked.length ? asked[asked.length - 1].at : null;
     if (asked.length < ENOUGH || newest === has.sent) return;
     const said = JSON.stringify(asked.map(({ text, asked: how }) => Object.assign({ asked: Array.from(text).slice(0, MOST_OF_A_QUESTION).join('') }, how === 'suggestion' ? { tapped: true } : {})));
@@ -117,7 +119,6 @@ function createSuggestions({ file, logDir, log, note, now, tick, clockIsSet, eve
       later();
       return void none('not enough is left of today\'s limit');
     }
-    const which = setups;
     const got = await once(adapter, { key, model: asks, instructions: INSTRUCTIONS, tools: [SHOW_SUGGESTIONS], turns: [{ said, results: [] }] });
     const cost = got.used ? port.costOf(model.prices, got.used) : most;
     settle(cost);

@@ -3,6 +3,7 @@
 'use strict';
 const assert = require('assert');
 const { suite, TEXT } = require('./chat-phone.js');
+const { nap } = require('./browser.js');
 const { OPUS, KEY, MONDAY, held, formOf, NAME, words, last } = require('./chat-box.js');
 
 const { test, run } = suite();
@@ -58,6 +59,7 @@ test('suggestions don\'t change while they are looked at', (use) => use((read) =
   await chat.later(10);
   assert.deepEqual(JSON.parse(chat.text('chat-suggestions.json')).suggestions, NEW);
   await page.wake();
+  await nap(300);
   assert.deepEqual(await offered(page, [...TWO, ...NEW]), TWO);
   const other = await chat.page({ new: true });
   await offers(other, NEW, [...TWO, ...NEW]);
@@ -82,6 +84,14 @@ test('long suggestions fit a small phone', (use) => use([], async (chat) => {
   await inside(await page.field(TEXT));
   // With the keyboard up there is less room, and each can still be reached.
   await page.keyboard(true);
+  await page.type(TEXT, 'Hel');
+  await offers(page, [], LONG);
+  await page.type(TEXT, '');
+  await page.until('the nearest is in sight', async () => {
+    const [nearest] = await page.all('button', LONG[4]);
+    const at = nearest && await nearest.at();
+    return at && Math.min(at.bottom, (await (await page.field(TEXT)).at()).y) - at.y >= 24; // there is little more room
+  });
   await page.tap(LONG[4]);
   await page.shows('Done.');
   assert.equal(words(await chat.talk(page.pass))[0], LONG[4]);
@@ -112,8 +122,8 @@ test('a suggestion that can\'t be asked isn\'t lost', (use) => {
 });
 
 test('a tap on an old page still counts as a tap', (use, browser) => {
-  const gate = held();
-  return use((read) => (/Something slow/.test(read.turns[0].said) ? gate.promise : { words: 'Done.' }), async (chat) => {
+  let gate = held();
+  return use((read) => (/Something slow/.test(read.turns.at(-1).said) ? gate.promise : { words: 'Done.' }), async (chat) => {
     const page = await chat.page({ new: true });
     await offers(page, TWO);
     await chat.box.again();
@@ -131,10 +141,17 @@ test('a tap on an old page still counts as a tap', (use, browser) => {
     // Words that were changed are the person's own.
     await page.tap('Start again');
     await offers(page, TWO);
+    gate = held();
+    await chat.ask(other, 'Something slow');
+    await page.tap(TWO[1]);
+    await page.shows(BUSY);
+    gate.go({ words: 'Done.' });
+    await chat.rest(other);
+    await page.type(TEXT, 'Play');
     await page.type(TEXT, TWO[1]);
     await page.tap('Ask');
-    await page.until('it is asked', () => askedOf(chat).length === 3);
-    assert.deepEqual(askedOf(chat)[2], ['typed', TWO[1]]);
+    await page.until('it is asked', () => askedOf(chat).length === 4);
+    assert.deepEqual(askedOf(chat)[3], ['typed', TWO[1]]);
   }, withSuggestions(TWO));
 });
 
@@ -152,8 +169,7 @@ test('the number of questions is set on the page', (use) => use([], async (chat)
   await page.type(COUNT, '0');
   await page.tap('Save');
   await page.shows('Saved.');
-  await page.field(TEXT);
-  assert.deepEqual(await offered(page), []);
+  await offers(page, []);
   assert.equal(JSON.parse(chat.text('chat.json')).questions, 0);
 }, withSuggestions(TWO)));
 

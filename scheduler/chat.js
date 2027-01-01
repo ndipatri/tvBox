@@ -22,7 +22,7 @@ const { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, videoForm } = require('./chat-form.j
 const { NotSaved, changedWords } = require('./page_form.js');
 const { NoVideo } = require('./page_video.js');
 const lists = require('./list.js');
-const { createChatLog } = require('./chat-log.js');
+const { createChatLog, lastAsked } = require('./chat-log.js');
 const { createSuggestions, QUESTIONS } = require('./chat-suggestions.js');
 const { readPrivate, writePrivate } = require('./private_file.js');
 
@@ -1184,8 +1184,10 @@ function createChat({
   async function changeSetup(given) {
     const old = saved;
     const {
-      provider = old && old.provider, model: modelId = old && old.model, key: pasted, limit = old ? old.limit : LIMIT.start, questions = old ? questionsOf(old) : QUESTIONS.start, ...strange
+      provider = old && old.provider, model: modelId = old && old.model, key: pasted, limit = old ? old.limit : LIMIT.start, questions = old ? questionsOf(old) : QUESTIONS.start, first = false, ...strange
     } = given;
+    // A page that was open since before there was one doesn't know what it would undo.
+    if (first && old) return fail(409, 'The chat was set up meanwhile, so nothing was changed.');
     const adapter = adapterOf(provider);
     const model = modelOf(adapter, modelId);
     if (!model || Object.keys(strange).length) return fail(400, 'The box doesn\'t know that AI. Pick one from the list.');
@@ -1202,13 +1204,12 @@ function createChat({
     if (key && !/^[\x21-\x7e]{1,500}$/.test(key)) return badKey();
     const next = { provider, model: modelId, key: key || old.key, limit, questions };
     const newKey = !stays || next.key !== old.key;
-    // What was asked before isn't sent with another key: its account may be someone else's.
-    next.since = newKey ? now().toISOString() : old.since;
     const changed = newKey || next.model !== old.model;
     if (changed) {
       const no = await checkKey(adapter, model, next.key);
       if (no) return no === 'key' ? badKey() : no;
     }
+    next.since = newKey ? await fromNow() : old.since;
     if (old && !saved) return notSetUp(); // taken off while the key was checked
     save(next);
     if (changed) dropAll();
@@ -1219,6 +1220,13 @@ function createChat({
     if (old && old.key !== next.key) log('The chat\'s key was changed.');
     const left = old && old.key !== next.key ? ' Delete the old key at ' + adapterOf(old.provider).name + ' too: it works until you do.' : '';
     return json(200, { message: (old ? 'Saved.' : 'The chat is set up.') + left });
+  }
+  // What was asked before isn't sent with another key: its account may be someone else's.
+  // The box's clock may be behind until it has the internet, so not before the last question either.
+  async function fromNow() {
+    let last = 0;
+    try { last = Date.parse((await lastAsked(logDir, { most: 1 })).asked[0].at) + 1 || 0; } catch (e) { /* nothing was asked */ }
+    return new Date(Math.max(now().getTime(), last)).toISOString();
   }
   // Null when the key can use the model, 'key', or a refusal.
   async function checkKey(adapter, model, key, tries = 1, first = tick()) {
