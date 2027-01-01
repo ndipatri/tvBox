@@ -690,7 +690,7 @@ SIGN=$PAGES/harbor
 post /api/pages '{"name":"harbor","hideAddressCode":true}' >/dev/null
 node "$REPO/scheduler/page-copy.js" put "$REPO/pages/espresso-station" $SIGN/ | sed 's/^/   /'
 check "the sign's files are on the page, byte for byte" bash -c "
-  for f in grind.html qr.js store.js icons/grind-512.png; do curl -fsS $SIGN/\$f | cmp -s - '$REPO/pages/espresso-station/'\$f || exit 1; done"
+  for f in index.html qr.js store.js; do curl -fsS $SIGN/\$f | cmp -s - '$REPO/pages/espresso-station/'\$f || exit 1; done"
 check "a new sign has no coffees of anyone's" bash -c "
   list=\$(curl -fsS $SIGN/.files) && grep -q index.html <<<\"\$list\" && ! grep -qE 'beans.json|cafe.json|photos/' <<<\"\$list\""
 sign_url="http://$(hostname).local:8090/harbor/"
@@ -702,6 +702,17 @@ echo "   $(post /api/github-filters '{"name":"Harbor","on":true}')"
 check "a playlist shows the sign" within 120 logged "Harbor: showing $sign_url"
 check "the sign is on the TV" within 10 hosted_shown
 check "it is on by its schedule, not picked" bash -c "test ! -e '$VIDEOS/override.json' && grep -q '^Harbor (scheduled' '$VIDEOS/status'"
+# A video with sound at its top, 12 seconds: made by the box, with what setup
+# installed, and then shown whole at each turn.
+ffmpeg -loglevel error -f lavfi -i "color=c=orange:s=320x240:d=12:r=24" -f lavfi -i sine=d=12 -shortest -pix_fmt yuv420p "$E/top.mp4"
+film="$(upload "$E/top.mp4" Top.mp4 | grep -o '[0-9]*-top.mp4' | head -1)"
+echo "   $(agent tools/call "{\"name\":\"put_video\",\"arguments\":{\"name\":\"harbor\",\"file\":\"photos/cafe-1.mp4\",\"video\":\"photos/$film\"}}" | cut -c1-200)"
+check "an agent puts a video on the sign, without its sound" test "$(ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$VIDEOS/pages/harbor/photos/cafe-1.mp4")" = h264,320,240
+echo '{"picture":"cafe-1.mp4"}' | curl -fsS -X PUT --data-binary @- $SIGN/cafe.json >/dev/null
+whole_turn() { hosted_shown && node -e 'process.exit(Number(process.argv[1]) > 12 && Number(process.argv[1]) < 14 ? 0 : 1)' "$(mpv_get image-display-duration)"; }
+check "its turn on the TV is as long as the video" within 120 whole_turn; echo "   a turn takes $(mpv_get image-display-duration) s"
+curl -fsS -X DELETE $SIGN/cafe.json >/dev/null; curl -fsS -X DELETE $SIGN/photos/cafe-1.mp4 >/dev/null
+curl -sS -o /dev/null -X POST -d "{\"name\":\"$film\"}" "$SITE/api/uploads/remove"
 switched_off() { node -e '
   const f = JSON.parse(require("fs").readFileSync(process.argv[1])).filters.filter((x) => ["Rehearsal", "Harbor"].includes(x.name) && x.off);
   process.exit(f.length === 1 && f[0].name === process.argv[2] ? 0 : 1);' "$VIDEOS/filters.json" "$1"; }

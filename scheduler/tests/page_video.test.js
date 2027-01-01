@@ -21,7 +21,7 @@ function test(name, fn) { tests.push([name, fn]); }
 const has = (command) => spawnSync('sh', ['-c', 'command -v ' + command]).status === 0;
 const real = process.platform === 'linux' && has('ffmpeg') && has('taskset');
 // A test that needs the real ffmpeg.
-const filmed = (name, fn) => test(name, real ? fn : () => { left++; });
+const filmed = (fn) => (real ? fn : () => { left++; });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-video-'));
@@ -97,7 +97,7 @@ const WAITS = 'echo out_time_us=500000; while [ ! -e "$(dirname "$0")/go" ]; do 
 
 // ---------- What is made ----------
 
-filmed('a video on the box is put on a page', () => withHarbor({ 'christmas/santa.mp4': withSound() }, async (box) => {
+test('a video on the box is put on a page', filmed(() => withHarbor({ 'christmas/santa.mp4': withSound() }, async (box) => {
   const before = fs.readFileSync(path.join(box.root, 'christmas/santa.mp4'));
   assert.equal(probe(path.join(box.root, 'christmas/santa.mp4')).streams.length, 2, 'it has sound');
   assert.equal((await ask(box, 'christmas/santa.mp4')).status, 202);
@@ -106,9 +106,9 @@ filmed('a video on the box is put on a page', () => withHarbor({ 'christmas/sant
   assert.deepEqual(made.streams.map((s) => [s.codec_name, s.width, s.height]), [['h264', 640, 360]], 'no sound');
   assert.ok(Math.abs(made.seconds - 2) < 0.1, String(made.seconds));
   assert.ok(fs.readFileSync(path.join(box.root, 'christmas/santa.mp4')).equals(before));
-}));
+})));
 
-filmed("a phone's video is put on a page without its notes", () => {
+test("a phone's video is put on a page without its notes", filmed(() => {
   const phone = fromPhone();
   const { video, format } = probe(phone);
   assert.deepEqual([video.width, video.height, Math.abs(video.side_data_list[0].rotation)], [3840, 2160, 90]);
@@ -127,9 +127,9 @@ filmed("a phone's video is put on a page without its notes", () => {
     assert.deepEqual(everything(box).filter((p) => !before.includes(p)), ['pages/harbor/photos/cafe-1.mp4']);
     assert.equal(await (await fetch(box.site + '/api/filters')).text(), playlists);
   }, { chatFile: (name) => (name === 'chat-1.mov' ? { file: phone, kind: 'video', called: 'IMG_1.MOV' } : null) });
-});
+}));
 
-filmed('a video is made no bigger than the TV, in its own shape', async () => {
+test('a video is made no bigger than the TV, in its own shape', filmed(async () => {
   for (const [size, rate, sar, want] of [['3840x2160', 30, 1, [1920, 1080, '30/1']], ['720x1280', 24, 1, [720, 1280, '24/1']],
     ['2000x2000', 30, 1, [1080, 1080, '30/1']], ['400x402', 50, 1, [400, 402, '30/1']], ['720x480', 30, '32/27', [852, 480, '30/1']]]) {
     const from = ffmpeg(...test2(size, 0.5, rate), '-vf', 'setsar=' + sar, ...X264, 'shape-' + size + '.mp4');
@@ -139,11 +139,11 @@ filmed('a video is made no bigger than the TV, in its own shape', async () => {
     assert.deepEqual([video.width, video.height, video.avg_frame_rate], want, size);
     assert.ok([undefined, '1:1'].includes(video.sample_aspect_ratio), size);
   }
-});
+}));
 
 const HDR = ['-vf', 'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv',
   '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=none', '-tag:v', 'hvc1'];
-filmed("a phone's HDR video gets ordinary colours, and that takes little", async () => {
+test("a phone's HDR video gets ordinary colours, and that takes little", filmed(async () => {
   const from = ffmpeg(...test2('3840x2160', 1), ...HDR, 'hdr.mov');
   const work = fs.mkdtempSync(path.join(dir, 'work-'));
   const videos = createPageVideos({ pages: { makeRoom: () => true }, keepFreeBytes: 0 });
@@ -160,11 +160,11 @@ filmed("a phone's HDR video gets ordinary colours, and that takes little", async
   const making = time(makeArgs(from, seen, path.join(work, 'again.mp4')));
   if (process.env.TIMES) console.log('HDR: reading ' + reading + ', making ' + making + ', ' + (making / reading).toFixed(1) + ' times');
   assert.ok(making < reading * 12, making + ' s, and only reading it ' + reading);
-});
+}));
 
 // ---------- What is refused ----------
 
-filmed('a video that is too long is refused', () => {
+test('a video that is too long is refused', filmed(() => {
   const long = ffmpeg('-f', 'lavfi', '-i', 'color=s=64x64:r=5:d=130', ...X264, 'long.mp4');
   const just = ffmpeg('-f', 'lavfi', '-i', 'color=s=64x64:r=5:d=120.4', ...X264, 'just.mp4');
   return withHarbor({ 'christmas/long.mp4': long, 'christmas/just.mp4': just }, async (box) => {
@@ -174,9 +174,9 @@ filmed('a video that is too long is refused', () => {
     assert.equal((await ask(box, 'christmas/just.mp4')).status, 202, 'two minutes and a bit is two minutes');
     assert.deepEqual(await ended(box), { state: 'done' });
   });
-});
+}));
 
-filmed('only a video is put on a page as one', () => {
+test('only a video is put on a page as one', filmed(() => {
   const secret = ffmpeg(...test2('64x64', 1), ...X264, 'secret.mp4');
   return withHarbor({
     'photos/00001-beach.jpg': 'x', 'christmas/list.mp4': "ffconcat version 1.0\nfile '" + secret + "'\n",
@@ -192,7 +192,7 @@ filmed('only a video is put on a page as one', () => {
     ]) assert.deepEqual(await ask(box, video), { status, body: { error } }, video);
     assert.deepEqual(everything(box), before);
   });
-});
+}));
 
 test('a page, and a name for its video, that there cannot be are refused', async () => {
   const made = scripts('echo made > "$out"');

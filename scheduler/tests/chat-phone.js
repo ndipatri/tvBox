@@ -381,4 +381,4 @@ function suite() {
   return { test, run: () => run().catch((e) => { console.error('FAIL: ' + (e.stack || e)); process.exit(1); }) };
 }
 
-module.exports = { suite, png, jpegSize, FILMS, TEXT, nap };
+module.exports = { dotsOf, suite, png, jpegSize, FILMS, TEXT, nap };

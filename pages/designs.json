@@ -40,7 +40,7 @@
       "cafe.json top": "The first line of the board, about five letters: longer is made smaller to fit. When both lines are empty the page's title is Now Serving.",
       "cafe.json bottom": "The second line of the board, or empty.",
       "cafe.json line": "A small line under NOW SERVING, or empty.",
-      "cafe.json picture": "The big picture at the top, best a little wider than tall, with nothing important in its top left, where the board sits: the name of a .jpg in the page's photos folder, without photos/ in front (put_picture puts one there), or empty for plain green.",
+      "cafe.json picture": "The big picture or video at the top, best a little wider than tall, with nothing important in its top left, where the board sits: the name of a .jpg or .mp4 in the page's photos folder, without photos/ in front (put_picture or put_video puts one there), or empty for plain green. A video plays round and round, without sound.",
       "cafe.json position": "Which part of the big picture shows when it doesn't fit: a number, 0 (its top or left) to 100 (its bottom or right), or empty for the middle."
     },
     "form": [
@@ -67,7 +67,7 @@
       {
         "title": "The cafe",
         "fields": [
-          { "label": "Picture or video", "at": "cafe.json picture", "kind": "photo or video", "folder": "photos", "called": "cafe", "shape": 1.2, "place": "cafe.json position" },
+          { "label": "Picture or video", "at": "cafe.json picture", "kind": "photo or video", "folder": "photos", "called": "cafe", "shape": 1.174, "place": "cafe.json position" },
           { "label": "Move the picture", "at": "cafe.json position", "kind": "slider", "min": 0, "max": 100, "steps": 20, "start": 50 },
           { "label": "First line of the name", "at": "cafe.json top", "kind": "words", "most": 20 },
           { "label": "Second line of the name", "at": "cafe.json bottom", "kind": "words", "most": 20 },
