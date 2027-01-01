@@ -3,6 +3,8 @@
 // this makes it a message in the A2UI 1.0 format (https://a2ui.org), with a
 // catalog of the box's own: fewer of A2UI's parts, and some it doesn't have, to
 // pick a photo, files for the TV, what is on the box by its pictures, or a day of the year.
+// The box makes some forms itself, for a video or a page (page_form.js). Those
+// can have one part more, to choose one photo or video.
 //
 // The box and the chat's page both use this, so it has no DOM and no Node in
 // it. The page's checks are only for the person: the box does its own.
@@ -55,6 +57,9 @@
   // A picture on a page the box hosts, such as mochi-cafe/photos/decaf-1.jpg.
   const isPicture = (v) => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,39}(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*){1,6}\.(jpe?g|png|gif|webp)$/i.test(v);
 
+  // The same, or a video, of a name a page can have.
+  const isShown = (v) => isPicture(v) || (typeof v === 'string' && isPicture(v.replace(/\.(mp4|webm)$/i, '.jpg')));
+
   // ---- The parts ----
 
   // What each may have, and what it can't go without. `is` checks a value and
@@ -100,9 +105,23 @@
     MediaPicker: { needs: { label: WORDS, path: PATH }, may: { playlist: WORDS, only: oneOf('uploads'), checks: CHECKS } },
     Button: { needs: { child: CHILD, event: EVENT }, may: { variant: oneOf('default', 'primary', 'borderless') } },
   };
+  // For the box's own forms only, so the AI is told of none of it. `now` is the
+  // one there is, `shape` the width of its room over the height, and `mover` the
+  // id of the slider that moves it there, which `middle` is the start of.
+  const OWN_PARTS = {
+    PicturePicker: {
+      needs: { label: WORDS, path: PATH, takes: oneOf('photos', 'videos', 'both') },
+      may: { now: { is: isShown, must: 'a picture or video on a page' }, shape: { is: (v) => isNumber(v) && v > 0, must: 'a number over 0' }, mover: CHILD, middle: NUMBER, checks: NEEDED },
+    },
+  };
+  const FROM_PHONE = /^chat-[0-9a-f]{32}$/; // a file picked on the phone, once the box has it
+  const takesKind = (part, kind) => part.takes === 'both' || part.takes === kind + 's';
   const pathOf = (part) => (part.value ? part.value['@path'] : null); // of a part once it is A2UI's
   const keyOf = (path) => path.slice(1).split('/').join('.');
   const isNumeric = (part) => part.component === 'TextField' && part.variant === 'number';
+
+  // The pictures a form shows from pages, in its order: as <page>/<file>.
+  const picturesOf = (components) => components.map((p) => (p.component === 'Image' ? p.url : p.component === 'PicturePicker' ? p.now : undefined)).filter(Boolean);
 
   // ---- Reading what the AI gave ----
 
@@ -113,13 +132,14 @@
   // dataModel } in A2UI's words, or { wrong } saying which part and why.
   // `media`, for a MediaPicker: the box's photos and videos in the order to show
   // them, { name, called, playlists: those it is in }, and all the playlists' names.
-  function read(given, media = { items: [], playlists: [] }) {
-    try { return readAll(given, media); } catch (e) {
+  // `own`: the box made it itself, and may use OWN_PARTS.
+  function read(given, media = { items: [], playlists: [] }, own = false) {
+    try { return readAll(given, media, own); } catch (e) {
       if (e instanceof Wrong) return { wrong: e.message };
       throw e;
     }
   }
-  function readAll(given, media) {
+  function readAll(given, media, own) {
     if (!isPlain(given)) refuse('show_form takes components and data.');
     const { components, data = {}, ...strange } = given;
     if (Object.keys(strange).length) refuse('show_form has no ' + Object.keys(strange)[0] + '.');
@@ -134,7 +154,7 @@
       if (part.id in {}) refuse('Call the part ' + part.id + ' something else.');
       if (byId.has(part.id)) refuse('There are two parts called ' + part.id + '.');
       byId.set(part.id, part);
-      checkPart(part);
+      checkPart(part, own);
     });
     if (!byId.has('root')) refuse('One part must have the id root: the one all the others are in.');
     checkTree(byId);
@@ -147,6 +167,7 @@
       if (!shownBy(p, media).length) refuse(p.id + ': there are no photos or videos ' + (p.only ? 'people added ' : 'on the box ') + 'to pick from.');
       if (p.playlist !== undefined && !media.playlists.some((name) => same(name, p.playlist))) refuse(p.id + ': there is no playlist called ' + p.playlist + ' on the box. For a new one, leave playlist out.');
     }
+    for (const p of components) if (p.mover !== undefined && (byId.get(p.mover) || {}).component !== 'Slider') refuse(p.id + ': its mover must be a Slider.');
     const buttons = components.filter((p) => p.component === 'Button');
     if (!buttons.length) refuse('A form needs a Button, or it can\'t be sent.');
     const paths = inputs.map((p) => p.path);
@@ -176,10 +197,11 @@
     return { components: made, dataModel };
   }
 
-  function checkPart(part) {
+  function checkPart(part, own) {
     const { id, component, ...rest } = part;
-    if (!has(PARTS, component)) refuse(id + ': the box has no ' + component + '. It has ' + Object.keys(PARTS).join(', ') + '.');
-    const { needs, may = {} } = PARTS[component];
+    const known = own ? Object.assign({}, PARTS, OWN_PARTS) : PARTS;
+    if (!has(known, component)) refuse(id + ': the box has no ' + component + '. It has ' + Object.keys(PARTS).join(', ') + '.');
+    const { needs, may = {} } = known[component];
     for (const [k, v] of Object.entries(rest)) {
       const rule = has(needs, k) ? needs[k] : has(may, k) ? may[k] : null;
       if (!rule) refuse(id + ': a ' + component + ' has no ' + k + '.');
@@ -208,14 +230,15 @@
   }
 
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-  // What a MediaPicker shows.
-  const shownBy = (part, { items }) => items.filter((i) => part.only !== 'uploads' || i.name.startsWith('photos/'));
+  // What a MediaPicker or a PicturePicker shows. Two files that play as one can't be one picture.
+  const shownBy = (part, { items }) => items.filter((i) => (part.component === 'PicturePicker'
+    ? !i.name.includes(' + ') && takesKind(part, kindOf(i.name)) : part.only !== 'uploads' || i.name.startsWith('photos/')));
 
   // A part in A2UI's words.
   function inA2ui({ path, checks, event, ...rest }, inputs, media) {
     const value = path && { '@path': path };
     return Object.assign(rest, rest.component === 'DateTimeInput' ? { enableTime: true } : {},
-      rest.component === 'MediaPicker' ? { options: shownBy(rest, media).map((u) => ({ label: u.called, value: u.name })) } : {}, value ? { value } : {}, checks ? {
+      ['MediaPicker', 'PicturePicker'].includes(rest.component) ? { options: shownBy(rest, media).map((u) => ({ label: u.called, value: u.name })) } : {}, value ? { value } : {}, checks ? {
       '@checks': checks.map(({ call, message, ...limits }) => Object.assign({ condition: { '@call': call, args: Object.assign({ value }, limits) } }, message ? { message } : {})),
     } : {}, event ? {
       action: { event: { name: event.name, context: Object.fromEntries((event.sends || inputs.map((p) => p.path)).map((p) => [keyOf(p), { '@path': p }])) } },
@@ -233,6 +256,9 @@
       start = given;
     } else if (part.component === 'PhotoPicker') {
       if (!none && given !== '') refuse(part.id + ': a PhotoPicker starts empty. Leave it out of data, and show the picture there is now with an Image.');
+      start = '';
+    } else if (part.component === 'PicturePicker') {
+      if (!none) refuse(part.id + ': a PicturePicker starts empty. What is there goes in now.');
       start = '';
     } else if (part.component === 'MediaPicker') {
       if (!none) refuse(part.id + ': leave it out of data. The box fills it in, and ticks what its playlist plays.');
@@ -284,6 +310,9 @@
   function kindWrong(part, value) {
     if (part.component === 'CheckBox') return typeof value === 'boolean' ? null : 'It is true or false.';
     if (part.component === 'PhotoPicker') return typeof value === 'string' ? null : 'Pick the photo again.';
+    if (part.component === 'PicturePicker') {
+      return typeof value === 'string' && (value === '' || FROM_PHONE.test(value) || part.options.some((o) => o.value === value)) ? null : 'Pick one of these.';
+    }
     if (part.component === 'FilePicker') {
       if (!Array.isArray(value) || !value.every((v) => typeof v === 'string') || new Set(value).size !== value.length) return 'Pick the files again.';
       return value.length <= MOST_FILES ? null : 'Pick at most ' + MOST_FILES + '.';
@@ -370,6 +399,13 @@
         if (!kindSent(part, value)) return wrong(part.label + ': Pick the photo again.');
         photos.push(value);
       }
+      if (part.component === 'PicturePicker' && FROM_PHONE.test(value)) {
+        const kind = kindSent(part, value);
+        if (!kind || !takesKind(part, kind)) return wrong(part.label + ': Pick it again.');
+        files.push({ name: value, kind });
+        shown.push(part.label + ': a new ' + kind);
+        continue;
+      }
       if (part.component === 'FilePicker') {
         const sent = value.map((name) => ({ name, kind: kindSent(part, name) }));
         if (sent.some((f) => !f.kind)) return wrong(part.label + ': Pick the files again.');
@@ -387,13 +423,14 @@
     if (part.component === 'CheckBox') return value ? 'yes' : 'no';
     if (part.component === 'ChoicePicker') return part.options.filter((o) => value.includes(o.value)).map((o) => o.label).join(', ') || 'none';
     if (part.component === 'MediaPicker') return kindsInWords(value.map(kindOf)) || 'none';
+    if (part.component === 'PicturePicker') return value ? part.options.find((o) => o.value === value).label : 'nothing new';
     if (value === '') return '(empty)';
     if (part.component === 'DateTimeInput') return (Number(value.slice(0, 2)) % 12 || 12) + value.slice(2) + (value < '12' ? ' AM' : ' PM');
     if (part.component === 'DayPicker') return monthOf(value)[0] + ' ' + Number(value.slice(3));
     return String(value);
   }
 
-  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, MOST_FILES, MOST_BYTES, MONTHS, kindOf, fileWrong, kindsInWords, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, isNumeric, pathOf };
+  const form = { VERSION, CATALOG, MOST_PARTS, MOST_PHOTOS, MOST_FILES, MOST_BYTES, MONTHS, isShown, kindOf, takesKind, fileWrong, kindsInWords, PARTS: Object.keys(PARTS), read, message, at, valueOf, wrongWith, sendsOf, tapped, answerOf, inWords, picturesOf, isNumeric, pathOf };
   if (typeof module === 'object' && module.exports) module.exports = form;
   else root.tvboxForm = form;
 })(this);

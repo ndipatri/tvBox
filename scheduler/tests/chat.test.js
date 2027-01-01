@@ -442,12 +442,13 @@ test('the AI is given the box\'s own tools', () => withChat([], async (chat) => 
   const { tools } = (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json.result;
   assert.ok(tools.length >= 23);
   const given = chat.ai.sent[0].read.tools;
-  assert.deepEqual(given.slice(0, -2), tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
-  // And two of its own, that no other agent has.
-  assert.deepEqual(given.slice(-2).map((t) => t.name), ['show_form', 'show_list']);
+  assert.deepEqual(given.slice(0, -4), tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
+  // And four of its own, that no other agent has.
+  assert.deepEqual(given.slice(-4).map((t) => t.name), ['show_form', 'choose_video', 'edit_page', 'show_list']);
+  const { description: form } = given.at(-4);
   assert.deepEqual(Object.keys(PARTS_SAID), forms.PARTS, 'it is told of every part');
-  for (const name of forms.PARTS) assert.ok(given.at(-2).description.includes(name + ' {'), name);
-  assert.match(given.at(-2).description, /Make or change nothing for it before it is filled in/);
+  for (const name of forms.PARTS) assert.ok(form.includes(name + ' {'), name);
+  assert.match(form, /Make or change nothing for it before it is filled in/);
 }));
 
 test('a person says filter in the chat', () => withChat([], async (chat) => {
@@ -1486,7 +1487,7 @@ test('the AI is told to use the pickers', () => withChat([], async (chat) => {
   assert.match(instructions, /time of day with a DateTimeInput and a day of the year with a DayPicker/);
   assert.match(instructions, /11-4thu, with a TextField/);
   assert.match(instructions, /To make or edit a playlist, ask in the form for all it has, filled in: its name, a MediaPicker for that playlist .*the first and last day, the weekdays, and when it starts and stops/);
-  assert.match(tools.at(-2).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
+  assert.match(tools.at(-4).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
 }));
 
 test('a form isn\'t a Yes', () => withChat([{ calls: [formOf([text('sure', 'Really?')], {}, button('del', 'Delete it'))] }, { calls: [['remove_page', { name: 'menu' }]] }], async (chat) => {
@@ -2401,11 +2402,11 @@ test('the AI knows what was played from a list', () => withFamily({ trouble: 'cr
   for (const n of [1, 2]) {
     await chat.said(pass, 'Make it stop at 9');
     const { said } = chat.ai.sent[n].read.turns.at(-1);
-    assert.match(said, /^\[[^\]]*tapped Play[^\]]*\]\nPlay the playlist Christmas\. The box: Playing Christmas until 11:00 PM\./);
+    assert.match(said, /^\[[^\]]*the box did it without you[^\]]*\]\nPlay the playlist Christmas\. The box: Playing Christmas until 11:00 PM\./);
     assert.match(said, /Make it stop at 9$/);
   }
   await chat.said(pass, 'Thanks');
-  assert.ok(!/tapped Play/.test(chat.ai.sent[3].read.turns.at(-1).said));
+  assert.ok(!/did it without you/.test(chat.ai.sent[3].read.turns.at(-1).said));
 }));
 
 test('the AI knows of a Play after an answer it declined', () => withFamily({ words: '', end: 'declined' }, { words: 'Until 9.' })(async (chat) => {

@@ -15,6 +15,7 @@ const { addressUrl } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { createPages, fromOwnAddress, OWN_ADDRESS } = require('./pages.js');
 const { createPageVideos, NoVideo } = require('./page_video.js');
+const { createPageForms } = require('./page_form.js');
 const { SMALL_PREFIX, PICTURE_SIZE } = require('./webshot.js');
 const mcp = require('./mcp.js');
 const { createChat } = require('./chat.js');
@@ -818,6 +819,8 @@ function createWebsite(options) {
     }
   }
 
+  // { file, kind } of a photo or video on the box, by its name, or null.
+  const fileCalled = (name) => logic.items().find((i) => i.path === name) || null;
   // The file of a video on the box, by its name, or of one picked in the chat;
   // or an answer that refuses it.
   function videoCalled(name) {
@@ -826,7 +829,7 @@ function createWebsite(options) {
       if (!picked) return json(404, { error: 'No video called ' + name + '. One from the chat goes when its conversation does.' });
       return picked.kind === 'video' ? picked.file : fail(NOT_A_VIDEO);
     }
-    const found = logic.items().find((i) => i.path === name);
+    const found = fileCalled(name);
     if (!found) return json(404, { error: 'No video called ' + name + ' on the box.' });
     return found.kind === 'video' ? found.file : fail(NOT_A_VIDEO);
   }
@@ -1565,7 +1568,7 @@ function createWebsite(options) {
       : json(507, { error: 'Not enough room on the box for ' + name + ': ' + gbText(limits.keepFreeBytes) + ' must stay free.' });
   }
 
-  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow, playsAllTheTime: logic.playsAllTheTime };
+  return { handle, choices, receiveUpload, fileResponse, roomFor, playNow, fileCalled, playsAllTheTime: logic.playsAllTheTime };
 }
 
 function gbText(bytes) {
@@ -1637,6 +1640,7 @@ function startWebsite(options, port) {
   };
   const pages = options.pages || createPages({
     root: options.pagesRoot || options.videoRoot + '/pages',
+    designsDir: options.designsDir,
     config: options.config,
     hostname: options.hostname,
     readAddress: options.readAddress,
@@ -1673,6 +1677,10 @@ function startWebsite(options, port) {
     file: options.videoRoot + '/chat.json',
     spentFile: options.videoRoot + '/chat-spent.json',
     pagePicture: pages.picture,
+    still: options.smallPicture,
+    pageForms: createPageForms({
+      pages, pageVideos, keepFreeBytes: options.config.pages.keepFreeBytes, pagePhoto: options.pagePicture, fileCalled: site.fileCalled, now: options.now || (() => new Date()), log: options.log,
+    }),
     filesDir: options.videoRoot + '/chat-files',
     logDir: options.videoRoot + '/chat-log',
     hasRoom: site.roomFor,

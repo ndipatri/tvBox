@@ -702,11 +702,11 @@ function createPages(options) {
     return { text, data };
   }
 
-  // A picture on a page, as { file, type, bytes }, or null.
+  // A picture or video on a page, as { file, type, bytes }, or null.
   function picture(name, file) {
     const rel = exists(name) ? filePath(file.split('/')) : null;
     const full = rel && inside(name, rel);
-    if (!full || !/^image\/(jpeg|png|gif|webp)$/.test(typeOf(rel))) return null;
+    if (!full || !/^(image\/(jpeg|png|gif|webp)|video\/(mp4|webm))$/.test(typeOf(rel))) return null;
     try {
       const stat = fs.statSync(full);
       return stat.isFile() ? { file: full, type: typeOf(rel), bytes: stat.size } : null;

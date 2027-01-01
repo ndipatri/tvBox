@@ -42,6 +42,38 @@
       "cafe.json line": "A small line under NOW SERVING, or empty.",
       "cafe.json picture": "The big picture at the top, best a little wider than tall, with nothing important in its top left, where the board sits: the name of a .jpg in the page's photos folder, without photos/ in front (put_picture puts one there), or empty for plain green.",
       "cafe.json position": "Which part of the big picture shows when it doesn't fit: a number, 0 (its top or left) to 100 (its bottom or right), or empty for the middle."
-    }
+    },
+    "form": [
+      {
+        "title": "Regular",
+        "fields": [
+          { "label": "Name", "at": "beans.json regular.name", "kind": "words", "most": 60 },
+          { "label": "Roaster", "at": "beans.json regular.roaster", "kind": "words", "most": 60 },
+          { "label": "Notes", "at": "beans.json regular.notes", "kind": "words", "most": 60 },
+          { "label": "Grind", "at": "beans.json regular.grind", "kind": "number", "min": 0, "max": 50 },
+          { "label": "The bag", "at": "beans.json regular.photo", "kind": "photo", "folder": "photos", "called": "regular" }
+        ]
+      },
+      {
+        "title": "Decaf",
+        "fields": [
+          { "label": "Name", "at": "beans.json decaf.name", "kind": "words", "most": 60 },
+          { "label": "Roaster", "at": "beans.json decaf.roaster", "kind": "words", "most": 60 },
+          { "label": "Notes", "at": "beans.json decaf.notes", "kind": "words", "most": 60 },
+          { "label": "Grind", "at": "beans.json decaf.grind", "kind": "number", "min": 0, "max": 50 },
+          { "label": "The bag", "at": "beans.json decaf.photo", "kind": "photo", "folder": "photos", "called": "decaf" }
+        ]
+      },
+      {
+        "title": "The cafe",
+        "fields": [
+          { "label": "Picture or video", "at": "cafe.json picture", "kind": "photo or video", "folder": "photos", "called": "cafe", "shape": 1.2, "place": "cafe.json position" },
+          { "label": "Move the picture", "at": "cafe.json position", "kind": "slider", "min": 0, "max": 100, "steps": 20, "start": 50 },
+          { "label": "First line of the name", "at": "cafe.json top", "kind": "words", "most": 20 },
+          { "label": "Second line of the name", "at": "cafe.json bottom", "kind": "words", "most": 20 },
+          { "label": "Small line", "at": "cafe.json line", "kind": "words", "most": 50 }
+        ]
+      }
+    ]
   }
 }
