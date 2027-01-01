@@ -36,10 +36,10 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Every test file, and `node --check` on each changed `.js` file.
-- [ ] 6.2 `node openspec/check-scenarios.js`, for this change and for all.
+- [x] 6.1 Every test file, and `node --check` on each changed `.js` file.
+- [x] 6.2 `node openspec/check-scenarios.js`, for this change and for all. (For all, two tests of `sign-videos` are missing until it is archived: this takes them out.)
 - [x] 6.3 With the changed code taken back and the tests kept, each new or changed test fails; then the code is put back.
-- [ ] 6.4 `inside.sh`: the checks in the design, and the whole rehearsal passes.
+- [x] 6.4 `inside.sh`: the checks in the design, and the whole rehearsal passes.
 - [x] 6.5 Independent reviews of the code: the box's part and the phone's.
 - [ ] 6.6 On the owner's yes, and with their key put in by them: one trial of how good the suggestions are, on the practice box, with the model they picked and about 50 made-up questions. Read what it cost.
 
