@@ -1,4 +1,4 @@
-enum KeptName { pass, form, words, version }
+enum KeptName { pass, form, words, version, edit }
 
 sealed class KeptText {}
 

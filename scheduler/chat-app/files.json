@@ -1,6 +1,6 @@
 {
- "version": "cd92e807f750f3f8",
- "sources": "6b0e56f008f2f331c3478557f4b44a948ad6f99b46188b1aa0b0d83965f11afe",
+ "version": "cbf7db918465fe4c",
+ "sources": "c2002feb7fbe99972be0dde358f24d91686f8679038a9ec3b1215c63da434c60",
  "first": [
   "flutter.js",
   "main.dart.js",
@@ -26,7 +26,7 @@
   },
   "assets/fonts/MaterialIcons-Regular.otf": {
    "type": "font/otf",
-   "sha256": "8d57dad8e15900f8a2c2754f7d6be395a3d8e13ebed52888ad5923830bea2af8"
+   "sha256": "2592876c7d7ec65899bdccdd1d2cb05e7cfaa1c9681901dd433a0b3a1f87d2e2"
   },
   "assets/fonts/Roboto.ttf": {
    "type": "font/ttf",
@@ -130,7 +130,7 @@
   },
   "main.dart.js": {
    "type": "text/javascript",
-   "sha256": "32048bec0014ff38e0119bcd191f5465d98ecbdae9efa6739c95343e04966a8f"
+   "sha256": "89c8c105f3115b26bc7fb1cf2c4d523922c5a0a0f15ced0da58c35dbc6ddc09d"
   }
  },
  "empty": [

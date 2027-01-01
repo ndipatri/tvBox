@@ -39,7 +39,8 @@ final class BrowserPhotos implements Photos {
       ..type = 'file'
       ..accept = switch (what) {
         Picking.onePhoto => 'image/*',
-        Picking.photosAndVideos => 'image/*,video/*',
+        Picking.oneVideo => 'video/*',
+        Picking.onePhotoOrVideo || Picking.photosAndVideos => 'image/*,video/*',
       }
       ..multiple = what == Picking.photosAndVideos;
     input.style.display = 'none';

@@ -36,7 +36,7 @@ final class PhotoPart extends StatelessWidget {
           if (stage case PhotoShown(:final bytes))
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.3),
-              child: DrawnPicture(bytes: bytes, name: 'The photo you picked', fit: BoxFit.contain, onShown: _nothing),
+              child: DrawnPicture(bytes: bytes, name: 'The photo you picked', fit: BoxFit.contain, alignment: Alignment.center, onShown: _nothing),
             )
           else if (stage.says.isNotEmpty)
             Text(stage.says, style: context.letters.bodySmall),

@@ -17,6 +17,7 @@ import 'fields/labelled.dart';
 import 'fields/media_part.dart';
 import 'fields/menu_part.dart';
 import 'fields/photo_part.dart';
+import 'fields/picture_choice_part.dart';
 import 'fields/picture_part.dart';
 import 'fields/slider_part.dart';
 import 'fields/text_part.dart';
@@ -60,7 +61,8 @@ final class FormCard extends StatelessWidget {
                 'PhotoPicker': PhotoPart.new,
                 'FilePicker': FilesPart.new,
                 'MediaPicker': MediaPart.new,
-                'Image': _picture,
+                'PicturePicker': (part) => PictureChoicePart(part, now: _pathOf(part)),
+                'Image': (part) => PicturePart(part, path: _pathOf(part)),
               },
               broken: "This form can't be shown. Tap Not now, and ask in words.",
               gap: 14,
@@ -78,6 +80,6 @@ final class FormCard extends StatelessWidget {
 
   Widget _button(DrawnPart part) => ButtonPart(part, words: form.message.parts.firstWhere((one) => one.id == part.part.child).value.text('text'));
 
-  Widget _picture(DrawnPart part) =>
-      PicturePart(part, path: BoxPath('/api/chat/form/picture/${form.message.kind('Image').indexWhere((one) => one.id == part.id)}?form=${form.id.value}'));
+  BoxPath _pathOf(DrawnPart part) =>
+      BoxPath('/api/chat/form/picture/${form.message.withPictures.indexWhere((one) => one.id == part.id)}?form=${form.id.value}');
 }

@@ -56,6 +56,11 @@ final class FileLine {
     BeingSent(:final percent) => '$called: $percent%. Keep this page open.',
   };
 
+  bool get isOnTheBox => switch (stage) {
+    OnTheBox() => true,
+    GettingReady() || WaitingToBeSent() || BeingSent() => false,
+  };
+
   FileLine at(LineStage next) => FileLine(ref: ref, called: called, shape: shape, thumb: thumb, stage: next);
 
   FileLine shaped(Shape next) => FileLine(ref: ref, called: called, shape: next, thumb: thumb, stage: stage);
@@ -146,6 +151,13 @@ final class OpenForm {
   bool get canBeClosed => !closing && !going && picking.length == sendingFiles;
 
   List<FileLine> linesOf(PartId part) => lines[part] ?? const [];
+
+  String chosenAt(PartId part) => switch (values[part]) {
+    final String value => value,
+    _ => '',
+  };
+
+  Thumb thumbAt(PartId part) => linesOf(part).where((line) => line.isOnTheBox).map((line) => line.thumb).lastOrNull ?? const NoThumb();
 
   PhotoStage photoOf(PartId part) => photos[part] ?? const NoPhoto();
 

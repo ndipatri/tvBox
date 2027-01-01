@@ -57,6 +57,10 @@ final class FormsNotifier extends ChangeNotifier {
 
   Future<void> pickFiles(PartId part) => _hub.pickFiles(part);
 
+  Future<void> pickOne(PartId part) => _hub.pickOne(part);
+
+  void choose(PartId part, String value) => _hub.choose(part, value);
+
   Future<void> takeOut(PartId part, LineRef line) => _hub.takeOut(part, line);
 
   @override

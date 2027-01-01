@@ -1,6 +1,6 @@
 import 'talk.dart';
 
-enum Work { ask, list, answer, again }
+enum Work { ask, list, answer, again, edit }
 
 enum News { nothing, words, list, form }
 

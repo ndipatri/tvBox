@@ -209,7 +209,7 @@ test("a page's form doesn't open over another, nor while the box is busy", () =>
   assert.equal((await formNow(chat, pass)).id, first.id);
   const other = await chat.phone();
   const both = await Promise.all([openPage(chat, other), openPage(chat, other)]);
-  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409], 'two at once open one');
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 503], 'two at once open one');
 }));
 
 test('what the AI is owed is not lost by a page\'s form', () => withSign(async (chat, pass) => {
@@ -430,7 +430,7 @@ test("Start again doesn't stop a save", async () => {
     const BUSY = 'The box is busy with another request. Try again in a moment.';
     const other = await chat.phone();
     refusal(await chat.ask(other), 409, BUSY);
-    refusal(await openPage(chat, other), 409, BUSY);
+    refusal(await openPage(chat, other), 503, BUSY);
     refusal(await chat.ask(pass), 409, BUSY);
     videos.go();
     await until('it is saved', () => chat.lines.includes('Chat: the form of the page mochi-cafe was saved.'));

@@ -952,7 +952,7 @@ function createChat({
 
   // Opens the form of a page, as from the code on a sign. No AI is asked.
   async function openPage(talk, { page }, host) {
-    if (isBusy()) return fail(409, BUSY);
+    if (isBusy()) return fail(503, BUSY); // the phone tries again
     if (talk.asking && talk.asking.form) return fail(409, NOT_NOW);
     working = talk; // while the box looks things up
     talk.doing = 'Looking…';
