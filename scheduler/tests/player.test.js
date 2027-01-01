@@ -4,8 +4,9 @@
 'use strict';
 const assert = require('assert');
 const config = require('../config.js');
-const { createPlayer, watchMpv } = require('../player.js');
+const { createPlayer, watchMpv, watchScreen, restartScreen } = require('../player.js');
 const { FakeMpv, FakeChild } = require('./fake_mpv.js');
+const { FakeScreen } = require('./fake_screen.js');
 
 const ROOT = '/home/test/video-scheduler';
 const STARTING = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'playlists', 'filters.json'), 'utf8');
@@ -31,8 +32,9 @@ function box(dirs = {}, extra = {}) {
     if (!k.includes('/') && !folders[ROOT].includes(k)) folders[ROOT].push(k);
   }
   const mpv = new FakeMpv();
+  const screen = mpv.screen = new FakeScreen(config.box.rotate); // as the box starts it
   const b = {
-    files, logs, folders, mpv, now: at(10, 20, 18), clockSet: true,
+    files, logs, folders, mpv, screen, restarts: [], now: at(10, 20, 18), clockSet: true,
     rel: () => mpv.files().map((f) => f.replace(ROOT + '/', '')),
   };
   b.player = createPlayer({
@@ -47,7 +49,8 @@ function box(dirs = {}, extra = {}) {
     tvPower: extra.tvPower,
     showBox: extra.showBox,
     wait: async () => {},
-    cutSignal: extra.cutSignal && (() => extra.cutSignal(mpv)),
+    screen,
+    restart: (why) => b.restarts.push(why),
     readPowerSensor: extra.readPowerSensor,
     steady: extra.steady,
     webshot: extra.webshot,
@@ -79,6 +82,12 @@ function box(dirs = {}, extra = {}) {
     log: (m) => logs.push(m),
   });
   b.tick = () => b.player.tick();
+  // How the screen had been turned by the time the first item was queued.
+  const command = mpv.command.bind(mpv);
+  mpv.command = (name, ...rest) => {
+    if (name === 'loadfile' && !b.turnedBeforePlaying) b.turnedBeforePlaying = screen.turns.slice();
+    return command(name, ...rest);
+  };
   return b;
 }
 
@@ -619,7 +628,6 @@ function powerBox(saved, dirs = { halloween: ['fuzzy.mp4'] }, extra = {}) {
   const b = box(dirs, {
     wakeTv: async () => { asked.push('on'); return extra.wakeTv ? extra.wakeTv() : answers(); },
     sleepTv: async () => { asked.push('off'); return extra.sleepTv ? extra.sleepTv() : answers(); },
-    cutSignal: extra.cutSignal,
     readAddress: extra.readAddress,
     makeAddressCode: extra.makeAddressCode,
     readPowerSensor: () => latest,
@@ -823,28 +831,17 @@ test('switching roboPower off gives the TV back to the shows', async () => {
 
 // ---- Puts a screen without HDMI-CEC to sleep for roboPower ----
 
-// `powerBox` with a monitor: it answers no ask (`answer` can change that),
-// and `signals` has what the box did with its picture signal. Like
-// kmsblank, the pretend one can't have the screen while mpv does.
+// `powerBox` with a monitor: it answers no ask (`answer` can change that).
+// `signals` has what the box did with its picture signal.
 function monitorBox(saved = POWER_ON, dirs = { halloween: ['a.mp4', 'b.mp4', 'c.mp4'] }) {
-  const signals = [];
-  const m = { answer: async () => { throw new Error("the TV didn't answer on /dev/cec0"); }, cutError: null, held: null };
+  const m = { answer: async () => { throw new Error("the TV didn't answer on /dev/cec0"); } };
   const b = powerBox(saved, dirs, {
     wakeTv: () => m.answer('on'),
     sleepTv: () => m.answer('off'),
     readAddress: () => '192.168.1.50',
     makeAddressCode: async () => ({ size: 120, stride: 480, pixels: Buffer.alloc(120 * 480) }),
-    cutSignal: async (mpv) => {
-      if (mpv.output) throw new Error('Failed to set DPMS: -13');
-      if (m.cutError) throw new Error(m.cutError);
-      signals.push('off');
-      const held = { ended: false, gone: () => held.ended, restore: async () => { if (!held.ended) signals.push('on'); held.ended = true; } };
-      m.held = held;
-      return held;
-    },
   });
-  b.mpv.props['force-window'] = true;
-  b.signals = signals;
+  b.signals = b.screen.signals;
   b.monitor = m;
   b.sleep = async () => { await b.read(1712); await b.read(15, 7); };
   return b;
@@ -861,7 +858,6 @@ test('a monitor goes to sleep when the device stops drawing power', async () => 
   await b.read(15, 3);
   assert.deepEqual(b.signals, ['off']);
   assert.equal(b.mpv.playing(), null);
-  assert.equal(b.mpv.output, false, 'mpv has let go of the screen');
   assert.deepEqual(b.mpv.files(), [], 'nothing is left queued');
   assert.equal(b.said(SIGNAL_OFF), 1, b.logs.join('\n'));
   assert.equal(b.files[ROOT + '/status'], 'Halloween kid (scheduled until 7:30 PM)\n');
@@ -879,10 +875,9 @@ test('a monitor wakes when the device draws power', async () => {
   assert.deepEqual(b.signals, ['off']);
   await b.read(1712);
   assert.deepEqual(b.signals, ['off', 'on']);
-  assert.equal(b.mpv.output, true);
   assert.equal(b.mpv.playing(), ROOT + '/halloween/b.mp4', 'where it was');
   assert.equal(b.said(SIGNAL_ON), 1, b.logs.join('\n'));
-  assert.ok(!b.logs.some((m) => m.includes('Skipping')), 'the black clip is never taken for an item: ' + b.logs.join('\n'));
+  assert.ok(!b.logs.some((m) => m.includes('Skipping')), b.logs.join('\n'));
   await b.read(1712, 5);
   assert.deepEqual(b.signals, ['off', 'on']);
   await b.read(15, 8);
@@ -897,11 +892,9 @@ test('a monitor sleeps and wakes while the box is black', async () => {
   assert.equal(Object.keys(b.mpv.overlays).length, 1);
   await b.sleep();
   assert.deepEqual(b.signals, ['off']);
-  assert.equal(b.mpv.output, false);
   assert.deepEqual(b.mpv.overlays, {}, 'nothing is drawn while it sleeps');
   await b.read(1712);
   assert.deepEqual(b.signals, ['off', 'on']);
-  assert.equal(b.mpv.output, true, 'a black picture, not no picture');
   assert.equal(Object.keys(b.mpv.overlays).length, 1, 'the address is up again');
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.mpv.files(), []);
@@ -951,7 +944,7 @@ test('a box with no HDMI-CEC puts its screen to sleep', async () => {
   const getProperty = d.mpv.getProperty.bind(d.mpv);
   let checked = false;
   d.mpv.getProperty = async (name) => {
-    if (fail && !checked) {
+    if (name === 'playlist' && fail && !checked) { // as it queues what plays
       checked = true;
       fail();
       await new Promise((r) => setImmediate(r));
@@ -993,42 +986,34 @@ test('switching roboPower off wakes the monitor', async () => {
 });
 
 test("a box that can't turn the picture signal off plays on", async () => {
-  const WHY = "WARNING: Couldn't turn the picture signal off: kmsblank isn't installed";
+  const WHY = "WARNING: Couldn't turn the picture signal off: the screen still says it is on";
   const b = monitorBox();
-  b.monitor.cutError = "kmsblank isn't installed";
+  b.screen.powerError = 'the screen still says it is on';
   await b.sleep();
   await b.read(15);
   assert.ok(b.mpv.playing(), 'the show plays');
-  assert.equal(b.mpv.output, true);
   assert.equal(b.said(WHY), 1, b.logs.join('\n'));
   await b.sleep();
   assert.equal(b.said(WHY), 1, 'once for the same reason');
-  b.monitor.cutError = null;
+  b.screen.powerError = null;
   await b.sleep();
   assert.deepEqual(b.signals, ['off'], 'tried again at the next stop');
-  b.monitor.cutError = "kmsblank isn't installed";
+  b.screen.powerError = 'the screen still says it is on';
   await b.sleep();
   assert.equal(b.said(WHY), 2, 'said again once it has worked in between');
   // While black: back to a black picture.
   const d = monitorBox();
   d.now = at(10, 20, 23, 30);
-  d.monitor.cutError = "kmsblank isn't installed";
+  d.screen.powerError = 'the screen still says it is on';
   await d.sleep();
   assert.equal(d.said(WHY), 1, d.logs.join('\n'));
-  assert.equal(d.mpv.output, true);
-  // mpv that never lets go of the screen: the same.
-  const c = monitorBox();
-  await c.read(1712);
-  c.mpv.stuckOutput = true;
-  await c.read(15, 9);
-  assert.ok(c.mpv.playing());
-  assert.equal(c.said("WARNING: Couldn't turn the picture signal off: mpv didn't let go of the screen"), 1, c.logs.join('\n'));
+  assert.equal(d.screen.on, true);
 });
 
 test('a picture signal that comes back by itself is used', async () => {
   const b = monitorBox();
   await b.sleep();
-  b.monitor.held.ended = true;
+  b.screen.on = true;
   await b.read(15);
   assert.ok(b.mpv.playing());
   assert.equal(b.said("WARNING: Couldn't keep the picture signal off."), 1, b.logs.join('\n'));
@@ -1042,38 +1027,39 @@ test("a monitor that isn't there when the device draws power is tried until it i
   const LOST = "WARNING: The screen isn't there to turn back on. Trying until it is.";
   const b = monitorBox();
   await b.sleep();
-  b.mpv.noScreen = true;
-  await b.read(1712, 2);
+  b.screen.there = false;
+  await b.read(1712, 40);
   assert.equal(b.mpv.playing(), null, 'nothing plays to no screen');
   assert.equal(b.said(LOST), 1, b.logs.join('\n'));
   assert.equal(b.said(SIGNAL_ON), 0);
   assert.equal(await b.player.snapshot(), null);
-  b.mpv.noScreen = false;
+  assert.deepEqual(b.restarts, [], 'the box waits for it');
+  b.screen.there = true;
   await b.read(1712);
   assert.ok(b.mpv.playing());
   assert.equal(b.said(SIGNAL_ON), 1, b.logs.join('\n'));
   assert.ok(!b.logs.some((m) => m.includes('Skipping')), b.logs.join('\n'));
-  // Off again while it still isn't there: the signal goes off as ever.
+  // The device stops again while it still isn't there: it comes back dark,
+  // not to a show.
   await b.read(15, 8);
-  b.mpv.noScreen = true;
+  b.screen.there = false;
   await b.read(1712);
-  await b.read(15, 8);
-  assert.deepEqual(b.signals, ['off', 'on', 'off', 'on', 'off']);
-  // A signal that can't be turned off with no monitor there is tried until
-  // it can, so the monitor doesn't come back to a show with the device off.
-  await b.read(1712);
-  b.monitor.cutError = 'No enabled connectors';
-  await b.read(15, 70);
   assert.equal(b.said(LOST), 2, 'each time it was lost, once: ' + b.logs.join('\n'));
-  assert.equal(b.said("WARNING: Couldn't turn the picture signal off: No enabled connectors"), 1);
-  b.monitor.cutError = null;
-  b.mpv.noScreen = false;
+  await b.read(15, 8);
+  b.screen.there = true;
   await b.read(15, 2);
   assert.equal(b.mpv.playing(), null);
-  assert.equal(b.signals[b.signals.length - 1], 'off');
-  // mpv is quiet while it is tried again, and only then.
-  const levels = b.mpv.commands.filter((c) => c[1] === 'msg-level').map((c) => c[2]);
-  assert.ok(levels.length > 4 && levels.every((l, i) => l === (i % 2 ? 'all=warn' : 'all=no')), String(levels));
+  assert.equal(b.screen.on, false);
+  // One that is there, but whose signal won't come back: the same.
+  const c = monitorBox();
+  await c.sleep();
+  const power = c.screen.power.bind(c.screen);
+  c.screen.power = async (on) => { if (on) throw new Error('the screen still says it is off'); return power(on); };
+  await c.read(1712, 3);
+  assert.equal(c.said(LOST), 1, c.logs.join('\n'));
+  c.screen.power = power;
+  await c.read(1712);
+  assert.ok(c.mpv.playing());
 });
 
 test("black doesn't put a monitor to sleep without roboPower", async () => {
@@ -1083,13 +1069,12 @@ test("black doesn't put a monitor to sleep without roboPower", async () => {
   await b.read(15, 70);
   assert.equal(b.mpv.playing(), null);
   assert.deepEqual(b.signals, []);
-  assert.equal(b.mpv.output, true);
 });
 
 test('a sleeping monitor has no picture to show on the website', async () => {
   const b = monitorBox();
   await b.sleep();
-  b.mpv.screenshotError = 'no video output';
+  b.screen.pictureError = 'no screen';
   assert.deepEqual(await b.player.snapshot(), { black: 'The TV is asleep: the device it follows is off.' });
   assert.ok(!b.logs.some((m) => m.includes('picture of the TV')), b.logs.join('\n'));
 });
@@ -1206,9 +1191,131 @@ test('the box exits when mpv stops, so it is restarted', () => {
   assert.equal(exitCode, 1);
 });
 
+test('the box exits when the screen stops', () => {
+  const logs = [];
+  const exits = [];
+  const how = { log: (m) => logs.push(m), exit: (code) => exits.push(code) };
+  const child = new FakeChild();
+  watchScreen({ child, lastWords: () => ['[ERROR] no seat'] }, how);
+  child.exit(1);
+  assert.deepEqual(logs, ['ERROR: The screen stopped (exit code 1). Exiting so the box restarts.', 'Its last words: [ERROR] no seat']);
+  assert.deepEqual(exits, [1]);
+});
+
+test('a TV that comes back has its picture', async () => {
+  const seconds = { now: 0 };
+  const b = box({ christmas: ['tree.mp4'] }, { steady: () => seconds.now * 1000 });
+  b.now = at(12, 20, 18);
+  const pass = async (n) => { for (let i = 0; i < n; i++) { seconds.now++; await b.tick(); } };
+  await pass(2);
+  const tree = ROOT + '/christmas/tree.mp4';
+  assert.equal(b.mpv.playing(), tree);
+  b.screen.there = false;
+  await pass(60);
+  assert.equal(b.mpv.playing(), tree, 'it plays on unseen');
+  assert.deepEqual(b.restarts, []);
+  b.screen.there = true;
+  await pass(60);
+  assert.deepEqual([b.mpv.playing(), b.screen.turned, b.restarts], [tree, config.box.rotate, []]);
+  // Back, but without the player on it.
+  b.screen.there = false;
+  await pass(2);
+  Object.assign(b.screen, { there: true, shown: false });
+  await pass(30);
+  assert.deepEqual(b.restarts, [], 'not before 30 seconds');
+  await pass(1);
+  assert.deepEqual(b.restarts, ["the player hasn't been on it for 30 seconds"]);
+  const logs = [];
+  const exits = [];
+  restartScreen(b.restarts[0], { log: (m) => logs.push(m), exit: (code) => exits.push(code) });
+  assert.deepEqual([logs, exits], [["ERROR: The screen stopped (the player hasn't been on it for 30 seconds). Exiting so the box restarts."], [1]]);
+  // A screen that doesn't answer counts as one without the player.
+  const c = box({ christmas: ['tree.mp4'] }, { steady: () => seconds.now * 1000 });
+  c.now = at(12, 20, 18);
+  await c.tick();
+  c.screen.lookError = "sway didn't answer";
+  for (let i = 0; i < 32; i++) { seconds.now++; await c.tick(); }
+  assert.equal(c.mpv.playing(), tree);
+  assert.equal(c.restarts.length, 1);
+});
+
+test('a box started with no TV there plays once there is one', async () => {
+  const NONE = 'WARNING: There is no TV on the HDMI port. Nothing plays until there is.';
+  const b = box({ christmas: ['tree.mp4'] });
+  b.now = at(12, 20, 18);
+  b.screen.there = b.mpv.window = false; // mpv gives up on its window then
+  for (let i = 0; i < 40; i++) await b.tick();
+  assert.deepEqual(b.rel(), [], 'nothing is queued, so nothing is skipped as broken');
+  assert.equal(b.files[ROOT + '/status'], 'Christmas (scheduled until 11:00 PM)\n');
+  b.screen.there = true;
+  await b.tick();
+  await b.tick();
+  assert.equal(b.mpv.playing(), ROOT + '/christmas/tree.mp4');
+  assert.equal(b.logs.filter((l) => l === NONE).length, 1, b.logs.join('\n'));
+  assert.ok(!b.logs.some((l) => l.includes('Skipping')), b.logs.join('\n'));
+  // One whose window won't open is tried again, and has 30 seconds.
+  const seconds = { now: 0 };
+  const c = box({ christmas: ['tree.mp4'] }, { steady: () => seconds.now * 1000 });
+  c.now = at(12, 20, 18);
+  Object.assign(c.mpv, { window: false, stuck: true });
+  c.screen.shown = false;
+  for (let i = 0; i < 32; i++) { seconds.now++; await c.tick(); }
+  assert.equal(c.restarts.length, 1);
+  assert.deepEqual(c.rel(), []);
+});
+
+test("a window that is gone for a moment doesn't stop what plays", async () => {
+  const b = box({ christmas: ['tree.mp4'] });
+  b.now = at(12, 20, 18);
+  await b.tick();
+  const stops = () => b.mpv.commands.filter((c) => c[0] === 'stop').length;
+  const before = stops();
+  b.mpv.window = false;
+  await b.tick();
+  b.mpv.window = true;
+  await b.tick();
+  assert.equal(b.mpv.playing(), ROOT + '/christmas/tree.mp4');
+  assert.equal(stops(), before);
+});
+
+test("the box says when the graphics chip isn't used", () => {
+  const { watchDrawing } = require('../mpv.js');
+  const { PassThrough } = require('stream');
+  const logs = [];
+  const written = [];
+  const child = { stdout: new PassThrough(), stderr: new PassThrough() };
+  watchDrawing(child, { log: (m) => logs.push(m), write: (text) => written.push(text) });
+  child.stdout.write('[vo/gpu/wayland] Suspected softw');
+  child.stdout.write('are renderer or indirect context.\n');
+  child.stderr.write('something else\n');
+  child.stdout.write('[vo/gpu/wayland] Suspected software renderer or indirect context.\n');
+  return new Promise((r) => setImmediate(r)).then(() => {
+    assert.deepEqual(logs, ["WARNING: The player isn't using the graphics chip."]);
+    assert.equal(written.join('').split('\n').length, 4, 'what mpv says is still in the log');
+  });
+});
+
 // ---- Photos ----
 
 const { mpvArgs } = require('../mpv.js');
+
+test('the box starts the screen before the player', async () => {
+  const { startAll } = require('../player.js');
+  const did = [];
+  const child = new FakeChild();
+  const screen = { child: new FakeChild(), start: (command, args) => { did.push([command, args]); return child; } };
+  const all = await startAll(config, {
+    startScreen: async (how) => { did.push(['screen', how.rotate]); return screen; },
+    connect: async (socket) => { did.push(['connect', socket]); return 'mpv'; },
+    log: () => {}, exit: () => {}, write: () => {},
+  });
+  assert.deepEqual([all.screen, all.mpv], [screen, 'mpv']);
+  assert.deepEqual(did.map((d) => d[0]), ['screen', 'mpv', 'connect']);
+  assert.equal(did[0][1], config.box.rotate, 'turned from the start');
+  const args = did[1][1];
+  for (const a of ['--fullscreen', '--force-window=yes', '--vo=gpu', '--gpu-context=wayland']) assert.ok(args.includes(a), a + ' of ' + args.join(' '));
+  assert.ok(!args.some((a) => a.startsWith('--video-rotate')), 'mpv turns nothing itself');
+});
 
 test('the box shows each photo for 10 seconds', () => {
   const args = mpvArgs(config.box, config);
@@ -1336,16 +1443,16 @@ test('the box turns the picture when the TV is turned to landscape', async () =>
   await b.tick();
   const queued = () => b.mpv.entries.map((e) => [e.filename.split('/').pop(), e.options]);
   assert.deepEqual(queued(), [['00001-tall.jpg', 'panscan=1.0,image-display-duration=inf']], 'tall alone, held');
-  assert.equal(b.mpv.props['video-rotate'], undefined, 'portrait is how mpv starts');
+  assert.deepEqual(b.screen.turns, [], 'portrait is how the screen starts');
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], 0);
+  assert.equal(b.screen.turned, 0);
   assert.equal(b.mpv.playing(), ROOT + '/photos/00002-wide.jpg', 'tall gave way to wide');
   assert.deepEqual(queued(), [['00002-wide.jpg', 'panscan=1.0,image-display-duration=inf']]);
   assert.ok(b.logs.some((l) => l.startsWith('Screen: landscape')), b.logs.join('\n'));
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'portrait' });
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], config.box.rotate);
+  assert.equal(b.screen.turned, config.box.rotate);
   assert.equal(b.mpv.playing(), ROOT + '/photos/00001-tall.jpg', 'tall came back');
   assert.equal(b.mpv.entries[0].options, 'panscan=1.0,image-display-duration=inf');
 });
@@ -1355,9 +1462,7 @@ test('a box started with the TV landscape turns the picture straight away', asyn
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
-  const rotated = b.mpv.commands.findIndex((c) => c[0] === 'set_property' && c[1] === 'video-rotate' && c[2] === 0);
-  const loaded = b.mpv.commands.findIndex((c) => c[0] === 'loadfile');
-  assert.ok(rotated !== -1 && rotated < loaded, JSON.stringify(b.mpv.commands));
+  assert.deepEqual(b.turnedBeforePlaying, [0]);
   assert.equal(b.mpv.entries[0].options, 'panscan=1.0,image-display-duration=inf', 'the wide photo fills a landscape TV');
 });
 
@@ -1370,15 +1475,15 @@ test('the box turns the picture over when it is flipped on the website', async (
   const loaded = loads();
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true });
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], (config.box.rotate + 180) % 360);
+  assert.equal(b.screen.turned, (config.box.rotate + 180) % 360);
   assert.ok(b.logs.includes('Screen: portrait, turned over (the picture turned ' + (config.box.rotate + 180) % 360 + ' degrees).'), b.logs.join('\n'));
   assert.equal(b.mpv.playing(), onScreen, 'the same item stays on screen');
   assert.equal(loads(), loaded, 'nothing is queued again');
   await b.tick();
-  assert.equal(b.mpv.commands.filter((c) => c[1] === 'video-rotate').length, 1, 'turned once');
+  assert.equal(b.screen.turns.length, 1, 'turned once');
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: false });
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], config.box.rotate, 'back the usual way up');
+  assert.equal(b.screen.turned, config.box.rotate, 'back the usual way up');
 });
 
 test('a box started with the picture flipped turns it over straight away', async () => {
@@ -1387,9 +1492,7 @@ test('a box started with the picture flipped turns it over straight away', async
   b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   const degrees = (config.box.rotate + 180) % 360;
-  const rotated = b.mpv.commands.findIndex((c) => c[0] === 'set_property' && c[1] === 'video-rotate' && c[2] === degrees);
-  const loaded = b.mpv.commands.findIndex((c) => c[0] === 'loadfile');
-  assert.ok(rotated !== -1 && rotated < loaded, JSON.stringify(b.mpv.commands));
+  assert.deepEqual(b.turnedBeforePlaying, [degrees]);
 });
 
 test('a flip for one way of the TV leaves the other alone', async () => {
@@ -1398,10 +1501,10 @@ test('a flip for one way of the TV leaves the other alone', async () => {
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], config.box.landscapeRotate);
+  assert.equal(b.screen.turned, config.box.landscapeRotate);
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true, landscape: true });
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], (config.box.landscapeRotate + 180) % 360);
+  assert.equal(b.screen.turned, (config.box.landscapeRotate + 180) % 360);
 });
 
 test("the box ignores a flip setting it can't read", async () => {
@@ -1410,7 +1513,7 @@ test("the box ignores a flip setting it can't read", async () => {
   b.files[ROOT + '/override.json'] = JSON.stringify({ filters: ['Ours'], setAt: +at(10, 20, 17), expires: null, untilCleared: true });
   await b.tick();
   await b.tick();
-  assert.equal(b.mpv.props['video-rotate'], undefined, 'left as mpv starts, by rotate');
+  assert.deepEqual(b.screen.turns, [], 'left as mpv starts, by rotate');
   const said = b.logs.filter((l) => l === "WARNING: Couldn't read " + ROOT + '/flip.json: not turning the picture over.');
   assert.equal(said.length, 1, b.logs.join('\n'));
   assert.equal(b.mpv.playing(), ROOT + '/photos/00001-tall.jpg');
@@ -1458,26 +1561,26 @@ function tiltBox(start = 'closed', saved = { on: true, closed: 'portrait' }) {
   const t0 = +at(10, 20, 18);
   b.switchTo = (r) => { reading = r; };
   b.at = (seconds) => { b.now = new Date(t0 + seconds * 1000); return b.tick(); };
-  b.screen = () => (ROOT + '/screen.json' in b.files ? JSON.parse(b.files[ROOT + '/screen.json']).orientation : 'portrait');
+  b.facing = () => (ROOT + '/screen.json' in b.files ? JSON.parse(b.files[ROOT + '/screen.json']).orientation : 'portrait');
   return b;
 }
 
 test('the box follows the tilt switch when the TV is turned', async () => {
   const b = tiltBox();
   for (let s = 0; s <= 3; s++) await b.at(s);
-  assert.equal(b.screen(), 'portrait');
+  assert.equal(b.facing(), 'portrait');
   b.switchTo('open');
   await b.at(4);
   await b.at(5);
-  assert.equal(b.screen(), 'portrait', 'not yet: open for 1 second');
+  assert.equal(b.facing(), 'portrait', 'not yet: open for 1 second');
   await b.at(6);
-  assert.equal(b.screen(), 'landscape');
+  assert.equal(b.facing(), 'landscape');
   assert.ok(b.logs.includes('Screen: landscape (from the tilt switch).'), b.logs.join('\n'));
-  assert.equal(b.mpv.props['video-rotate'], 0, 'the picture turned in the same tick');
+  assert.equal(b.screen.turned, 0, 'the picture turned in the same tick');
   b.switchTo('closed');
   for (let s = 7; s <= 9; s++) await b.at(s);
-  assert.equal(b.screen(), 'portrait');
-  assert.equal(b.mpv.props['video-rotate'], config.box.rotate);
+  assert.equal(b.facing(), 'portrait');
+  assert.equal(b.screen.turned, config.box.rotate);
 });
 
 test('a tilt switch that flickers while the TV turns is ignored until it settles', async () => {
@@ -1488,7 +1591,7 @@ test('a tilt switch that flickers while the TV turns is ignored until it settles
   b.switchTo('closed');
   for (let s = 5; s <= 9; s++) await b.at(s);
   assert.ok(!((ROOT + '/screen.json') in b.files), 'nothing saved');
-  assert.equal(b.mpv.props['video-rotate'], undefined, 'not turned');
+  assert.deepEqual(b.screen.turns, [], 'not turned');
 });
 
 test('the website\'s choice stays until the tilt switch moves', async () => {
@@ -1496,12 +1599,12 @@ test('the website\'s choice stays until the tilt switch moves', async () => {
   for (let s = 0; s <= 3; s++) await b.at(s);
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' }); // Landscape tapped
   for (let s = 4; s <= 10; s++) await b.at(s);
-  assert.equal(b.screen(), 'landscape', 'the switch, still closed, leaves it');
+  assert.equal(b.facing(), 'landscape', 'the switch, still closed, leaves it');
   b.switchTo('open');
   for (let s = 11; s <= 13; s++) await b.at(s);
   b.switchTo('closed');
   for (let s = 14; s <= 16; s++) await b.at(s);
-  assert.equal(b.screen(), 'portrait', 'it follows the switch once it moves');
+  assert.equal(b.facing(), 'portrait', 'it follows the switch once it moves');
 });
 
 test('a box with the tilt switch off never reads one', async () => {
@@ -1509,7 +1612,7 @@ test('a box with the tilt switch off never reads one', async () => {
   const b = tiltBox('open', null);
   for (let s = 0; s < 5; s++) await b.at(s);
   assert.equal(b.reads, 0);
-  assert.equal(b.screen(), 'portrait', 'the TV stays portrait');
+  assert.equal(b.facing(), 'portrait', 'the TV stays portrait');
   // Saved off: the same.
   const c = tiltBox('open', { on: false, closed: 'portrait' });
   for (let s = 0; s < 5; s++) await c.at(s);
@@ -1526,13 +1629,13 @@ test('a box with the tilt switch off never reads one', async () => {
 test('the box follows the tilt switch as soon as it is switched on', async () => {
   const b = tiltBox('open', null);
   for (let s = 0; s <= 3; s++) await b.at(s);
-  assert.equal(b.screen(), 'portrait');
+  assert.equal(b.facing(), 'portrait');
   b.files[ROOT + '/tilt.json'] = JSON.stringify({ on: true, closed: 'portrait' });
   await b.at(4);
   await b.at(5);
-  assert.equal(b.screen(), 'portrait', 'not before it has read open for 2 seconds');
+  assert.equal(b.facing(), 'portrait', 'not before it has read open for 2 seconds');
   await b.at(6);
-  assert.equal(b.screen(), 'landscape', 'open, so landscape');
+  assert.equal(b.facing(), 'landscape', 'open, so landscape');
   // Switched off: no more reads, and the TV stays as the website says.
   b.files[ROOT + '/tilt.json'] = JSON.stringify({ on: false, closed: 'portrait' });
   const reads = b.reads;
@@ -1540,20 +1643,20 @@ test('the box follows the tilt switch as soon as it is switched on', async () =>
   b.switchTo('closed');
   for (let s = 7; s <= 12; s++) await b.at(s);
   assert.equal(b.reads, reads, 'not read while off');
-  assert.equal(b.screen(), 'portrait');
+  assert.equal(b.facing(), 'portrait');
 });
 
 test('a tilt switch that reads the wrong way round is followed the other way', async () => {
   const b = tiltBox('closed', { on: true, closed: 'landscape' });
   for (let s = 0; s <= 3; s++) await b.at(s);
-  assert.equal(b.screen(), 'landscape', 'closed is landscape');
+  assert.equal(b.facing(), 'landscape', 'closed is landscape');
   b.switchTo('open');
   for (let s = 4; s <= 7; s++) await b.at(s);
-  assert.equal(b.screen(), 'portrait');
+  assert.equal(b.facing(), 'portrait');
   // Told it's the usual way round, while it stays open: followed afresh.
   b.files[ROOT + '/tilt.json'] = JSON.stringify({ on: true, closed: 'portrait' });
   for (let s = 8; s <= 11; s++) await b.at(s);
-  assert.equal(b.screen(), 'landscape', 'open is landscape now');
+  assert.equal(b.facing(), 'landscape', 'open is landscape now');
 });
 
 test('a tilt switch that can\'t be read is logged once', async () => {
@@ -1759,9 +1862,8 @@ test('the address code stays up while items play', async () => {
   await b.tick(); // a starts
   assert.deepEqual(b.made, [['http://10.0.0.25/', 120]]);
   assert.equal(b.files['/run/tvbox/address-code.bgra'].toString(), 'http://10.0.0.25/');
-  // Portrait (turned 270): the viewer's bottom-right is the panel's top-right.
-  assert.deepEqual(b.overlay(), [1920 - 116 - 24, 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464]);
-  assert.deepEqual(b.state(), { showing: true, x: 1780, y: 24, size: 116, width: 1920, height: 1080, url: 'http://10.0.0.25/' });
+  assert.deepEqual(b.overlay(), [1080 - 116 - 24, 1920 - 116 - 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464]);
+  assert.deepEqual(b.state(), { showing: true, x: 940, y: 1780, size: 116, width: 1080, height: 1920, url: 'http://10.0.0.25/' });
   const started = [];
   for (let s = 1; s <= 60; s++) {
     b.later(1);
@@ -1846,7 +1948,7 @@ test('the address code stays up on a dark screen when the box is set to', async 
   b.files[ROOT + '/github-filters.json'] = JSON.stringify({ filters: [] });
   await b.tick(); // nothing scheduled
   assert.equal(b.mpv.playing(), null);
-  assert.deepEqual(b.overlay(), [1920 - 116 - 24, 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464], 'up on the dark screen');
+  assert.deepEqual(b.overlay(), [1080 - 116 - 24, 1920 - 116 - 24, '/run/tvbox/address-code.bgra', 0, 'bgra', 116, 116, 464], 'up on the dark screen');
   assert.equal(b.state().url, 'http://10.0.0.25/');
   assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black except for its QR code: nothing is on now.' });
   // Black picked by hand: still up, never redrawn.
@@ -1873,7 +1975,7 @@ test('the address code stays up on a black screen when nothing fits', async () =
   await b.tick();
   assert.equal(b.mpv.playing(), null, 'black: the uploads are portrait');
   if (!b.overlay()) { b.later(1); await b.tick(); }
-  assert.deepEqual(b.overlay().slice(0, 2), [1920 - 116 - 24, 1080 - 116 - 24], 'landscape (turned 0): the panel\'s bottom-right');
+  assert.deepEqual(b.overlay().slice(0, 2), [1920 - 116 - 24, 1080 - 116 - 24], 'landscape: the new corner');
   const adds = b.adds;
   for (let s = 0; s < 10; s++) { b.later(1); await b.tick(); assert.ok(b.overlay(), 'up at ' + s + ' s'); }
   assert.equal(b.adds, adds, 'not drawn again while black');
@@ -1965,49 +2067,42 @@ test('a page shown with another playlist that hides it', async () => {
 
 test('the box takes a picture of what is on the TV', async () => {
   const b = box({ halloween: ['fuzzy.mp4', 'wide.mp4'] });
-  b.mpv.onScreenshot = (file) => { b.files[file] = 'the TV ' + b.mpv.props['video-rotate']; };
   await b.tick();
-  let shot = await b.player.snapshot();
-  assert.deepEqual(b.mpv.commands.filter((c) => c[0] === 'screenshot-to-file').pop(), ['screenshot-to-file', '/run/tvbox/tv.jpg', 'window']);
-  assert.ok(Buffer.isBuffer(shot.jpeg));
-  assert.equal(shot.turned, 270);
+  const shot = async () => { const { jpeg, turned } = await b.player.snapshot(); return [jpeg.toString(), turned]; };
+  assert.deepEqual(await shot(), ['the TV 1080x1920', 0], 'taller than wide');
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'landscape' });
   await b.tick();
-  shot = await b.player.snapshot();
-  assert.equal(shot.jpeg.toString(), 'the TV 0');
-  assert.equal(shot.turned, 0);
+  assert.deepEqual(await shot(), ['the TV 1920x1080', 0]);
   b.files[ROOT + '/screen.json'] = JSON.stringify({ orientation: 'portrait' });
   b.files[ROOT + '/flip.json'] = JSON.stringify({ portrait: true, landscape: false });
   await b.tick();
-  shot = await b.player.snapshot();
-  assert.equal(shot.jpeg.toString(), 'the TV 90');
-  assert.equal(shot.turned, 90);
+  assert.deepEqual(await shot(), ['the TV 1080x1920', 0], 'upright when turned over too');
+  // Two askers at once: one after the other.
+  const real = b.screen.picture.bind(b.screen);
+  let taking = 0;
+  b.screen.picture = async () => { assert.equal(++taking, 1); await new Promise((r) => setImmediate(r)); taking--; return real(); };
+  await Promise.all([shot(), shot()]);
 });
 
 test("no picture of the TV when mpv can't take one", async () => {
   const b = box({ halloween: ['fuzzy.mp4'] });
   await b.tick();
-  b.mpv.screenshotError = 'error running command';
+  b.screen.pictureError = "grim didn't finish in 5 seconds";
   assert.equal(await b.player.snapshot(), null);
-  assert.ok(b.logs.includes("WARNING: Couldn't take a picture of the TV: mpv screenshot-to-file: error running command") ||
-    b.logs.some((l) => l.startsWith("WARNING: Couldn't take a picture of the TV: ") && l.includes('error running command')), b.logs.join('\n'));
-  b.mpv.screenshotError = null; // saved nothing
-  assert.equal(await b.player.snapshot(), null);
+  assert.ok(b.logs.includes("WARNING: Couldn't take a picture of the TV: grim didn't finish in 5 seconds"), b.logs.join('\n'));
 });
 
 test('a black TV has no picture, and that is not a fault', async () => {
   const b = box({ halloween: ['fuzzy.mp4'] });
-  b.mpv.onScreenshot = (file) => { b.files[file] = 'the TV'; };
   assert.equal(await b.player.snapshot().then((s) => s && s.black), undefined, 'not before the box knows what to show');
   await b.tick();
   assert.ok((await b.player.snapshot()).jpeg);
-  b.mpv.screenshotError = 'error running command'; // as mpv answers with nothing playing
   b.files[ROOT + '/override.json'] = JSON.stringify({ black: true, setAt: 0, untilCleared: true });
-  const asked = () => b.mpv.commands.filter((c) => c[0] === 'screenshot-to-file').length;
+  const asked = () => b.screen.pictures;
   await b.tick();
   const before = asked();
   assert.deepEqual(await b.player.snapshot(), { black: 'The TV is black: nothing is on now.' });
-  assert.equal(asked(), before, 'mpv is not asked');
+  assert.equal(asked(), before, 'none is taken');
   assert.ok(!b.logs.some((m) => m.includes('picture of the TV')), b.logs.join('\n'));
 });
 
@@ -2698,7 +2793,7 @@ test('the strip stays up while items play', async () => {
   await settle();
   await b.tick(); // the weather has landed
   assert.deepEqual(b.says(), ['7:42 PM', '⛅ 38° Partly cloudy · H 45° L 31°']);
-  assert.deepEqual(b.strip().resX, 1920);
+  assert.deepEqual([b.strip().resX, b.strip().resY], [1080, 1920]);
   assert.equal(JSON.parse(b.files['/run/tvbox/strip.json']).showing, true);
   const started = [];
   for (let sec = 1; sec <= 60; sec++) {

@@ -6,6 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { boxAddress, addressUrl, readGrid, drawCode, codeCorner, makeAddressCode } = require('../address_code.js');
+const { uprightSize } = require('../screen.js');
 
 const QR_TEXT = fs.readFileSync(path.join(__dirname, 'qr-10.0.0.25.txt'), 'utf8');
 
@@ -48,10 +49,13 @@ test('the address code is a QR code of the box\'s address', async () => {
 });
 
 test('the address code sits bottom-right however the TV faces', () => {
-  assert.deepEqual(codeCorner(0, 1920, 1080, 116), { x: 1920 - 116 - 24, y: 1080 - 116 - 24 });
-  assert.deepEqual(codeCorner(90, 1920, 1080, 116), { x: 24, y: 1080 - 116 - 24 });
-  assert.deepEqual(codeCorner(180, 1920, 1080, 116), { x: 24, y: 24 });
-  assert.deepEqual(codeCorner(270, 1920, 1080, 116), { x: 1920 - 116 - 24, y: 24 });
+  // The whole screen is turned, so the corner is the same one each time.
+  const corner = (degrees) => {
+    const { width, height } = uprightSize({ width: 1920, height: 1080 }, degrees);
+    const { x, y } = codeCorner(width, height, 120);
+    return [width, height, width - x - 120, height - y - 120];
+  };
+  assert.deepEqual([0, 90, 180, 270].map(corner), [[1920, 1080, 24, 24], [1080, 1920, 24, 24], [1920, 1080, 24, 24], [1080, 1920, 24, 24]]);
 });
 
 test('the box finds its address on the home network', () => {

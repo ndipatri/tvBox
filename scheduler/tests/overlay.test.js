@@ -4,6 +4,7 @@
 'use strict';
 const assert = require('assert');
 const { skyFor, stripLines, stripPlacement, stripEvent, splitPlace, pickPlace, placeLabel } = require('../overlay.js');
+const { uprightSize } = require('../screen.js');
 
 let passed = 0;
 const tests = [];
@@ -36,7 +37,7 @@ test('the strip names the sky and its icon from the weather code', () => {
     'Snow showers', 'Thunderstorms', 'Thunderstorms',
   ]);
   // The icon is drawn in its colour (ASS colours are BGR), the rest in white.
-  const event = stripEvent(['7:42 PM', '☂ 40° Rain · H 45° L 31°'], { x: 24, y: 1056, frz: 0, size: 54 });
+  const event = stripEvent(['7:42 PM', '☂ 40° Rain · H 45° L 31°'], { x: 24, y: 1056, size: 54 });
   assert.ok(event.includes('7:42 PM\\N{\\c&HFFC87E&}☂{\\c&HFFFFFF&} 40° Rain'), event);
 });
 
@@ -54,19 +55,22 @@ test('yesterday\'s high and low are not shown after midnight', () => {
   assert.deepEqual(stripLines(at(0, 30, 9), w), ['12:30 AM', '☁ 33° Cloudy']);
 });
 
+// Where the strip goes on a 1920x1080 panel turned `degrees`.
+const placed = (degrees) => {
+  const { width, height } = uprightSize({ width: 1920, height: 1080 }, degrees);
+  return Object.assign({ height }, stripPlacement(width, height));
+};
+
 test('the strip sits bottom-left however the TV faces', () => {
-  const corner = (d) => { const p = stripPlacement(d, 1920, 1080); return [p.x, p.y, p.frz]; };
-  assert.deepEqual(corner(0), [24, 1056, 0]); // bottom-left, upright
-  assert.deepEqual(corner(90), [24, 24, 270]); // top-left
-  assert.deepEqual(corner(180), [1896, 24, 180]); // top-right
-  assert.deepEqual(corner(270), [1896, 1056, 90]); // bottom-right
-  // Anchored at its bottom-left, turned with the picture, never wrapped.
-  const event = stripEvent(['7:42 PM'], stripPlacement(270, 1920, 1080));
-  assert.ok(event.startsWith('{\\an1\\pos(1896,1056)\\frz90\\q2\\fs42'), event);
+  // The whole screen is turned, so the corner is the same one each time.
+  assert.deepEqual([0, 90, 180, 270].map(placed).map((p) => [p.x, p.height - p.y]), [[24, 24], [24, 24], [24, 24], [24, 24]]);
+  // Anchored at its bottom-left, upright, never wrapped.
+  const event = stripEvent(['7:42 PM'], placed(270));
+  assert.ok(event.startsWith('{\\an1\\pos(24,1896)\\q2\\fs42'), event);
 });
 
 test('the strip text is sized to the viewer\'s width', () => {
-  assert.deepEqual([90, 270, 0, 180].map((d) => stripPlacement(d, 1920, 1080).size), [42, 42, 54, 54]);
+  assert.deepEqual([90, 270, 0, 180].map((d) => placed(d).size), [42, 42, 54, 54]);
 });
 
 test('the strip lets the picture through', () => {
@@ -75,7 +79,7 @@ test('the strip lets the picture through', () => {
   const { mpvArgs } = require('../mpv.js');
   const args = mpvArgs(require('../config.js').box, require('../config.js'));
   assert.ok(!args.some((a) => a.includes('background-box') || a.startsWith('--osd-back-color')), args.join(' '));
-  const event = stripEvent(['7:42 PM', '⛅ 38° Partly cloudy'], stripPlacement(0, 1920, 1080));
+  const event = stripEvent(['7:42 PM', '⛅ 38° Partly cloudy'], stripPlacement(1920, 1080));
   assert.ok(event.includes('\\1a&H80&\\3a&H80&\\4a&H80&'), event);
   assert.ok(!/\\[134]a&H(?!80)/.test(event), 'nothing drawn at another alpha: ' + event);
 });

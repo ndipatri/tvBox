@@ -8,7 +8,7 @@ const path = require('path');
 const { createScheduler } = require('./logic.js');
 const { addressUrl, codeCorner } = require('./address_code.js');
 const overlay = require('./overlay.js');
-const { MSG_LEVEL } = require('./mpv.js');
+const { uprightSize, howEnded } = require('./screen.js');
 const { PICTURE_SIZE } = require('./webshot.js');
 
 const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
@@ -30,9 +30,9 @@ const CLOCK_NOT_SET = 'black (waiting for the clock to be set)';
 //              tvPower() -> the same with `power`, whether the TV is on (see
 //              cec.js; without it, never looked at after an ask), and
 //              showBox(tv) -> promise (that TV to the box's input), and
-//              cutSignal() -> promise of { gone(), restore() } (turns the
-//              picture signal off, for roboPower and a screen that doesn't
-//              answer sleepTv; without it, never turned off), and
+//              screen (screen.js: look, turn, power and picture), and
+//              restart(why) (starts the box again, when the player stays off
+//              the screen), and
 //              wait(ms) -> promise (for the tests; otherwise a timer), and
 //              readPowerSensor() -> roboPower's latest reading, { power, at },
 //              or null, and steady() -> milliseconds that only go forward,
@@ -65,15 +65,13 @@ function createPlayer(options) {
   let status = null;
   let idle = false; // mpv stopped with nothing queued
   let facing; // which way the picture is turned for: undefined until the first tick
-  let turned = options.config.box.rotate; // how far mpv turns the picture: it starts at `rotate` (mpv.js)
+  let turned = options.config.box.rotate; // how far the screen is turned: it starts at `rotate` (startAll)
+  const wait = options.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
 
-  // A picture of the TV: mpv saves what it draws (turned for the TV, the
-  // address code included) next to its socket, in memory under /run. The
-  // answer is { jpeg, turned } (how far mpv turns the picture, so it can be
-  // turned back upright), { black: why } when the TV is dark because there is
-  // nothing to show (mpv has no picture to save then), or null when it can't
-  // tell. One at a time, so two askers don't overwrite each other's file.
-  const SNAPSHOT_PATH = path.dirname(options.config.box.mpvSocket) + '/tv.jpg';
+  // A picture of the TV: all that is on it, upright. The answer is { jpeg,
+  // turned } (0: nothing is left to turn back), { black: why } when the TV is
+  // dark because there is nothing to show, or null when it can't tell. One at
+  // a time, so two askers don't overwrite each other's file.
   let snapping = Promise.resolve();
   function whyBlack() {
     if (signal.closed) return signal.lost ? null : 'The TV is asleep: the device it follows is off.';
@@ -88,11 +86,7 @@ function createPlayer(options) {
       if (black) return { black };
       if (signal.closed) return null; // the screen isn't there
       try {
-        if (options.removeFile) options.removeFile(SNAPSHOT_PATH);
-        await mpv.command('screenshot-to-file', SNAPSHOT_PATH, 'window');
-        const jpeg = options.readBytes(SNAPSHOT_PATH);
-        if (!jpeg) throw new Error('mpv saved nothing');
-        return { jpeg, turned };
+        return { jpeg: await options.screen.picture(), turned: 0 };
       } catch (e) {
         if (signal.closed) return null; // it went to sleep meanwhile
         log("WARNING: Couldn't take a picture of the TV: " + e.message);
@@ -362,85 +356,98 @@ function createPlayer(options) {
 
   // When the screen doesn't answer the ask to go to standby for roboPower's
   // device, the box turns its picture signal off instead, and the monitor
-  // goes to sleep. Only one program can have the screen, so mpv lets go of
-  // it first (what plays is set aside, as for black) and takes it back after.
-  // `off` is whether the signal should be off, set at any time; the tick
-  // acts on it. `held` is what cutSignal gave while it is off. `closed` is
-  // whether mpv is without the screen: let go of on purpose, or not got back
-  // yet. `lost` is whether it couldn't be got back (a monitor that dropped
-  // off the HDMI port while asleep). `dark` is whether nothing may play on
-  // this tick.
-  const signal = { off: false, held: null, closed: false, lost: false, dark: false, warned: null };
+  // goes to sleep. What plays is set aside first, as for black. `off` is
+  // whether the signal should be off, set at any time; the tick acts on it.
+  // `closed` is whether it has been turned off and isn't back yet. `lost` is
+  // whether it couldn't be turned back on (a monitor that dropped off the
+  // HDMI port while asleep). `dark` is whether nothing may play on this tick.
+  const signal = { off: false, closed: false, lost: false, dark: false, warned: null };
 
   // Looks at what the device wants now, not when the TV was asked.
   function standbyFailed() {
-    if (options.cutSignal && following && following.tv === 'off') signal.off = true;
-  }
-
-  // An idle mpv looks at force-window only when something has played, so it
-  // plays this: a tenth of a second of black. Answers whether it worked.
-  const BLACK_CLIP = 'av://lavfi:color=c=black:s=64x64:d=0.1';
-  const SCREEN_WAIT_MS = 1000; // it takes well under a tenth of that
-  const wait = options.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
-  async function setScreen(open) {
-    const isOpen = async () => Boolean(await mpv.getProperty('vo-configured'));
-    await mpv.command('set_property', 'force-window', open);
-    await mpv.command('loadfile', BLACK_CLIP, 'replace');
-    for (let ms = 0; ms < SCREEN_WAIT_MS && (await isOpen()) !== open; ms += 50) await wait(50);
-    const worked = (await isOpen()) === open;
-    await mpv.command('stop');
-    mpv.takeEvents(); // the clip's are nobody's
-    return worked;
-  }
-
-  // mpv has the screen again, or is asked to take it again next tick.
-  // Said once: after that mpv is kept from logging why at every try.
-  async function takeScreen() {
-    if (signal.lost) await mpv.command('set_property', 'msg-level', 'all=no');
-    try {
-      signal.closed = !(await setScreen(true));
-    } finally {
-      if (signal.lost) await mpv.command('set_property', 'msg-level', MSG_LEVEL);
-    }
-    if (signal.closed && !signal.lost) log("WARNING: The screen isn't there to turn back on. Trying until it is.");
-    signal.lost = signal.closed;
-    return !signal.closed;
+    if (following && following.tv === 'off') signal.off = true;
   }
 
   async function turnSignalOff() {
     try {
-      if (!signal.closed) {
-        signal.closed = true;
-        if (!(await setScreen(false))) throw new Error("mpv didn't let go of the screen");
-      }
-      signal.held = await options.cutSignal();
-      signal.warned = null;
+      await options.screen.power(false);
+      Object.assign(signal, { closed: true, lost: false, warned: null });
       log('TV: turned its picture signal off, the device stopped drawing power.');
     } catch (e) {
       if (signal.warned !== e.message) log("WARNING: Couldn't turn the picture signal off: " + e.message);
       signal.warned = e.message;
-      // Plays on, and is tried again when the device next stops; with no
-      // screen there to play on, tried again next tick.
-      if (await takeScreen()) signal.off = false;
+      signal.off = false; // plays on, and is tried again when the device next stops
     }
   }
 
   // Each tick, before anything is shown: the signal is turned back on when
-  // it should be, or when it came back by itself.
+  // it should be. One that came back by itself is used.
   async function followSignal() {
-    if (signal.closed) {
-      const gone = Boolean(signal.held) && signal.held.gone();
-      if (signal.off && signal.held && !gone) return;
-      if (gone) {
-        log("WARNING: Couldn't keep the picture signal off.");
-        signal.off = false;
-      }
-      if (signal.held) await signal.held.restore();
-      signal.held = null;
-      if (!signal.off && (await takeScreen())) {
-        log('TV: turned its picture signal back on.');
-      }
+    if (!signal.closed) return;
+    if (signal.off) {
+      if (signal.lost || !seen || !seen.on) return;
+      log("WARNING: Couldn't keep the picture signal off.");
+      Object.assign(signal, { off: false, closed: false });
+      return;
     }
+    let back = false;
+    try { back = await options.screen.power(true); } catch (e) { /* tried again next tick */ }
+    if (!back && !signal.lost) log("WARNING: The screen isn't there to turn back on. Trying until it is.");
+    Object.assign(signal, { closed: !back, lost: !back });
+    if (back) log('TV: turned its picture signal back on.');
+  }
+
+  // ---------- The player on the screen ----------
+
+  // mpv needs a TV there to open its window. One it has open comes back with
+  // a TV that was off, and it plays on meanwhile; but started with no TV, mpv
+  // gives up, so nothing is queued until there is one (it would all be skipped
+  // as broken). An idle mpv looks at force-window only when something has
+  // played, so it plays this: a tenth of a second of black.
+  const BLACK_CLIP = 'av://lavfi:color=c=black:s=64x64:d=0.1';
+  const WINDOW_WAIT_MS = 1000; // it takes well under a tenth of that
+  const OFF_SCREEN_MS = 30 * 1000;
+  const PANEL = { width: 1920, height: 1080 }; // a TV's, when it can't say
+  const steady = options.steady || (() => now().getTime());
+  let seen = null; // the screen, as last looked at; null when it didn't answer
+  let size = uprightSize(PANEL, turned); // as people see it
+  let ready = false; // mpv has a window to play in
+  let noTvSaid = false;
+  let offScreenSince = null; // a TV is there, and the player isn't on it
+
+  const hasWindow = async () => Boolean(await mpv.getProperty('vo-configured'));
+
+  async function openWindow() {
+    await mpv.command('set_property', 'force-window', true);
+    await mpv.command('loadfile', BLACK_CLIP, 'replace');
+    for (let ms = 0; ms < WINDOW_WAIT_MS && !(await hasWindow()); ms += 50) await wait(50);
+    await mpv.command('stop');
+    mpv.takeEvents(); // the clip's are nobody's
+    return hasWindow();
+  }
+
+  // Each tick, before anything is shown.
+  async function lookAtScreen() {
+    try { seen = await options.screen.look(); } catch (e) { seen = null; }
+    if (seen && seen.size) size = seen.size;
+  }
+
+  async function followWindow() {
+    ready = await hasWindow();
+    if (!ready && seen && seen.on && !((await mpv.getProperty('playlist')) || []).some((e) => e.current)) ready = await openWindow();
+    if (!ready && seen && !seen.there && !noTvSaid) {
+      noTvSaid = true;
+      log('WARNING: There is no TV on the HDMI port. Nothing plays until there is.');
+    }
+    if (ready) noTvSaid = false;
+    if (signal.off || signal.closed || (seen && (!seen.there || (ready && seen.shown)))) {
+      offScreenSince = null;
+      return;
+    }
+    if (offScreenSince === null) offScreenSince = steady();
+    if (steady() - offScreenSince < OFF_SCREEN_MS) return;
+    offScreenSince = null;
+    options.restart("the player hasn't been on it for " + OFF_SCREEN_MS / 1000 + ' seconds');
   }
 
   // roboPower's reading for the website: { power, secondsAgo }, or null.
@@ -455,17 +462,14 @@ function createPlayer(options) {
   // A QR code of the website's address, drawn by mpv on top of the picture
   // (overlay-add, from raw pixels in a file) the whole time something
   // plays, in the corner that is bottom-right for someone looking at the
-  // TV. Its place is also written to address-code.json beside the file, for
-  // the emulator's picture of the TV (its mpv draws nothing).
+  // TV. Its place is also written to address-code.json beside the file.
   const codeSettings = options.config.addressCode;
   const codeUsed = Boolean(codeSettings && options.readAddress && options.makeAddressCode);
   const RUN_DIR = path.dirname(options.config.box.mpvSocket);
   const CODE_FILE = RUN_DIR + '/address-code.bgra';
   const CODE_STATE = RUN_DIR + '/address-code.json';
   const CODE_OVERLAY = 1;
-  // The TV's panel, when mpv can't say (it says 0 with no picture output).
-  const PANEL = { width: 1920, height: 1080 };
-  const code = { entry: null, hiding: false, shownAt: null, lastShow: null, url: null, made: null, warned: null };
+  const code = { size: null, entry: null, hiding: false, shownAt: null, lastShow: null, url: null, made: null, warned: null };
 
   function warnCode(message) {
     if (code.warned !== message) log('WARNING: ' + message);
@@ -496,13 +500,12 @@ function createPlayer(options) {
       code.url = url;
       log('Address code: ' + url);
     }
-    const width = (await mpv.getProperty('osd-width')) || PANEL.width;
-    const height = (await mpv.getProperty('osd-height')) || PANEL.height;
-    const { size, stride } = code.made;
-    const { x, y } = codeCorner(turned, width, height, size, codeSettings.margin);
-    await mpv.command('overlay-add', CODE_OVERLAY, x, y, CODE_FILE, 0, 'bgra', size, size, stride);
+    const { width, height } = code.size = size;
+    const { size: side, stride } = code.made;
+    const { x, y } = codeCorner(width, height, side, codeSettings.margin);
+    await mpv.command('overlay-add', CODE_OVERLAY, x, y, CODE_FILE, 0, 'bgra', side, side, stride);
     code.shownAt = now().getTime();
-    writeText(CODE_STATE, JSON.stringify({ showing: true, x, y, size, width, height, url }) + '\n');
+    writeText(CODE_STATE, JSON.stringify({ showing: true, x, y, size: side, width, height, url }) + '\n');
   }
 
   // Each tick: up whenever something plays and the switch is on, and left
@@ -522,6 +525,8 @@ function createPlayer(options) {
       code.entry = null;
       return hideCode();
     }
+    // Another TV, or the same one in another mode: its corner is elsewhere.
+    if (code.shownAt !== null && (code.size.width !== size.width || code.size.height !== size.height)) await hideCode();
     // Black: nothing in what plays is there or fits, or (when switched so)
     // nothing plays at all. The code stays up, drawn only when needed.
     if (!active || !logic.playlistItems(active).items.length) {
@@ -560,11 +565,9 @@ function createPlayer(options) {
 
   // Two lines of OSD text (osd-overlay, ASS) drawn by mpv on top of the
   // picture while an item is on screen and the strip is switched on with a
-  // place: the time, and the weather (overlay.js). Turned with the picture
-  // by the text itself (mpv doesn't turn its OSD), redrawn only when what it
+  // place: the time, and the weather (overlay.js). Redrawn only when what it
   // says or where it goes changes, so once a minute. Down whenever the
-  // screen is black. Its state is in strip.json for the emulator's picture
-  // of the TV.
+  // screen is black. Its state is in strip.json.
   const STRIP_OVERLAY = 1;
   const STRIP_STATE = RUN_DIR + '/strip.json';
   const WEATHER_EVERY_MS = 15 * 60 * 1000;
@@ -615,9 +618,8 @@ function createPlayer(options) {
     if (!setting.show || !setting.place || !active || !logic.playlistItems(active).items.length) return hideStrip();
     const entries = (await mpv.getProperty('playlist')) || [];
     if (!entries.some((e) => e.current)) return; // between items: left as it is
-    const width = (await mpv.getProperty('osd-width')) || PANEL.width;
-    const height = (await mpv.getProperty('osd-height')) || PANEL.height;
-    const placement = overlay.stripPlacement(turned, width, height);
+    const { width, height } = size;
+    const placement = overlay.stripPlacement(width, height);
     const lines = overlay.stripLines(now(), weather.got);
     const event = overlay.stripEvent(lines, placement);
     if (event === strip.event) return;
@@ -892,9 +894,11 @@ function createPlayer(options) {
     facing = orientation;
     const degrees = logic.rotationFor(orientation);
     if (!turning && degrees === turned) return;
+    await options.screen.turn(degrees);
     turned = degrees;
+    size = uprightSize(PANEL, degrees);
+    await lookAtScreen();
     await hideCode(); // its corner is somewhere else now
-    await mpv.command('set_property', 'video-rotate', degrees);
     const over = logic.readFlip()[orientation] ? ', turned over' : '';
     log('Screen: ' + orientation + over + ' (the picture turned ' + degrees + ' degrees).');
     if (!turning) return; // the same shape: nothing to refit
@@ -914,7 +918,9 @@ function createPlayer(options) {
     const power = logic.readPower();
     if (power.on && options.readPowerSensor) followDevice(power.threshold);
     else stopFollowing();
+    await lookAtScreen();
     await followSignal();
+    await followWindow();
     const orientation = logic.readScreen();
     if (orientation !== facing || logic.rotationFor(orientation) !== turned) await turnFor(orientation);
 
@@ -955,16 +961,17 @@ function createPlayer(options) {
       // after what was queued while it was being taken (a lone video, three
       // times over).
       if (keepSitePictures(active)) await refilterNow();
-      const hasVideo = await logic.keepPlaying(active, mpv);
-      idle = !hasVideo;
-      await cleanPictures(active);
+      if (ready) {
+        idle = !(await logic.keepPlaying(active, mpv));
+        await cleanPictures(active);
+      }
     } else {
       mpv.takeEvents(); // nothing to report while black
       askTvOffForBlack();
     }
     if (codeUsed) await followCode();
     await followStrip();
-    if (signal.dark && signal.off && !signal.held) await turnSignalOff();
+    if (signal.dark && signal.off && (!signal.closed || signal.lost)) await turnSignalOff();
     lookAtTv();
     lookAgainAtTv();
   }
@@ -998,7 +1005,7 @@ function createPlayer(options) {
   // it rather than going black.
   let refilterWaiting = null;
   async function refilterNow() {
-    if (!active) return;
+    if (!active || !ready) return;
     // What it plays is gone (a filter renamed or deleted): the next tick sorts it out.
     if (!logic.playlistItems(active).known) return;
     const entries = (await mpv.getProperty('playlist')) || [];
@@ -1060,13 +1067,40 @@ function createPlayer(options) {
   };
 }
 
-// When mpv exits, the box exits too, so systemd starts both again fresh.
+// When mpv or what holds the screen exits, the box exits too, so systemd
+// starts all of it again fresh.
 function watchMpv(child, { log, exit }) {
   child.on('exit', (code, signal) => {
-    const how = code !== null && code !== undefined ? 'exit code ' + code : 'signal ' + signal;
-    log('ERROR: mpv stopped (' + how + '). Exiting so the box restarts.');
+    log('ERROR: mpv stopped (' + howEnded(code, signal) + '). Exiting so the box restarts.');
     exit(1);
   });
+}
+
+function restartScreen(why, { log, exit }) {
+  log('ERROR: The screen stopped (' + why + '). Exiting so the box restarts.');
+  exit(1);
+}
+
+function watchScreen(screen, { log, exit }) {
+  screen.child.on('exit', (code, signal) => {
+    restartScreen(howEnded(code, signal), { log, exit: () => {} });
+    const words = screen.lastWords();
+    if (words.length) log('Its last words: ' + words.join(' | '));
+    exit(1);
+  });
+}
+
+// The screen, then mpv on it. `write` takes what mpv says, for the log.
+async function startAll(config, { startScreen, connect, log, exit, write }) {
+  const { mpvArgs, watchDrawing } = require('./mpv.js');
+  const { box } = config;
+  const screen = await startScreen({ rotate: box.rotate, dir: path.dirname(box.mpvSocket), log });
+  watchScreen(screen, { log, exit });
+  try { fs.rmSync(box.mpvSocket, { force: true }); } catch (e) { /* not there */ }
+  const child = await screen.start('mpv', mpvArgs(box, config));
+  watchMpv(child, { log, exit });
+  if (child.stdout) watchDrawing(child, { log, write });
+  return { screen, mpv: await connect(box.mpvSocket) };
 }
 
 // ---------- On the box ----------
@@ -1123,7 +1157,8 @@ function realIo() {
 
 async function main() {
   const config = require('./config.js');
-  const { startMpv, connect } = require('./mpv.js');
+  const { connect } = require('./mpv.js');
+  const { startScreen } = require('./screen.js');
   const { startWebsite } = require('./website.js');
   const { readMediaSize } = require('./media_size.js');
   const { readTiltSwitch } = require('./tilt.js');
@@ -1131,16 +1166,14 @@ async function main() {
   const { takePagePicture, clearLeftovers, savePicture, savedPicture } = require('./webshot.js');
   const { createSmallPictures } = require('./small_picture.js');
   const { wakeTv, sleepTv, tvPower, showBox } = require('./cec.js');
-  const { cutSignal } = require('./screen_signal.js');
   const { createPowerReader, openPort } = require('./power_sensor.js');
   const box = config.box;
   const io = realIo();
   const videoRoot = box.videoRoot || path.join(os.homedir(), 'video-scheduler');
   fs.mkdirSync(videoRoot, { recursive: true });
 
-  const child = startMpv(box, config);
-  watchMpv(child, { log: io.log, exit: (code) => process.exit(code) });
-  const mpv = await connect(box.mpvSocket);
+  const ending = { log: io.log, exit: (code) => process.exit(code) };
+  const { screen, mpv } = await startAll(config, Object.assign({ startScreen, connect, write: (text) => process.stdout.write(text) }, ending));
 
   clearLeftovers(); // from a run cut short by a restart
   // and websites' pictures from before it (on /run, which a reboot clears anyway)
@@ -1172,7 +1205,8 @@ async function main() {
     tvPower: () => tvPower(), // HDMI-CEC: whether the TV is on, after asking it for a show
     showBox: (tv) => showBox(tv), // HDMI-CEC: to the box's input, once the TV is on
     sleepTv: () => sleepTv(), // HDMI-CEC: turn the TV off, for black or roboPower's device
-    cutSignal: () => cutSignal(), // the picture signal off, for a monitor that can't do HDMI-CEC
+    screen,
+    restart: (why) => restartScreen(why, ending),
     readPowerSensor: powerReader.latest, // roboPower, for a TV that follows a device
     steady,
     // A picture of the page, or a note when the site won't let the box in.
@@ -1217,7 +1251,7 @@ async function main() {
   }
 }
 
-module.exports = { createPlayer, watchMpv, realIo };
+module.exports = { createPlayer, watchMpv, watchScreen, restartScreen, startAll, realIo };
 
 if (require.main === module) {
   main().catch((e) => {

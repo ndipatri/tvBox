@@ -58,19 +58,10 @@ function drawCode(grid, maxSize = 120, border = 2) {
   return { size, stride, pixels };
 }
 
-// Where on the panel (width x height, as mpv's OSD has it) to put a code
-// `size` pixels square so that it is in the bottom-right corner for someone
-// looking at the TV, with the picture turned `degrees` clockwise. The panel
-// itself isn't turned, so the viewer's bottom-right is a different corner of
-// it for each turn.
-function codeCorner(degrees, width, height, size, margin = 24) {
-  const left = margin;
-  const right = width - size - margin;
-  const top = margin;
-  const bottom = height - size - margin;
-  const corners = { 0: [right, bottom], 90: [left, bottom], 180: [left, top], 270: [right, top] };
-  const [x, y] = corners[((degrees % 360) + 360) % 360] || corners[0];
-  return { x, y };
+// Where on the screen (width x height, as people see it) to put a code
+// `size` pixels square so that it is in the bottom-right corner.
+function codeCorner(width, height, size, margin = 24) {
+  return { x: width - size - margin, y: height - size - margin };
 }
 
 function run(cmd, args) {

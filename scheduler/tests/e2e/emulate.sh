@@ -7,7 +7,7 @@
 #
 # Then open:
 #   http://localhost:8080/  the box's website (as http://tvbox.local/)
-#   http://localhost:8081/  the "TV": what mpv is showing, about twice a
+#   http://localhost:8081/  the "TV": what is on its screen, about twice a
 #                           second (a slideshow of frames, no sound)
 #   http://localhost:8090/<page>/  a page the box hosts
 # A phone on the same Wi-Fi can use the Mac's name or address instead of

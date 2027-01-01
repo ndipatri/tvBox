@@ -64,24 +64,13 @@ function stripLines(now, weather) {
   return lines;
 }
 
-// Where the strip goes on the panel (width x height, as mpv's OSD has it)
-// so that it is at the bottom-left for someone looking at the TV, with the
-// picture turned `degrees` clockwise. x, y is the text's bottom-left corner
-// before it is turned by frz degrees (counter-clockwise, as ASS turns) about
-// that point. The text is a twenty-sixth of the viewer's width high, but no
-// more than a twentieth of the panel's shorter side.
-function stripPlacement(degrees, width, height, margin = 24) {
-  const turned = ((degrees % 360) + 360) % 360;
-  const corners = {
-    0: [margin, height - margin],
-    90: [margin, margin],
-    180: [width - margin, margin],
-    270: [width - margin, height - margin],
-  };
-  const [x, y] = corners[turned] || corners[0];
-  const viewerWidth = turned === 90 || turned === 270 ? height : width;
-  const size = Math.round(Math.min(viewerWidth / 26, Math.min(width, height) / 20));
-  return { x, y, frz: (360 - turned) % 360, size };
+// Where the strip goes on the screen (width x height, as people see it) so
+// that it is at the bottom-left: x, y is the text's bottom-left corner. The
+// text is a twenty-sixth of the width high, but no more than a twentieth of
+// the shorter side.
+function stripPlacement(width, height, margin = 24) {
+  const size = Math.round(Math.min(width / 26, Math.min(width, height) / 20));
+  return { x: margin, y: height - margin, size };
 }
 
 // ASS colours are &HBBGGRR&.
@@ -94,8 +83,8 @@ function assColour(hex) {
 // its colour, never wrapped, the text, icon, outline and shadow all at 50%
 // alpha (ASS &H80&), so the picture shows through them; no band behind.
 function stripEvent(lines, placement) {
-  const { x, y, frz, size } = placement;
-  const head = '{\\an1\\pos(' + x + ',' + y + ')\\frz' + frz + '\\q2\\fs' + size + '\\1a&H80&\\3a&H80&\\4a&H80&\\c&HFFFFFF&}';
+  const { x, y, size } = placement;
+  const head = '{\\an1\\pos(' + x + ',' + y + ')\\q2\\fs' + size + '\\1a&H80&\\3a&H80&\\4a&H80&\\c&HFFFFFF&}';
   const shown = lines.map((line, i) => {
     if (i === 0) return line;
     const sky = SKIES.find(([, , icon]) => line.startsWith(icon + ' '));

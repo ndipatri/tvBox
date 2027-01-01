@@ -7,13 +7,18 @@ After=systemd-timesyncd.service
 [Service]
 User=__USER__
 SupplementaryGroups=video render gpio dialout
+# A login session of its own on terminal 7, which is brought to the front:
+# sway, which player.js starts (screen.js), is given the screen only then.
+PAMName=login
+TTYPath=/dev/tty7
+ExecStartPre=+/usr/bin/chvt 7
 Environment=HOME=__HOME__
 WorkingDirectory=__HOME__
 ExecStart=/usr/bin/node __APP__/player.js
-# If it stops (mpv exiting included), start it again.
+# If it stops (mpv or sway exiting included), start it again.
 Restart=always
 RestartSec=2
-# /run/tvbox, for mpv's control socket.
+# /run/tvbox, for mpv's control socket and sway's.
 RuntimeDirectory=tvbox
 # The website on port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
