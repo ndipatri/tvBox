@@ -7,7 +7,8 @@
 # Safe to run again. It:
 #   - installs mpv, Node.js, git, logrotate, gpiod (for a tilt switch),
 #     qrencode (for the address code on the TV), Chromium (for website playlists)
-#     and the DejaVu fonts (for the time and weather strip)
+#     and the DejaVu fonts (for the time and weather strip), and sway, which
+#     has the screen, and grim, which takes pictures of it (no desktop)
 #   - lets your user use the screen (video and render groups), and read a
 #     tilt switch (gpio) and roboPower's USB port (dialout)
 #   - sets the time zone and turns on network time
@@ -46,9 +47,11 @@ videos="$home/video-scheduler"
 say() { echo "==> $*"; }
 owned() { [ -n "$root" ] || chown -R "$user:" "$@"; }
 
-say "Installing mpv, Node.js, git, logrotate, gpiod, qrencode, Chromium, fonts and the HDMI tools"
+say "Installing mpv, sway, Node.js, git, logrotate, gpiod, qrencode, Chromium, fonts and the HDMI tools"
 apt-get update -qq
-apt-get install -y -qq mpv nodejs git logrotate gpiod qrencode chromium fonts-dejavu-core v4l-utils kms++-utils >/dev/null
+apt-get install -y -qq mpv nodejs git logrotate gpiod qrencode chromium fonts-dejavu-core v4l-utils >/dev/null
+# Without what they recommend: a terminal and a menu. kbd has chvt (tvbox.service).
+apt-get install -y -qq --no-install-recommends sway grim kbd >/dev/null
 major="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "$major" -lt 18 ]; then
   echo "Node.js $major is too old; the box needs 18 or later." >&2
@@ -71,7 +74,7 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen_signal.js address_code.js overlay.js webshot.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js tied.js address_code.js overlay.js webshot.js small_picture.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 mkdir -p "$app/icons"

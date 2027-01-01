@@ -19,7 +19,14 @@ At least 2.6 GB of memory was free throughout, and the Pi never slowed down for 
 
 Then tried in a container on a Mac, with sway drawing to no screen: a page out of sight can be pictured (0.4 s); a browser can be driven through a pipe; a QR code and text can be drawn over a page that forbids nearly everything (`default-src 'none'`); a waiting page's video can be held and started again; and when a browser is killed the screen is left black, not on the player.
 
-Not tried: tvbox2 (a 4K TV with HDMI-CEC), days of running, turning the signal off and on under sway, and the TV going off and on.
+Then, the same evening, a trial started as this design has it (1.1, 1.3), on tvbox:
+
+- The village video: none of its frames dropped, 11% of the processor. A page with an H.264 1080p24 video, with two browsers open: none of 240 dropped, 28%, 2.7 GB free, 61 °C.
+- The signal turned off for 12 s and on again, four times, twice with the player in front and twice with a page: the same window came back, moving, each time.
+- The owner saw that a `rotate` of 90 is sway's 90 on a TV turned over.
+- Ended after one round of the long run, at the owner's wish: nothing was left running. So hours of running are still not tried.
+
+Not tried: tvbox2 (a 4K TV with HDMI-CEC), hours or days of running, a long time with the signal off, and the TV itself going off and on.
 
 ## Goals / Non-Goals
 
@@ -42,7 +49,7 @@ Rejected: pages as items of their own, next to mpv's playlist. The player would 
 
 ### 2. sway has the screen
 
-sway starts first, then mpv as a window (`--vo=gpu --gpu-context=wayland`, no longer `--gpu-context=drm`). mpv is on workspace 1 and each browser on one of its own, all full screen with no borders and no pointer. Bringing one to the front is one `workspace` command over sway's socket. Its windows are told apart by the process that opened them, not by title.
+sway starts first, then mpv as a window (`--vo=gpu --gpu-context=wayland`, no longer `--gpu-context=drm`). mpv is on workspace 1 and each browser on one of its own, all full screen with no borders and no pointer. Each asks for the whole screen itself: a `for_window … move …, fullscreen enable` rule was split at its comma by sway, which ran the second half at once, on no window. So it did nothing, and was refused while there was no TV, which kept a box started without one from starting at all. Bringing one to the front is one `workspace` command over sway's socket. Its windows are told apart by the process that opened them, not by title.
 
 - **`WLR_RENDER_DRM_DEVICE` must name the graphics chip's render node.** Without it mpv draws in software (91% of the processor) and HEVC shows nothing. `screen.js` finds it: the `renderD*` under `/dev/dri` whose driver is `v3d`. With none found the box logs a warning and goes on without it.
 - **If mpv's drawing is in software anyway, it is logged** (`WARNING: The player isn't using the graphics chip.`), as a picture alone wouldn't show it.
@@ -56,15 +63,17 @@ Rejected: labwc. It needed no such setting, but can't be told which window to sh
 
 sway needs a login session on a terminal, so `tvbox.service` gets `PAMName=login`, `TTYPath=/dev/tty7` and an `ExecStartPre=+/usr/bin/chvt 7`. `player.js` starts sway, then mpv, then a browser when a page first needs one. When sway or mpv exits, so does the player, and systemd starts all of it again, as for mpv now. When a browser exits, only it is started again.
 
-**sway and mpv are started through `setpriv --pdeathsig KILL`**, so they end with the player however it ends. `PAMName` moves the service's programs into a login session, outside what systemd stops with the service: in a trial under systemd 257, a restart left the old sway and mpv running beside the new ones, and a stop left them all. With `setpriv` nothing was left, even after `SIGKILL`. `ExecStopPost` wouldn't do, as setup on an older commit replaces the service's file before it restarts it.
+**What the player starts and leaves running is started through `setpriv --pdeathsig KILL`** (`tied.js`: sway, mpv, Chromium, and the reader of roboPower's port), so it ends with the player however it ends. `PAMName` moves the service's programs into a login session, outside what systemd stops with the service: in a trial under systemd 257, a restart left the old sway and mpv running beside the new ones, and a stop left them all. With `setpriv` nothing was left, even after `SIGKILL`. `ExecStopPost` wouldn't do, as setup on an older commit replaces the service's file before it restarts it.
 
 Setup installs `sway` and `grim` with `--no-install-recommends`, or a terminal and a menu come along, and `kbd`, which has `chvt`.
+
+**Each start gives sway a new, empty folder for its sockets** (`XDG_RUNTIME_DIR`, under `/run/tvbox`). A sway that was killed leaves its sockets behind, and the next one takes the same names. In the trial under systemd, the restarted player couldn't tell the new socket from the old one, so mpv never came back.
 
 Rejected: a service of its own for sway. Setup on an older commit wouldn't know to remove it, and it would go on holding the screen. This way, with nothing left running, that setup is a complete way back.
 
 ### 4. The screen is turned, not the picture
 
-sway turns the whole output, so mpv, the browser and what is drawn on them are always upright: mpv's `video-rotate` stays 0. sway turns the other way round from mpv: a `rotate` of 270 is sway's `transform 90`. (270 gave an upside-down picture in the trial.) `config.js` keeps its numbers and the log its words. The QR code and the strip are then always in the bottom corners of an upright screen, so the parts of `address_code.js` and `overlay.js` that turned them go. Their place is worked out from the size sway gives, not mpv's: mpv still gave the old shape 20 ms after a turn. They are drawn again whenever that size changes, and the `PANEL` size to fall back on takes the way the TV faces.
+sway turns the whole output, so mpv, the browser and what is drawn on them are always upright: mpv's `video-rotate` stays 0. sway turns clockwise, as mpv does, so a `rotate` is sway's `transform` with the same number. (An earlier version of this said they were opposite. tvbox's picture is turned over, so it plays at 90, and the first trial's 270 was upside down for that reason. The trial in 1.3 shows both ways on the TV.) `config.js` keeps its numbers and the log its words. The QR code and the strip are then always in the bottom corners of an upright screen, so the parts of `address_code.js` and `overlay.js` that turned them go. Their place is worked out from the size sway gives, not mpv's: mpv still gave the old shape 20 ms after a turn. They are drawn again whenever that size changes, and the `PANEL` size to fall back on takes the way the TV faces.
 
 A page is laid out 1080 wide on a portrait TV and 1920 on a landscape one, as now, whatever the TV's resolution: sway's `scale` is the shorter side over 1080. mpv still draws photos and videos at the TV's full resolution. On tvbox2 that has the browser drawing at 4K, which 1.2 measures. If it is too slow, the page is drawn at 1080p and enlarged (`Emulation.setDeviceMetricsOverride`).
 
@@ -117,9 +126,9 @@ What a page can do to the box itself doesn't grow: the pages shown today already
 
 ### 12. The picture of the TV, and the signal
 
-- `grim` takes the picture of the TV, from sway, so it has everything on it and is upright. It is stopped after 5 seconds: in a trial it hung for good after the power was off and on with no real screen, and pictures wait for one another. `X-Turned` stays in the answer, always 0.
+- `grim` takes the picture of the TV, from sway, so it has everything on it and is upright. It is stopped after 5 seconds: in a trial it hung for good after the power was off and on with no real screen, and pictures wait for one another. Debian's `grim` can't write JPEG, so it gives a plain picture (19 ms) and a second mpv makes it a JPEG (104 ms). It is at a page's size (`-s 1`), 1080 wide on a portrait TV, 4K or not. `X-Turned` stays in the answer, always 0.
 - For roboPower, sway turns the output's power off and on. mpv needn't let go of the screen first, so that dance and `screen_signal.js` go, and `kms++-utils` with them. The words in the log and when it happens stay.
-- A TV that goes off may drop off the HDMI port. sway then has no output, and gives the windows back when there is one. 1.3 tries it.
+- A TV that goes off may drop off the HDMI port. sway then has no output, and gives the windows back when there is one: an mpv that had its window played on and was back on the new output by itself. An mpv started with no output never opened one, and what it was given failed, so the player waits for a TV, plays a tenth of a second of black to open the window, and only then the show. 1.3 tries it on the boxes.
 
 ### 13. Tests
 

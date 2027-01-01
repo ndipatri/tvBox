@@ -3,8 +3,8 @@
 # Raspberry Pi OS Lite (64-bit) is Debian 13 (trixie) on arm64 with the
 # Raspberry Pi archive, so this builds that in Docker, then does what the
 # person does: clone, `sudo bash scheduler/setup.sh`, use the website. It
-# runs the real setup, sync, player, website and mpv (drawing frames to
-# images, as there is no TV), and checks each step. See inside.sh.
+# runs the real setup, sync, player, website, sway and mpv (on a screen that
+# is only in memory, as there is no TV), and checks each step. See inside.sh.
 #
 #   bash scheduler/tests/e2e/box.e2e.sh
 #
@@ -15,7 +15,7 @@
 # CPU.
 #
 # What it can't check, because it needs the Pi: the picture on the TV, smooth
-# playback at full size, mpv's output straight to the screen, systemd
+# playback at full size, the graphics chip, systemd
 # starting things at boot, and the network.
 set -euo pipefail
 

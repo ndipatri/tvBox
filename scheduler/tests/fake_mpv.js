@@ -12,9 +12,9 @@ class FakeMpv {
     this.commands = [];
     this.props = {}; // properties set with set_property
     this.overlays = {}; // id -> the overlay-add arguments after the id
-    this.osd = { width: 1920, height: 1080 }; // the panel, as mpv's OSD has it
-    this.output = true; // mpv has the screen open
-    this.outputSoon = null; // what it will be once it has been looked at (vo-configured) again: mpv takes a moment
+    this.screen = null; // the FakeScreen it draws on, when a test has one
+    this.window = true; // it has its window open
+    this.windowSoon = null; // what it will be once it has been looked at (vo-configured) again: mpv takes a moment
     this.osdOverlays = {}; // id -> { format, data, resX, resY } for osd-overlay
   }
 
@@ -24,16 +24,12 @@ class FakeMpv {
     if (name === 'loadfile') {
       const [filename, mode, index, options] = rest;
       if (mode === 'replace' && filename.startsWith('av://lavfi:color=c=black')) {
-        // The box's black clip: over at once here. Only then does an idle
-        // mpv look at force-window; one that should keep the screen has it
-        // from the moment the clip plays.
-        if (this.stuckOutput) return null;
+        // The box's black clip, over at once here: with a TV there, the
+        // window opens as it plays. Like the real one, it takes the place of
+        // everything that was queued.
         this.entries = [{ id: this.nextId++, filename, options: '' }];
         this.pos = -1;
-        // With no screen there, opening it fails, and mpv gives up on
-        // force-window until told again.
-        if (this.noScreen) this.props['force-window'] = false;
-        this.outputSoon = this.props['force-window'] !== false;
+        this.windowSoon = !this.stuck && (!this.screen || this.screen.there);
         this.events.push({ event: 'end-file', reason: 'error', file_error: 'the clip', playlist_entry_id: this.entries[0].id });
         return null;
       }
@@ -41,8 +37,7 @@ class FakeMpv {
       if (index !== undefined && index !== -1) throw new Error('fake mpv only appends at the end');
       this.entries.push({ id: this.nextId++, filename, options: options || '' });
       if (this.pos === -1) this.pos = this.entries.length - 1;
-      if (this.noScreen && !this.output) throw new Error('an item was queued with no screen to show it on');
-      this.output = true;
+      if (!this.window || (this.screen && !this.screen.on)) throw new Error('an item was queued with no screen to show it on');
     } else if (name === 'playlist-remove') {
       const i = rest[0];
       if (i < 0 || i >= this.entries.length) throw new Error('error running command');
@@ -62,11 +57,6 @@ class FakeMpv {
       else throw new Error('fake mpv only knows ass-events and none');
     } else if (name === 'overlay-remove') {
       delete this.overlays[rest[0]];
-    } else if (name === 'screenshot-to-file') {
-      // Like mpv: saves what's drawn to the file (through onScreenshot), or
-      // fails when told to (screenshotError).
-      if (this.screenshotError) throw new Error(this.screenshotError);
-      if (this.onScreenshot) this.onScreenshot(rest[0], rest[1]);
     } else if (name === 'stop') {
       this.entries = [];
       this.pos = -1;
@@ -77,12 +67,10 @@ class FakeMpv {
   }
 
   async getProperty(name) {
-    if (name === 'osd-width') return this.osd.width;
-    if (name === 'osd-height') return this.osd.height;
     if (name === 'vo-configured') {
-      const was = this.output;
-      if (this.outputSoon !== null) this.output = this.outputSoon;
-      this.outputSoon = null;
+      const was = this.window;
+      if (this.windowSoon !== null) this.window = this.windowSoon;
+      this.windowSoon = null;
       return was;
     }
     if (name !== 'playlist') throw new Error('fake mpv does not know property ' + name);

@@ -26,8 +26,15 @@ within() {
 status() { curl -fsS "$SITE/api/status" | node -pe 'JSON.parse(require("fs").readFileSync(0)).status'; }
 post() { curl -sS -X POST -H 'Content-Type: application/json' -d "$2" "$SITE$1"; }
 logged() { grep -qF -- "$1" "$LOG"; }
-export SITE LOG
-export -f status logged
+# What is on the screen, as sway has it (fakes/screen.js).
+screen() { node /opt/e2e-fakes/screen.js "$@"; }
+turned_to() { [ "$(screen turned)" = "$1" ]; }
+frames_like() { screen like "$E/frames" "$@"; } # r g b [R G B of the top] -> the sizes of the frames near it
+frames() { ls "$E/frames" | wc -l; }
+moving() { local n; n=$(frames); sleep 2; [ "$(frames)" -gt "$n" ]; } # something is being drawn
+running() { ps -u pi -o comm= | grep -cE '^(sway|swaybg|mpv)$'; } # of what the player starts
+export E SITE LOG
+export -f status logged screen turned_to frames_like frames moving running
 
 echo "== The box's software"
 echo "   $(. /etc/os-release; echo "$PRETTY_NAME"), $(uname -m)"
@@ -96,11 +103,13 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png -a -f /opt/tvbox/chat-app/files.json
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/screen.js -a -f /opt/tvbox/tied.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png -a -f /opt/tvbox/chat-app/files.json
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
   bash -c "! systemd-analyze verify --man=no /etc/systemd/system/tvbox.service /etc/systemd/system/tvbox-sync.service /etc/systemd/system/tvbox-sync.timer 2>&1 | grep -v 'Failed to determine\|Running in a container\|Assignment outside' | grep -q ."
+check "setup installs what has the screen, and what puts its terminal in front, and no desktop" \
+  bash -c "command -v sway >/dev/null && command -v grim >/dev/null && test -x /usr/bin/chvt && ! command -v foot >/dev/null"
 check "setup's first sync copies the videos over" \
   test -f "$VIDEOS/halloween/a.mp4" -a -f "$VIDEOS/halloween/grownup/c.mp4"
 check "setup's first sync pulls the latest from the repo" logged "Pulled the latest from GitHub"
@@ -138,6 +147,7 @@ touch "$E/clock-set"
 sed -i -e "s|webPort: 80,|webPort: 8080,|" -e "s|clockFile: '/run/systemd/timesync/synchronized',|clockFile: '$E/clock-set',|" /opt/tvbox/config.js
 sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$LOG" 2>&1 &
 player=$!
+node /opt/e2e-fakes/screen.js frames "$E/frames" & # what is on the screen, from here on
 
 check "the player starts and logs its playlists" within 90 logged "Playlists: Old days, beach, Halloween kid, Halloween grownup, Thanksgiving, New Year, Christmas"
 check "the website answers with a status" within 60 bash -c "[ -n \"\$(curl -fsS $SITE/api/status 2>/dev/null)\" ]"
@@ -175,24 +185,18 @@ check "mpv moves on to the next videos" within 120 logged "Halloween grownup: pl
 # It can't be measured, so it's left out (the other clips being the TV's shape), logged once.
 check "the broken video is left out and logged once" \
   bash -c "[ \$(grep -c 'WARNING: Leaving out broken.mp4 in Halloween grownup' '$LOG') -eq 1 ]"
-frame="$(ls -t "$E/frames"/*.png 2>/dev/null | head -1)"
-check "mpv draws frames" test -n "$frame"
-# The rehearsal's mpv has no picture output, so it can't take a picture of
-# the TV: the website says so (not a 500) and the warning is logged.
-check "with no picture output, See the TV says it can't see the TV" bash -c "
-  [ \"\$(curl -s -o /dev/null -w '%{http_code}' $SITE/api/tv)\" = 503 ] &&
-  curl -s $SITE/api/tv | grep -qF \"Can't see the TV right now.\""
-check "and the warning is logged" logged "WARNING: Couldn't take a picture of the TV: "
-if [ -n "$frame" ]; then
-  size="$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$frame")"
-  colour="$(ffmpeg -loglevel error -i "$frame" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | xargs)"
-  echo "   last frame: ${size/,/ x } pixels, colour (r g b) $colour"
-  check "frames are turned 90° for the TV on its side (192 x 108 from a 108 x 192 clip)" test "$size" = "192,108"
-  check "frames show one of the clips' colours" node -e "
-    const [r, g, b] = '$colour'.split(' ').map(Number);
-    const near = (c) => Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) < 90;
-    process.exit([[255, 165, 0], [128, 0, 128], [0, 255, 0]].some(near) ? 0 : 1);"
-fi
+check "the clips are drawn" within 10 bash -c '[ -n "$(frames_like 0 255 0)" ]'
+picture="$E/tv.jpg"
+check "See the TV gives a picture of it" \
+  bash -c "curl -fsS -D '$E/tv.head' $SITE/api/tv -o '$picture' && grep -qi '^content-type: image/jpeg' '$E/tv.head'"
+size="$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$picture")"
+colour="$(ffmpeg -loglevel error -i "$picture" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | xargs)"
+echo "   the picture: ${size/,/ x } pixels, colour (r g b) $colour"
+check "it is the whole screen, upright for a TV on its side, and says so" bash -c "[ '$size' = 1080,1920 ] && grep -qi '^x-turned: 0' '$E/tv.head'"
+check "it shows one of the clips' colours" node -e "
+  const [r, g, b] = '$colour'.split(' ').map(Number);
+  const near = (c) => Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) < 90;
+  process.exit([[255, 165, 0], [128, 0, 128], [0, 255, 0]].some(near) ? 0 : 1);"
 
 echo "== The log is rotated while the player runs"
 logrotate -f /etc/logrotate.d/tvbox
@@ -265,10 +269,10 @@ upload() { # file name -> the website's answer
 }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 # A plain portrait photo, a photo stored sideways with EXIF orientation 6
-# (turn 90° clockwise to show it), a PNG whose top half is see-through, and
+# (turn 90° clockwise to show it, which puts its white end on top), a PNG whose top half is see-through, and
 # an HEVC clip as a phone records.
 ffmpeg -loglevel error -f lavfi -i "color=c=red:s=96x160" -frames:v 1 "$E/red.jpg"
-ffmpeg -loglevel error -f lavfi -i "color=c=green:s=160x96" -frames:v 1 "$E/sideways-plain.jpg"
+ffmpeg -loglevel error -f lavfi -i "color=c=green:s=160x96,drawbox=w=32:c=white:t=fill" -frames:v 1 "$E/sideways-plain.jpg"
 node -e '
   // Insert an APP1 Exif segment (orientation 6) right after the JPEG start.
   const fs = require("fs");
@@ -351,20 +355,11 @@ else
   echo "   (this ffmpeg has no libx265: no HEVC clip to try)"
 fi
 check "no hardware-decoder probing errors are logged" bash -c "! grep -qi 'libcuda\|vulkan' '$LOG'"
-# Frames by colour: what each upload looked like on the turned screen.
-frames_like() { # r g b -> sizes of frames near that colour
-  for f in "$E/frames"/*.png; do
-    c="$(ffmpeg -loglevel error -i "$f" -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | xargs)"
-    node -e "const [r,g,b]='$c'.split(' ').map(Number);const [R,G,B]=[$1,$2,$3];process.exit(Math.abs(r-R)+Math.abs(g-G)+Math.abs(b-B)<70?0:1)" &&
-      ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$f"
-  done | sort -u
-}
-sideways="$(frames_like 0 128 0)"
+sideways="$(frames_like 0 128 0 255 255 255)"
 echo "   the sideways photo's frames: ${sideways:-none}"
-check "a photo stored sideways (EXIF orientation 6) comes out upright (160 x 96, like the plain one)" \
-  bash -c "[ -n '$sideways' ] && ! echo '$sideways' | grep -qv '^160,96$'"
-# Black behind the see-through PNG is box-only: without the TV's GPU output
-# mpv ignores --background, so the rehearsal only checks that it plays.
+check "a photo stored sideways (EXIF orientation 6) comes out upright, filling the screen" test "$sideways" = "108,192"
+# Its top half is see-through, so the middle that is looked at is half blue.
+check "behind a see-through PNG it is black" test -n "$(frames_like 0 0 127 0 0 0)"
 if [ $hevc_ok -eq 1 ]; then
   check "the HEVC clip draws frames" test -n "$(frames_like 255 255 0)"
 fi
@@ -456,8 +451,8 @@ check "with the tilt switch off (as shipped), the box never warns about one" bas
 turn_from=$(($(wc -l < "$LOG") + 1))
 check "the website says the TV is portrait at first" bash -c "curl -fsS $SITE/api/screen | grep -q '\"portrait\"'"
 echo "   $(post /api/screen '{"orientation":"landscape"}')"
-check "turning the TV to landscape turns mpv's picture to 0 degrees, logged" \
-  within 10 bash -c "[ \"\$(mpv_get video-rotate)\" = 0 ] && logged 'Screen: landscape (the picture turned 0 degrees).'"
+check "turning the TV to landscape turns all that is on it to 0 degrees, logged" \
+  within 10 bash -c "turned_to 0 && logged 'Screen: landscape (the picture turned 0 degrees).'"
 # The Rehearsal playlist's clips are all portrait (measured from their MP4
 # headers): with nothing landscape, the screen goes black, and it says so.
 check "with no landscape clip in the playlist, the screen is black, logged" \
@@ -469,9 +464,10 @@ uploads_before="$(ls -A "$VIDEOS/photos")" # for the sync check below, which mus
 echo "   $(post /api/show '{"filters":["Uploads"],"until":"cleared"}')"
 check "with the TV landscape, only the landscape upload plays, held and filling the screen" \
   within 20 bash -c "logged 'Uploads: playing $wide' && [ \"\$(mpv_get playlist-count)\" = 1 ] && [ \"\$(mpv_get path)\" = '$VIDEOS/photos/$wide' ] && panscan_is 1"
+check "and is drawn upright, the whole screen wide" within 10 bash -c '[ "$(frames_like 0 255 255)" = "192,108" ]'
 echo "   $(post /api/screen '{"orientation":"portrait"}')"
 check "turning it back to portrait turns the picture to 270 degrees again" \
-  within 10 bash -c "[ \"\$(mpv_get video-rotate)\" = 270 ]"
+  within 10 turned_to 270
 check "back in portrait, the portrait uploads play again, not the landscape one" \
   within 15 bash -c "[ \"\$(mpv_get playlist-count)\" -gt 1 ] && [ \"\$(mpv_get path)\" != '$VIDEOS/photos/$wide' ]"
 echo "   $(post /api/schedule '{}')"
@@ -498,8 +494,17 @@ check "the code is a QR code of the address" \
     process.stdout.write(raw[0] > 200 && raw[Math.floor(2.5 * m) * n + Math.floor(2.5 * m)] < 50 ? \"ok\" : \"no\");
   ')\" = ok ]"
 echo "   $(post /api/show '{"filters":["Uploads"],"until":"cleared"}')"
-check "the code is drawn as photos play, in the top-right of the panel (bottom-right of the portrait TV)" \
-  within 30 bash -c "code_up && grep -q '\"x\":1780,\"y\":24' $CODE"
+check "the code is drawn as photos play, at the bottom-right of the portrait TV" \
+  within 30 bash -c "code_up && grep -q '\"x\":940,\"y\":1780' $CODE"
+check "and is there in the picture of the TV, as it was made" within 10 node -e '
+  const { execFileSync } = require("child_process");
+  const grey = (...args) => execFileSync("ffmpeg", ["-loglevel", "error", ...args, "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+  execFileSync("curl", ["-fsS", "-o", "/tmp/e2e/code-on-tv.jpg", process.env.SITE + "/api/tv"]);
+  const on = grey("-i", "/tmp/e2e/code-on-tv.jpg", "-vf", "crop=116:116:940:1780");
+  const made = grey("-i", "/tmp/e2e/code.png");
+  const off = on.reduce((sum, v, i) => sum + Math.abs(v - made[i]), 0) / made.length;
+  console.log("   it differs by " + off.toFixed(1) + " of 255");
+  process.exit(made.length === 116 * 116 && off < 15 ? 0 : 1);'
 sleep 12 # past the next item
 check "and it is still up after the next photo starts" code_up
 echo "   $(post /api/address-code '{"show":false}')"
@@ -518,8 +523,8 @@ echo "   $(post /api/schedule '{}')"
 echo "== The time and weather strip on the TV"
 STRIP=/run/tvbox/strip.json
 strip_up() { [ -f $STRIP ] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).showing ? 0 : 1)' $STRIP; }
-# Up, with the time as its first line, anchored in the panel's bottom-right and turned a quarter.
-strip_placed() { strip_up && node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(/^\d{1,2}:\d\d [AP]M$/.test(s.lines[0]) && s.x === 1896 && s.y === 1056 && s.frz === 90 ? 0 : 1)' $STRIP; }
+# Up, with the time as its first line, at the bottom-left.
+strip_placed() { strip_up && node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(/^\d{1,2}:\d\d [AP]M$/.test(s.lines[0]) && s.x === 24 && s.y === 1896 ? 0 : 1)' $STRIP; }
 export STRIP
 export -f strip_up strip_placed
 check "setup installs the DejaVu fonts, for the strip" test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
@@ -533,7 +538,15 @@ check "with no place, no strip is drawn" bash -c "! strip_up"
 # A place written straight to the box (no lookup in the rehearsal); the
 # weather may not come, but the time line is drawn by the real mpv.
 sudo -u pi bash -c "echo '{\"show\":true,\"place\":{\"name\":\"Portland\",\"region\":\"Oregon\",\"country\":\"United States\",\"latitude\":45.52,\"longitude\":-122.68}}' > $VIDEOS/overlay.json"
-check "with a place, the strip is drawn as photos play, bottom-right of the panel (bottom-left of the portrait TV)" within 10 strip_placed
+check "with a place, the strip is drawn as photos play, at the bottom-left of the portrait TV" within 10 strip_placed
+check "and its words are in the picture of the TV" within 10 node -e '
+  // Light and dark where the time is, on a photo of one colour.
+  const { execFileSync } = require("child_process");
+  execFileSync("curl", ["-fsS", "-o", "/tmp/e2e/strip-on-tv.jpg", process.env.SITE + "/api/tv"]);
+  const grey = execFileSync("ffmpeg", ["-loglevel", "error", "-i", "/tmp/e2e/strip-on-tv.jpg", "-vf", "crop=180:100:24:1796", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+  const spread = Math.max(...grey) - Math.min(...grey);
+  console.log("   from dark to light: " + spread);
+  process.exit(spread > 60 ? 0 : 1);'
 check "mpv takes the strip without an error" bash -c "! tail -n +$strip_from '$LOG' | grep 'ERROR' | grep -qv 'Skipping broken.mp4'"
 echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
 check "on a black screen, the strip is taken away" within 5 bash -c "! strip_up"
@@ -741,14 +754,14 @@ curl -sS -o /dev/null -X POST -d "{\"name\":\"$placed\"}" "$SITE/api/uploads/rem
 echo "   $(post /api/schedule '{}')"
 
 echo "== A website playlist"
-export E; export -f post frames_like
+export -f post
 check "setup installs Chromium, for website playlists" bash -c "command -v chromium >/dev/null && test -f /opt/tvbox/webshot.js"
 # A page served inside the container: magenta (a colour nothing before uses), with a word on it.
 mkdir -p "$E/site"
 cat > "$E/site/index.html" <<'HTML'
 <!doctype html><html><body style="margin:0;background:#ff00ff;color:#fff;font:200px sans-serif">Weather</body></html>
 HTML
-rm -f "$E/frames"/*.png # only frames from here on
+rm -f "$E/frames"/*.ppm # only frames from here on
 (cd "$E/site" && exec python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1) &
 pageserver=$!
 within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/
@@ -818,7 +831,7 @@ HTML
 pageserver=$!
 within 10 curl -fsS -o /dev/null http://127.0.0.1:8099/cyan.html
 echo "   $(weather_at http://127.0.0.1:8099/ http://127.0.0.1:8099/cyan.html)"
-rm -f "$E/frames"/*.png # only frames from here on
+rm -f "$E/frames"/*.ppm # only frames from here on
 echo "   $(post /api/show '{"filters":["Weather","Rehearsal"],"until":"cleared"}')"
 check "Play plays a playlist with websites together with another playlist" \
   within 20 bash -c '[ "$(status)" = "Weather + Rehearsal (override until cleared)" ]'
@@ -902,11 +915,8 @@ kill $robopower; wait $robopower 2>/dev/null
 echo "   $(post /api/schedule '{}')"
 
 echo "== roboPower: a monitor without HDMI-CEC sleeps and wakes"
-check "setup installed what turns the picture signal off" test -x /usr/bin/kmsblank
-blanks() { grep -c '^kmsblank' "$E/calls"; } # how many times it was started
-frames() { ls "$E/frames" | wc -l; }
-moving() { local n; n=$(frames); sleep 2; [ "$(frames)" -gt "$n" ]; } # something is being drawn
-export E; export -f blanks frames moving
+signal_is() { [ "$(screen signal)" = "$1" ]; }
+export -f signal_is
 touch "$E/no-cec" # the screen stops answering (fakes/cec-ctl)
 power_from=$(($(wc -l < "$LOG") + 1))
 python3 "$E/robopower.py" 15 & robopower=$!
@@ -918,19 +928,19 @@ off_count() { since 'TV: turned its picture signal off, the device stopped drawi
 on_count() { since 'TV: turned its picture signal back on.'; }
 export -f off_count on_count
 check "with the device off, the picture signal is turned off" within 20 bash -c '[ "$(off_count)" = 1 ]'
-check "by kmsblank, after the real mpv let go of the screen" bash -c '[ "$(blanks)" = 1 ] && grep -qF "kmsblank  (mpv has the screen: false)" "$E/calls" && pgrep -x kmsblank >/dev/null'
+check "and sway says so" signal_is off
 check "nothing is drawn" bash -c '! moving'
 check "the website still says what is scheduled" test "$(status)" = "$showing"
 kill $robopower; wait $robopower 2>/dev/null
 python3 "$E/robopower.py" 1712 & robopower=$!
-check "with the device on, the signal is back" within 20 bash -c '[ "$(on_count)" = 1 ] && ! pgrep -x kmsblank >/dev/null'
+check "with the device on, the signal is back" within 20 bash -c '[ "$(on_count)" = 1 ] && signal_is on'
 check "and the show is drawn again" within 10 moving
 echo "   $(post /api/show '{"target":"black","until":"cleared"}')"
 kill $robopower; wait $robopower 2>/dev/null
 python3 "$E/robopower.py" 15 & robopower=$!
 check "black, 5 seconds of a device that's off turn the signal off too" within 30 bash -c '[ "$(off_count)" = 2 ]'
 echo "   $(post /api/schedule '{}')"
-pkill -x kmsblank
+screen tell 'output * power on'
 check "a signal that comes back by itself is used" within 10 logged "WARNING: Couldn't keep the picture signal off."
 check "the show is drawn" within 10 moving
 check "the player never restarted" kill -0 $player
@@ -938,14 +948,51 @@ echo "   $(post /api/power '{"on":false}')"
 kill $robopower; wait $robopower 2>/dev/null
 rm -f "$E/no-cec"
 
+echo "== The TV drops off the HDMI port, and comes back"
+tv_name() { swaymsg -s /run/tvbox/screen/sway-ipc* -t get_outputs -r | node -p 'JSON.parse(require("fs").readFileSync(0))[0].name'; }
+screen tell "output $(tv_name) unplug"
+sleep 3
+check "with no TV, the player goes on" kill -0 $player
+screen tell create_output
+check "back, the show is drawn again" within 10 moving
+check "turned as before" turned_to 270
+
 echo "== mpv stops"
-pkill -x mpv
-check "the player exits with code 1, so systemd would restart it" bash -c "
-  for i in \$(seq 1 30); do kill -0 $player 2>/dev/null || break; sleep 1; done
-  ! kill -0 $player 2>/dev/null"
+ended() { # a player's pid: it is gone within 30 seconds
+  for i in $(seq 1 60); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.5; done; return 1
+}
+start_player() { sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$LOG" 2>&1 & player=$!; }
+pkill -u pi -x mpv
+check "the player exits with code 1, so systemd would restart it" ended $player
 wait "$player"; code=$?
 check "exit code is 1" test "$code" -eq 1
 check "it logs why" logged "ERROR: mpv stopped"
+check "and sway is gone with it" within 5 bash -c '[ "$(running)" = 0 ]'
+
+echo "== Started with no TV there"
+touch "$E/no-tv"
+start_player
+check "it says so" within 30 logged "WARNING: There is no TV on the HDMI port. Nothing plays until there is."
+check "and the website answers" within 20 bash -c '[ -n "$(status)" ]'
+rm -f "$E/no-tv"
+skipped=$(grep -c 'ERROR: Skipping' "$LOG")
+screen tell create_output
+check "with a TV there, the show is drawn" within 15 moving
+check "the right way up" turned_to 270
+check "and nothing was skipped for it" test "$(grep -c 'ERROR: Skipping' "$LOG")" -eq "$skipped"
+
+echo "== sway stops"
+pkill -u pi -x sway
+check "the player exits" ended $player
+wait "$player"; check "with code 1" test $? -eq 1
+check "it logs why" logged "ERROR: The screen stopped ("
+check "and mpv is gone with it" within 5 bash -c '[ "$(running)" = 0 ]'
+
+echo "== The player is killed"
+start_player
+check "it plays again" within 30 moving
+pkill -9 -u pi -f '^node /opt/tvbox/player.js'
+check "sway and mpv are gone with it" within 5 bash -c '[ "$(running)" = 0 ]'
 
 echo
 echo "== The log"

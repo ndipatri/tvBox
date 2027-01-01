@@ -6,24 +6,24 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 Made outside the repository, each on the owner's yes, with everything put back after. **Stop and ask if one fails**; the design names what to go back to.
 
-- [ ] 1.1 A trial script that starts sway from a service set up as in design 3, with mpv and one browser, and puts the box back when it ends or fails. Verify on the Mac in the test image, with systemd and logind running, ending it at each step: no sway or mpv is left after a stop, a restart or a `SIGKILL`.
+- [x] 1.1 A trial script that starts sway from a service set up as in design 3, with mpv and one browser, and puts the box back when it ends or fails. Verify on the Mac in the test image, with systemd and logind running, ending it at each step: no sway or mpv is left after a stop, a restart or a `SIGKILL`.
 - [ ] 1.2 tvbox2, about 10 minutes, the TV on: its own videos and a 4K HEVC one with `gpu` and `gpu-next`, a page drawn at 4K and one at 1080p enlarged, each with a 1080p24 video, and two browsers open. Note frames dropped, processor, memory and heat, and what plays now beside them. Verify that videos drop no more than now, that one way of drawing pages shows at least 24 frames a second, and that 1 GB of memory is free.
 - [ ] 1.3 Both boxes: turn the output off and on with sway, and on tvbox2 the TV itself off and on, by HDMI-CEC and by its remote. Verify that the player is back on the screen by itself, the right way up, or write down what brings it back.
-- [ ] 1.4 tvbox, overnight: a page with a video, and videos, taking turns. Verify in the morning that both still move and that memory is steady.
+- [ ] 1.4 Hours of running. The owner stopped the overnight trial on tvbox after its first round, so: the same turns for some hours on the Mac in the test image, before part 4, for the browsers' memory; the screen on the box itself is 3.2, and pages on it 6.3. Verify that both still move and that memory is steady.
 - [ ] 1.5 Write what was found into design.md, and change it where it was wrong.
 
 ## 2. The screen
 
-- [ ] 2.1 `scheduler/tests/fake_screen.js`, and tests for the changed and new scenarios of `box-player` and `tv-overlays`, but the two about a live page (`a picture of the TV has the live page on it` in 4.3, `everything on the TV turns together` in 4.4). See them fail.
-- [ ] 2.2 `screen.js`: sway's settings, starting it, its socket (turning, power, which window is in front, whether there is an output), finding the graphics chip, ending with the player, and `grim` with its time limit. Verify its tests, and against a real sway in the test image.
-- [ ] 2.3 `mpv.js` and `player.js`: mpv as a window, turning by the screen, the picture of the TV, the picture signal, stopping when the screen stops. Take out `screen_signal.js` and what turned the code and the strip in `address_code.js` and `overlay.js`. Verify `player.test.js`, `overlay.test.js` and `address_code.test.js`.
-- [ ] 2.4 `tvbox.service` and `setup.sh` (`sway` and `grim` without what they recommend, `kbd`, and its list of files), and the lists in `setup.test.js` and `inside.sh`. Verify `setup.test.js`, and `systemd-analyze verify` in the rehearsal.
-- [ ] 2.5 The rehearsal and the emulator under sway with no screen, `emulator/mpv` gone. Verify that the rehearsal passes, that the emulator's TV shows a video, the code and the strip upright both ways, and that setup from the commit before, then this one, then the one before again, plays each time with nothing of the other left running.
-- [ ] 2.6 README and the tvbox-schedule and tvbox-emulator guides: what holds the screen, and what the log says. Verify `agents.test.js`.
+- [x] 2.1 `scheduler/tests/fake_screen.js`, and tests for the changed and new scenarios of `box-player` and `tv-overlays`, but the two about a live page (`a picture of the TV has the live page on it` in 4.3, `everything on the TV turns together` in 4.4). See them fail.
+- [x] 2.2 `screen.js`: sway's settings, starting it, its socket (turning, power, which window is in front, whether there is an output), finding the graphics chip, ending with the player, and `grim` with its time limit. Verify its tests, and against a real sway in the test image.
+- [x] 2.3 `mpv.js` and `player.js`: mpv as a window, turning by the screen, the picture of the TV, the picture signal, stopping when the screen stops. Take out `screen_signal.js` and what turned the code and the strip in `address_code.js` and `overlay.js`. Verify `player.test.js`, `overlay.test.js` and `address_code.test.js`.
+- [x] 2.4 `tvbox.service` and `setup.sh` (`sway` and `grim` without what they recommend, `kbd`, and its list of files), and the lists in `setup.test.js` and `inside.sh`. Verify `setup.test.js`, and `systemd-analyze verify` in the rehearsal.
+- [x] 2.5 The rehearsal and the emulator under sway with no screen, `emulator/mpv` gone. Verify that the rehearsal passes, that the emulator's TV shows a video, the code and the strip upright both ways, and that setup from the commit before, then this one, then the one before again, plays each time with nothing of the other left running.
+- [x] 2.6 README and the tvbox-schedule and tvbox-emulator guides: what holds the screen, and what the log says. Verify `agents.test.js`.
 
 ## 3. The screen, on the boxes
 
-- [ ] 3.1 Every test file on Linux, `node --check` on every changed file, the rehearsal, and the implementation review until nothing is blocking. Then the pull request.
+- [x] 3.1 Every test file on Linux, `node --check` on every changed file, the rehearsal, and the implementation review until nothing is blocking. Then the pull request.
 - [ ] 3.2 After the merge, on the owner's yes: setup on tvbox, and what design.md says to check. Verify that it has run for 2 days with no restart in the log that wasn't asked for, then setup on tvbox2 and the same checks.
 
 ## 4. Pages

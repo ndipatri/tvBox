@@ -1,21 +1,18 @@
-// Starts mpv on the box and talks to it over its JSON IPC socket.
+// What mpv is started with on the box, and talking to it over its JSON IPC socket.
 // https://mpv.io/manual/stable/#json-ipc
 'use strict';
-const { spawn } = require('child_process');
-const fs = require('fs');
 const net = require('net');
 
-const MSG_LEVEL = 'all=warn'; // what mpv writes to the log
-
-// mpv straight to the TV (no desktop), black when idle, turned for a TV on
-// its side, controlled only through the socket. `config` gives the photo time.
+// mpv as a window that fills the screen (screen.js, which turns all of it),
+// black when idle, controlled only through the socket. `config` gives the
+// photo time.
 function mpvArgs(box, config) {
   return [
     '--idle=yes',
     '--force-window=yes',
     '--fullscreen',
     '--vo=gpu',
-    '--gpu-context=drm',
+    '--gpu-context=wayland',
     // At most one drawn frame waiting to be shown. A photo is drawn only once
     // or twice; with the default 3, its frame could wait unseen until later
     // frames pushed it out (a photo after a turn stayed ~20 s, the next one
@@ -39,7 +36,6 @@ function mpvArgs(box, config) {
     '--panscan=1',
     '--background=color',
     '--background-color=#000000',
-    '--video-rotate=' + box.rotate,
     '--no-audio',
     '--prefetch-playlist=yes',
     '--no-osc',
@@ -52,14 +48,28 @@ function mpvArgs(box, config) {
     '--no-input-default-bindings',
     '--input-terminal=no',
     '--cursor-autohide=always',
-    '--msg-level=' + MSG_LEVEL,
+    '--msg-level=all=warn',
     '--input-ipc-server=' + box.mpvSocket,
   ];
 }
 
-function startMpv(box, config) {
-  try { fs.rmSync(box.mpvSocket, { force: true }); } catch (e) { /* not there */ }
-  return spawn('mpv', mpvArgs(box, config), { stdio: ['ignore', 'inherit', 'inherit'] });
+// Passes on what mpv says to the log, and says it when mpv draws in software:
+// nothing in the picture shows that, but the videos drop frames.
+function watchDrawing(child, { log, write }) {
+  let said = false;
+  for (const stream of [child.stdout, child.stderr]) {
+    let line = '';
+    stream.setEncoding('utf8');
+    stream.on('data', (text) => {
+      write(text);
+      line += text;
+      if (!said && /suspected software renderer/i.test(line)) {
+        said = true;
+        log("WARNING: The player isn't using the graphics chip.");
+      }
+      line = line.slice(line.lastIndexOf('\n') + 1);
+    });
+  }
 }
 
 // Connects to mpv's socket, waiting for mpv to create it.
@@ -136,4 +146,4 @@ class MpvClient {
   }
 }
 
-module.exports = { MSG_LEVEL, mpvArgs, startMpv, connect, MpvClient };
+module.exports = { mpvArgs, watchDrawing, connect, MpvClient };

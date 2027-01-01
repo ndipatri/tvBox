@@ -1,0 +1,11 @@
+#!/bin/bash
+# The real sway, with a screen that isn't there: it draws to memory, where
+# grim and the player's pictures see it. 1920 x 1080, as most TVs are, or
+# none at first while /tmp/e2e/no-tv is there.
+export WLR_BACKENDS=headless WLR_RENDERER=pixman
+[ -e /tmp/e2e/no-tv ] && export WLR_HEADLESS_OUTPUTS=0
+args=("$@")
+last=$((${#args[@]} - 1)) # the player's settings (-c <file>)
+{ echo 'output * mode --custom 1920x1080'; cat "${args[$last]}"; } > "${args[$last]}.e2e"
+args[$last]+=.e2e
+exec /usr/bin/sway "${args[@]}"

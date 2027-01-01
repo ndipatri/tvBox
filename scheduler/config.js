@@ -42,7 +42,7 @@ module.exports = {
     // Videos, the status file, the override and the log live here. Default:
     // ~/video-scheduler for the user setup.sh was run for.
     videoRoot: null,
-    // How far mpv turns the picture for a TV standing on its side (portrait,
+    // How far the screen is turned for a TV standing on its side (portrait,
     // as chosen under TV on the website, and with nothing chosen): 90 or
     // 270 (0 for a TV the normal way up). If it comes out upside down, tap
     // Flip the picture under TV on the website (saved on the box, in

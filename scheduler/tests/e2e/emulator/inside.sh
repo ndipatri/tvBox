@@ -7,7 +7,7 @@ set -euo pipefail
 
 REPO=/home/pi/tvBox
 VIDEOS=/home/pi/video-scheduler
-mkdir -p /tmp/e2e /tmp/tv && chmod 777 /tmp/e2e /tmp/tv && : > /tmp/e2e/calls
+mkdir -p /tmp/e2e && chmod 777 /tmp/e2e && : > /tmp/e2e/calls
 ln -sf "/usr/share/zoneinfo/${TZ:-America/New_York}" /etc/localtime
 
 echo "== Copying the repo as it is in your folder"
@@ -18,7 +18,7 @@ git -C "$REPO" remote set-url origin /src
 chown -R pi: "$REPO"
 
 echo "== Running setup (sudo bash scheduler/setup.sh)"
-if ! env PATH="/opt/emulator:/opt/e2e-fakes:$PATH" SUDO_USER=pi \
+if ! env PATH="/opt/e2e-fakes:$PATH" SUDO_USER=pi \
     bash "$REPO/scheduler/setup.sh" < /dev/null > /tmp/e2e/setup.out 2>&1; then
   sed 's/^/   /' /tmp/e2e/setup.out
   echo "Setup failed; see above." >&2
@@ -32,8 +32,8 @@ touch /tmp/e2e/clock-set
 sed -i -e "s|webPort: 80,|webPort: 8080,|" \
   -e "s|clockFile: '/run/systemd/timesync/synchronized',|clockFile: '/tmp/e2e/clock-set',|" /opt/tvbox/config.js
 
-sudo -u pi -H env PATH="/opt/emulator:/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$VIDEOS/scheduler.log" 2>&1 &
-node /opt/emulator/tv.js "$VIDEOS/status" /opt/tvbox/config.js &
+sudo -u pi -H env PATH="/opt/e2e-fakes:/usr/bin:/bin" node /opt/tvbox/player.js >> "$VIDEOS/scheduler.log" 2>&1 &
+node /opt/emulator/tv.js "$VIDEOS/status" /opt/e2e-fakes/screen.js &
 
 cat <<MSG
 
