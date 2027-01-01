@@ -7,8 +7,9 @@ import '../../../a2ui/drawn_part.dart';
 import '../../../box/domain/box.dart';
 import '../../../box/domain/json.dart';
 import '../../../box/domain/surface_message.dart';
+import '../../../pictures/domain/picture_shape.dart';
 import '../../../pictures/domain/pictures_hub.dart';
-import '../../../pictures/ui/box_picture.dart';
+import '../../../pictures/ui/measured_picture.dart';
 import '../../../pictures/ui/pictures_notifier.dart';
 import '../../../pictures/ui/small_picture.dart';
 import '../../domain/media.dart';
@@ -74,19 +75,20 @@ final class _Chosen extends StatelessWidget {
     final chosen = form.chosenAt(part.id);
     final shape = part.value.number('shape').toDouble();
     final look = _Look(fit: shape > 0 ? BoxFit.cover : BoxFit.contain, alignment: _alignment);
+    void measured(PictureShape shape) => context.read<FormsNotifier>().measure(form.id, part.id, Measured(chosen: chosen, shape: shape));
     return switch (form.thumbAt(part.id)) {
       PhotoThumb(:final bytes) => _Room(
         shape: shape,
-        child: DrawnPicture(bytes: bytes, name: 'The one you chose', fit: look.fit, alignment: look.alignment, onShown: _nothing),
+        child: MeasuredPicture(bytes: bytes, name: 'The one you chose', fit: look.fit, alignment: look.alignment, onMeasured: measured),
       ),
       NoThumb() when form.linesOf(part.id).any((line) => line.isOnTheBox) => const SizedBox.shrink(),
       NoThumb() when chosen.isNotEmpty => _Room(
         shape: shape,
-        child: _FromBox(key: ValueKey(chosen), path: smallPictureOf(chosen), name: 'The one you chose', look: look),
+        child: _FromBox(key: ValueKey(chosen), path: smallPictureOf(chosen), name: 'The one you chose', look: look, onMeasured: measured),
       ),
       NoThumb() when part.hasPicture => _Room(
         shape: shape,
-        child: _FromBox(key: ValueKey(now), path: now, name: 'The one there now', look: look),
+        child: _FromBox(key: ValueKey(now), path: now, name: 'The one there now', look: look, onMeasured: measured),
       ),
       NoThumb() => const SizedBox.shrink(),
     };
@@ -100,8 +102,6 @@ final class _Chosen extends StatelessWidget {
     };
     return Alignment(across, across);
   }
-
-  void _nothing() {}
 }
 
 final class _Look {
@@ -133,8 +133,9 @@ final class _FromBox extends StatefulWidget {
   final BoxPath path;
   final String name;
   final _Look look;
+  final void Function(PictureShape shape) onMeasured;
 
-  const _FromBox({super.key, required this.path, required this.name, required this.look});
+  const _FromBox({super.key, required this.path, required this.name, required this.look, required this.onMeasured});
 
   @override
   State<_FromBox> createState() => _FromBoxState();
@@ -156,6 +157,14 @@ final class _FromBoxState extends State<_FromBox> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PictureOr(path: widget.path, name: widget.name, fit: widget.look.fit, alignment: widget.look.alignment, instead: const SizedBox(height: 48));
+  Widget build(BuildContext context) => switch (context.select((PicturesNotifier pictures) => pictures.shown(widget.path))) {
+    NotYet() => const SizedBox(height: 48),
+    There(:final bytes) => MeasuredPicture(
+      bytes: bytes,
+      name: widget.name,
+      fit: widget.look.fit,
+      alignment: widget.look.alignment,
+      onMeasured: widget.onMeasured,
+    ),
+  };
 }

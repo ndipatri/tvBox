@@ -16,10 +16,10 @@ import 'fields/files_part.dart';
 import 'fields/labelled.dart';
 import 'fields/media_part.dart';
 import 'fields/menu_part.dart';
+import 'fields/mover_part.dart';
 import 'fields/photo_part.dart';
 import 'fields/picture_choice_part.dart';
 import 'fields/picture_part.dart';
-import 'fields/slider_part.dart';
 import 'fields/text_part.dart';
 import 'fields/time_part.dart';
 import 'forms_notifier.dart';
@@ -55,7 +55,7 @@ final class FormCard extends StatelessWidget {
                 'Button': _button,
                 'TextField': TextPart.new,
                 'ChoicePicker': MenuPart.new,
-                'Slider': SliderPart.new,
+                'Slider': MoverPart.new,
                 'DateTimeInput': (part) => TimePart(part, form: form.id),
                 'DayPicker': (part) => DayPart(part, months: forms.months),
                 'PhotoPicker': PhotoPart.new,

@@ -61,6 +61,8 @@ final class FormsNotifier extends ChangeNotifier {
 
   void choose(PartId part, String value) => _hub.choose(part, value);
 
+  void measure(SurfaceId id, PartId part, Measured measured) => _hub.measure(id, part, measured);
+
   Future<void> takeOut(PartId part, LineRef line) => _hub.takeOut(part, line);
 
   @override

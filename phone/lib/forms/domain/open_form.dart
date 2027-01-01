@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../box/domain/json.dart';
 import '../../box/domain/surface_message.dart';
 import '../../box/domain/file_names.dart';
+import '../../pictures/domain/picture_shape.dart';
 import 'photos.dart';
 
 extension type const LineRef(String value) {}
@@ -117,12 +118,20 @@ final class PhotoShown implements PhotoStage {
   String get says => '';
 }
 
+final class Measured {
+  final String chosen;
+  final PictureShape shape;
+
+  const Measured({required this.chosen, required this.shape});
+}
+
 final class OpenForm {
   final SurfaceMessage message;
   final Map<PartId, Object?> values;
   final Map<PartId, String> wrong;
   final Map<PartId, List<FileLine>> lines;
   final Map<PartId, PhotoStage> photos;
+  final Map<PartId, Measured> measured;
   final Set<PartId> picking;
   final int sendingFiles;
   final bool going;
@@ -135,6 +144,7 @@ final class OpenForm {
     required this.wrong,
     required this.lines,
     required this.photos,
+    required this.measured,
     required this.picking,
     required this.sendingFiles,
     required this.going,
@@ -161,6 +171,8 @@ final class OpenForm {
 
   PhotoStage photoOf(PartId part) => photos[part] ?? const NoPhoto();
 
+  bool hasNothingToMove(PartId mover) => message.parts.any((part) => part.mover == mover && _fits(part));
+
   OpenForm holding(PartId part, Object? value) => _with(values: {...values, part: value}, wrong: _without(part));
 
   OpenForm finding(Map<PartId, String> next) => _with(wrong: next);
@@ -170,6 +182,8 @@ final class OpenForm {
   OpenForm listing(PartId part, List<FileLine> next) => _with(lines: {...lines, part: List.unmodifiable(next)});
 
   OpenForm showing(PartId part, PhotoStage next) => _with(photos: {...photos, part: next});
+
+  OpenForm measuring(PartId part, Measured next) => _with(measured: {...measured, part: next});
 
   OpenForm sayingBelow(String words) => _with(said: words);
 
@@ -191,6 +205,11 @@ final class OpenForm {
     },
   };
 
+  bool _fits(Part part) => switch (measured[part.id]) {
+    Measured(:final chosen, :final shape) when chosen == chosenAt(part.id) => shape.fits(part.value.number('shape').toDouble()),
+    _ => false,
+  };
+
   Map<PartId, String> _without(PartId part) => {
     for (final MapEntry(:key, :value) in wrong.entries)
       if (key != part) key: value,
@@ -201,6 +220,7 @@ final class OpenForm {
     Map<PartId, String>? wrong,
     Map<PartId, List<FileLine>>? lines,
     Map<PartId, PhotoStage>? photos,
+    Map<PartId, Measured>? measured,
     Set<PartId>? picking,
     int? sendingFiles,
     bool? going,
@@ -212,6 +232,7 @@ final class OpenForm {
     wrong: Map.unmodifiable(wrong ?? this.wrong),
     lines: Map.unmodifiable(lines ?? this.lines),
     photos: Map.unmodifiable(photos ?? this.photos),
+    measured: Map.unmodifiable(measured ?? this.measured),
     picking: Set.unmodifiable(picking ?? this.picking),
     sendingFiles: sendingFiles ?? this.sendingFiles,
     going: going ?? this.going,
