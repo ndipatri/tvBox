@@ -28,20 +28,20 @@ Made outside the repository, each on the owner's yes, with everything put back a
 
 ## 4. Pages
 
-- [ ] 4.1 A page's own time: tests for `showSeconds` in `scheduler.test.js`, `website.test.js`, `mcp.test.js` and `chat.test.js`, seen to fail; then `logic.js`, `website.js` (its playlist version too), `mcp.js`, `chat.js`, and the three guides that name a website's settings. Verify them, and that a box on the commit before still plays a playlist with `showSeconds` in it.
-- [ ] 4.2 `browser.js`: starting Chromium, the pipe, time limits, stopping it. Verify in the test image with a real Chromium that hangs, stops, and won't start.
-- [ ] 4.3 `live_page.js`: loading and when it is done, cookie notices, the picture, pieces that didn't arrive, holding videos, what a page may not do. Verify the scenarios about them with a real Chromium under sway, against pages the test serves.
-- [ ] 4.4 The code and the strip over a page. Verify their scenarios, and that a live page can change nothing on the box that a page in a phone's browser can't.
-- [ ] 4.5 `player.js` and `logic.js`: which page is loaded when, coming up at its turn, loading again, giving way to its picture, two browsers at most. `fake_pages.js` beside `fake_mpv.js`. Verify the rest of the scenarios of `live-pages`, and that every test of `website-filters` passes.
-- [ ] 4.6 The rehearsal: a page that moves is on the TV at its turn, a video after it, and the picture when its browser is stopped. README and guides: pages are running, silent, and which videos play in them. Verify the rehearsal and `agents.test.js`.
+- [x] 4.1 A page's own time: tests for `showSeconds` in `scheduler.test.js`, `website.test.js`, `mcp.test.js` and `chat.test.js`, seen to fail; then `logic.js`, `website.js` (its playlist version too), `mcp.js`, `chat.js`, and the three guides that name a website's settings. Verify them, and that a box on the commit before still plays a playlist with `showSeconds` in it.
+- [x] 4.2 `browser.js`: starting Chromium, the pipe, time limits, stopping it. Verify in the test image with a real Chromium that hangs, stops, and won't start.
+- [x] 4.3 `live_page.js`: loading and when it is done, cookie notices, the picture, pieces that didn't arrive, holding videos, what a page may not do. Verify the scenarios about them with a real Chromium under sway, against pages the test serves.
+- [x] 4.4 The code and the strip over a page. Verify their scenarios, and that a live page can change nothing on the box that a page in a phone's browser can't.
+- [x] 4.5 `player.js` and `logic.js`: which page is loaded when, coming up at its turn, loading again, giving way to its picture, two browsers at most. `fake_pages.js` beside `fake_mpv.js`. Verify the rest of the scenarios of `live-pages`, and that every test of `website-filters` passes.
+- [x] 4.6 The rehearsal: a page that moves is on the TV at its turn, a video after it, and the picture when its browser is stopped. README and guides: pages are running, silent, and which videos play in them. Verify the rehearsal and `agents.test.js`.
 
 ## 5. Verification
 
-- [ ] 5.1 Every test file on Linux, `node --check` on every changed file, and the rehearsal. Record the results.
-- [ ] 5.2 `node openspec/check-scenarios.js live-pages` and `openspec validate live-pages --strict`.
-- [ ] 5.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here.
-- [ ] 5.4 On the practice box: a playlist of a photo, a video and a page with a video, picked by the owner from their phone, and its page's time changed in the chat with a form.
-- [ ] 5.5 The implementation review, until nothing is blocking. Then the pull request.
+- [x] 5.1 Every test file on Linux, `node --check` on every changed file, and the rehearsal. Record the results.
+- [x] 5.2 `node openspec/check-scenarios.js live-pages` and `openspec validate live-pages --strict`.
+- [x] 5.3 Take the code back out, not the tests, and see each new test fail. Then the table of scenarios and their test files here. Done for the rules of `page_slots.js` and `player.js` by taking out one at a time, 27 in all: each fails the test of its scenario. Scenarios about the page itself are in `live_page.test.js`, which needs sway and Chromium (Linux); those about which page is up and when in `player.test.js`; `showSeconds` in `scheduler`, `website`, `mcp` and `chat.test.js`.
+- [ ] 5.4 On the practice box: a playlist of a photo, a video and a page with a video, picked by the owner from their phone, and its page's time changed in the chat with a form. Left out: the owner chose to go straight to tvbox (2026-12-31), without hours of running first either (1.4).
+- [x] 5.5 The implementation review, until nothing is blocking. Then the pull request. The review found five blocking things, all fixed with a test: a page that loads itself again and fails stayed up as the browser's error; the player not coming back after the screen failed once; a page that stops as it loads, loaded again without a pause; a page loaded over on its way to the front; the page before staying up when the next one hangs.
 
 ## 6. Pages, on the boxes
 
