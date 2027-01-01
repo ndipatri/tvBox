@@ -216,7 +216,10 @@ artifacts:
       show (the TV picture, smooth playback at full size, mpv's output straight
       to the screen, systemd starting the services at boot, the network) is not
       a scenario, because no test can enforce it. Put it in design.md, and its
-      check in tasks.md's `## Workflow follow-up`.
+      check in tasks.md's `## Workflow follow-up`. Before you call something
+      box-only, look for the part of it a test can reach, and write that part
+      as a scenario: how smooth the TV looks is box-only, but whether another
+      program takes the player's processor time is not.
 
       tvBox rehearsal: between the Node tests and the Pi there is
       `scheduler/tests/e2e/box.e2e.sh`, an end-to-end rehearsal on the box's
@@ -258,7 +261,7 @@ artifacts:
       - **Context**: Only the current state and constraints needed to explain the approach. Reference the proposal for motivation instead of restating it (e.g., "See proposal.md - Why").
       - **Goals / Non-Goals**: What this design achieves and explicitly excludes. Don't restate the proposal's scope - add only design-level boundaries.
       - **Decisions**: Key technical choices with rationale (why X over Y?). Include alternatives considered for each decision.
-      - **Risks / Trade-offs**: Known limitations, things that could go wrong. Format: [Risk] → Mitigation
+      - **Risks / Trade-offs**: Known limitations, things that could go wrong. Format: [Risk] → Mitigation. Test: <what guards against it>
       - **Migration Plan**: Steps to deploy, rollback strategy (if applicable)
       - **Open Questions**: Unknowns that can safely be answered later without
         changing the specs, the approach, or the task breakdown. Omit if none.
@@ -291,6 +294,15 @@ artifacts:
       run against fake commands. When a scenario cannot be reached that way,
       change the design until it can, or move the behaviour out of the specs
       as box-only.
+
+      tvBox risks: every risk that something could fail names what guards
+      against it from now on: a scenario, a test or a rehearsal check, by its
+      name. Make the failure happen first, in a test or a container, so the
+      test is known to catch it. When no test can, say why, and how it would
+      be noticed (a line in the log, a check on the box). A trial on a real
+      box is no substitute: it runs once and guards nothing afterwards. Offer
+      one only for what no test can show. A trade-off that is simply accepted
+      needs no test; say that it is accepted.
 
       tvBox rehearsal in the design: say whether the change touches
       what the rehearsal runs (`setup.sh`, `sync_videos.sh`, the systemd units,
