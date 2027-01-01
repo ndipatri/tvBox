@@ -6,8 +6,8 @@ Each scenario's test has the scenario's name, and is seen to fail on an assertio
 
 In place of a trial on tvbox, as the owner asked: a trial is over once it is run, and a test goes on guarding.
 
-- [ ] 1.1 The stand-in for the TV, and the test `a video being made leaves the TV its time`. Verify that it fails with an ordinary ffmpeg, 5 times of 5, and passes with the box's own, 20 times of 20. If not, make it longer or its margin wider, never skip it.
-- [ ] 1.2 The check of each thread's kind and cores. Verify that it fails without `chrt`, and without `taskset`.
+- [x] 1.1 The stand-in for the TV, and the test `a video being made leaves the TV its time`. Verify that it fails with an ordinary ffmpeg, 5 times of 5, and passes with the box's own, 20 times of 20. If not, make it longer or its margin wider, never skip it. Measured, of 360 pictures: 0 missed beside the box's own in 20 runs, 57 to 115 beside an ordinary ffmpeg; with the box's own made ordinary it failed 5 times of 5.
+- [x] 1.2 The check of each thread's kind and cores. Verify that it fails without `chrt`, and without `taskset`.
 - [x] 1.3 The test `a video that takes too long is given up`, with a stand-in for ffmpeg that never ends and a short limit.
 - [x] 1.4 A test that making a short 4K HDR video takes at most so many times the processor time of only reading it. Settle the number from 10 runs, with room, and write it here. Verify that it fails when the colours are changed before the video is made smaller. Measured: 2.9 to 3.1 times in ten runs, and 3.0 on a busy computer; 6.6 to 6.9 in the wrong order. The limit is 4.8.
 
