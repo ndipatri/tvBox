@@ -209,7 +209,9 @@ test("a page's form doesn't open over another, nor while the box is busy", () =>
   assert.equal((await formNow(chat, pass)).id, first.id);
   const other = await chat.phone();
   const both = await Promise.all([openPage(chat, other), openPage(chat, other)]);
-  assert.deepEqual(both.map((r) => r.status).sort(), [200, 503], 'two at once open one');
+  // The other comes while the box looks, or once the form is there.
+  const [one, two] = both.map((r) => r.status).sort();
+  assert.ok(one === 200 && [409, 503].includes(two), 'two at once open one: ' + one + ', ' + two);
 }));
 
 test('what the AI is owed is not lost by a page\'s form', () => withSign(async (chat, pass) => {
