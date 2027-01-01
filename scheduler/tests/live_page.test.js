@@ -267,6 +267,30 @@ test('everything on the TV turns together', async () => {
   assert.ok(!/video-rotate/.test(fs.readFileSync(path.join(__dirname, '..', 'player.js'), 'utf8')), 'mpv turns nothing');
 });
 
+test("a page that loads doesn't cover the player", async () => {
+  const player = await screen.start('mpv', ['--no-config', '--vo=wlshm', '--force-window', '--idle', '--fullscreen']);
+  try {
+    const shown = async () => (await screen.look()).shown && screen.fills((pid) => pid === player.pid);
+    assert.ok(await until(shown), 'the player is on the TV');
+    const page = newPage();
+    let covered = 0;
+    let loading = true;
+    const watch = (async () => { while (loading) { if (!(await shown())) covered++; await sleep(5); } })();
+    await load(page, '/strict');
+    loading = false;
+    await watch;
+    assert.equal(covered, 0);
+    await page.show();
+    assert.ok(!(await shown()) && (await screen.look()).shown, 'the page is in front');
+    process.kill(page.pid, 'SIGKILL');
+    await until(() => !page.running);
+    await screen.front();
+    assert.ok(await until(shown, 2000), 'and the player fills the TV again');
+  } finally {
+    player.kill('SIGKILL');
+  }
+});
+
 test('a page that empties itself keeps the address code', async () => {
   const page = newPage();
   await load(page, '/empties');

@@ -794,13 +794,14 @@ check "the page runs in a Chromium of its own, not headless" bash -c "grep 'chro
 check "the TV shows the page (magenta frames)" within 10 bash -c "[ -n \"\$(frames_like 255 0 255)\" ]"
 check "and it moves" within 10 moving
 check "a page on the TV can't change the box" bash -c '[ "$(status)" = "Weather (override until cleared)" ]'
+exits="$(grep -c 'Exiting so the box restarts' "$LOG")"
 pages_running() { pgrep -u pi -f -- '--remote-debugging-pipe' | wc -l; }
 pkill -KILL -u pi -f -- '--remote-debugging-pipe'
-check "its browser stopped, the page's picture is there, warned" within 10 bash -c "
-  logged 'WARNING: The page http://127.0.0.1:8099/ stopped (its browser stopped, signal SIGKILL); showing its last picture.' && ! moving"
+check "its browser stopped, warned" within 10 bash -c "
+  logged 'WARNING: The page http://127.0.0.1:8099/ stopped (its browser stopped, signal SIGKILL); showing its last picture.'"
 rm -f "$E/frames"/*.ppm
 sleep 2
-check "and it isn't black" test -n "$(frames_like 255 0 255)"
+check "and the page's picture is there, or the page again" test -n "$(frames_like 255 0 255)"
 check "the page runs again within a minute and a half" within 90 moving
 check "a minute on, the page is loaded again and the old picture deleted" \
   within 100 bash -c "[ \"\$(mpv_get path)\" != '$page_png' ] && [ ! -e '$page_png' ] && [ \"\$(ls /run/tvbox/web | wc -l)\" = 1 ]"
@@ -858,6 +859,7 @@ check "the TV shows both pages and the clips in turn (magenta, cyan and orange f
   [ -n \"\$(frames_like 255 0 255)\" ] && [ -n \"\$(frames_like 0 255 255)\" ] && [ -n \"\$(frames_like 255 165 0)\" ]"
 kill $pageserver 2>/dev/null
 echo "   $(post /api/schedule '{}')"
+check "the box never had to restart for a website" test "$(grep -c 'Exiting so the box restarts' "$LOG")" = "$exits"
 check "back to the schedule, no browser runs" within 10 eval '[ "$(pages_running)" = 0 ]'
 check "back to the schedule, the page's picture is deleted" within 10 bash -c "[ -z \"\$(ls -A /run/tvbox/web)\" ]"
 

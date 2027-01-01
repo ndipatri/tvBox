@@ -124,8 +124,9 @@ class Screen {
     if (!pid) return child; // it didn't start, which its `error` says
     this.pages.add(pid);
     child.on('exit', () => this.pages.delete(pid));
-    // Without this its window would cover the player.
-    this.command('for_window [pid=' + pid + '] move container to workspace ' + workspace).catch(() => child.kill('SIGKILL'));
+    // `assign`, as `for_window` moves a window only once it is there: until
+    // then it is in front of the player, and ends the player's full screen.
+    this.command('assign [pid=' + pid + '] workspace ' + workspace).catch(() => child.kill('SIGKILL'));
     return child;
   }
 
