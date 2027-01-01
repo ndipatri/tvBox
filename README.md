@@ -23,7 +23,7 @@ tvBox turns any TV into a display that runs on its own. A small Raspberry Pi box
 
 **A holiday window.** The first tvBox is a portrait TV behind a sheer curtain in an upstairs window. A shadowy woman wanders past and presses her hand against the glass; fuzzy googly-eyed creatures crowd the window; Mochi the dog turns into a glowing green-eyed ghost-dog. In November an autumn sunset fades into a moonlit night, and in December snow falls on a little village.
 
-**A cafe sign.** Another tvBox runs the sign for Mochi Cafe, a home espresso bar: which two coffees are in the grinders today, what they taste like, and what to set the grinder to. The sign is a small web page the box keeps itself. Change it from a phone, and the TV catches up within about a minute.
+**A cafe sign.** Another tvBox runs the sign for Mochi Cafe, a home espresso bar: which two coffees are in the grinders today, what they taste like, and what to set the grinder to. The sign is a small web page the box keeps itself. Change it from a phone, in the box's chat, and the TV catches up within about a minute.
 
 **Contents**
 
@@ -50,9 +50,9 @@ The same box works in three quite different ways, and can switch between them wh
 
 A playlist with just the one page keeps it on screen all the time. Put photos and videos in it as well, and the sign takes turns with them: in December, Mochi Cafe's alternates with the snowy village. With [roboPower](#turn-the-tv-on-with-a-lamp-or-another-device-robopower), the TV can come on by itself when the coffee machine is switched on, and go off with it. If the internet goes down, the sign stays up with its last good picture.
 
-The espresso sign is changed from a phone on the same Wi‑Fi. Scan the QR code on the sign, and you can swap a coffee's photo and words, change its grind setting, or change the cafe's name and picture. ([The box's chat](#ask-the-box-from-your-phone) can do it too, and can make a new sign.)
+The espresso sign is changed in [the box's chat](#ask-the-box-from-your-phone), from a phone on the same Wi‑Fi. Scan the QR code on the sign, and its form opens: swap a coffee's photo and words, change its grind setting, or change the cafe's name and the picture or video at the top. Tap **Save**, and the TV follows. The box does this itself, so it costs nothing and works without the internet. The chat has to be set up once, and each phone gives its PIN once. Without the chat, an [assistant](#ask-an-ai-assistant) can change the sign.
 
-<img src="docs/images/phone-app.jpg" width="420" alt="The sign's phone app: the regular and decaf coffees, each with a photo, its name and tasting notes, and its grind setting between minus and plus buttons; and the cafe's name and picture, with a slider and boxes to change them">
+<img src="docs/images/sign-form.jpg" width="320" alt="The sign's form in the chat on a phone: the cafe's picture or video, a snowy village cut as the sign will show it, with a button to pick one from this phone and the videos on the box to choose from">
 
 **As a picture frame at home.** The TV sits in a room, portrait or landscape, and shows your own photos and videos. Anyone at home can add pictures whenever they like, straight from their phone, with no app and no password:
 
@@ -319,6 +319,10 @@ A tap on any button but **Play** is the same as typing the request, so it takes 
 
 **It can show you a form.** Ask "Make a sign for my cafe" or "Change the decaf on the cafe page", and the box puts the boxes to fill in right in the chat: the cafe's name, each coffee's name, roaster and notes, the grind setting, and a button to pick or take a photo. What's on the sign now is filled in already, so you change only what you want. A time is picked on a clock, and a day by its month and number. Tap **Save**, and the box does the rest and looks at how the page came out. **Not now** closes a form with nothing done.
 
+**A page's own form.** The cafe sign comes with a form for everything on it, which the box fills in and saves by itself. Ask "Change the cafe sign", or scan the sign's code. If someone else changed the same thing meanwhile, the box says so and nothing is lost.
+
+**You can choose a video.** Ask "Let me choose a video for the cafe page", or open the sign's form: tap one of the videos on the box, or pick one from your phone. The box makes its own copy for the page, which can take a few minutes and says how far it is. A page's video has no sound, and nothing in it says where it was filmed. It can be 2 minutes long at most. The video you picked from stays as it was. One that doesn't fit the space is cut off at its edges: **Move the picture** chooses the part that shows. Anyone on your Wi‑Fi can see what is on a page.
+
 **It can add photos and videos.** Ask "Add pictures of the party and play them on Saturday evening". The form has a button to pick them from your phone, several at once, up to 20. Keep the page open while they go. Beside each it says if the picture is the wrong shape for the way your TV faces, and **Take out** drops one. Tap **Save**, and the box adds them and makes the playlist.
 
 - A video here can be at most 200 MB, about one to three minutes from most phones. For a longer one, use the box's own page (see [Put photos and videos on the TV](#put-photos-and-videos-on-the-tv)), where the limit is 1 GB.
@@ -376,7 +380,7 @@ The box keeps a picture of each page, and shows it whenever the page itself can'
 
 ### Pages the box hosts
 
-The box can host small web pages of its own, such as a sign you change from your phone. Anyone on the same Wi‑Fi can look at one and change it. Ask your assistant to make one, or to change one: "Make a page with tonight's menu and put it on the TV". A new page comes with a playlist named after it, set for all day, every day, at the top of the list and turned off; your assistant turns it on to show the page. While it's on nothing below it plays, unless you give it hours. When the page changes, the TV follows within a minute.
+The box can host small web pages of its own, such as a sign with a menu. Anyone on the same Wi‑Fi can look at one and change it. Ask your assistant to make one, or to change one: "Make a page with tonight's menu and put it on the TV". A new page comes with a playlist named after it, set for all day, every day, at the top of the list and turned off; your assistant turns it on to show the page. While it's on nothing below it plays, unless you give it hours. When the page changes, the TV follows within a minute.
 
 Changes can be undone. The box keeps the last ten, and counts changes less than five minutes apart as one. A page that's removed can be brought back for 30 days. If the box's card gets nearly full, the oldest of these go first to make room. Pages are kept only on the box's SD card.
 

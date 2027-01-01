@@ -110,10 +110,11 @@ curl -sS -X POST -d '{"name":"menu"}' http://$BOX/api/pages/remove              
 ```
 
 - File names: letters, digits, `-`, `_` and `.`, in at most 5 folders, 20 MB each.
-- Make a page fit the TV, often upright, 1080 × 1920. It shows as a still picture.
-- Say in one line what it is about, near the top of its `index.html`: `<meta name="description" content="…">`. Agents are told on connecting.
-- A new page gets a playlist, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. The TV follows a change within a minute. Removing a page leaves its playlist: ask whether that goes too.
-- **A page with `grind.html` is an espresso sign.** See the `espresso-station` guide, and any named after the page. To make one: `"design":"espresso-station"`.
+- Make a page fit the TV, often upright, 1080 × 1920. It runs on the TV, silent.
+- Say what it is about near the top of `index.html`: `<meta name="description" content="…">`. Agents are told on connecting.
+- A new page gets a playlist, `filter` in the answer: all day, first in the list, and off. Turn it on to show the page. Removing a page leaves its playlist: ask whether that goes too.
+- **A page with `beans.json` is an espresso sign:** see the `espresso-station` guide, and any named after the page. To make one: `"design":"espresso-station"`.
+- `POST /api/pages/video` `{"name":"menu","file":"photos/top.mp4","video":"christmas/village.mp4"}` puts a silent copy on a page; `GET` says how far it is.
 - `GET /api/pages/look?name=menu`: a JPEG of a page, without the TV.
 - **A word or number in JSON** has an easier way. If any `was` is wrong, nothing changes; without `now` it only checks:
 

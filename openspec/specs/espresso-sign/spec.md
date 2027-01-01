@@ -1,7 +1,7 @@
 # espresso-sign Specification
 
 ## Purpose
-An espresso station's "Now Serving" sign and its phone app, as a page the box hosts: what the phone app saves to the box, what it removes, and what it says when a save can't happen.
+An espresso station's "Now Serving" sign, as a page the box hosts: what it shows, what may go on it, and how its code opens the form that changes it in the box's chat.
 
 ## Requirements
 

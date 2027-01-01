@@ -9,7 +9,7 @@ One Raspberry Pi does everything:
 
 - **The box:** a tvBox, plugged into a TV. Its guide is this repo's [README](../../../README.md). Read it before helping with the box, and trust it over this file if they differ.
 - **The sign:** a page the box keeps and shows, with two coffees (photo, name, roaster, tasting notes, grind setting). Its files are in this repo, `pages/espresso-station/`; the person's own coffees, name and pictures are only on their box.
-- **The phone app:** a second page beside the sign, which changes it from a phone on the same Wi-Fi.
+- **The form:** in the box's own chat, `http://tvbox.local/chat`, which changes the sign from a phone on the same Wi-Fi. The box fills it in and saves it itself, with no AI. Setting the chat up needs a key from Anthropic (see **Ask the box from your phone** in the README). Without one, you change the sign for them.
 
 Nothing goes on the internet, and no account is needed. It also means the sign can only be changed at home, and that the box's SD card holds the only copy until you make a backup (step 6).
 
@@ -69,7 +69,7 @@ curl -sS -X POST -d "{\"name\":\"$PAGE\",\"hideAddressCode\":true}" http://$BOX/
 node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
 ```
 
-`hideAddressCode` is because the sign has its own QR code, for the phone app, in the same corner as the box's. It should end `Put 8 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
+`hideAddressCode` is because the sign has its own QR code, for its form, in the same corner as the box's. It should end `Put 3 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
 
 **Check it.** Open `http://tvbox.local:8090/harbor-coffee/`: a sign with two plain paper bags, both "Coming soon", and a QR code. That's a new sign. Show them.
 
@@ -88,21 +88,24 @@ The page came with a playlist named after it, like **Harbor Coffee**: all day, e
 
 **Extras, if they want them:** the time and weather in the corner, and turning the box's QR code off everywhere (`set_tv_setting`). A TV that follows the coffee machine's power needs roboPower, a home-made device wired to mains power: don't suggest building one to a beginner.
 
-## 5. The phone app: their coffees, name and picture
+## 5. The form: their coffees, name and picture
 
-They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the phone app.
+The chat has to be set up first, once: open `http://tvbox.local/chat` on their phone and follow the README's **Ask the box from your phone**. They type the key and the PIN there themselves: never ask for either. If they don't want a chat, skip this and fill the sign in for them (step 6).
 
-1. To keep it like an app: on an iPhone, **Share → Add to Home Screen**; on Android, Chrome's menu, **Add to Home screen → Create shortcut** (it opens in Chrome; **Install** refuses, as the box has no encrypted address).
-2. For each coffee: **New photo**, **Change words** (name, roaster, tasting notes), − or + for the grind, or **Not dialed in yet**.
-3. **The cafe's name and picture**, closed at the bottom, changes the top of the sign.
-4. **Save.** The TV shows it within about a minute.
+They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the sign's form in the chat, after the PIN the first time. "Change the cafe sign", typed in the chat, opens it too.
 
+1. For each coffee: **Name**, **Roaster**, **Notes**, **Grind** (empty for not dialed in yet) and **The bag**, a photo from the phone or one on the box.
+2. **The cafe:** the picture or video at the top, **Move the picture**, the two lines of the name, and the small line.
+3. **Save.** The chat shows how the sign came out, and the TV has it within about a minute.
+
+- **A new coffee** is all of it: change the notes, the bag and the grind too, as the old ones were the old coffee's.
 - **Name:** the board suits about five letters a line. Longer ones are made smaller to fit, so past about twelve letters they get hard to read.
-- **Picture at the top:** a little wider than tall (about 6:5), with nothing important in the top left, where the board sits. A still or a GIF under 8 MB. The TV shows a still of a GIF. With no picture, that space is plain green.
-- **Photos:** the app shrinks each one and removes where it was taken. Anyone on the Wi-Fi can see them.
+- **Picture at the top:** a little wider than tall (about 6:5), with nothing important in the top left, where the board sits. With none, that space is plain green.
+- **A video at the top** plays round and round without sound, 2 minutes at most. The box makes its own copy, which can take some minutes. A tall one shows about half of its height: the slider chooses which half.
+- **Photos and videos:** the box makes each afresh, without where it was taken. Anyone on the Wi-Fi can see them.
 - A new sign's picture and words are theirs to choose: the Mochi Cafe pictures in this repo's `docs/images/` aren't for reuse.
 
-Anyone on the Wi-Fi who opens the app can change the sign; nothing has to be set up on the phone.
+Anyone with the PIN can change the sign this way.
 
 ## 6. Looking after it
 
@@ -110,7 +113,7 @@ The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name
 
 | They say | Do |
 |---|---|
-| "I opened a new bag", "I changed the grind", "Change the name or picture" | Their phone app is quickest. To do it for them: **Changing it by command**, below |
+| "I opened a new bag", "I changed the grind", "Change the name or picture" | The sign's form is quickest: they scan its code. To do it for them: **Changing it yourself**, below |
 | "That was a mistake", "Put it back" | `list_pages`, then `restore_page`; or see **Undo** in the [tvbox-use](../tvbox-use/SKILL.md) guide. The box keeps the last ten changes |
 | "Different hours" | The playlist's times (`save_playlist`) |
 | "Turn the sign off for a while" | `switch_playlist` off, and on to bring it back. Something picked by hand still goes first, and one picked until the schedule changes stays on while an all-day playlist is on: `back_to_schedule` ends it |
@@ -118,19 +121,20 @@ The files on the page: `beans.json` (the slots `regular` and `decaf`, each `name
 | "Show our photos too" | They add them at `http://tvbox.local/` under a name, which becomes a playlist. Put its photos in the cafe's playlist (`change_playlist_items`), then `back_to_schedule`: the sign takes turns with them |
 | "Back it up" | `node scheduler/page-copy.js save http://$BOX:8090/$PAGE/ ~/tvbox-backups/$PAGE-$(date +%Y-%m-%d-%H%M)`. A new folder each time, outside any repo. Offer one after setting up, after a big change, and before an update |
 | "Put a backup back" | The `put` line from step 3, with the backup's folder instead of `pages/espresso-station`. On a new card, make the page first |
-| "Get the newest sign" | A backup, `git pull`, then the `put` line from step 3. It never touches their coffees, name or pictures: those files aren't in `pages/espresso-station/` |
+| "Get the newest sign" | A backup, `git pull`, then the `put` line from step 3. It never touches their coffees, name or pictures: those files aren't in `pages/espresso-station/`. A sign from before 2027 had its own phone page: take off what `.files` still lists of it, everything whose name begins with `grind` and the `icons` folder (`curl -sS -X DELETE http://$BOX:8090/$PAGE/<file>`) |
 | "Update the box" | `ssh <username>@tvbox.local`, then `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`. Only when there's a reason, and not while they need the sign. If the box isn't on US Eastern time, put `TVBOX_TIMEZONE=<theirs>` right after `sudo`, or setup changes its clock. The sign stays |
 
-**Changing it by command.** From a copy of this repo, on a computer on the same Wi-Fi. It follows the phone app's rules: it leaves the other coffee alone, never writes over someone else's change, and removes the photo a new one replaces.
+**Changing it yourself.** With the box's agent tools: `read_page` gives `beans.json` or `cafe.json` as it is, and `change_page_data` changes values in it, without undoing anyone else's change. Check the coffee's `name` in the same call. `list_pages` says what may go in each part: a grind is a number from 0 to 50, or `""` for not dialed in yet.
+
+A **new coffee** changes all of it: the old tasting notes and bag photo stay on the sign unless you give new ones, so ask for them, or clear the notes with `""` and say the old bag's photo is still there. A new coffee's grind starts at `""` unless they give a number, since the old one was for the old coffee. Read the name, roaster and notes off the bag if they send a photo, and have them check it before you save.
+
+For a photo, `put_picture` puts an upload of the box's on the page under a new name in `photos/`, and for a video `put_video` does, from any video on the box. Then `change_page_data` names it in the coffee's `photo`, or in `picture` in `cafe.json`, without `photos/` in front. One from your computer goes straight on the page, a photo under a name that isn't there yet:
 
 ```bash
-node scheduler/sign.js http://$BOX:8090/$PAGE/ regular '{"name":"Hologram","roaster":"Counter Culture","notes":"berry · chocolate","grind":12}' bag.jpg
-node scheduler/sign.js http://$BOX:8090/$PAGE/ cafe '{"top":"HARBOR"}'
+curl -sS -X PUT -H 'If-None-Match: *' --data-binary @bag.jpg http://$BOX:8090/$PAGE/photos/regular-2.jpg
 ```
 
-Give only what changes; the photo at the end is optional. A **new coffee** changes all of it: the old tasting notes and bag photo stay on the sign unless you give new ones, so ask for them, or clear the notes with `"notes":""` and say the old bag's photo is still there. Save a copy of `beans.json` first (`curl -sS http://$BOX:8090/$PAGE/beans.json -o beans-before.json`), to put back if they change their mind. `grind` is a number, or `""` for not dialed in yet: a new coffee starts at `""` unless they give a number, since the old one was for the old coffee. Read the name, roaster and notes off the bag if they send a photo, and have them check it before you save. It prints the sign's coffees as they are now.
-
-With only the box's agent tools, `read_page` gives `beans.json` or `cafe.json` as it is, and `change_page_data` changes words and the grind in it, and won't undo anyone else's change either. Check the coffee's `name` in the same call. It doesn't know a sign's rules: use only the fields above, and a grind from 0 to 50. For a photo that is already an upload on the box, `put_picture` puts it on the page under a new name in `photos/`, and `change_page_data` then names it in the coffee's `photo`, without `photos/` in front. The photo before stays on the page. If `beans.json` isn't there (a sign put on by hand and never saved), one **Save** in the phone app makes it. Look at the result with `see_page`.
+The one before stays on the page: once nothing names it, take it off (`curl -sS -X DELETE http://$BOX:8090/$PAGE/photos/regular-1.jpg`). Look at the result with `see_page`.
 
 Shrink a photo to 1600 px or less first, and take out where it was taken, since anyone on the Wi-Fi can see it. On a Mac, going through BMP does that (a straight `sips` to JPEG keeps the place):
 
@@ -148,12 +152,14 @@ Work from the page to the TV, and stop at the first thing that's wrong:
    - `Not found`: the page was removed, or the name is wrong. `/api/pages` lists them.
 2. **Right on the phone, wrong on the TV?** Wait a minute, then look with `see_tv` (or `GET /api/tv`), which shows what the box is sending, and read its log (`read_log`). If that's right, the trouble is the TV: its input, power or cable.
 3. **Nothing opens?** Same Wi-Fi? Try the address from the QR code. Then unplug the box, plug it back in and wait two minutes.
-4. **The internet is down?** The sign and the phone app still work. Only the board's chalk lettering may look plainer.
+4. **The internet is down?** The sign and its form still work. Only the board's chalk lettering may look plainer.
 
-In the phone app:
+In the form:
 
-- **"Open the box by its own address to change it":** they opened it by another name. Scan the sign's QR code instead.
-- **"Couldn't reach the box":** the phone is on mobile data or another Wi-Fi, or the box's number address has changed: scan the sign's QR code again, then add it to the home screen afresh.
-- **"The coffees changed since this page opened":** someone else changed them. It now shows theirs: make the change again.
+- **It asks for a key, or says it is for the box's owner:** the box's chat isn't set up (step 5).
+- **The page has no form:** its `index.html` is from before there was one. Put the newest sign on the page (step 6).
+- **"Can't reach the box":** the phone is on mobile data or another Wi-Fi, or the box's number address has changed: scan the sign's code again.
+- **It says something changed meanwhile:** someone else changed the same coffee. Open the form again: it has theirs.
+- **A video is refused:** it says why. Most often it is over 2 minutes long, or over 200 MB from a phone.
 
 For anything else, use **If something's wrong** in the README.
