@@ -4,6 +4,7 @@ import '../../box/domain/json.dart';
 import '../../box/domain/surface_message.dart';
 import '../../box/domain/file_names.dart';
 import '../../pictures/domain/picture_shape.dart';
+import 'photo_reading.dart';
 import 'photos.dart';
 
 extension type const LineRef(String value) {}
@@ -59,6 +60,11 @@ final class FileLine {
 
   bool get isOnTheBox => switch (stage) {
     OnTheBox() => true,
+    GettingReady() || WaitingToBeSent() || BeingSent() => false,
+  };
+
+  bool isNamed(String value) => switch (stage) {
+    OnTheBox(:final name) => name.value == value,
     GettingReady() || WaitingToBeSent() || BeingSent() => false,
   };
 
@@ -126,12 +132,16 @@ final class Measured {
 }
 
 final class OpenForm {
+  static const _notOnPhoto = 'Not on the photo. Check this.';
+
   final SurfaceMessage message;
   final Map<PartId, Object?> values;
+  final Set<PartId> typed;
   final Map<PartId, String> wrong;
   final Map<PartId, List<FileLine>> lines;
   final Map<PartId, PhotoStage> photos;
   final Map<PartId, Measured> measured;
+  final Map<PartId, PhotoReading> readings;
   final Set<PartId> picking;
   final int sendingFiles;
   final bool going;
@@ -141,10 +151,12 @@ final class OpenForm {
   const OpenForm({
     required this.message,
     required this.values,
+    required this.typed,
     required this.wrong,
     required this.lines,
     required this.photos,
     required this.measured,
+    required this.readings,
     required this.picking,
     required this.sendingFiles,
     required this.going,
@@ -173,9 +185,29 @@ final class OpenForm {
 
   PhotoStage photoOf(PartId part) => photos[part] ?? const NoPhoto();
 
+  PhotoReading readingOf(PartId part) => readings[part] ?? const NotRead();
+
+  List<PartId> get unread => [
+    for (final part in message.parts)
+      if (part.value.flag('reads') && _isUnread(part.id)) part.id,
+  ];
+
+  bool isReading(PartId part, BoxFileName name) => readingOf(part) is BeingRead && chosenAt(part) == name.value && !picking.contains(part);
+
+  String noteAt(PartId part) => !typed.contains(part) && readings.values.any((one) => one is PhotoRead && one.missing.contains(part)) ? _notOnPhoto : '';
+
   bool hasNothingToMove(PartId mover) => message.parts.any((part) => part.mover == mover && _fits(part));
 
   OpenForm holding(PartId part, Object? value) => _with(values: {...values, part: value}, wrong: _without(part));
+
+  OpenForm typing(PartId part, Object? value) => holding(part, value)._with(typed: {...typed, part});
+
+  OpenForm reading(PartId part, PhotoReading next) => _with(readings: {...readings, part: next});
+
+  OpenForm filledFrom(PartId photo, FoundOnPhoto found) => found.values.entries
+      .where((one) => !typed.contains(one.key))
+      .fold(this, (form, one) => form.holding(one.key, one.value))
+      .reading(photo, found.readFor(typed: typed, labelOf: (id) => message.parts.firstWhere((part) => part.id == id).label));
 
   OpenForm forgettingSecrets() => _with(values: {...values, for (final part in _secrets) part: ''});
 
@@ -206,6 +238,7 @@ final class OpenForm {
       for (final MapEntry(:key, :value) in values.entries)
         if (!_secrets.contains(key)) key.value: value,
     },
+    'typed': [for (final part in typed) part.value],
     'files': {
       for (final line in lines.values.expand((all) => all))
         if (line.stage case OnTheBox(:final name)) name.value: line.toMap(),
@@ -216,6 +249,14 @@ final class OpenForm {
     for (final part in message.parts)
       if (part.isSecret) part.id,
   };
+
+  bool _isUnread(PartId part) =>
+      !picking.contains(part) &&
+      linesOf(part).any((line) => line.isNamed(chosenAt(part))) &&
+      switch (readingOf(part)) {
+        NotRead() || AnswerLost() => true,
+        BeingRead() || NotReadable() || PhotoRead() => false,
+      };
 
   bool _fits(Part part) => switch (measured[part.id]) {
     Measured(:final chosen, :final shape) when chosen == chosenAt(part.id) => shape.fits(part.value.number('shape').toDouble()),
@@ -229,10 +270,12 @@ final class OpenForm {
 
   OpenForm _with({
     Map<PartId, Object?>? values,
+    Set<PartId>? typed,
     Map<PartId, String>? wrong,
     Map<PartId, List<FileLine>>? lines,
     Map<PartId, PhotoStage>? photos,
     Map<PartId, Measured>? measured,
+    Map<PartId, PhotoReading>? readings,
     Set<PartId>? picking,
     int? sendingFiles,
     bool? going,
@@ -241,10 +284,12 @@ final class OpenForm {
   }) => OpenForm(
     message: message,
     values: Map.unmodifiable(values ?? this.values),
+    typed: Set.unmodifiable(typed ?? this.typed),
     wrong: Map.unmodifiable(wrong ?? this.wrong),
     lines: Map.unmodifiable(lines ?? this.lines),
     photos: Map.unmodifiable(photos ?? this.photos),
     measured: Map.unmodifiable(measured ?? this.measured),
+    readings: Map.unmodifiable(readings ?? this.readings),
     picking: Set.unmodifiable(picking ?? this.picking),
     sendingFiles: sendingFiles ?? this.sendingFiles,
     going: going ?? this.going,

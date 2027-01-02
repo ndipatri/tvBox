@@ -22,10 +22,12 @@ function readArgs(text) {
 
 // ---- Into OpenAI's words ----
 
+const partOf = (p) => (p.type === 'image'
+  ? { type: 'input_image', image_url: 'data:' + p.mimeType + ';base64,' + p.data, detail: 'auto' }
+  : { type: 'input_text', text: p.text });
+
 function resultOf({ id, parts, error }) {
-  const output = parts.map((p) => (p.type === 'image'
-    ? { type: 'input_image', image_url: 'data:' + p.mimeType + ';base64,' + p.data, detail: 'auto' }
-    : { type: 'input_text', text: p.text }));
+  const output = parts.map(partOf);
   // There is no mark for an error, so it is said.
   if (error) output.unshift({ type: 'input_text', text: 'Error:' });
   return { type: 'function_call_output', call_id: id, output };
@@ -36,7 +38,8 @@ function itemsOf(turn) {
     // As it came, thinking included, but for arguments that weren't an object.
     return turn.answered.map((item) => (item.type === 'function_call' && !readArgs(item.arguments) ? Object.assign({}, item, { arguments: '{}' }) : item));
   }
-  return [...turn.results.map(resultOf), ...(turn.said ? [{ role: 'user', content: turn.said }] : [])];
+  const content = turn.shown ? [...turn.shown, { type: 'text', text: turn.said }].map(partOf) : turn.said;
+  return [...turn.results.map(resultOf), ...(turn.said ? [{ role: 'user', content }] : [])];
 }
 
 // ---- And back ----

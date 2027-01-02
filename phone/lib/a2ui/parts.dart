@@ -15,6 +15,7 @@ const _words = {r'$ref': r'common_types.json#/$defs/DynamicString'};
 const _wordsList = {r'$ref': r'common_types.json#/$defs/DynamicStringList'};
 const _text = {'type': 'string'};
 const _number = {'type': 'number'};
+const _flag = {'type': 'boolean'};
 const _options = {
   'type': 'array',
   'items': {
@@ -53,7 +54,7 @@ const Map<String, Json> _more = {
   'PhotoPicker': {'value': _words},
   'FilePicker': {'value': _wordsList},
   'MediaPicker': {'value': _wordsList, 'options': _options, 'playlist': _text, 'only': _text},
-  'PicturePicker': {'value': _words, 'options': _options, 'takes': _text, 'now': _text, 'shape': _number, 'mover': _text, 'middle': _number},
+  'PicturePicker': {'value': _words, 'options': _options, 'takes': _text, 'now': _text, 'shape': _number, 'mover': _text, 'middle': _number, 'reads': _flag},
 };
 
 Schema _schemaOf(String name, Json properties) => Schema.fromMap({

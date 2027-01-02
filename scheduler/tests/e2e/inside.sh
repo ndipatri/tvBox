@@ -1040,6 +1040,7 @@ check "it plays again" within 30 moving
 check "a chat.json with a PIN loses it at start, and keeps its key" within 10 bash -c "grep -q made-up-key '$VIDEOS/chat.json' && ! grep -q 'passes\|salt' '$VIDEOS/chat.json' && [ \"\$(stat -c %a '$VIDEOS/chat.json')\" = 600 ]"
 other=$(printf 'cd%.0s' {1..32}) # a phone that was never there
 check "the chat can be used without a PIN" bash -c "curl -fsS -H 'X-Chat-Pass: $other' '$SITE/api/chat/talk' | grep -q '\"suggestions\":\[\"'"
+check "a photo is read only for a form that is open" bash -c "curl -sS -X POST -d '{\"id\":\"x\",\"part\":\"f4\",\"name\":\"chat-0\"}' -H 'X-Chat-Pass: $other' '$SITE/api/chat/form/read' | grep -qF 'That form is closed.'"
 pkill -9 -u pi -f '^node /opt/tvbox/player.js'
 check "sway and mpv are gone with it" within 5 bash -c '[ "$(running)" = 0 ]'
 

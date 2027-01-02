@@ -32,6 +32,7 @@ const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 //   { said (the person's words, or null), results: [{ id, parts, error }] }
 //     results of the tools the answer before asked for; parts is what the
 //     tool gave: { type: 'text', text } and { type: 'image', data, mimeType }
+//     `shown`, when there is one: pictures that go with what is said, as such parts
 //   { answered: raw }
 function buildAsk({ key, model, instructions, tools, turns, signal }) {
   return {

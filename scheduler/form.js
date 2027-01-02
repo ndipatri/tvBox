@@ -107,14 +107,15 @@
   };
   // For the box's own forms only, so the AI is told of none of it. `now` is the
   // one there is, `shape` the width of its room over the height, and `mover` the
-  // id of the slider that moves it there, which `middle` is the start of.
+  // id of the slider that moves it there, which `middle` is the start of. With
+  // `reads`, a photo from the phone fills in other fields: the page asks the box.
   const OWN_PARTS = {
     // What is typed in it goes to the box and nowhere else: answerOf() gives
     // it apart, and the page keeps it nowhere.
     SecretField: { needs: { label: WORDS, path: PATH } },
     PicturePicker: {
       needs: { label: WORDS, path: PATH, takes: oneOf('photos', 'videos', 'both') },
-      may: { now: { is: isShown, must: 'a picture or video on a page' }, shape: { is: (v) => isNumber(v) && v > 0, must: 'a number over 0' }, mover: CHILD, middle: NUMBER, checks: NEEDED },
+      may: { now: { is: isShown, must: 'a picture or video on a page' }, shape: { is: (v) => isNumber(v) && v > 0, must: 'a number over 0' }, mover: CHILD, middle: NUMBER, reads: oneOf(true), checks: NEEDED },
     },
   };
   const FROM_PHONE = /^chat-[0-9a-f]{32}$/; // a file picked on the phone, once the box has it

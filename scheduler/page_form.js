@@ -19,8 +19,10 @@ const KINDS = {
   slider: ['min', 'max', 'steps', 'start'],
   // `folder` on the page, which its data leaves out of the name; `called`, how
   // a new file's name begins; `shape`, the width of its room on the page over
-  // the height; and `place`, the `at` of the slider that moves it there.
-  photo: ['folder', 'called', 'shape', 'place'],
+  // the height; `place`, the `at` of the slider that moves it there; and
+  // `reads`, what a photo from the phone fills in (photo_reading.js): the `at` of
+  // fields for words in the same section, each with what to look for.
+  photo: ['folder', 'called', 'shape', 'place', 'reads'],
   'photo or video': ['folder', 'called', 'shape', 'place'],
 };
 const PHOTO_ROOM = 4 * 1000 * 1000; // more than a photo made for a page takes
@@ -53,6 +55,13 @@ function shownOf(field, raw) {
 // The file a picture's field names, as the page has it, or null.
 const fileIn = (field, raw) => (typeof raw === 'string' && raw.trim() ? field.folder + '/' + raw.trim() : null);
 
+// What a photo for that field of the form fills in: [{ id, label, most, lookFor }].
+function readsOf(form, id) {
+  const fields = fieldsOf(form);
+  const { reads = {} } = fields.find((f) => f.id === id) || {};
+  return fields.filter((f) => has(reads, f.at)).map(({ id: field, at, label, most }) => ({ id: field, label, most, lookFor: reads[at] }));
+}
+
 // The form of `page`, as form.js reads one, and what each field shows, by its id.
 // `data`: the page's files of data, by name.
 function formOf(form, page, data) {
@@ -83,7 +92,7 @@ function partOf(field, fields, page, shown, raw) {
   const now = fileIn(field, raw) && page + '/' + fileIn(field, raw);
   const mover = field.place && fields.find((f) => f.at === field.place);
   return Object.assign(part, { component: 'PicturePicker', takes: kind === 'photo' ? 'photos' : 'both' },
-    now && forms.isShown(now) ? { now } : {}, field.shape ? { shape: field.shape } : {}, mover ? { mover: mover.id, middle: mover.start } : {});
+    now && forms.isShown(now) ? { now } : {}, field.shape ? { shape: field.shape } : {}, mover ? { mover: mover.id, middle: mover.start } : {}, field.reads ? { reads: true } : {});
 }
 
 // What the person changed: [{ field, now }], from what was shown and filled in.
@@ -250,4 +259,4 @@ function createPageForms({ pages, pageVideos, keepFreeBytes, pagePhoto, fileCall
   return { open, prepare };
 }
 
-module.exports = { createPageForms, NotSaved, KINDS, fieldsOf, formOf, changesIn, changedWords };
+module.exports = { createPageForms, NotSaved, KINDS, tidy, fieldsOf, readsOf, formOf, changesIn, changedWords };

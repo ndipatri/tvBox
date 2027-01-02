@@ -59,10 +59,12 @@ const anthropic = {
       }
       const results = m.content.filter((b) => b.type === 'tool_result');
       if (results.some((b, at) => m.content[at] !== b)) refuse('results come first');
+      const shown = m.content.filter((b) => b.type === 'image');
+      if (shown.some((b, at) => m.content[results.length + at] !== b)) refuse('pictures come before the words');
       if (JSON.stringify(results.map((r) => r.tool_use_id).sort()) !== JSON.stringify([...open].sort())) refuse('each call has a result, and each result a call');
       open = [];
       const part = (p) => (p.type === 'image' ? { picture: Buffer.from(p.source.data, 'base64').toString(), type: p.source.media_type } : p.text || refuse('empty words'));
-      turns.push({ results: results.map((r) => ({ parts: r.content.map(part), error: r.is_error === true })), said: m.content.filter((b) => b.type === 'text').map((b) => b.text || refuse('empty words')).join('') || null });
+      turns.push({ results: results.map((r) => ({ parts: r.content.map(part), error: r.is_error === true })), said: m.content.filter((b) => b.type === 'text').map((b) => b.text || refuse('empty words')).join('') || null, ...(shown.length ? { shown: shown.map(part) } : {}) });
     });
     if (open.length) refuse('a call with no result');
     return { instructions: body.system, model: body.model, tools: body.tools.map((t) => ({ name: t.name, description: t.description, input: t.input_schema })), turns };
@@ -102,6 +104,11 @@ const openai = {
     if (headers['content-type'] !== 'application/json') refuse('headers');
     if (body.store !== false || !body.include.includes('reasoning.encrypted_content') || !body.model || !(body.max_output_tokens > 0) || !body.reasoning.effort) refuse('fields');
     const turns = [];
+    const partIn = (p) => {
+      if (p.type === 'input_text') return p.text || refuse('empty words');
+      const [, type, data] = /^data:([^;]+);base64,(.*)$/.exec(p.type === 'input_image' ? p.image_url : refuse('a part: ' + p.type));
+      return { picture: Buffer.from(data, 'base64').toString(), type };
+    };
     let open = [];
     let now = null; // the turn being read
     for (const item of body.input) {
@@ -113,15 +120,15 @@ const openai = {
         now.answered.push(item);
       } else if (item.role === 'user') {
         if (open.length) refuse('a call with no result');
-        now.said = item.content || refuse('empty words');
+        if (!Array.isArray(item.content)) { now.said = item.content || refuse('empty words'); continue; }
+        const given = item.content.map(partIn);
+        const words = given.pop();
+        if (typeof words !== 'string' || !given.length || given.some((p) => typeof p === 'string')) refuse('pictures come before the words');
+        Object.assign(now, { said: words, shown: given });
       } else {
         if (!open.includes(item.call_id)) refuse('a result with no call');
         open = open.filter((id) => id !== item.call_id);
-        const parts = item.output.map((p) => {
-          if (p.type === 'input_text') return p.text || refuse('empty words');
-          const [, type, data] = /^data:([^;]+);base64,(.*)$/.exec(p.image_url);
-          return { picture: Buffer.from(data, 'base64').toString(), type };
-        });
+        const parts = item.output.map(partIn);
         const error = parts[0] === 'Error:';
         now.results.push({ parts: error ? parts.slice(1) : parts, error });
       }

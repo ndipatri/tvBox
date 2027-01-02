@@ -94,11 +94,11 @@ The chat has to be set up first, once: open `http://tvbox.local/chat` on their p
 
 They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the chat. "Change the cafe sign", typed there, opens the sign's form.
 
-1. For each coffee: **Name**, **Roaster**, **Notes**, **Grind** (empty for not dialed in yet) and **The bag**, a photo from the phone or one on the box.
+1. For each coffee: **Name**, **Roaster**, **Notes**, **Grind** (empty for not dialed in yet) and **The bag**, a photo from the phone or one on the box. A photo from the phone is read by the chat's AI, which fills in the name, roaster and notes. What they typed stays, and what the photo doesn't tell is marked. They check it before they save. It costs about as much as a question, and a photo that can't be read is still used.
 2. **The cafe:** the picture or video at the top, **Move the picture**, the two lines of the name, and the small line.
 3. **Save.** The chat shows how the sign came out, and the TV has it within about a minute.
 
-- **A new coffee** is all of it: change the notes, the bag and the grind too, as the old ones were the old coffee's.
+- **A new coffee** is all of it: pick the bag's photo first, check what it filled in, and change the grind too, as the old one was the old coffee's.
 - **Name:** the board suits about five letters a line. Longer ones are made smaller to fit, so past about twelve letters they get hard to read.
 - **Picture at the top:** a little wider than tall (about 6:5), with nothing important in the top left, where the board sits. With none, that space is plain green.
 - **A video at the top** plays round and round without sound, 2 minutes at most. The box makes its own copy, which can take some minutes. A tall one shows about half of its height: the slider chooses which half.

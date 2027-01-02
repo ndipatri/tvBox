@@ -17,6 +17,13 @@ const OPUS = ANTHROPIC.models.find((m) => m.id === 'claude-opus-5-6'); // whose 
 // What the AI answers when it is asked for suggestions, and whether it is.
 const made = (suggestions, more) => ({ calls: [['show_suggestions', { suggestions }]], ...more });
 const isForSuggestions = (read) => read.tools.some((t) => t.name === 'show_suggestions');
+// What it answers when it is given a photo to read, by the fields' labels, and whether it is.
+const isForPhoto = (read) => read.tools.some((t) => t.name === 'fill_in');
+const readOn = (values, more) => (read) => {
+  const fields = Object.entries(read.tools[0].input.properties);
+  const idOf = (label) => { const [id] = fields.find(([, f]) => f.description.startsWith(label + ': ')) || [label]; return id; };
+  return { calls: [['fill_in', Object.fromEntries(Object.entries(values).map(([label, v]) => [idOf(label), v]))]], ...more };
+};
 const KEY = 'sk-ant-test-1234';
 const PIN = '482913'; // for the chat's settings
 const FREE = { in: 0, kept: 0, reused: 0, out: 0 };
@@ -301,5 +308,5 @@ module.exports = {
   PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, PIN, newPass, evening, FAMILY, FILES, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
   CAKE, filterNamed, text, button, formOf, NAME, GRIND, BAG, COFFEE, BEANS, JPEG, formNow, mcpUse, CHANGE, beansOf, withCafe, STARTS, STOPS, FIRST_DAY,
   TWO_PHOTOS, PICTURES, PARTY, MB, filesDir, waiting, uploads, sendFile, CLIP, TOO_BIG, FAMILY_ITEM, CHRISTMAS_ITEM, listOf, PLAYLISTS, photosOf,
-  SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT, CAKE_AT, boxOf, TOGO, removing, ASKS, without, made, isForSuggestions,
+  SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT, CAKE_AT, boxOf, TOGO, removing, ASKS, without, made, isForSuggestions, isForPhoto, readOn,
 };

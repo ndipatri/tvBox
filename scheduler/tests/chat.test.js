@@ -1236,6 +1236,18 @@ test('an answer cut short does nothing', () => everyProvider([{ calls: [PLAY], e
   assert.equal(chat.picked(), null);
 }));
 
+test('a question with a picture is sent in each company\'s own shape', async () => {
+  const shown = [{ type: 'image', data: 'QUJD', mimeType: 'image/jpeg' }];
+  const bodies = [];
+  const model = { effort: 'low', maxTokens: 4000 };
+  for (const a of chatAdapters(async (url, { body }) => { bodies.push(JSON.parse(body)); return new Response('{}', { status: 400 }); })) {
+    await a.ask(port.buildAsk({ key: KEY, model: Object.assign({}, a.models[0], model), instructions: 'Read it.', tools: [], turns: [{ shown, said: 'Call it.', results: [] }] }));
+  }
+  const [anthropic, openai] = bodies;
+  assert.deepEqual(anthropic.messages, [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'QUJD' } }, { type: 'text', text: 'Call it.' }] }]);
+  assert.deepEqual(openai.input, [{ role: 'user', content: [{ type: 'input_image', image_url: 'data:image/jpeg;base64,QUJD', detail: 'auto' }, { type: 'input_text', text: 'Call it.' }] }]);
+});
+
 test('what an adapter gives is checked', () => {
   const fine = { calls: [], words: ' Hi. ', end: 'done', raw: [], used: { in: 1, kept: 0, reused: 0, out: 1 } };
   assert.deepEqual(port.readBack(fine), Object.assign({}, fine, { words: 'Hi.' }));
