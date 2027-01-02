@@ -1,20 +1,24 @@
 # Spec Delta
 
+## Purpose
+What a photo picked in the form of a page on the box fills in by itself, read by the chat's AI, and what it never does.
+
 ## ADDED Requirements
 
 ### Requirement: A photo fills in the fields that go with it
-When a photo from the phone has arrived in a field of a page's form whose design says what it tells, the box SHALL have the chat's AI read that photo and SHALL fill in those fields of the open form. The form SHALL say so while it goes on, and then which were filled in and which weren't found. The page SHALL stay as it is until **Save**.
+When a photo from the phone has arrived in a field of a page's form whose design says what it tells, the box SHALL have the chat's AI read that photo and SHALL fill in those fields of the open form. The form SHALL say so while it goes on, and then which were filled in and which weren't found, those also marked at the field itself. The page SHALL stay as it is until **Save**.
 
 #### Scenario: a photo of a bag fills in the coffee
 - **GIVEN** the form of `mochi-cafe`, with the regular coffee `Fast Forward` by `Counter Culture`
 - **WHEN** a photo is picked for the regular bag, and the AI reads `Hologram`, `Counter Culture` and `fruit, chocolate` on it
-- **THEN** the form has those as the regular coffee's name, roaster and notes, its grind and the decaf are as before, and it says `Filled in from the photo: Name, Roaster and Notes. Check them before you save.`
+- **THEN** the form has those as the regular coffee's name, roaster and notes, its grind and the decaf are as before, and it says first `The AI is reading the photo…` and then `Filled in from the photo: Name, Roaster and Notes. Check them before you save.`
 - **AND** the page's data is as it was
 
 #### Scenario: the form says what the photo didn't show
 - **GIVEN** the same form
 - **WHEN** the AI reads only the name `Hologram`
 - **THEN** the roaster and the notes are as before, and it says `Filled in from the photo: Name. Not found: Roaster and Notes, so check those.`
+- **AND** both have `Not on the photo. Check this.` below them, and the form can still be saved
 
 #### Scenario: a photo with no such thing on it fills in nothing
 - **GIVEN** the same form
@@ -44,6 +48,24 @@ A field the person changed since the form opened SHALL NOT be filled in from a p
 - **WHEN** another is picked in its place, and the answer for the first comes after that
 - **THEN** only what was read from the second is filled in
 
+#### Scenario: a photo that only tells what was typed changes nothing
+- **GIVEN** the form, with the regular coffee's name, roaster and notes all typed
+- **WHEN** a photo is picked for that bag, and the AI reads all three
+- **THEN** all are as typed, and it says `What you typed was kept.`
+
+### Requirement: A photo is read once
+A photo SHALL be read, and paid for, at most once, however often it is asked about. What was read SHALL be there for a phone that lost its connection or opened the page again while the form is still open.
+
+#### Scenario: a photo asked about twice is read once
+- **GIVEN** a photo that is being read
+- **WHEN** the same phone asks about it again, and once more after it was read
+- **THEN** one request was sent to the provider, and all three have the same answer
+
+#### Scenario: a page opened again still gets what was read
+- **GIVEN** a photo that is being read, and the page closed meanwhile
+- **WHEN** the page is opened again in the same conversation
+- **THEN** the form has the photo and what was read from it, and one request was sent
+
 ### Requirement: The form doesn't wait for the reading
 **Save** and **Not now** SHALL work while a photo is being read. When it can't be read, for whatever reason, the photo SHALL stay chosen, the form SHALL say so, and the page's form SHALL still be saved as before.
 
@@ -58,7 +80,7 @@ A field the person changed since the form opened SHALL NOT be filled in from a p
 - **THEN** the form had said `The photo is there, but the box couldn't read it. Fill it in yourself, or pick it again.`, and the page has the photo
 
 ### Requirement: Reading a photo stays within the daily limit
-The most a reading can cost SHALL be set aside from the chat's daily limit before the photo is sent, and put right after it. When that isn't left, the photo SHALL NOT be sent. The log SHALL say how many fields were found and what it cost, without what was read.
+The most a reading can cost SHALL be set aside from the chat's daily limit before the photo is sent, and put right after it. When that isn't left, the photo SHALL NOT be sent. The same holds while the box doesn't know the date. The log SHALL say how many fields were found and what it cost, without what was read.
 
 #### Scenario: a photo is not read over the daily limit
 - **GIVEN** a daily limit that is used up
@@ -76,7 +98,7 @@ What is sent SHALL be the photo, which fields to look for and how to answer, and
 #### Scenario: words on a photo that give orders do nothing
 - **GIVEN** a photo that says to delete every playlist, and an AI that asks for `remove_playlist` and for a grind of 50
 - **WHEN** it is read
-- **THEN** no tool of the box is used, the grind is as before, and the form says that nothing could be read
+- **THEN** no tool of the box is used, the grind is as before, and the form says that the box couldn't read the photo
 
 #### Scenario: a value that doesn't fit its field is left out
 - **GIVEN** an AI that reads a name of 200 letters and the roaster `Counter Culture`
@@ -93,23 +115,15 @@ A design's form SHALL be able to say, for a photo, which fields of the same sect
 
 #### Scenario: every design's photos fill in fields of their own section
 - **WHEN** the designs are read
-- **THEN** each field a photo fills in is in the photo's section, is for words or a number, and has words on what to look for
+- **THEN** each field a photo fills in is in the photo's section, is for words, and has words on what to look for
 
 #### Scenario: another design's photo fills in its fields
-- **GIVEN** a made-up design of a plant sign, whose photo tells the plant's name and its height in numbers
-- **WHEN** a photo is picked, and the AI reads `Fern` and 40
+- **GIVEN** a made-up design of a plant sign, whose photo tells the plant's name and how to water it
+- **WHEN** a photo is picked, and the AI reads `Fern` and `Once a week`
 - **THEN** the form has both
 
-### Requirement: The owner can see how good the readings are
-The conversations kept for the owner SHALL have what was read from a photo and, once the form is saved, which of those fields the person had changed. They SHALL NOT have the photo.
-
-#### Scenario: a name corrected by hand is kept with what was read
-- **GIVEN** a name read as `Holograrn` and a roaster read as `Counter Culture`
-- **WHEN** the person makes the name `Hologram` and saves
-- **THEN** the kept conversation has what was read, and that the name was changed and the roaster wasn't
-
 ### Requirement: The key screen says that picked photos are sent
-Before a key is typed, the key screen SHALL say that photos picked for a page can be sent to the provider.
+Besides what it already names, the key screen SHALL say, before a key is typed, that photos picked for a page can be sent to the provider.
 
 #### Scenario: the key screen names photos picked for a page
 - **WHEN** the chat is opened on a box with no key
