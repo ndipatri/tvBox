@@ -101,3 +101,13 @@ An independent reviewer read the plan against the code on January 2, 2027, befor
 - **Blocking.** The text fields would have gone on showing the old words: `didUpdateWidget`. An answer lost with its connection: kept with the photo, and 60 seconds instead of 2 minutes. Stopping a request would have charged the most it could cost: it is let finish. Outcomes with no words: they are in the table, with the statuses.
 - **Warnings.** `reads` refused by `form.js`; the clock; requests that never left the box; a refused key; too few tokens; the new name with old notes (marked); the photo's going to a company said where it happens; the parts the schema asks for.
 - **Taken out.** The record of what the person corrected: the box can't tell it from what was typed before. Numbers filled in from a photo: no design has any.
+
+## Implementation review
+
+An independent reviewer read the code on January 2, 2027, and found nothing blocking and 3 minor things, all fixed, each with a test that failed before:
+
+- An answer that came while the form was being saved was shown as filled in, though the save had gone without it: "what is read while the form is being saved isn't filled in".
+- An answer lost while the phone slept was asked for again only the next time the phone came back: "a reading whose answer got lost is asked for again".
+- A photo over 3 MB was read from the card before it was refused: "a photo over 3 MB isn't sent".
+
+With each guard taken out by hand once (typed words kept, the limit, the one tool, read once), a test failed.
