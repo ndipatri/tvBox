@@ -47,7 +47,7 @@
 
 - [x] 7.1 The box gives them also once something was said. Verify in `chat-suggestions.test.js`.
 - [x] 7.2 The phone shows one row above the field. Verify "suggestions are there on every turn", "suggestions wait while the box works", "suggestions make room for a question of the box" and "the last suggestion in the row can be reached", and look at it at 320 and 390 wide.
-- [ ] 7.3 Every test file, `check-scenarios.js`, and the README's words and pictures.
+- [x] 7.3 Every test file, `check-scenarios.js`, and the README's words and pictures.
 
 ## Workflow follow-up
 
