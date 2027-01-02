@@ -2999,7 +2999,7 @@ function boxPageBox(url = 'http://tvbox.local:8090/cafe/', address = '10.0.0.25'
   let n = 0;
   const shots = [];
   const b = box({}, {
-    readAddress: () => address,
+    readAddress: () => b.address,
     webshot: async (u) => {
       shots.push(u);
       if (b.pageFails) throw new Error('net::ERR_FAILED');
@@ -3009,6 +3009,7 @@ function boxPageBox(url = 'http://tvbox.local:8090/cafe/', address = '10.0.0.25'
     },
   });
   b.shots = shots;
+  b.address = address;
   b.now = at(12, 21, 9, 0);
   b.files[ROOT + '/filters.json'] = JSON.stringify({ filters: [{ name: 'Cafe',
     websites: [{ url, refreshMinutes: 60 }], schedule: [{ from: '01-01', to: '12-31' }] }] });
@@ -3037,6 +3038,46 @@ test("another site's address is left as it is", async () => {
   const own = boxPageBox('http://tvbox.local:8090/weather/', '10.0.0.25');
   await own.at(9, 0);
   assert.deepEqual(own.shots, ['http://10.0.0.25:8090/weather/'], "where the box's own is not");
+});
+
+test('a page opened with no IP is opened again once there is one', async () => {
+  const b = boxPageBox('http://tvbox.local:8090/cafe/', null);
+  await b.at(9, 0);
+  await b.at(9, 10);
+  assert.equal(b.shots.length, 1, 'once, while there is none');
+  b.address = '10.0.0.25';
+  await b.at(9, 10, 1);
+  assert.deepEqual(b.shots, ['http://127.0.0.1:8090/cafe/', 'http://10.0.0.25:8090/cafe/']);
+  assert.deepEqual(b.screen(), ['/run/tvbox/web/page-2.png']);
+  // Another one from the router, which the page can't be loaded at yet.
+  b.address = '10.0.0.31';
+  b.pageFails = true;
+  await b.at(9, 20);
+  await b.at(9, 20, 50);
+  assert.equal(b.shots.length, 3, 'not tried again at once');
+  b.pageFails = false;
+  await b.at(9, 21, 1);
+  assert.deepEqual(b.shots.slice(2), Array(2).fill('http://10.0.0.31:8090/cafe/'));
+  await b.at(9, 50);
+  assert.equal(b.shots.length, 4, 'and then back to its refresh');
+});
+
+test('a page stays as it is when the box loses its IP', async () => {
+  const b = boxPageBox();
+  await b.at(9, 0);
+  b.address = null;
+  await b.at(9, 10);
+  b.address = '10.0.0.25';
+  await b.at(9, 20);
+  assert.deepEqual(b.shots, ['http://10.0.0.25:8090/cafe/']);
+});
+
+test('a site is not loaded again for a new IP of the box', async () => {
+  const b = boxPageBox('https://example.com/weather', null);
+  await b.at(9, 0);
+  b.address = '10.0.0.25';
+  await b.at(9, 10);
+  assert.equal(b.shots.length, 1);
 });
 
 test('saving to a page on the box takes its picture again', async () => {
@@ -3427,6 +3468,20 @@ test("a change to a page's files doesn't wait for its video", async () => {
   await b.run(10);
   assert.equal(b.loads.length, 2);
   assert.ok(b.loads[1].at - from >= 5 && b.loads[1].at - from <= 6, String(b.loads[1].at - from));
+});
+
+test('a page that plays by itself is opened again at a new IP', async () => {
+  const state = { address: null };
+  const b = liveBox([], [{ url: 'http://tvbox.local:8090/menu/', refreshMinutes: 1440 }], { readAddress: () => state.address });
+  b.video = 30000;
+  b.loops = true;
+  await b.run(10);
+  assert.equal(b.onTv(), 'live http://127.0.0.1:8090/menu/');
+  state.address = '10.0.0.25';
+  await b.run(5);
+  assert.equal(b.onTv(), 'live http://10.0.0.25:8090/menu/');
+  await b.run(60);
+  assert.equal(b.loads.length, 2);
 });
 
 const PLACE = { show: true, place: { name: 'Portland', region: 'Oregon', country: 'United States', latitude: 45.5, longitude: -122.7 } };

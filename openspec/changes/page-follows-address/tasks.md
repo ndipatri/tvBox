@@ -1,0 +1,4 @@
+- [x] 1. Tests for the four new scenarios. The two about a new IP fail without the change.
+- [x] 2. `player.js`: remember the address a page was loaded from, and load it again at another one.
+- [x] 3. Every test file, the rehearsal, `check-scenarios.js`, `openspec validate --strict`.
+- [ ] 4. After merging, on the owner's yes: setup on tvbox, and the sign's code there is the box's IP.

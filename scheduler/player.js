@@ -743,11 +743,13 @@ function createPlayer(options) {
 
   // Pages the box hosts (pages.js): opened by the box's current IP, so links
   // a page makes from its own address (a QR code) work on any phone, and
-  // taken again PAGE_QUIET_MS after the last change to their files.
+  // taken again PAGE_QUIET_MS after the last change to their files, and at once
+  // when the box has another IP. With none, a page stays as it was opened.
   const PAGE_QUIET_MS = 5 * 1000;
   const pageChangedAt = {}; // page name -> when its files last changed
+  const NO_IP = '127.0.0.1'; // the box itself: what a page is opened at until there is a network
   const ownName = () => ((options.hostname || require('os').hostname()) + '.local').toLowerCase();
-  const ownIp = () => (options.readAddress && options.readAddress()) || '127.0.0.1';
+  const ownIp = () => (options.readAddress && options.readAddress()) || NO_IP;
   function ownAddress(url) {
     let u;
     try { u = new URL(url); } catch (e) { return url; }
@@ -760,10 +762,13 @@ function createPlayer(options) {
   // When a website is due for a change to its page that no picture shows
   // yet; a minute after a try for it that failed.
   function changeDueAt(site, st) {
+    const retryAt = () => (st.tried.ended || st.tried.at) + MISSING_RETRY_MS;
+    const address = ownAddress(site.url);
+    if (ownIp() !== NO_IP && st.picturedFrom && st.picturedFrom !== address) return st.tried.from === address ? retryAt() : 0;
     const page = hostedPage(site.url);
     const at = page && Object.prototype.hasOwnProperty.call(pageChangedAt, page) ? pageChangedAt[page] : null;
     if (at === null || (st.pictured !== null && at < st.pictured)) return Infinity;
-    return at >= st.tried.at ? at + PAGE_QUIET_MS : (st.tried.ended || st.tried.at) + MISSING_RETRY_MS;
+    return at >= st.tried.at ? at + PAGE_QUIET_MS : retryAt();
   }
 
   function hostOf(url) {
@@ -919,13 +924,14 @@ function createPlayer(options) {
   // st.done for the next tick.
   function takePicture(st, site, shape, at, slot) {
     chromiumBusy = true;
-    st.tried = { shape, at, ended: null }; // ended: when Chromium finished
+    const from = ownAddress(site.url);
+    st.tried = { shape, at, from, ended: null }; // from: the address it was given; ended: when Chromium finished
     const [width, height] = PICTURE_SIZE[shape] || PICTURE_SIZE.portrait;
     st.stop = new AbortController();
     const finish = (result) => {
       chromiumBusy = false;
       st.tried.ended = now().getTime();
-      if (result.file) st.pictured = st.tried.at;
+      if (result.file) Object.assign(st, { pictured: st.tried.at, picturedFrom: from });
       st.tried.bad = Boolean(result.error || result.refused || result.incomplete);
       st.stop = null;
       if (st.dropped) {
@@ -937,8 +943,8 @@ function createPlayer(options) {
     };
     Promise.resolve()
       .then(() => (slot
-        ? slots.load(slot, ownAddress(site.url), width, height, { signal: st.stop.signal, filterName: site.filter, over: overPage(site.url), whole: () => wholeVideoOf(site.url) })
-        : options.webshot(ownAddress(site.url), width, height, st.stop.signal, site.filter)))
+        ? slots.load(slot, from, width, height, { signal: st.stop.signal, filterName: site.filter, over: overPage(site.url), whole: () => wholeVideoOf(site.url) })
+        : options.webshot(from, width, height, st.stop.signal, site.filter)))
       .then((got) => finish(typeof got === 'string' ? { file: got } : got), (e) => finish({ error: e.message }));
   }
 
@@ -958,7 +964,7 @@ function createPlayer(options) {
     const at = now().getTime();
     let first = false;
     for (const site of sites) {
-      const st = states[site.url] || (states[site.url] = { tried: null, pictured: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
+      const st = states[site.url] || (states[site.url] = { tried: null, pictured: null, picturedFrom: null, done: null, stop: null, failing: false, refusedUrl: null, badSince: null, dropped: false });
       if (st.done && usePicture(playlist, st, site, shape)) first = true;
     }
     if (chromiumBusy || (slots && seen && !seen.there)) return first; // with no TV a page has no window
