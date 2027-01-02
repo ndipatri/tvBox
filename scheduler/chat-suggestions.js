@@ -55,13 +55,14 @@ const INSTRUCTIONS = [
 
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u; // line breaks, and what turns or hides words
 const JOINS = /[\u200c\u200d]/g; // but for those inside emoji and some languages' words
+const hides = (words) => HIDDEN.test(words.replace(JOINS, ''));
 
 // { suggestions }, or { wrong }: why the box can't use these.
 function check(given) {
   if (!Array.isArray(given) || given.some((s) => typeof s !== 'string')) return { wrong: 'they weren\'t a list of words' };
   const suggestions = given.map((s) => s.trim());
   if (!suggestions.length || suggestions.length > MOST) return { wrong: 'there were ' + suggestions.length };
-  if (suggestions.some((s) => HIDDEN.test(s.replace(JOINS, '')))) return { wrong: 'one wasn\'t plain words on one line' };
+  if (suggestions.some(hides)) return { wrong: 'one wasn\'t plain words on one line' };
   if (suggestions.some((s) => { const n = Array.from(s).length; return n < LETTERS.least || n > LETTERS.most; })) return { wrong: 'one was too long or too short' };
   if (new Set(suggestions.map((s) => s.toLowerCase())).size < suggestions.length) return { wrong: 'two were alike' };
   return { suggestions };
@@ -171,4 +172,4 @@ function createSuggestions({ file, logDir, log, note, now, tick, clockIsSet, eve
 
 const withoutGuesses = (said) => said.replace(GUESS, '[number]');
 
-module.exports = { createSuggestions, withoutGuesses, QUESTIONS };
+module.exports = { createSuggestions, withoutGuesses, hides, QUESTIONS };

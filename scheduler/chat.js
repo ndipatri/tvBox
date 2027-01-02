@@ -6,7 +6,8 @@
 // list (list.js), whose buttons ask for things as typed words do, but for Play,
 // which the box does at once with no AI. So is the form of a page (page_form.js),
 // which the box fills in and saves, and that of the chat's own settings
-// (chat-settings.js), which needs a PIN the AI never has. A new conversation starts with a few
+// (chat-settings.js), which needs a PIN the AI never has. A photo picked for a
+// page is read by the AI beside the conversation (photo_reading.js). A new conversation starts with a few
 // suggestions to tap (chat-suggestions.js).
 //
 // This knows no AI company: it speaks the Port (chat-port.js), and an adapter
@@ -21,7 +22,8 @@ const port = require('./chat-port.js');
 const forms = require('./form.js');
 const { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, CHANGE_SETTINGS, videoForm } = require('./chat-form.js');
 const { createPin, settingsForm, takeOffForm, changesIn } = require('./chat-settings.js');
-const { NotSaved, changedWords } = require('./page_form.js');
+const { NotSaved, changedWords, readsOf } = require('./page_form.js');
+const { createPhotoReading } = require('./photo_reading.js');
 const { NoVideo } = require('./page_video.js');
 const lists = require('./list.js');
 const { createChatLog, lastAsked } = require('./chat-log.js');
@@ -359,7 +361,8 @@ function createChat({
   // What was picked in forms, by name: { talk, form (its id), part (the
   // field's id), size, kind, coming (while it is on its way) }, and bytes for
   // a photo for a page, or file and called (its name on the phone) for one for
-  // the TV, which waits on the disk: a video doesn't fit in memory. The name
+  // the TV, which waits on the disk: a video doesn't fit in memory. `reading` is
+  // the promise of what the AI read on it, so that is paid for once. The name
   // can't be guessed, so the tools take one from nobody else.
   const photos = new Map();
   // A card that can't delete is logged, no more: the TV must go on.
@@ -494,14 +497,14 @@ function createChat({
   const dropout = (tried, first) => (tick() - first < GIVE_UP ? DROPOUT[tried - 1] : undefined);
 
   // One try at an answer, as the Port reads it back. Trouble when it takes too long.
-  async function once(adapter, request) {
+  async function once(adapter, request, longest = REPLY) {
     const stop = new AbortController();
     const done = new AbortController();
     let given;
     try {
       given = await Promise.race([
         adapter.ask(port.buildAsk(Object.assign({ signal: stop.signal }, request))),
-        wait(REPLY, done.signal).then(() => ({ trouble: 'unreachable' })),
+        wait(longest, done.signal).then(() => ({ trouble: 'unreachable' })),
       ]);
     } catch (e) {
       // Only its kind: its words could have the key in them.
@@ -1164,6 +1167,24 @@ function createChat({
     talk.last = tick();
     return json(200, { name });
   }
+  // What a photo picked in a page's form tells about its other fields: { values,
+  // missing }, by their ids. However often it is asked, the photo is read once.
+  async function readPhoto(talk, { id, part, name }) {
+    const no = notOpen(talk, id);
+    if (no) return no;
+    const { edit } = talk.asking;
+    const fields = edit ? readsOf(edit.form, part) : [];
+    if (!fields.length || typeof name !== 'string') return fail(400, 'Bad request.');
+    const p = photos.get(name);
+    if (!p || !p.file || p.coming || p.talk !== talk || p.form !== id || p.part !== part) return fail(409, PICK_AGAIN);
+    talk.last = tick();
+    if (!p.reading) {
+      const adapter = adapterOf(talk.provider);
+      p.reading = photoReading.read({ page: edit.page, fields, size: p.size, bytesOf: () => fs.readFileSync(p.file), adapter, model: modelOf(adapter, talk.model), key: talk.key, limit: saved.limit, isWanted: () => photos.get(name) === p });
+    }
+    const { status, error, ...read } = await p.reading;
+    return error ? fail(status, error) : json(200, read);
+  }
   // Lets go of one before the form is sent, even while it is on its way.
   function dropFile(talk, { form: id, name, ref }) {
     const no = notOpen(talk, id);
@@ -1419,6 +1440,7 @@ function createChat({
       'POST /api/chat/tap': (given) => no || tap(talkOf(hash), given, headers.host),
       'POST /api/chat/answer': (given) => no || answer(talkOf(hash), given),
       'POST /api/chat/form': (given) => no || sendForm(talkOf(hash), given),
+      'POST /api/chat/form/read': (given) => no || readPhoto(talkOf(hash), given),
       'POST /api/chat/form/close': (given) => no || closeForm(talkOf(hash), given),
       'POST /api/chat/file/drop': (given) => no || dropFile(talkOf(hash), given),
       'POST /api/chat/again': () => {
@@ -1436,14 +1458,16 @@ function createChat({
     return steps[name](given);
   }
 
-  // Made in between, beside the conversations: it is never the one being worked on.
+  // For what is asked beside the conversations, which is never the one being worked on.
+  async function onceBeside(adapter, request, longest) {
+    const got = await once(adapter, request, longest);
+    if (got.trouble === 'key') await lookAtKey({ provider: adapter.id, model: request.model.id, key: request.key });
+    return got;
+  }
+  const photoReading = createPhotoReading({ log, tick, wait, clockIsSet, spending, pictureTokens: PICTURE_TOKENS, dropout, once: onceBeside });
+  // Made in between.
   const suggestions = createSuggestions({
-    file: suggestionsFile, logDir, log, note, now, tick, clockIsSet, every, isBusy, spending,
-    once: async (adapter, request) => {
-      const got = await once(adapter, request);
-      if (got.trouble === 'key') await lookAtKey({ provider: adapter.id, model: request.model.id, key: request.key });
-      return got;
-    },
+    file: suggestionsFile, logDir, log, note, now, tick, clockIsSet, every, isBusy, spending, once: onceBeside,
     setup: () => saved && !refused && Object.assign({}, saved, { adapter: adapterOf(saved.provider), model: modelOf(adapterOf(saved.provider), saved.model), questions: questionsOf(saved) }),
   });
 

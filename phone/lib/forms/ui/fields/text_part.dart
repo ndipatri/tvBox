@@ -3,14 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../a2ui/drawn_part.dart';
+import '../../../app/look.dart';
 import '../../../box/domain/json.dart';
 
 enum _Kind { short, long, number }
 
 final class TextPart extends StatefulWidget {
   final DrawnPart part;
+  final String note;
 
-  const TextPart(this.part, {super.key});
+  const TextPart(this.part, {super.key, required this.note});
 
   @override
   State<TextPart> createState() => _TextPartState();
@@ -20,6 +22,17 @@ final class _TextPartState extends State<TextPart> {
   static const _longest = 500;
 
   late final TextEditingController _words = TextEditingController(text: widget.part.text);
+
+  @override
+  void didUpdateWidget(TextPart old) {
+    super.didUpdateWidget(old);
+    final text = widget.part.text;
+    if (text == old.part.text || text == _words.text) return;
+    _words.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 
   @override
   void dispose() {
@@ -45,6 +58,8 @@ final class _TextPartState extends State<TextPart> {
       decoration: InputDecoration(
         labelText: widget.part.label,
         hintText: widget.part.part.value.text('placeholder'),
+        helperText: widget.note.isEmpty ? null : widget.note,
+        helperStyle: TextStyle(color: context.colors.primary, fontSize: 15),
         errorText: widget.part.wrong.isEmpty ? null : widget.part.wrong,
       ),
       onChanged: widget.part.change,

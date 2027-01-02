@@ -30,6 +30,7 @@ function messageOf(turn) {
   }
   // Results come first, or the message is refused.
   const content = turn.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.parts.map(partOf), is_error: r.error }));
+  content.push(...(turn.shown || []).map(partOf));
   if (turn.said) content.push({ type: 'text', text: turn.said });
   return { role: 'user', content };
 }

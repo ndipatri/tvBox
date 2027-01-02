@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../a2ui/drawn_part.dart';
+import '../../../app/look.dart';
 import '../../../box/domain/box.dart';
 import '../../../box/domain/json.dart';
 import '../../../box/domain/surface_message.dart';
@@ -40,6 +41,7 @@ final class PictureChoicePart extends StatelessWidget {
             child: Text('Pick one from this phone', semanticsLabel: '${part.label}, pick one from this phone'),
           ),
           for (final line in form.linesOf(part.id)) FileLineView(key: ValueKey(line.ref), part: part.id, line: line, note: ''),
+          _ReadingWords(form.readingOf(part.id).says),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -61,6 +63,21 @@ final class PictureChoicePart extends StatelessWidget {
   void _pick(BuildContext context) => unawaited(context.read<FormsNotifier>().pickOne(part.id));
 
   void _choose(BuildContext context, String value) => context.read<FormsNotifier>().choose(part.id, value);
+}
+
+final class _ReadingWords extends StatelessWidget {
+  final String words;
+
+  const _ReadingWords(this.words);
+
+  @override
+  Widget build(BuildContext context) => words.isEmpty
+      ? const SizedBox.shrink()
+      : Semantics(
+          liveRegion: true,
+          container: true,
+          child: Text(words, style: TextStyle(color: context.colors.primary, fontSize: 15)),
+        );
 }
 
 final class _Chosen extends StatelessWidget {

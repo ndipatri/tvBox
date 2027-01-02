@@ -1,6 +1,6 @@
 {
- "version": "7df8e2b6f941fcd4",
- "sources": "36cc206e38ce565f20d29a297df49bbb1cee22029e3db5998071d8bfdcf9e103",
+ "version": "02cd1299cae5edb8",
+ "sources": "5209058456acba6308b5757f993e1386c51efae87054892b6c088b831d1e4ec9",
  "first": [
   "flutter.js",
   "main.dart.js",
@@ -130,7 +130,7 @@
   },
   "main.dart.js": {
    "type": "text/javascript",
-   "sha256": "1495a5b330aa1a8adfe86dba4faa17a753e19ade3e7faf9570a4faf921e1b4de"
+   "sha256": "dea0821d637b08bf77b2bdcb9972c0f216a7a7170890219587751f206a735bb8"
   }
  },
  "empty": [

@@ -15,6 +15,7 @@ import '../../notices/domain/notices_hub.dart';
 import 'form_rules.dart';
 import 'forms_event.dart';
 import 'open_form.dart';
+import 'photo_reading.dart';
 import 'photos.dart';
 
 sealed class _Now {}
@@ -64,7 +65,7 @@ final class FormsHub {
   bool isVideo(String name) => _rules.kindOf(name) == MediaKind.video;
 
   void change(PartId part, Object? value) {
-    if (_now case _Open(:final form) when form.values[part] != value) _set(form.id, (form) => form.holding(part, value));
+    if (_now case _Open(:final form) when form.values[part] != value) _set(form.id, (form) => form.typing(part, value));
   }
 
   Future<void> tap(PartId button) async {
@@ -129,11 +130,12 @@ final class FormsHub {
       final files = await _photos.pick(Picking.oneOf(_partOf(form, part).value.text('takes')));
       if (files.isEmpty || !_canPick(id, part)) return;
       final line = _lineOf(files.first);
-      _set(id, (form) => form.startsPicking(part, files: true).findingAt(part, '').listing(part, [...form.linesOf(part), line]));
+      _set(id, (form) => form.startsPicking(part, files: true).reading(part, const NotRead()).findingAt(part, '').listing(part, [...form.linesOf(part), line]));
       final words = await _sendOne(id, part, files.first, line);
       final isRefused = words.isNotEmpty && _isListed(id, part, line.ref);
       if (isRefused) _unlist(id, part, line.ref);
       _set(id, (form) => form.endsPicking(part, files: true).findingAt(part, isRefused ? '${line.called}: $words' : ''));
+      _readPhotos();
     }
   }
 
@@ -266,10 +268,53 @@ final class FormsHub {
   }
 
   OpenForm _choosing(OpenForm form, PartId part, String value) {
-    final chosen = form.holding(part, value);
+    final chosen = form.holding(part, value).reading(part, const NotRead());
     final picker = _partOf(form, part);
     if (picker.mover.value.isEmpty) return chosen;
     return chosen.holding(picker.mover, value.isEmpty ? _rules.startOf(_partOf(form, picker.mover), form.message.data) : picker.value['middle']);
+  }
+
+  void _readPhotos() {
+    if (_now case _Open(:final form) when !form.going) {
+      for (final part in form.unread) {
+        unawaited(_readPhoto(form.id, part, BoxFileName(form.chosenAt(part))));
+      }
+    }
+  }
+
+  Future<void> _readPhoto(SurfaceId id, PartId part, BoxFileName name) async {
+    final isAfterLoss = switch (_now) {
+      _Open(:final form) => form.readingOf(part) is AnswerLost,
+      _None() => false,
+    };
+    _set(id, (form) => form.reading(part, BeingRead(isAfterLoss: isAfterLoss)));
+    final answer = await _box.send(const BoxPath('/api/chat/form/read'), {'id': id.value, 'part': part.value, 'name': name.value});
+    _set(
+      id,
+      (form) => switch (answer) {
+        _ when !form.isReading(part, name) => form,
+        _ when form.going => form.reading(part, const NotRead()),
+        Given(:final value) => form.filledFrom(part, _foundIn(value, form)),
+        Refused(:final words) => form.reading(part, NotReadable(words)),
+        OutOfReach() => form.reading(part, const AnswerLost()),
+      },
+    );
+    if (answer is OutOfReach && !isAfterLoss && _isOpen(id)) await _conversation.read();
+  }
+
+  FoundOnPhoto _foundIn(Json answer, OpenForm form) {
+    final values = answer.inside('values');
+    final missing = answer.texts('missing');
+    return FoundOnPhoto(
+      values: {
+        for (final part in form.message.parts)
+          if (values.containsKey(part.id.value)) part.id: values.text(part.id.value),
+      },
+      missing: [
+        for (final part in form.message.parts)
+          if (missing.contains(part.id.value)) part.id,
+      ],
+    );
   }
 
   Future<void> _drop(SurfaceId id, Json what) async {
@@ -287,6 +332,7 @@ final class FormsHub {
       case TalkRead(talk: Talk(form: BoxForm(:final message, :final picked))) when !_isOpen(message.id):
         _letGo();
         _open(message, picked);
+        _readPhotos();
       case TalkRead(talk: Talk(form: NoForm())) || NoTalk():
         _letGo();
         _kept.forget(KeptName.form);
@@ -294,7 +340,9 @@ final class FormsHub {
           _now = const _None();
           _events.add(const FormGone());
         }
-      case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || WordsPut() || TypingChanged() || TapRefused():
+      case TalkRead():
+        _readPhotos();
+      case QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || WordsPut() || TypingChanged() || TapRefused():
         return;
     }
   }
@@ -327,6 +375,7 @@ final class FormsHub {
               ? values[part.id.value]
               : _rules.startOf(part, message.data),
       },
+      typed: {for (final part in held.texts('typed')) PartId(part)},
       wrong: const {},
       lines: {
         for (final part in filePickers)
@@ -340,6 +389,7 @@ final class FormsHub {
           if (part.kind == 'PhotoPicker' && '${values[part.id.value] ?? ''}'.isNotEmpty) part.id: const PhotoOnBox(),
       },
       measured: const {},
+      readings: const {},
       picking: const {},
       sendingFiles: 0,
       going: false,

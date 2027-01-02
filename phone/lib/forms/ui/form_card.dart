@@ -13,6 +13,7 @@ import '../../box/domain/json.dart';
 import 'fields/button_part.dart';
 import 'fields/day_part.dart';
 import 'fields/files_part.dart';
+import 'fields/form_text_part.dart';
 import 'fields/labelled.dart';
 import 'fields/media_part.dart';
 import 'fields/menu_part.dart';
@@ -21,7 +22,6 @@ import 'fields/photo_part.dart';
 import 'fields/picture_choice_part.dart';
 import 'fields/picture_part.dart';
 import 'fields/secret_part.dart';
-import 'fields/text_part.dart';
 import 'fields/time_part.dart';
 import 'forms_notifier.dart';
 
@@ -54,7 +54,7 @@ final class FormCard extends StatelessWidget {
               looks: forms.looks,
               parts: {
                 'Button': _button,
-                'TextField': TextPart.new,
+                'TextField': FormTextPart.new,
                 'SecretField': SecretPart.new,
                 'ChoicePicker': MenuPart.new,
                 'Slider': MoverPart.new,

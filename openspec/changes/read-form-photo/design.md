@@ -33,12 +33,12 @@ A field of kind `photo` may have `reads`: the `at` of each field it fills in, wi
 Today only a tool's result can have a picture. A turn gets `shown`, a list of picture parts beside `said`, and both adapters put them before the words. `mostTokens` counts a picture as `PICTURE_TOKENS`, and the same number is used here.
 
 ### What comes back is checked as if it were typed
-`page_form.js` checks each value by its field's kind: words are trimmed to one line, and one that is longer than `most` or has hidden letters is left out. A field that isn't in `reads` is ignored. What was left out or not given is in `missing`. An answer in words only, or one that was cut short or declined, or has any other call than one `fill_in`, counts as a photo that couldn't be read, as `chat-suggestions.js` does it. The fields are only filled in on the phone: what is saved is what the phone sends at **Save**, checked as now.
+`photo_reading.js` checks each value: words are trimmed to one line, and one that is longer than `most` or has hidden letters is left out. A field that isn't in `reads` is ignored. What was left out or not given is in `missing`. An answer in words only, or one that was cut short or declined, or has any other call than one `fill_in`, counts as a photo that couldn't be read, as `chat-suggestions.js` does it. The fields are only filled in on the phone: what is saved is what the phone sends at **Save**, checked as now.
 
 A picture can have words on it that are meant for the AI. The request has no tool but `fill_in` and nothing of the conversation, so the worst they can do is put wrong words in three fields that the person sees before saving.
 
 ### The phone keeps what was typed
-The hub remembers, for each field, whether the person changed it since the form opened, and fills in only the others. It is kept with the form's values, so a page that was closed and opened again keeps it too. A field the last photo filled in counts as not changed, so a second photo can replace it. The names of the photos that were dealt with are kept too: when a form opens again with a photo that isn't among them, the phone asks for its reading.
+The hub remembers, for each field, whether the person changed it since the form opened, and fills in only the others. It is kept with the form's values, so a page that was closed and opened again keeps it too. A field the last photo filled in counts as not changed, so a second photo can replace it. When a form opens again with a photo in it, the phone simply asks for its reading again: the box has it, and filling in the same words twice changes nothing. So nothing about which photos were dealt with is kept. An answer that got lost is asked for once more at once, and then each time the phone reads the conversation. One that comes while the form is being saved is left, and asked for again if the save was refused.
 
 `text_part.dart` makes its controller once, from the first value, so a filled-in field would still show the old words, and the next key would bring them back. It gets a `didUpdateWidget` that sets the controller when the value is another than it shows. What the person types is already the value by then, so the cursor doesn't jump.
 
@@ -56,10 +56,10 @@ Under the picture, in the place where the phone says how the sending goes, and a
 | it failed, or the box doesn't know the date yet | `The photo is there, but the box couldn't read it. Fill it in yourself, or pick it again.` |
 | over the limit | `The photo is there, but the chat has used up its limit for today. Fill it in yourself.` |
 
-A field the person had typed in is in neither list. Each field that wasn't found also has `Not on the photo. Check this.` below it until it is changed; that doesn't keep the form from being saved.
+With one field the words are `Check it` and `so check that`. A field the person had typed in is in neither list. Each field that wasn't found also has `Not on the photo. Check this.` below it until it is changed; that doesn't keep the form from being saved.
 
 ### Cost and time
-The model is the chat's, with effort `low` and at most 4,000 tokens out, as thinking counts too. With Claude Opus 5.6 ($4 and $20 per million tokens) the most that is set aside is about 11 cents (5,000 tokens for the picture, 1,000 for the words, 4,000 out); what it really costs is in the log and should be much less. A request that never left the box is free and tried again within the 60 seconds, as in the conversation; any other is not. A key the provider refuses is looked at again as it is for the suggestions. While the box's clock isn't set nothing is sent, as the day's sum goes by its date. Both bags can be read together. It doesn't count as the chat being busy, so another phone can ask something meanwhile.
+The model is the chat's, with effort `low` and at most 4,000 tokens out, as thinking counts too. With Claude Opus 5.6 ($4 and $20 per million tokens) the most that is set aside is about 11 cents (5,000 tokens for the picture, 1,000 for the words, 4,000 out); what it really costs is in the log and should be much less. A request that never left the box is free and tried again within the 60 seconds, as in the conversation; any other is not, and neither is one whose form was closed or saved meanwhile. A key the provider refuses is looked at again as it is for the suggestions. While the box's clock isn't set nothing is sent, as the day's sum goes by its date. Both bags can be read together. It doesn't count as the chat being busy, so another phone can ask something meanwhile.
 
 A photo over 3 MB isn't sent, which a photo the phone drew again never is.
 
@@ -101,3 +101,13 @@ An independent reviewer read the plan against the code on January 2, 2027, befor
 - **Blocking.** The text fields would have gone on showing the old words: `didUpdateWidget`. An answer lost with its connection: kept with the photo, and 60 seconds instead of 2 minutes. Stopping a request would have charged the most it could cost: it is let finish. Outcomes with no words: they are in the table, with the statuses.
 - **Warnings.** `reads` refused by `form.js`; the clock; requests that never left the box; a refused key; too few tokens; the new name with old notes (marked); the photo's going to a company said where it happens; the parts the schema asks for.
 - **Taken out.** The record of what the person corrected: the box can't tell it from what was typed before. Numbers filled in from a photo: no design has any.
+
+## Implementation review
+
+An independent reviewer read the code on January 2, 2027, and found nothing blocking and 3 minor things, all fixed, each with a test that failed before:
+
+- An answer that came while the form was being saved was shown as filled in, though the save had gone without it: "what is read while the form is being saved isn't filled in".
+- An answer lost while the phone slept was asked for again only the next time the phone came back: "a reading whose answer got lost is asked for again".
+- A photo over 3 MB was read from the card before it was refused: "a photo over 3 MB isn't sent".
+
+With each guard taken out by hand once (typed words kept, the limit, the one tool, read once), a test failed.

@@ -64,7 +64,7 @@ final class _SetUpScreenState extends State<SetUpScreen> {
                 onPicked: _pickCompany,
               ),
             const _Hint(
-              'What you type, what the box answers, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company. So can the last questions anyone asked, for the suggestions.',
+              'What you type, what the box answers, photos picked for a page, and pictures of the TV, of the photos on the box and of the pages it hosts can be sent to this company. So can the last questions anyone asked, for the suggestions.',
             ),
             WebLink('What it keeps', onTap: () => _open(company.dataPage)),
             const _Hint(

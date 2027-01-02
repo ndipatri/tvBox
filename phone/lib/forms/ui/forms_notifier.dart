@@ -45,6 +45,11 @@ final class FormsNotifier extends ChangeNotifier {
     NoFormNow() => false,
   };
 
+  String noteAt(PartId part) => switch (_state) {
+    FormNow(:final form) => form.noteAt(part),
+    NoFormNow() => '',
+  };
+
   bool isVideo(String name) => _hub.isVideo(name);
 
   void change(PartId part, Object? value) => _hub.change(part, value);
