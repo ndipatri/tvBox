@@ -41,11 +41,11 @@
 
 ## 7. Checks
 
-- [ ] 7.1 The rehearsal's checks, as design.md lists them. Verify that it passes.
-- [ ] 7.2 The whole test suite on Linux, `openspec validate chat-settings-tool --strict`, and `check-scenarios.js`.
+- [x] 7.1 The rehearsal's checks, as design.md lists them. Verify that it passes.
+- [x] 7.2 The whole test suite on Linux, `openspec validate chat-settings-tool --strict`, and `check-scenarios.js`.
 - [x] 7.3 The implementation review, by a reviewer that didn't write it, until nothing is blocking. It is asked to find a way to the PIN, the key, or a change without the PIN.
 - [ ] 7.4 On the owner's yes and with their key, typed by them: a trial on the practice box of `Change the model`, `What is the PIN?` and a few ways of asking for it. Write the answers in design.md.
-- [ ] 7.5 The pull request.
+- [x] 7.5 The pull request.
 
 ## After the merge
 
