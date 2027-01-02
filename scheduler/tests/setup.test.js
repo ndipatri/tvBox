@@ -252,6 +252,14 @@ test('setup replaces a PIN that can\'t be used', () => {
   }
 });
 
+test('setup goes on when the PIN can\'t be made', () => {
+  const m = machine();
+  fs.mkdirSync(chatPin(m), { recursive: true });
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /WARNING: the PIN couldn't be made/);
+});
+
 test('setup adds no playlists of its own', () => {
   const m = machine();
   const r = m.run();

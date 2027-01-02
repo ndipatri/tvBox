@@ -158,6 +158,17 @@ test('forms work the same in a page', () => {
   assert.ok(!fs.readFileSync(path.join(__dirname, '..', 'form.js'), 'utf8').includes('</script'));
 });
 
+test('a secret is apart from all else that was filled in', () => {
+  const pin = { id: 'pin', component: 'SecretField', label: 'PIN', path: '/pin' };
+  const input = { components: [root('name', 'pin', 'save'), name, pin, save, words], data: {} };
+  assert.match(form.read(input).wrong, /SecretField/, 'no AI can use one');
+  const { components } = form.read(input, undefined, true);
+  const got = form.answerOf('f1', components, form.tapped('f1', components, 'save', { name: 'Milano', pin: '482913' }, NOW), () => false);
+  assert.deepEqual(got.secrets, { pin: '482913' });
+  assert.ok(!JSON.stringify(Object.assign({}, got, { secrets: null })).includes('482913'));
+  assert.ok(got.shown.some((l) => /Milano/.test(l)) && !got.shown.some((l) => /PIN/.test(l)));
+});
+
 (async () => {
   for (const [title, fn] of tests) {
     try { await fn(); passed++; } catch (e) { console.error('FAIL: ' + title + '\n  ' + (e.stack || e.message).split('\n').slice(0, 14).join('\n  ')); process.exitCode = 1; }

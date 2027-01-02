@@ -262,7 +262,8 @@ echo "127.0.0.1 api.anthropic.com" >> /etc/hosts
 phone=$(printf 'ab%.0s' {1..32}) # the number a phone made for itself
 chat="$(curl -sS -X POST -d '{"provider":"anthropic","key":"made-up"}' -H "X-Chat-Pass: $phone" "$SITE/api/chat/setup")"
 echo "   $chat"
-check "a key without the PIN is refused" bash -c "grep -qF PIN <<< '$chat' && [ ! -e '$VIDEOS/chat.json' ]"
+check "a key without the PIN is refused" grep -qF "isn't the PIN" <<< "$chat"
+check "and isn't kept" test ! -e "$VIDEOS/chat.json"
 chat="$(curl -sS -X POST -d "{\"provider\":\"anthropic\",\"key\":\"made-up\",\"pin\":\"$pin\"}" -H "X-Chat-Pass: $phone" "$SITE/api/chat/setup")"
 echo "   $chat"
 check "a key that can't be checked is refused in words" test "$chat" = "{\"error\":\"The box can't reach Anthropic right now. Check its internet and try again.\"}"

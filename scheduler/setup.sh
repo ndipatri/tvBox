@@ -16,6 +16,7 @@
 #   - installs the video sync as ~/video-scheduler/sync
 #   - sets up adding photos on the website: the photos folder (no PIN:
 #     anyone on the home Wi-Fi can add them; an old upload-pin file goes)
+#   - makes the PIN for the chat's settings, if there is none
 #   - keeps the log from growing forever (/etc/logrotate.d/tvbox)
 #   - installs and starts tvbox.service (player and website) and
 #     tvbox-sync.timer (sync a minute after boot, then hourly)
@@ -111,8 +112,11 @@ if [ -f "$videos/upload-pin" ]; then
 fi
 
 say "Making the PIN for the chat's settings, if there is none"
-node "$here/chat-settings.js" "$videos/chat-pin"
-echo "    The PIN is in ~/video-scheduler/chat-pin. To read it: cat ~/video-scheduler/chat-pin"
+if node "$here/chat-settings.js" "$videos/chat-pin"; then
+  echo "    The PIN is in ~/video-scheduler/chat-pin. To read it: cat ~/video-scheduler/chat-pin"
+else
+  echo "    WARNING: the PIN couldn't be made, so the chat's settings can't be changed. Look at ~/video-scheduler/chat-pin."
+fi
 
 owned "$videos"
 

@@ -25,7 +25,7 @@ const { NotSaved, changedWords } = require('./page_form.js');
 const { NoVideo } = require('./page_video.js');
 const lists = require('./list.js');
 const { createChatLog, lastAsked } = require('./chat-log.js');
-const { createSuggestions, QUESTIONS } = require('./chat-suggestions.js');
+const { createSuggestions, QUESTIONS, withoutGuesses } = require('./chat-suggestions.js');
 const { readPrivate, writePrivate } = require('./private_file.js');
 
 const LIMIT = { start: 2, least: 0.5, most: 50 }; // dollars a day
@@ -316,6 +316,7 @@ function createChat({
     saved = rest;
     try { writePrivate(file, saved); } catch (e) { log('ERROR: Chat: couldn\'t take the old PIN out of its setup: ' + e.message); }
   }
+  const questionsOf = (setup) => (setup.questions === undefined ? QUESTIONS.start : setup.questions);
   const spending = createSpending({ file: spentFile, now, log });
   const tools = [...agents.tools, SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, CHANGE_SETTINGS, lists.SHOW_LIST];
   const pin = createPin({ file: pinFile, log, tick });
@@ -324,8 +325,11 @@ function createChat({
   const modelOf = (adapter, id) => adapter && adapter.models.find((m) => m.id === id && priced(m));
   const priced = (m) => m.prices && ['in', 'keep', 'reuse', 'out'].every((k) => Number.isFinite(m.prices[k]) && m.prices[k] >= 0);
   for (const a of adapters) for (const m of a.models) if (!priced(m)) log('ERROR: Chat: ' + m.name + ' has no price, so it isn\'t offered.');
+  // What the key screen starts with, which doesn't ask for them.
+  let kept = { limit: LIMIT.start, questions: QUESTIONS.start };
   if (saved && !modelOf(adapterOf(saved.provider), saved.model)) {
     log('WARNING: Chat: the box no longer has ' + saved.model + ', so the chat has to be set up again.');
+    kept = { limit: saved.limit, questions: questionsOf(saved) };
     saved = null;
   }
 
@@ -338,7 +342,6 @@ function createChat({
     saved = next;
     refused = false;
   }
-  const questionsOf = (setup) => (setup.questions === undefined ? QUESTIONS.start : setup.questions);
   // Phones are only told apart, each by a number of its own: who may use the
   // chat is whoever is on the home Wi-Fi. Null without a good one.
   function phoneOf(headers) {
@@ -556,7 +559,8 @@ function createChat({
     const done = new AbortController();
     try {
       return await Promise.race([
-        agents.call(name, args, talk.host),
+        // The box's log is for everyone on the Wi-Fi, and the AI may repeat a PIN someone typed.
+        agents.call(name, args, talk.host, withoutGuesses),
         wait(TOOL, done.signal).then(() => {
           log('WARNING: Chat: ' + name + ' took too long.');
           return { content: [{ type: 'text', text: TOO_SLOW }], isError: true };
@@ -1203,7 +1207,7 @@ function createChat({
     if (!adapter || Object.keys(strange).length) return fail(400, UNKNOWN);
     const mine = old && old.provider === adapter.id ? old.model : null;
     const models = adapter.models.filter(priced).sort((a, b) => (b.id === mine) - (a.id === mine));
-    const given = { provider: adapter.id, key: typeof key === 'string' ? key : '', limit: old ? old.limit : LIMIT.start, questions: old ? questionsOf(old) : QUESTIONS.start };
+    const given = { provider: adapter.id, key: typeof key === 'string' ? key : '', limit: old ? old.limit : kept.limit, questions: old ? questionsOf(old) : kept.questions };
     // There is no model to pick on that screen, so one the key can't use mustn't be the end.
     for (const model of models) {
       const done = await changeSetup(Object.assign({ model: model.id }, given), { always: true });
@@ -1275,7 +1279,7 @@ function createChat({
     if (no) return no;
     if (settings === 'take_off') return off();
     talk.last = tick();
-    const done = await changeSetup(changesIn(filled, form.dataModel, saved), { wanted: () => !talk.over && !notOpen(talk, id) });
+    const done = await changeSetup(changesIn(filled, form.dataModel), { wanted: () => !talk.over && !notOpen(talk, id) });
     if (done.no) return done.no;
     const { changes, again, left } = done;
     const said = (changes.length ? 'Saved: ' + inWords(changes) + '.' : 'Nothing was changed.') + (again ? ' This is a new conversation.' : '') + left;
@@ -1285,9 +1289,9 @@ function createChat({
     else {
       talk.asking = null;
       talk.owed = results;
-      talk.sent.add(id);
       tell(talk, { who: 'you', text: filled.label });
     }
+    into.sent.add(id);
     say(into, said);
     into.did = didWith(into, ['The form of the chat\'s settings was saved' + (changes.length ? ': ' + inWords(changes) + '.' : ', and nothing was changed.')]);
     into.last = tick();

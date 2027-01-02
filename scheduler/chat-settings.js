@@ -115,14 +115,14 @@ const takeOffForm = () => formOf([
 ], 'Take it off', {});
 
 // What of the settings' form was changed, as { provider, model, key, limit,
-// questions } with only those. `shown`: what it held at first, `setup`: what
-// is saved now, which another phone may have changed since.
-function changesIn({ values, secrets }, shown, setup) {
+// questions } with only those, as another phone may have changed the rest since.
+// `shown`: what it held at first. A change of company closes every form, so a
+// key is always for the company of the model that is picked.
+function changesIn({ values, secrets }, shown) {
   const [was, picked] = [shown.model[0], values.model[0]];
   const key = secrets.key.trim();
   const changes = {};
-  // A key goes only to the company it was typed for.
-  if (picked !== was || (key && modelIn(picked).provider !== setup.provider)) Object.assign(changes, modelIn(picked));
+  if (picked !== was) Object.assign(changes, modelIn(picked));
   if (key) changes.key = key;
   for (const k of ['limit', 'questions']) if (values[k] !== shown[k]) changes[k] = values[k];
   return changes;

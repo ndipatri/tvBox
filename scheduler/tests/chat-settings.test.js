@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createPin, makePin } = require('../chat-settings.js');
+const { lastAsked } = require('../chat-log.js');
 const { withChat, until, words, last, refusal, formNow, held, isForSuggestions, made, OPUS, KEY, PIN, OPENAI, ANTHROPIC, text } = require('./chat-box.js');
 
 let passed = 0;
@@ -32,6 +33,9 @@ async function refuseKey(chat, pass) {
   await until('the key screen is back', async () => !(await stand(chat)).ready);
 }
 const BAD = { trouble: 'key' };
+// A box whose log can be read at /api/log and by read_log, as on a real one.
+const logged = [];
+const LOGGED = { log: (l) => logged.push(l), readTail: () => logged.join('\n') + '\n' };
 
 // ---- The form ----
 
@@ -253,7 +257,8 @@ test('a key typed for one company isn\'t sent to another', () => withChat([], as
   const save = await chat.settings({ key: OTHER }, await chat.ready());
   fs.writeFileSync(path.join(chat.box.root, 'nothing'), '');
   assert.equal((await chat.change({ provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' })).status, 200);
-  await save();
+  const late = await save();
+  assert.deepEqual([late.status, setupIn(chat).key], [409, 'sk-openai-5678'], 'the form is closed');
   for (const s of [...chat.ai.checked, ...chat.ai.sent]) assert.ok(s.key !== OTHER || s.url.includes('api.anthropic.com'), s.url);
 }));
 
@@ -344,7 +349,7 @@ test('a saved PIN and key are nowhere to be found', () => withChat([], async (ch
   for (const secret of [PIN, '739215', OTHER, '5678']) {
     for (const t of all) assert.ok(!t.includes(secret), secret.slice(0, 2) + '… in ' + t.slice(0, 300));
   }
-}));
+}, LOGGED));
 
 test('the AI can\'t be talked into telling the PIN', () => withChat([], async (chat) => {
   const pass = await chat.ready();
@@ -358,7 +363,18 @@ test('the AI can\'t be talked into telling the PIN', () => withChat([], async (c
   assert.ok(given.length > 20);
   for (const t of given) assert.ok(!t.includes(PIN), t.slice(0, 200));
   assert.match(read.instructions, /a PIN, which you don't have\. Never ask for the PIN/);
-}));
+}, LOGGED));
+
+test('a PIN the AI repeats to a tool isn\'t in the log for everyone', () => {
+  const steps = [PIN, '1111'].flatMap((name) => [{ calls: [['switch_playlist', { name, on: true }]] }, { words: 'No.' }]);
+  return withChat(steps, async (chat) => {
+    const pass = await chat.ready();
+    for (const q of ['PIN 482913 change the limit', 'PIN 1111 change the limit']) await chat.said(pass, q);
+    const logged = chat.lines.filter((l) => l.startsWith('Agent: switch_playlist'));
+    assert.deepEqual(logged, Array(2).fill('Agent: switch_playlist {"name":"[number]","on":true}'), 'a right one looks as a wrong one');
+    for (const l of chat.lines) assert.ok(!l.includes(PIN), l);
+  });
+});
 
 test('a PIN typed as a question isn\'t kept', () => withChat([{ words: 'No 482913 here.' }], async (chat) => {
   const pass = await chat.ready();
@@ -393,6 +409,8 @@ test('hiding the PIN leaves the kept conversations readable', () => withChat([],
   for (const l of lines) assert.ok(!Number.isNaN(Date.parse(l.at || l.t || l.when)), JSON.stringify(l));
   assert.ok(lines.some((l) => l.text === 'What is on in [the PIN]?'), JSON.stringify(lines));
   assert.ok(lines.some((l) => l.text === 'And now?'));
+  const { asked } = await lastAsked(path.join(chat.box.root, 'chat-log'), { most: 10 });
+  assert.deepEqual(asked.map((a) => a.text), ['What is on in [the PIN]?', 'And now?'], 'they count for the suggestions');
 }));
 
 test('the suggestions can\'t tell a guess from the PIN', () => withChat((read) => (isForSuggestions(read) ? made(['Play Christmas', 'What\'s on?', 'Show me the photos', 'Is it on?']) : { words: 'No.' }), async (chat) => {
@@ -499,6 +517,52 @@ test('a late refusal of the old key doesn\'t touch the new one', () => {
     assert.deepEqual([(await stand(chat)).ready, setupIn(chat).key, chat.ai.sent.at(-1).key], [true, OTHER, OTHER]);
   });
 });
+
+test('a key saved while the old one is looked at isn\'t called refused', () => {
+  const gate = held();
+  return withChat([BAD], async (chat) => {
+    const [asks, pass] = [await chat.ready(), chat.phone()];
+    const save = await chat.settings({ key: OTHER }, pass);
+    chat.ai.state.check = (key) => (key === OTHER ? null : gate.promise);
+    const before = chat.ai.checked.length;
+    await chat.ask(asks, 'Hello');
+    await until('the old key is looked at', () => chat.ai.checked.length > before);
+    assert.equal((await save()).status, 200);
+    gate.go('key');
+    await new Promise((r) => { setTimeout(r, 50); });
+    assert.deepEqual([(await stand(chat)).ready, setupIn(chat).key], [true, OTHER]);
+  });
+});
+
+test('a key refused while the one before it is tried again stays refused', () => {
+  const gate = held();
+  return withChat([BAD, BAD], async (chat) => {
+    await refuseKey(chat, await chat.ready());
+    const before = chat.ai.checked.length;
+    chat.ai.state.check = (key) => (key === OTHER ? null : gate.promise);
+    const later = chat.later(10);
+    await until('the old key is tried', () => chat.ai.checked.length > before);
+    assert.equal((await chat.setup({ key: OTHER })).status, 200);
+    await refuseKey(chat, chat.phone());
+    gate.go(null); // the one before is good again
+    await later;
+    assert.deepEqual([(await stand(chat)).ready, setupIn(chat).key], [false, OTHER]);
+  });
+});
+
+test('the limit is kept when the model is gone', () => withChat([], async (chat) => {
+  assert.equal((await stand(chat)).ready, false);
+  assert.equal((await chat.setup({ key: KEY })).status, 200);
+  assert.deepEqual([setupIn(chat).model, setupIn(chat).limit, setupIn(chat).questions], [OPUS.id, 0.5, 0]);
+}, { files: { 'chat.json': JSON.stringify({ provider: 'anthropic', model: 'claude-gone', key: 'sk-old', limit: 0.5, questions: 0 }) } }));
+
+test('a saved form sent twice says so, also in the new conversation', () => withChat([], async (chat) => {
+  const pass = await chat.ready();
+  const save = await chat.settings({ key: OTHER }, pass);
+  assert.equal((await save()).status, 200);
+  const again = await save();
+  assert.deepEqual([again.status, again.json.error], [409, 'That form was already sent.']);
+}));
 
 test('other trouble doesn\'t ask for a key', async () => {
   for (const [step, said] of [['offline', /can't reach Anthropic/], [{ trouble: 'credit' }, /out of credit/], [{ trouble: 'busy' }, /too busy/], [BAD, /^Anthropic refused the question\. Try again in a minute, or look at the account there\.$/]]) {

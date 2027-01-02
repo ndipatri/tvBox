@@ -113,7 +113,7 @@ function createSuggestions({ file, logDir, log, note, now, tick, clockIsSet, eve
     if (which !== setups) return; // taken off or changed meanwhile: nothing is sent for it
     const newest = asked.length ? asked[asked.length - 1].at : null;
     if (asked.length < ENOUGH || newest === has.sent) return;
-    const said = JSON.stringify(asked.map(({ text, asked: how }) => Object.assign({ asked: Array.from(text.replace(GUESS, '[number]')).slice(0, MOST_OF_A_QUESTION).join('') }, how === 'suggestion' ? { tapped: true } : {})));
+    const said = JSON.stringify(asked.map(({ text, asked: how }) => Object.assign({ asked: Array.from(withoutGuesses(text)).slice(0, MOST_OF_A_QUESTION).join('') }, how === 'suggestion' ? { tapped: true } : {})));
     const asks = Object.assign({}, model, ANSWER);
     const letters = said.length + INSTRUCTIONS.length + JSON.stringify(SHOW_SUGGESTIONS).length;
     const most = (Math.ceil(letters / 2) * Math.max(model.prices.in, model.prices.keep) + asks.maxTokens * model.prices.out) / 1e6;
@@ -169,4 +169,6 @@ function createSuggestions({ file, logDir, log, note, now, tick, clockIsSet, eve
   };
 }
 
-module.exports = { createSuggestions, QUESTIONS };
+const withoutGuesses = (said) => said.replace(GUESS, '[number]');
+
+module.exports = { createSuggestions, withoutGuesses, QUESTIONS };

@@ -933,12 +933,13 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now, wait = (
     };
   }
 
-  async function call(tool, given, host) {
+  // `inLog`: what the log is told of the arguments, which anyone on the Wi-Fi can read.
+  async function call(tool, given, host, inLog = (said) => said) {
     const refused = (why) => ({ content: [words(why)], isError: true });
     const args = readNumbers(schemaOf(tool.name), given);
     const wrong = check(tool.name, args);
     if (wrong) return refused(wrong);
-    if (tool.kind !== LOOK) log('Agent: ' + tool.name + ' ' + JSON.stringify(args).slice(0, LOGGED));
+    if (tool.kind !== LOOK) log('Agent: ' + tool.name + ' ' + inLog(JSON.stringify(args)).slice(0, LOGGED));
     try {
       return { content: await tool.run(boxFor(tool, host), args) };
     } catch (e) {
@@ -1012,9 +1013,9 @@ function createMcp({ handle, log, hostname, pagesPort, tick = Date.now, wait = (
     answer,
     tools: LISTED,
     wrong,
-    call: async (name, args, host) => {
+    call: async (name, args, host, inLog) => {
       const why = wrong(name, args);
-      return why ? { content: [words(why)], isError: true } : call(BY_NAME.get(name), args, host);
+      return why ? { content: [words(why)], isError: true } : call(BY_NAME.get(name), args, host, inLog);
     },
     // What initialize tells an agent, but for asking before a delete: the
     // chat's page does that itself.
