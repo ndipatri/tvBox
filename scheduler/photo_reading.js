@@ -57,9 +57,10 @@ const typeOf = (bytes) => (bytes[0] === 0xff ? 'image/jpeg' : 'image/png');
 //   dropout(tried, since) -> seconds until a request that never left the box is
 //   tried again, or undefined, once(adapter, request, longest) -> promise of a
 //   checked answer }
-// Gives read({ page, fields: [{ id, label, most, lookFor }], bytes, adapter,
+// Gives read({ page, fields: [{ id, label, most, lookFor }], size, bytesOf(), adapter,
 // model, key, limit, isWanted() }) -> promise of { values, missing }, or
-// { status, error }. Once it isn't wanted any more, no other try is made.
+// { status, error }. bytesOf() is called before anything is waited for, as a
+// save moves the file. Once it isn't wanted any more, no other try is made.
 function createPhotoReading({ log, tick, wait, clockIsSet, spending, pictureTokens, dropout, once }) {
   const costs = (cost) => (cost ? ', about $' + cost.toFixed(2) + ' ($' + spending.today().toFixed(2) + ' today)' : '');
   function cant(page, why, cost = 0, [status, error] = [503, CANT]) {
@@ -67,9 +68,10 @@ function createPhotoReading({ log, tick, wait, clockIsSet, spending, pictureToke
     return { status, error };
   }
 
-  async function read({ page, fields, bytes, adapter, model, key, limit, isWanted }) {
+  async function read({ page, fields, size, bytesOf, adapter, model, key, limit, isWanted }) {
     if (!clockIsSet()) return cant(page, 'the box doesn\'t know the date yet');
-    if (bytes.length > MOST_BYTES) return cant(page, 'it is too big to send');
+    if (size > MOST_BYTES) return cant(page, 'it is too big to send');
+    const bytes = bytesOf();
     const tool = toolFor(fields);
     const letters = (SAID + INSTRUCTIONS + JSON.stringify(tool)).length;
     const most = ((pictureTokens + Math.ceil(letters / 2)) * Math.max(model.prices.in, model.prices.keep) + ANSWER.maxTokens * model.prices.out) / 1e6;

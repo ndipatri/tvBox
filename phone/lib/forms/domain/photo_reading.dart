@@ -12,7 +12,9 @@ final class NotRead implements PhotoReading {
 }
 
 final class BeingRead implements PhotoReading {
-  const BeingRead();
+  final bool isAfterLoss;
+
+  const BeingRead({required this.isAfterLoss});
 
   @override
   String get says => 'The AI is reading the photo…';

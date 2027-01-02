@@ -102,7 +102,13 @@ test('a PNG is sent as one, and another company gets it in its own words', () =>
 }, { ready: { provider: 'openai', model: OPENAI.models[0].id } }));
 
 test('a photo over 3 MB isn\'t sent', () => withForm(readOn(ALL), async (chat, pass, form) => {
-  const r = await read(chat, pass, form, { bytes: Buffer.concat([JPEG, Buffer.alloc(3 * MB)]) });
+  const photo = await picked(chat, pass, form, { bytes: Buffer.concat([JPEG, Buffer.alloc(3 * MB)]) });
+  const readFile = fs.readFileSync;
+  const were = [];
+  fs.readFileSync = (file, ...rest) => { were.push(String(file)); return readFile(file, ...rest); };
+  let r;
+  try { r = await ask(chat, pass, photo); } finally { fs.readFileSync = readFile; }
+  assert.ok(!were.some((f) => f.includes(photo.name)), 'nor read from the card');
   assert.deepEqual([r.status, r.json.error, sent(chat).length], [503, CANT, 0]);
 }));
 

@@ -275,7 +275,7 @@ final class FormsHub {
   }
 
   void _readPhotos() {
-    if (_now case _Open(:final form)) {
+    if (_now case _Open(:final form) when !form.going) {
       for (final part in form.unread) {
         unawaited(_readPhoto(form.id, part, BoxFileName(form.chosenAt(part))));
       }
@@ -283,17 +283,23 @@ final class FormsHub {
   }
 
   Future<void> _readPhoto(SurfaceId id, PartId part, BoxFileName name) async {
-    _set(id, (form) => form.reading(part, const BeingRead()));
+    final isAfterLoss = switch (_now) {
+      _Open(:final form) => form.readingOf(part) is AnswerLost,
+      _None() => false,
+    };
+    _set(id, (form) => form.reading(part, BeingRead(isAfterLoss: isAfterLoss)));
     final answer = await _box.send(const BoxPath('/api/chat/form/read'), {'id': id.value, 'part': part.value, 'name': name.value});
     _set(
       id,
       (form) => switch (answer) {
         _ when !form.isReading(part, name) => form,
+        _ when form.going => form.reading(part, const NotRead()),
         Given(:final value) => form.filledFrom(part, _foundIn(value, form)),
         Refused(:final words) => form.reading(part, NotReadable(words)),
         OutOfReach() => form.reading(part, const AnswerLost()),
       },
     );
+    if (answer is OutOfReach && !isAfterLoss && _isOpen(id)) await _conversation.read();
   }
 
   FoundOnPhoto _foundIn(Json answer, OpenForm form) {

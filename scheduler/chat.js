@@ -1180,9 +1180,7 @@ function createChat({
     talk.last = tick();
     if (!p.reading) {
       const adapter = adapterOf(talk.provider);
-      let bytes; // now: a save moves the file
-      try { bytes = fs.readFileSync(p.file); } catch (e) { return fail(409, PICK_AGAIN); }
-      p.reading = photoReading.read({ page: edit.page, fields, bytes, adapter, model: modelOf(adapter, talk.model), key: talk.key, limit: saved.limit, isWanted: () => photos.get(name) === p });
+      p.reading = photoReading.read({ page: edit.page, fields, size: p.size, bytesOf: () => fs.readFileSync(p.file), adapter, model: modelOf(adapter, talk.model), key: talk.key, limit: saved.limit, isWanted: () => photos.get(name) === p });
     }
     const { status, error, ...read } = await p.reading;
     return error ? fail(status, error) : json(200, read);

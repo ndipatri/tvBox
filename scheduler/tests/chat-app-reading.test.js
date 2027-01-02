@@ -203,9 +203,50 @@ test('a reading whose answer got lost is asked for again', (use) => {
   return use(answers(readOn(ALL)), async (chat) => {
     const page = await opened(chat, { meet: ({ path: at }) => (at === '/api/chat/form/read' && !lost ? (lost += 1, 'fail') : undefined) });
     await page.pick('The bag', BAG);
-    await page.shows(CANT);
-    await page.wake();
     await page.shows('Filled in from the photo: Name, Roaster and Notes. Check them before you save.');
+    assert.equal(sent(chat), 1);
+  }, MORE);
+});
+
+test('a reading that is lost each time isn\'t asked for on and on', (use) => {
+  let lost = 0;
+  return use(answers(readOn(ALL)), async (chat) => {
+    const page = await opened(chat, { meet: ({ path: at }) => (at === '/api/chat/form/read' ? (lost += 1, 'fail') : undefined) });
+    await page.pick('The bag', BAG);
+    await page.until('it was asked twice', () => lost === 2);
+    await nap(1000);
+    assert.equal(lost, 2);
+    assert.ok(await page.has(CANT));
+  }, MORE);
+});
+
+test('what is read while the form is being saved isn\'t filled in', (use) => {
+  const [gate, saves] = [held(), held()];
+  return use(answers(once(gate, readOn({ Name: 'Hologram' }))), async (chat) => {
+    const page = await opened(chat, { meet: ({ path: at }) => (at === '/api/chat/form' ? saves.promise : undefined) });
+    await page.pick('The bag', BAG);
+    await page.shows(READING);
+    await page.tap('Save');
+    await page.sends('/api/chat/form/read', () => gate.go());
+    await nap(300);
+    assert.ok(!(await page.texts()).some((t) => t.startsWith('Filled in')));
+    saves.go();
+    await page.shows('Saved: Regular, the bag.');
+    assert.equal(beans(chat).regular.name, 'Fast Forward');
+  }, MORE);
+});
+
+test('a form that couldn\'t be saved still gets what was read', (use) => {
+  const [gate, saves] = [held(), held()];
+  return use(answers(once(gate, readOn({ Name: 'Hologram' }))), async (chat) => {
+    const page = await opened(chat, { meet: ({ path: at }) => (at === '/api/chat/form' ? saves.promise.then(() => 'fail') : undefined) });
+    await page.pick('The bag', BAG);
+    await page.shows(READING);
+    await page.tap('Save');
+    await page.sends('/api/chat/form/read', () => gate.go());
+    saves.go();
+    await page.shows('Filled in from the photo: Name. Not found: Roaster and Notes, so check those.');
+    assert.equal(await page.holds('Name'), 'Hologram');
     assert.equal(sent(chat), 1);
   }, MORE);
 });
