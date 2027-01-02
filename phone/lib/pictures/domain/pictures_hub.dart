@@ -36,6 +36,7 @@ final class PicturesHub {
   final ConversationHub _conversation;
   final StreamController<PictureEvent> _events = StreamController<PictureEvent>.broadcast(sync: true);
   final List<({BoxPath path, Wanting by})> _waiting = [];
+  final Set<BoxPath> _missed = {};
   bool _making = false;
   TalkId _talk = const TalkId('');
 
@@ -45,7 +46,12 @@ final class PicturesHub {
 
   void start() => _conversation.events.listen(_heard);
 
-  Future<void> show(BoxPath path) async => _tell(path, await _box.picture(path));
+  Future<void> show(BoxPath path) async {
+    final talk = _talk;
+    final answer = await _box.picture(path);
+    if (answer is! PictureGiven && talk == _talk) _missed.add(path);
+    _tell(path, answer);
+  }
 
   void want(BoxPath path, Wanting by) {
     _waiting.add((path: path, by: by));
@@ -60,13 +66,22 @@ final class PicturesHub {
         _forget(const TalkId(''));
       case TalkRead(:final talk) when talk.id != _talk:
         _forget(talk.id);
+      case TalkRead(:final talk) when !talk.isDoing:
+        _askAgain();
       case TalkRead() || QuestionCanBeAnswered() || WorkChanged() || WordsTaken() || WordsPut() || TypingChanged() || TapRefused():
         return;
     }
   }
 
+  void _askAgain() {
+    final again = [..._missed];
+    _missed.clear();
+    again.map(show).forEach(unawaited);
+  }
+
   void _forget(TalkId next) {
     _talk = next;
+    _missed.clear();
     _events.add(const PicturesForgotten());
   }
 

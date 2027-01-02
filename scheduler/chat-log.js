@@ -10,7 +10,7 @@
 // `full` at the end shows what the tools answered whole, not its start only.
 // One file a day, <date>.jsonl, a line for each thing said or done. Only the
 // box's own user can read them. No web address and no tool gives them:
-// anyone on the Wi-Fi can use those. Pictures and keys aren't kept.
+// anyone on the Wi-Fi can use those. Pictures, keys and the PIN aren't kept.
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -23,6 +23,7 @@ const START = 200; // letters of a tool's answer, when it is read
 const MOST_READ = 5 * 1024 * 1024; // bytes, to find the last questions
 const CHUNK = 256 * 1024;
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
+const SAID = ['text', 'args', 'answered', 'suggested', 'list', 'items']; // what may have a PIN someone typed
 const ANY_KEY = /\bsk-[A-Za-z0-9_-]{16,}/g; // one typed in the chat by mistake
 
 const dateOf = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
@@ -34,9 +35,20 @@ function daysIn(dir) {
   }
 }
 
+// Only a number that is the PIN, not one with it inside: chat-suggestions.js
+// has to hide the same from an AI, whether a guess was right or not.
+function withoutPin(what, pin) {
+  if (!pin) return what;
+  const number = new RegExp('(?<![0-9])' + pin + '(?![0-9])', 'g');
+  const hide = (k, v) => (typeof v === 'string' ? v.replace(number, '[the PIN]') : typeof v === 'number' && String(v) === pin ? '[the PIN]' : v);
+  const said = Object.entries(what).filter(([k]) => SAID.includes(k));
+  return Object.assign({}, what, JSON.parse(JSON.stringify(Object.fromEntries(said), hide)));
+}
+
 // Gives write(talk, what): `talk` has the conversation's id and its key, which
-// is taken out of whatever is written. It never throws: the chat goes on.
-function createChatLog({ dir, now, log }) {
+// is taken out of whatever is written. So is the PIN for the settings, pin(), from
+// what was said. It never throws: the chat goes on.
+function createChatLog({ dir, now, log, pin = () => null }) {
   let failing = false; // so a full card is logged once, not for every line
   function safely(work) {
     try { work(); failing = false; } catch (e) {
@@ -63,9 +75,9 @@ function createChatLog({ dir, now, log }) {
     if (!dir) return;
     safely(() => {
       const at = now();
-      // The key first, whole: a text cut short could end in half of it.
-      const hide = (k, v) => (typeof v === 'string' ? short(k, v.split(key).join('[the key]').replace(ANY_KEY, '[a key]')) : v);
-      const line = JSON.stringify(Object.assign({ at: at.toISOString(), talk: id }, what), hide);
+      // Both whole, before a text is cut short, or it could end in half of one.
+      const hide = (k, v) => (typeof v === 'string' ? v.split(key).join('[the key]').replace(ANY_KEY, '[a key]') : v);
+      const line = JSON.stringify(Object.assign({ at: at.toISOString(), talk: id }, withoutPin(JSON.parse(JSON.stringify(what, hide)), pin())), short);
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.appendFileSync(path.join(dir, dateOf(at) + '.jsonl'), line + '\n', { mode: 0o600 });
     });

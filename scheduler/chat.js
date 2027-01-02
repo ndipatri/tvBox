@@ -5,7 +5,8 @@
 // also show a form there (form.js), and gets back what was filled in, or a
 // list (list.js), whose buttons ask for things as typed words do, but for Play,
 // which the box does at once with no AI. So is the form of a page (page_form.js),
-// which the box fills in and saves. A new conversation starts with a few
+// which the box fills in and saves, and that of the chat's own settings
+// (chat-settings.js), which needs a PIN the AI never has. A new conversation starts with a few
 // suggestions to tap (chat-suggestions.js).
 //
 // This knows no AI company: it speaks the Port (chat-port.js), and an adapter
@@ -18,7 +19,8 @@ const { pipeline } = require('stream/promises');
 const { setTimeout: pause } = require('timers/promises');
 const port = require('./chat-port.js');
 const forms = require('./form.js');
-const { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, videoForm } = require('./chat-form.js');
+const { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, CHANGE_SETTINGS, videoForm } = require('./chat-form.js');
+const { createPin, settingsForm, takeOffForm, changesIn } = require('./chat-settings.js');
 const { NotSaved, changedWords } = require('./page_form.js');
 const { NoVideo } = require('./page_video.js');
 const lists = require('./list.js');
@@ -61,6 +63,7 @@ const RULES = [
   'When the answer would name three things or more, such as playlists, photos or web pages, show them with show_list, not in words, also when they only ask which there are.',
   'If they say no, leave it. Say only what the tools\' answers show was done.',
   'To change a page that list_pages gives form_in_the_chat, use edit_page, also for one small thing if they didn\'t say what it should be. When a video is wanted and they didn\'t name one, use choose_video, and then put_video for a page.',
+  'To see or change this chat\'s own settings, its AI model, key, daily limit or number of questions for suggestions, or to take the chat off the box, use change_settings. Its form asks for a PIN, which you don\'t have. Never ask for the PIN, and if someone types one, don\'t repeat it or say whether it is right.',
   'When you need several details, or photos or videos, ask with show_form, not in words one by one. For a new page or a change to one, first read list_pages and the page\'s files, and put what is there now in the form. Ask only for what may change. Ask for a time of day with a DateTimeInput and a day of the year with a DayPicker, empty for one that isn\'t set, but for a day such as 11-4thu, with a TextField.',
   'To make or edit a playlist, ask in the form for all it has, filled in: its name, a MediaPicker for that playlist with the photos and videos in it, its websites, whether new photos join it by themselves, and When it plays, a ChoicePicker with one answer: All the time, On the days and times below, or Only when picked by hand. For each website ask how many seconds it stays on the TV each time, its showSeconds, 10 when it isn\'t set: it counts only when the page takes turns with something else. Start it all on what is so now. Under When it plays, for each part of its schedule, ask the first and last day, the weekdays, and when it starts and stops.',
   'Then use change_playlist_items once with all that were newly ticked and all no longer ticked, at most 100 of each in a call, and save_playlist with only what else changed, if anything did. For a new playlist leave playlist out of the MediaPicker, and give save_playlist what was ticked as its items.',
@@ -91,9 +94,11 @@ const USE_VIDEO = (name) => 'put_video takes that name, to put it on a page. To 
   (name.startsWith('chat-') ? 'add_uploads takes it: it is a video from the phone.' : 'change_playlist_items takes it: it is on the box.');
 const NO_MEDIA = 'The box couldn\'t look up the photos and videos.';
 const SHOWN_PAGE = 'Shown. The box saves it when the person taps Save. You are told with the next question what they changed.';
+const SHOWN_SETTINGS = 'Shown. The box saves it when the person gives the PIN there. You are told with the next question what was changed.';
 const PICK_AGAIN = 'A photo or video you picked is gone. Pick it again.';
-const NOT_NOW = 'Finish the form first, or tap Not now.';
+const UNKNOWN = 'The box doesn\'t know that AI. Pick one from the list.';
 const LIST_GONE = 'That list is gone. Ask for it again.';
+const NOT_NOW = 'Finish the form first, or tap Not now.';
 // Put before what a button on a list asks for. `on`: the thing it was on.
 const tappedOn = (on) => '[Tapped on a list you showed before. It was on ' + on + '. The list may be old: look at what is there now before you change anything.]';
 // Put before the next question, over what the box did itself.
@@ -101,7 +106,8 @@ const DID = '[Since your last answer the person did this on the phone, and the b
 const MOST_DID = 5; // of those the AI is told of
 const TROUBLE = {
   unreachable: (n) => 'The box can\'t reach ' + n + ' right now. The TV keeps playing.',
-  key: (n) => n + ' no longer accepts the key. Put in a new one.',
+  // Only when it accepts the key after all, or can't be asked: see lookAtKey().
+  key: (n) => n + ' refused the question. Try again in a minute, or look at the account there.',
   credit: (n) => 'The ' + n + ' account is out of credit, or at its own limit. Look there.',
   slow: (n) => n + ' is asking the box to slow down. Try again in a minute.',
   busy: (n) => n + ' is too busy right now. Try again in a minute.',
@@ -110,6 +116,7 @@ const TROUBLE = {
   other: (n) => 'Something went wrong at ' + n + '. Try again in a minute.',
 };
 
+const keyRefused = (n) => n + ' no longer accepts the box\'s key.';
 const notEnough = (limit) => 'Not enough is left of today\'s ' + dollars(limit) + '. It starts again at midnight.';
 const json = (status, value) => ({ status, type: 'application/json', body: JSON.stringify(value) });
 const fail = (status, error) => json(status, { error });
@@ -283,7 +290,7 @@ const FIRST = {
 
 // `options`: { agents (mcp.js's), adapters, log, now() -> Date, tick() -> ms on
 //   a clock that only goes forward, clockIsSet(), file and spentFile (where
-//   the setup and the sums are kept), logDir (where what is said is kept,
+//   the setup and the sums are kept), pinFile (the PIN for the settings), logDir (where what is said is kept,
 //   chat-log.js), pagePicture(page, file) -> { file, type,
 //   bytes } of a picture on a page the box hosts, or null, playNow({ playlist }
 //   or { item }, each with called) -> { until } or { no }, playsAllTheTime(playlist) ->
@@ -293,7 +300,7 @@ const FIRST = {
 // route({ method, path, headers, body }) -> promise of an answer. website.js
 // has checked where the request came from.
 function createChat({
-  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false, still, pageForms, suggestionsFile, app = null,
+  agents, adapters, log, now = () => new Date(), tick = () => performance.now(), clockIsSet = () => true, file, pinFile, spentFile, pagePicture = () => null, filesDir, logDir, hasRoom = () => null, playNow, playsAllTheTime = () => false, still, pageForms, suggestionsFile, app = null,
   wait = (ms, signal) => pause(ms, undefined, { signal, ref: false }),
   every = (ms, work) => setInterval(work, ms).unref(),
 }) {
@@ -310,8 +317,9 @@ function createChat({
     try { writePrivate(file, saved); } catch (e) { log('ERROR: Chat: couldn\'t take the old PIN out of its setup: ' + e.message); }
   }
   const spending = createSpending({ file: spentFile, now, log });
-  const tools = [...agents.tools, SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, lists.SHOW_LIST];
-  const note = createChatLog({ dir: logDir, now, log });
+  const tools = [...agents.tools, SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, CHANGE_SETTINGS, lists.SHOW_LIST];
+  const pin = createPin({ file: pinFile, log, tick });
+  const note = createChatLog({ dir: logDir, now, log, pin: pin.now });
   const adapterOf = (id) => adapters.find((a) => a.id === id);
   const modelOf = (adapter, id) => adapter && adapter.models.find((m) => m.id === id && priced(m));
   const priced = (m) => m.prices && ['in', 'keep', 'reuse', 'out'].every((k) => Number.isFinite(m.prices[k]) && m.prices[k] >= 0);
@@ -321,9 +329,14 @@ function createChat({
     saved = null;
   }
 
+  // Whether its company refuses the key that is saved. Then no AI can be asked
+  // for the settings, so every phone gets the key screen. Not kept: after a
+  // restart the next question finds out again.
+  let refused = false;
   function save(next) {
     if (next) writePrivate(file, next); else fs.rmSync(file, { force: true });
     saved = next;
+    refused = false;
   }
   const questionsOf = (setup) => (setup.questions === undefined ? QUESTIONS.start : setup.questions);
   // Phones are only told apart, each by a number of its own: who may use the
@@ -398,7 +411,7 @@ function createChat({
     dropIdle();
     if (!talks.has(hash)) {
       if (talks.size >= MOST_PHONES) makeRoom();
-      talks.set(hash, newTalk());
+      talks.set(hash, Object.assign(newTalk(), { phone: hash }));
     }
     const talk = talks.get(hash);
     if (talk.asking && !talk.asking.form && tick() - talk.asking.since > ASKING) leave(talk, 'Nobody tapped Yes, so nothing was done.');
@@ -424,7 +437,8 @@ function createChat({
   // everything after it, isn't done.
   const leftOver = ({ form, results, calls }) => [...results, ...calls.map((c, i) => port.wordsResult(c.id, !form ? NO_YES : i ? FORM_FIRST : NOT_FILLED))];
   // What the AI is told of a page's form that is closed: it isn't owed that.
-  const closedOf = ({ edit }) => (edit ? ['The form of the page ' + edit.page + ' was closed, and nothing was changed.'] : []);
+  const closedOf = ({ edit, settings }) => (edit ? ['The form of the page ' + edit.page + ' was closed, and nothing was changed.'] :
+    settings ? ['The form ' + (settings === 'take_off' ? 'to take the chat off the box' : 'of the chat\'s settings') + ' was closed, and nothing was changed.'] : []);
   const didWith = (talk, more) => [...talk.did, ...more].slice(-MOST_DID);
   function leave(talk, why) {
     const { asking } = talk;
@@ -601,9 +615,18 @@ function createChat({
     };
   }
 
-  // The form one of the AI's calls asks for, { form, edit }, where `edit` is
-  // for one the box saves, or { wrong }.
+  // The form one of the AI's calls asks for, { form, edit, settings }, where
+  // `edit` or `settings` is for one the box saves, or { wrong }.
   async function formFor(talk, { name, args }) {
+    if (name === CHANGE_SETTINGS.name) {
+      const { show: settings = 'settings' } = args;
+      if (!['settings', 'take_off'].includes(settings)) return { wrong: 'show is settings or take_off.' };
+      const form = forms.read(settings === 'take_off' ? takeOffForm() : settingsForm({
+        providers: providers(), setup: Object.assign({}, saved, { questions: questionsOf(saved) }), limit: LIMIT, questions: QUESTIONS,
+      }), undefined, true);
+      if (form.wrong) log('ERROR: Chat: the form of the settings can\'t be shown: ' + form.wrong);
+      return form.wrong ? { wrong: 'The box couldn\'t show its settings.' } : { form, settings };
+    }
     if (name === EDIT_PAGE.name) {
       const got = await pageForm(talk, args.page);
       return got.wrong ? { wrong: got.wrong + (got.status === 404 ? ' list_pages says which there are.' : ' Use read_page, and then change_page_data, put_picture and put_video.') } : got;
@@ -644,17 +667,17 @@ function createChat({
     let unsaid = words; // until a list is shown with them
     for (const [i, call] of calls.entries()) {
       if (talk.over) return null;
-      if ([SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE].some((t) => t.name === call.name) && !call.bad) {
-        const { form, edit, wrong } = await formFor(talk, call);
+      if ([SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, CHANGE_SETTINGS].some((t) => t.name === call.name) && !call.bad) {
+        const { form, edit, settings, wrong } = await formFor(talk, call);
         if (talk.over) return null;
         // What comes after was asked for before anything was filled in.
         const after = calls.slice(i + 1).map((c) => port.wordsResult(c.id, FORM_FIRST));
         if (wrong) return [...results, port.wordsResult(call.id, wrong + ' Nothing was shown.'), ...after];
-        if (edit) {
+        if (edit || settings) {
           // The box saves it, so the AI is owed nothing more for it.
-          const all = [...results, port.resultOf(call.id, { content: [{ type: 'text', text: SHOWN_PAGE }] }), ...after];
+          const all = [...results, port.resultOf(call.id, { content: [{ type: 'text', text: edit ? SHOWN_PAGE : SHOWN_SETTINGS }] }), ...after];
           noteResults(talk, all);
-          showForm(talk, { form, edit, results: all, calls: [] });
+          showForm(talk, { form, edit, settings, results: all, calls: [] });
         } else showForm(talk, { form, results, calls: calls.slice(i) });
         return null;
       }
@@ -722,6 +745,8 @@ function createChat({
         // A first question that isn't taken says nothing about the conversation.
         const kind = got.trouble === 'conversation' && !talk.turns.length ? 'request' : got.trouble;
         if (kind === 'conversation') talk.full = true;
+        if (kind === 'key' && await lookAtKey(talk)) return void stop(keyRefused(name), true);
+        if (talk.over) return;
         return void stop(TROUBLE[kind](name), kind !== 'conversation' && kind !== 'request');
       }
       if (got.end === 'declined') return void stop('The AI wouldn\'t answer that one.');
@@ -737,8 +762,8 @@ function createChat({
       if (got.end === 'done') return void tell(talk, { who: 'ai', text: got.words });
       const tooMany = (owed) => { talk.owed = owed; say(talk, 'That took too many steps, so I stopped. Try asking for less at once.'); };
       const most = spent.answers >= MOST_ANSWERS;
-      // A list or a page's form ends an answer as words do, so there is room for one.
-      if (most && !(got.calls.length === 1 && [lists.SHOW_LIST, EDIT_PAGE].some((t) => t.name === got.calls[0].name))) return void tooMany(got.calls.map((c) => port.wordsResult(c.id, NOT_DONE)));
+      // A list or a form the box saves ends an answer as words do, so there is room for one.
+      if (most && !(got.calls.length === 1 && [lists.SHOW_LIST, EDIT_PAGE, CHANGE_SETTINGS].some((t) => t.name === got.calls[0].name))) return void tooMany(got.calls.map((c) => port.wordsResult(c.id, NOT_DONE)));
       const results = await runCalls(talk, got.calls, [], got.words);
       if (!results) return;
       if (most) return void tooMany(results);
@@ -904,12 +929,14 @@ function createChat({
   function sendForm(talk, { id, message }) {
     const no = notOpen(talk, id);
     if (no) return no;
-    if (isBusy()) return fail(409, BUSY);
     const { asking } = talk;
+    // The settings can be saved while another phone's question runs: a new key or model ends it.
+    if (isBusy() && !asking.settings) return fail(409, BUSY);
     const kindSent = (part, name) => { const p = photos.get(name); return p && !p.coming && p.talk === talk && p.form === id && p.part === part.id ? p.kind : null; };
     const filled = forms.answerOf(id, asking.form.components, message, kindSent);
     if (filled.wrong) return fail(400, filled.wrong);
     if (asking.edit) return savePage(talk, asking, filled);
+    if (asking.settings) return oneAtATime(() => saveSettings(talk, asking, filled));
     const [call, ...rest] = asking.calls;
     // Of what a playlist plays, only what changed: all of them could be hundreds.
     const values = Object.assign({}, filled.values);
@@ -940,25 +967,6 @@ function createChat({
     log('Chat: the form was sent.');
     const spent = { answers: 0, cost: 0 };
     return begin(talk, spent, () => loop(talk, turn, money, spent));
-  }
-
-  // Opens the form of a page, as from the code on a sign. No AI is asked.
-  async function openPage(talk, { page }, host) {
-    if (isBusy()) return fail(503, BUSY); // the phone tries again
-    if (talk.asking && talk.asking.form) return fail(409, NOT_NOW);
-    working = talk; // while the box looks things up
-    talk.doing = 'Looking…';
-    try {
-      talk.host = host;
-      talk.last = tick();
-      const { form, edit, wrong, status } = await pageForm(talk, page);
-      if (talk.over) return fail(409, CLOSED);
-      if (wrong) return fail(status, wrong);
-      if (talk.asking) leave(talk, 'You didn\'t tap Yes, so that wasn\'t done.');
-      showForm(talk, { form, edit, results: talk.owed, calls: [] });
-      talk.owed = [];
-      return json(200, { message: 'The form is open.' });
-    } finally { if (working === talk) working = null; }
   }
 
   // Saves a page's form. It is checked first, with the form still open, as that
@@ -1176,50 +1184,114 @@ function createChat({
   }));
 
   let settingUp = false;
-  async function setup(given) {
-    if (settingUp) return fail(409, BUSY); // one at a time, so a second first setup finds the first's
+  // Wrong PINs are counted one by one before this waits for anything.
+  async function oneAtATime(work) {
+    if (settingUp) return fail(409, BUSY);
     settingUp = true;
-    try { return await changeSetup(given); } finally { settingUp = false; }
+    try { return await work(); } finally { settingUp = false; }
   }
-  async function changeSetup(given) {
+  const wrongPin = (given) => { const no = pin.check(given); return no && fail(no.status, no.words); };
+
+  // The key screen, for a box with no key its company accepts: the PIN and a
+  // key, and the company when there are more than one. The rest is changed in the chat.
+  async function setUp({ pin: typed, key, provider, ...strange }) {
+    if (saved && !refused) return fail(409, 'The chat was set up meanwhile, so nothing was changed.');
+    const no = wrongPin(typed);
+    if (no) return no;
+    const old = saved;
+    const adapter = provider === undefined ? adapterOf(old ? old.provider : adapters[0].id) : adapterOf(provider);
+    if (!adapter || Object.keys(strange).length) return fail(400, UNKNOWN);
+    const mine = old && old.provider === adapter.id ? old.model : null;
+    const models = adapter.models.filter(priced).sort((a, b) => (b.id === mine) - (a.id === mine));
+    const given = { provider: adapter.id, key: typeof key === 'string' ? key : '', limit: old ? old.limit : LIMIT.start, questions: old ? questionsOf(old) : QUESTIONS.start };
+    // There is no model to pick on that screen, so one the key can't use mustn't be the end.
+    for (const model of models) {
+      const done = await changeSetup(Object.assign({ model: model.id }, given), { always: true });
+      if (done.cant) continue;
+      if (done.no) return done.no;
+      const instead = model === models[0] ? '.' : ', with ' + model.name + ': that key can\'t use ' + models[0].name + '.';
+      return json(200, { message: 'The chat is set up' + instead + done.left });
+    }
+    return fail(400, 'That key can\'t use any model the box has. Look at the key at ' + adapter.name + '.');
+  }
+
+  // Changes only what is given. Gives { no }, a refusal, with `cant` when the key
+  // can't use the model, or { changes (in words), again (whether all conversations
+  // ended), left (what to do about the old key) }. `always`: the key is checked
+  // also when it is the one there is. `wanted()` is asked just before it is saved.
+  async function changeSetup(given, { always = false, wanted = () => true } = {}) {
     const old = saved;
     const {
-      provider = old && old.provider, model: modelId = old && old.model, key: pasted, limit = old ? old.limit : LIMIT.start, questions = old ? questionsOf(old) : QUESTIONS.start, first = false, ...strange
+      provider = old && old.provider, model: modelId = old && old.model, key: pasted = '', limit = old && old.limit, questions = old && questionsOf(old),
     } = given;
-    // A page that was open since before there was one doesn't know what it would undo.
-    if (first && old) return fail(409, 'The chat was set up meanwhile, so nothing was changed.');
     const adapter = adapterOf(provider);
     const model = modelOf(adapter, modelId);
-    if (!model || Object.keys(strange).length) return fail(400, 'The box doesn\'t know that AI. Pick one from the list.');
+    const refuse = (words) => ({ no: fail(400, words) });
+    if (!model) return refuse(UNKNOWN);
     if (typeof limit !== 'number' || !(limit >= LIMIT.least && limit <= LIMIT.most)) {
-      return fail(400, 'Choose a daily limit from ' + dollars(LIMIT.least) + ' to $' + LIMIT.most + '.');
+      return refuse('Choose a daily limit from ' + dollars(LIMIT.least) + ' to $' + LIMIT.most + '.');
     }
     if (questions !== 0 && !(Number.isInteger(questions) && questions >= QUESTIONS.least && questions <= QUESTIONS.most)) {
-      return fail(400, 'Choose ' + QUESTIONS.least + ' to ' + QUESTIONS.most + ' questions, or 0 for no suggestions.');
+      return refuse('Choose ' + QUESTIONS.least + ' to ' + QUESTIONS.most + ' questions, or 0 for no suggestions.');
     }
-    const key = typeof pasted === 'string' ? pasted.trim() : '';
+    const key = pasted.trim();
     const stays = old && old.provider === provider;
-    if (!key && !stays) return fail(400, 'Put in a key from ' + adapter.name + '.');
-    const badKey = () => fail(400, adapter.name + ' didn\'t accept that key. Copy it again, all of it.');
-    if (key && !/^[\x21-\x7e]{1,500}$/.test(key)) return badKey();
+    if (!key && (always || !stays)) return refuse('Put in a key from ' + adapter.name + '.');
+    const badKey = adapter.name + ' didn\'t accept that key. Copy it again, all of it.';
+    if (key && !/^[\x21-\x7e]{1,500}$/.test(key)) return refuse(badKey);
     const next = { provider, model: modelId, key: key || old.key, limit, questions };
     const newKey = !stays || next.key !== old.key;
-    const changed = newKey || next.model !== old.model;
-    if (changed) {
-      const no = await checkKey(adapter, model, next.key);
-      if (no) return no === 'key' ? badKey() : no;
+    const newAi = newKey || next.model !== old.model;
+    if (newAi || always) {
+      const trouble = await checkKey(adapter, model, next.key);
+      if (trouble === 'key') return refuse(badKey);
+      if (trouble === 'request') return { cant: true, no: fail(400, 'That key can\'t use ' + model.name + '. Pick another, or look at the key at ' + adapter.name + '.') };
+      if (trouble === 'unreachable') return { no: fail(502, 'The box can\'t reach ' + adapter.name + ' right now. Check its internet and try again.') };
+      if (trouble) return { no: fail(502, TROUBLE[trouble === 'conversation' ? 'request' : trouble](adapter.name)) };
     }
     next.since = newKey ? await fromNow() : old.since;
-    if (old && !saved) return notSetUp(); // taken off while the key was checked
-    save(next);
-    if (changed) dropAll();
-    if (changed || questions !== questionsOf(old)) suggestions.changed();
-    log(old ? 'The chat\'s setup was changed.' : 'The chat was set up.');
-    // Anyone on the Wi-Fi can change these, so the owner can see that it was done.
+    if (!wanted()) return { no: fail(409, CLOSED) };
+    const changes = old ? [
+      next.model !== old.model || !stays ? 'the model is now ' + model.name : '',
+      newKey ? 'the key was changed' : '',
+      limit !== old.limit ? 'the daily limit is now ' + dollars(limit) : '',
+      questions !== questionsOf(old) ? (questions ? 'suggestions are now made from the last ' + questions + ' questions' : 'there are no suggestions now') : '',
+    ].filter(Boolean) : [];
+    if (!old || changes.length) save(next);
+    refused = refused && !always; // accepted again, with nothing changed
+    // With the same key as before it was refused, the conversations go on.
+    if (newAi) dropAll();
+    if (newAi || questions !== questionsOf(old)) suggestions.changed();
+    log(!old ? 'The chat was set up.' : changes.length ? 'The chat\'s setup was changed.' : 'The chat\'s setup was saved with nothing changed.');
     if (old && old.limit !== limit) log('The chat\'s daily limit was changed from ' + dollars(old.limit) + ' to ' + dollars(limit) + '.');
-    if (old && old.key !== next.key) log('The chat\'s key was changed.');
-    const left = old && old.key !== next.key ? ' Delete the old key at ' + adapterOf(old.provider).name + ' too: it works until you do.' : '';
-    return json(200, { message: (old ? 'Saved.' : 'The chat is set up.') + left });
+    if (old && newKey) log('The chat\'s key was changed.');
+    return { changes, again: newAi, left: old && newKey ? ' Delete the old key at ' + adapterOf(old.provider).name + ' too: it works until you do.' : '' };
+  }
+
+  // Saves the form of the chat's settings, with its PIN. Until it is taken it
+  // stays open as it is. The AI is told what is so now, but for what is secret.
+  async function saveSettings(talk, { id, settings, form, results }, filled) {
+    const no = wrongPin(filled.secrets.pin);
+    if (no) return no;
+    if (settings === 'take_off') return off();
+    talk.last = tick();
+    const done = await changeSetup(changesIn(filled, form.dataModel, saved), { wanted: () => !talk.over && !notOpen(talk, id) });
+    if (done.no) return done.no;
+    const { changes, again, left } = done;
+    const said = (changes.length ? 'Saved: ' + inWords(changes) + '.' : 'Nothing was changed.') + (again ? ' This is a new conversation.' : '') + left;
+    // All conversations ended with a new key or model, so this phone is told in its next one.
+    const into = again ? newTalk() : talk;
+    if (again) talks.set(talk.phone, Object.assign(into, { phone: talk.phone }));
+    else {
+      talk.asking = null;
+      talk.owed = results;
+      talk.sent.add(id);
+      tell(talk, { who: 'you', text: filled.label });
+    }
+    say(into, said);
+    into.did = didWith(into, ['The form of the chat\'s settings was saved' + (changes.length ? ': ' + inWords(changes) + '.' : ', and nothing was changed.')]);
+    into.last = tick();
+    return json(200, { message: said });
   }
   // What was asked before isn't sent with another key: its account may be someone else's.
   // The box's clock may be behind until it has the internet, so not before the last question either.
@@ -1228,8 +1300,9 @@ function createChat({
     try { last = Date.parse((await lastAsked(logDir, { most: 1 })).asked[0].at) + 1 || 0; } catch (e) { /* nothing was asked */ }
     return new Date(Math.max(now().getTime(), last)).toISOString();
   }
-  // Null when the key can use the model, 'key', or a refusal.
-  async function checkKey(adapter, model, key, tries = 1, first = tick()) {
+  // Asks the company once whether the key can use the model, which costs
+  // nothing: { ok: true }, or its trouble.
+  async function tryKey(adapter, model, key) {
     const stop = new AbortController();
     const done = new AbortController();
     let got;
@@ -1241,18 +1314,43 @@ function createChat({
     } catch (e) { got = { trouble: 'other' }; }
     stop.abort();
     done.abort();
-    if (got && got.ok === true) return null;
-    const { trouble, again: unsent } = port.readBack(got);
-    if (trouble === 'key') return 'key';
-    const after = trouble === 'unreachable' && unsent ? dropout(tries, first) : undefined;
-    if (after !== undefined) {
-      await wait(after * 1000);
-      return checkKey(adapter, model, key, tries + 1, first);
-    }
-    if (trouble === 'unreachable') return fail(502, 'The box can\'t reach ' + adapter.name + ' right now. Check its internet and try again.');
-    if (trouble === 'request') return fail(400, 'That key can\'t use ' + model.name + '. Pick another, or look at the key at ' + adapter.name + '.');
-    return fail(502, TROUBLE[trouble === 'conversation' ? 'request' : trouble](adapter.name));
+    return got && got.ok === true ? { ok: true } : port.readBack(got);
   }
+  // The same, and again when the request never left the box: null or the trouble.
+  async function checkKey(adapter, model, key, tries = 1, first = tick()) {
+    const { ok, trouble, again: unsent } = await tryKey(adapter, model, key);
+    if (ok) return null;
+    const after = trouble === 'unreachable' && unsent ? dropout(tries, first) : undefined;
+    if (after === undefined) return trouble;
+    await wait(after * 1000);
+    return checkKey(adapter, model, key, tries + 1, first);
+  }
+  // After a company called the key bad: whether it does so again when only the
+  // key is looked at. It says the same when something else is blocked, and the
+  // key screen wouldn't help then. An answer can come after the key was changed.
+  async function lookAtKey({ provider, model, key }) {
+    const isSaved = () => Boolean(saved) && saved.provider === provider && saved.key === key;
+    if (!isSaved()) return false;
+    const adapter = adapterOf(provider);
+    const { trouble } = await tryKey(adapter, modelOf(adapter, model), key);
+    if (trouble !== 'key' || !isSaved()) return false;
+    if (!refused) log('WARNING: Chat: ' + keyRefused(adapter.name) + ' The chat asks for a new one.');
+    refused = true;
+    return true;
+  }
+  // A company may refuse a good key for a while. Nothing in the player's
+  // process catches what a timer throws.
+  every(10 * MINUTE, async () => {
+    try {
+      const had = saved;
+      if (!refused || !had) return;
+      const adapter = adapterOf(had.provider);
+      const { ok } = await tryKey(adapter, modelOf(adapter, had.model), had.key);
+      if (!ok || !refused || saved !== had) return;
+      refused = false;
+      log('Chat: ' + adapter.name + ' accepts the key again.');
+    } catch (e) { /* the next time */ }
+  });
 
   function off() {
     const { name } = adapterOf(saved.provider);
@@ -1260,7 +1358,8 @@ function createChat({
     dropAll();
     suggestions.changed();
     log('The chat was taken off.');
-    return json(200, { message: 'The chat is off. Delete the key at ' + name + ' too: it works until you do.' });
+    // `off` has the page say this also once it has nothing but the key screen to show.
+    return json(200, { off: true, message: 'The chat is off. Delete the key at ' + name + ' too: it works until you do.' });
   }
 
   // ---- The addresses ----
@@ -1281,20 +1380,24 @@ function createChat({
       questions: questionsOf(saved),
       provider: saved.provider,
       model: saved.model,
-      key: saved.key.slice(-4),
     });
   }
 
   // { hash } of the phone that asks, or { no }: why it can't.
   function whoAsks(headers) {
     const hash = phoneOf(headers);
-    return !hash ? { no: noPhone() } : saved ? { hash } : { no: notSetUp() };
+    if (!hash) return { no: noPhone() };
+    if (!saved) return { no: notSetUp() };
+    return refused ? { no: fail(403, keyRefused(adapterOf(saved.provider).name)) } : { hash };
   }
 
   async function route({ method, path: asks, headers, body }) {
     const at = asks.split('?')[0].slice('/api/chat'.length);
     // `allowed` is for an app from when there was a PIN, so it doesn't ask for one.
-    if (method === 'GET' && at === '') return json(200, { ready: Boolean(saved), allowed: Boolean(saved), providers: providers(), app });
+    if (method === 'GET' && at === '') {
+      const ready = Boolean(saved) && !refused;
+      return json(200, Object.assign({ ready, allowed: ready, providers: providers(), app }, saved && refused ? { refused: keyRefused(adapterOf(saved.provider).name), provider: saved.provider } : {}));
+    }
     const { hash, no } = whoAsks(headers);
     if (method === 'GET') {
       if (at === '/talk') return no || talkNow(talkOf(hash));
@@ -1307,12 +1410,11 @@ function createChat({
       return picture ? { status: 200, type: picture.type, body: picture.data } : fail(404, 'Not found.');
     }
     const steps = {
-      'POST /api/chat/setup': (given) => (phoneOf(headers) ? setup(given) : noPhone()),
+      'POST /api/chat/setup': (given) => (phoneOf(headers) ? oneAtATime(() => setUp(given)) : noPhone()),
       'POST /api/chat/ask': (given) => no || ask(talkOf(hash), given, headers.host),
       'POST /api/chat/tap': (given) => no || tap(talkOf(hash), given, headers.host),
       'POST /api/chat/answer': (given) => no || answer(talkOf(hash), given),
       'POST /api/chat/form': (given) => no || sendForm(talkOf(hash), given),
-      'POST /api/chat/edit': (given) => no || openPage(talkOf(hash), given, headers.host),
       'POST /api/chat/form/close': (given) => no || closeForm(talkOf(hash), given),
       'POST /api/chat/file/drop': (given) => no || dropFile(talkOf(hash), given),
       'POST /api/chat/again': () => {
@@ -1321,7 +1423,6 @@ function createChat({
         drop(hash);
         return json(200, { message: 'Started again.' });
       },
-      'POST /api/chat/off': () => no || off(),
     };
     const name = method + ' /api/chat' + at;
     if (!Object.prototype.hasOwnProperty.call(steps, name)) return fail(404, 'Not found.');
@@ -1333,8 +1434,13 @@ function createChat({
 
   // Made in between, beside the conversations: it is never the one being worked on.
   const suggestions = createSuggestions({
-    file: suggestionsFile, logDir, log, note, now, tick, clockIsSet, every, isBusy, spending, once,
-    setup: () => saved && Object.assign({}, saved, { adapter: adapterOf(saved.provider), model: modelOf(adapterOf(saved.provider), saved.model), questions: questionsOf(saved) }),
+    file: suggestionsFile, logDir, log, note, now, tick, clockIsSet, every, isBusy, spending,
+    once: async (adapter, request) => {
+      const got = await once(adapter, request);
+      if (got.trouble === 'key') await lookAtKey({ provider: adapter.id, model: request.model.id, key: request.key });
+      return got;
+    },
+    setup: () => saved && !refused && Object.assign({}, saved, { adapter: adapterOf(saved.provider), model: modelOf(adapterOf(saved.provider), saved.model), questions: questionsOf(saved) }),
   });
 
   return { route, takePhoto, photo, takeFile, pickedFile, letGo };

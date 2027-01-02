@@ -16,7 +16,7 @@ const forms = require('../form.js');
 const { SAYS: PARTS_SAID } = require('../chat-form.js');
 const { SHOW_LIST } = require('../list.js');
 const {
-  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, newPass, evening, FAMILY, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
+  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, PIN, newPass, evening, FAMILY, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
   filterNamed, text, button, formOf, NAME, BAG, COFFEE, JPEG, formNow, mcpUse, CHANGE, beansOf, withCafe, STARTS, FIRST_DAY, PARTY, MB, waiting,
   uploads, sendFile, CLIP, CHRISTMAS_ITEM, listOf, PLAYLISTS, photosOf, SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT,
   CAKE_AT, boxOf, TOGO, removing, ASKS, without,
@@ -49,7 +49,7 @@ test('a company that hasn\'t been tried isn\'t offered', () => withChat([], asyn
   const { providers } = (await chat.call('/api/chat')).json;
   assert.deepEqual(providers.map((p) => p.name), ['Anthropic']);
   assert.equal(providers[0].models[0].name, 'Claude Opus 5.6', 'what the page starts on');
-  refusal(await chat.setup({ provider: 'openai', model: OPENAI.models[0].id }), 400, 'The box doesn\'t know that AI. Pick one from the list.');
+  refusal(await chat.setup({ provider: 'openai' }), 400, 'The box doesn\'t know that AI. Pick one from the list.');
   assert.equal(chat.ai.checked.length, 0);
 }, { offered: true }));
 
@@ -140,8 +140,8 @@ test('a key can\'t be checked without the internet', () => withChat([], async (c
   assert.equal(chat.ai.checked.length, 5);
 }, { check: 'offline' }));
 
-test('a key that can\'t use the model is refused', () => withChat([], async (chat) => {
-  refusal(await chat.setup(), 400, 'That key can\'t use Claude Opus 5.6. Pick another, or look at the key at Anthropic.');
+test('a key that can\'t use any model is refused', () => withChat([], async (chat) => {
+  refusal(await chat.setup(), 400, 'That key can\'t use any model the box has. Look at the key at Anthropic.');
   assert.ok(!chat.on('chat.json'));
 }, { check: 'gone' }));
 
@@ -203,16 +203,23 @@ test('a connection that never got to the company costs nothing', async () => {
 });
 
 test('a limit the box can\'t use is refused', () => withChat([], async (chat) => {
-  for (const limit of [0.1, 51, '2', null, -1]) refusal(await chat.setup({ limit }), 400, 'Choose a daily limit from $0.50 to $50.');
-  assert.equal(chat.ai.checked.length, 0);
-  assert.ok(!chat.on('chat.json'));
+  const pass = await chat.ready();
+  const before = chat.text('chat.json');
+  const save = await chat.settings({}, pass);
+  for (const limit of [0.1, 51, -1]) refusal(await save({ limit }), 400, 'Choose a daily limit from $0.50 to $50.');
+  for (const limit of ['2', null]) assert.equal((await save({ limit })).status, 400);
+  assert.equal(chat.ai.checked.length, 1, 'only when it was set up');
+  assert.equal(chat.text('chat.json'), before);
 }));
 
 test('a provider or model that isn\'t in the list is refused', () => withChat([], async (chat) => {
-  for (const odd of [{ provider: 'other' }, { model: 'claude-9' }, { model: OPENAI.models[0].id }, { url: 'http://10.0.0.9/' }, { provider: 'constructor' }]) {
+  for (const odd of [{ provider: 'other' }, { provider: null }, { url: 'http://10.0.0.9/' }, { model: OPUS.id }, { provider: 'constructor' }]) {
     refusal(await chat.setup(odd), 400, 'The box doesn\'t know that AI. Pick one from the list.');
   }
   assert.equal(chat.ai.checked.length, 0);
+  const save = await chat.settings({}, await chat.ready());
+  for (const model of ['anthropic/claude-9', 'anthropic/' + OPENAI.models[0].id, 'other/x']) refusal(await save({ model: [model] }), 400, 'Model: Pick from the list.');
+  assert.equal(chat.ai.checked.length, 1);
 }));
 
 // ---- The key ----
@@ -221,7 +228,7 @@ test('nobody can read the key back', () => withChat([], async (chat) => {
   const pass = await chat.ready();
   await chat.said(pass);
   const talk = await chat.talk(pass);
-  assert.equal(talk.key, '1234');
+  assert.ok(!('key' in talk));
   const answers = [JSON.stringify(talk), JSON.stringify((await chat.call('/api/chat', undefined, pass)).json)];
   const mcp = (method, params) => chat.call('/mcp', { jsonrpc: '2.0', id: 1, method, params });
   const { tools } = (await mcp('tools/list')).json.result;
@@ -243,7 +250,7 @@ test('only the box\'s own user can read the key\'s file', () => withChat([], asy
 
 test('a request that doesn\'t say which phone it is from is refused', () => withChat([], async (chat) => {
   const before = await chat.ready() && chat.text('chat.json');
-  const asks = [['ask', { text: 'x' }], ['answer', { id: 'x', yes: true }], ['setup', { limit: 5 }], ['again', {}], ['off', {}], ['tap', {}], ['form', {}], ['edit', { page: 'x' }], ['talk'], ['picture/0123456789abcdef'], ['form/picture/0'], ['photo?form=x&part=x', {}], ['file?form=x&part=x&name=x', {}]];
+  const asks = [['ask', { text: 'x' }], ['answer', { id: 'x', yes: true }], ['setup', { pin: PIN, key: KEY }], ['again', {}], ['tap', {}], ['form', {}], ['talk'], ['picture/0123456789abcdef'], ['form/picture/0'], ['photo?form=x&part=x', {}], ['file?form=x&part=x&name=x', {}]];
   for (const pass of [undefined, 'made-up', '0'.repeat(63), 'G'.repeat(64)]) {
     for (const [at, body] of asks) refusal(await chat.call('/api/chat/' + at, body, pass), 400, 'That didn\'t say which phone it is from. Open the chat again.');
   }
@@ -263,7 +270,7 @@ test('another site\'s name for the box can\'t read the chat', () => withChat([{ 
   assert.equal((await chat.call('/api/chat', undefined, pass)).status, 200, 'its own page can');
 }));
 
-// As the version before wrote it, with the PIN 482913 and two phones.
+// As an earlier version wrote it, with its own PIN and two phones.
 const BEFORE_NO_PIN = {
   provider: 'anthropic', model: OPUS.id, key: KEY, limit: 3, pin: { salt: 'a1'.repeat(16), hash: 'b2'.repeat(32) }, passes: ['c3'.repeat(32), 'd4'.repeat(32)],
 };
@@ -271,8 +278,12 @@ test('a box that had a PIN keeps its chat', () => withChat([], async (chat) => {
   assert.deepEqual(JSON.parse(chat.text('chat.json')), { provider: 'anthropic', model: OPUS.id, key: KEY, limit: 3 });
   assert.equal(fs.statSync(path.join(chat.box.root, 'chat.json')).mode & 0o777, 0o600);
   const talk = await chat.said(chat.phone());
-  assert.deepEqual([last(talk), talk.limit, talk.model, talk.key], ['Done.', 3, OPUS.id, '1234']);
+  assert.deepEqual([last(talk), talk.limit, talk.model], ['Done.', 3, OPUS.id]);
   assert.equal(chat.ai.sent[0].key, KEY);
+  // That PIN isn't the one for the settings.
+  const save = await chat.settings({ limit: 9 });
+  refusal(await save({ pin: '7341' }), 400, 'That isn\'t the PIN. The box\'s owner has it.');
+  assert.equal((await save()).status, 200);
 }, { files: { 'chat.json': JSON.stringify(BEFORE_NO_PIN) } }));
 
 test('a page the box hosts can\'t ask', () => withChat([], async (chat) => {
@@ -290,20 +301,12 @@ test('two phones can\'t both set it up at once', async () => {
   await withChat([], async (chat) => {
     const first = chat.setup();
     await until('the key is being checked', () => checks === 1);
-    assert.equal((await chat.setup({ limit: 9 })).status, 409);
+    assert.equal((await chat.setup({ key: 'sk-ant-other-5678' })).status, 409);
     gate.go();
     assert.equal((await first).status, 200);
-    assert.equal(JSON.parse(chat.text('chat.json')).limit, 2);
+    assert.equal(JSON.parse(chat.text('chat.json')).key, KEY);
   }, { chat: { adapters: [slow] } });
 });
-
-test('an old page can\'t set the chat up over another', () => withChat([], async (chat) => {
-  const pass = await chat.ready({ limit: 10 });
-  await chat.said(pass);
-  refusal(await chat.setup({ first: true, limit: 2, key: undefined }), 409, 'The chat was set up meanwhile, so nothing was changed.');
-  const talk = await chat.talk(pass);
-  assert.deepEqual([talk.limit, last(talk)], [10, 'Done.']);
-}));
 
 // ---- Changing it ----
 
@@ -311,7 +314,7 @@ test('only the limit is changed', () => withChat([], async (chat) => {
   const pass = await chat.ready();
   const before = JSON.parse(chat.text('chat.json'));
   const r = await chat.change({ limit: 5 });
-  assert.deepEqual([r.status, r.json], [200, { message: 'Saved.' }]);
+  assert.deepEqual([r.status, r.json], [200, { message: 'Saved: the daily limit is now $5.00.' }]);
   assert.deepEqual(JSON.parse(chat.text('chat.json')), Object.assign(before, { limit: 5 }));
   assert.equal(chat.ai.checked.length, 1, 'only when it was set up');
   assert.equal((await chat.talk(pass)).limit, 5);
@@ -319,43 +322,13 @@ test('only the limit is changed', () => withChat([], async (chat) => {
   assert.ok(!chat.lines.includes('The chat\'s key was changed.'));
 }));
 
-test('another key is noticed in the log', () => withChat([], async (chat) => {
-  await chat.ready();
-  assert.equal((await chat.change({ key: 'sk-ant-other-5678' })).status, 200);
-  assert.ok(chat.lines.includes('The chat\'s key was changed.'), chat.lines.join('\n'));
-  assert.ok(!chat.lines.some((l) => /sk-ant|1234|5678|daily limit/.test(l)), chat.lines.join('\n'));
-}));
-
 test('a new provider without a key is refused', () => withChat([], async (chat) => {
   const pass = await chat.ready();
+  const before = chat.text('chat.json');
   refusal(await chat.change({ provider: 'openai', model: OPENAI.models[0].id }, pass), 400, 'Put in a key from OpenAI.');
+  assert.equal(chat.text('chat.json'), before);
   assert.equal(chat.ai.checked.length + chat.ai.sent.length, 1, 'only when it was set up');
 }));
-
-test('taking the chat off deletes the key', () => withChat([], async (chat) => {
-  const pass = await chat.ready();
-  const r = await chat.call('/api/chat/off', {}, chat.phone());
-  assert.equal(r.status, 200);
-  assert.match(r.json.message, /Delete the key at Anthropic too/);
-  assert.ok(!chat.on('chat.json'));
-  assert.equal((await chat.call('/api/chat', undefined, pass)).json.ready, false);
-  refusal(await chat.ask(pass), 403, 'The chat isn\'t set up yet.');
-}));
-
-test('a chat taken off while a key is checked stays off', async () => {
-  const gate = held();
-  let checks = 0;
-  const slow = Object.assign({}, ANTHROPIC, { check: async () => { checks += 1; if (checks > 1) await gate.promise; return { ok: true }; } });
-  await withChat([], async (chat) => {
-    const pass = await chat.ready();
-    const change = chat.change({ key: 'another-key' }, pass);
-    await until('the key is being checked', () => checks === 2);
-    assert.equal((await chat.call('/api/chat/off', {}, pass)).status, 200);
-    gate.go();
-    assert.equal((await change).status, 403);
-    assert.ok(!chat.on('chat.json'));
-  }, { chat: { adapters: [slow] } });
-});
 
 test('changing the provider starts conversations again', () => withChat([], async (chat) => {
   const pass = await chat.ready();
@@ -364,13 +337,14 @@ test('changing the provider starts conversations again', () => withChat([], asyn
   assert.ok(spent > 0);
   const r = await chat.change({ provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, pass);
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.match(r.json.message, /Delete the old key at Anthropic too/);
   assert.ok(!chat.text('chat.json').includes(KEY));
-  assert.deepEqual((await chat.talk(pass)).messages, []);
+  const words = 'Saved: the model is now ' + OPENAI.models[0].name + ' and the key was changed. This is a new conversation. Delete the old key at Anthropic too: it works until you do.';
+  assert.deepEqual((await chat.talk(pass)).messages.map((m) => m.text), [words]);
   assert.equal(chat.spentToday(), spent);
   await chat.said(pass, 'And now?');
   assert.deepEqual(chat.ai.sent.map((s) => new URL(s.url).host), ['api.anthropic.com', 'api.openai.com']);
   assert.equal(chat.ai.sent[1].read.turns.length, 1);
+  assert.ok(!JSON.stringify(chat.ai.sent[1].body).includes('What\'s on?'));
 }));
 
 test('a request running when the provider changes stops', async () => {
@@ -378,17 +352,19 @@ test('a request running when the provider changes stops', async () => {
   await withChat([gate.promise], async (chat) => {
     const first = await chat.ready();
     const second = await chat.phone();
+    const save = await chat.settings({ provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, second);
     await chat.ask(first, 'Play Christmas');
     await until('Anthropic is asked', () => chat.ai.sent.length);
     const aside = chat.spentToday();
-    await chat.change({ provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, second);
+    assert.equal((await save()).status, 200);
     gate.go({ calls: [PLAY] });
     await until('its cost is counted', () => chat.spentToday() !== aside);
     assert.equal(Math.round(chat.spentToday() * 1e6), 6000);
     await until('it is logged', () => chat.lines.some((l) => l.startsWith('Chat: 1 answer,')));
     assert.equal(chat.picked(), null);
     assert.equal(chat.ai.sent.length, 1);
-    for (const pass of [first, second]) assert.deepEqual((await chat.talk(pass)).messages, []);
+    assert.deepEqual((await chat.talk(first)).messages, []);
+    assert.equal((await chat.talk(second)).messages.length, 1, 'what was saved');
   });
 });
 
@@ -410,10 +386,10 @@ test('the AI is given the box\'s own tools', () => withChat([], async (chat) => 
   const { tools } = (await chat.call('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json.result;
   assert.ok(tools.length >= 23);
   const given = chat.ai.sent[0].read.tools;
-  assert.deepEqual(given.slice(0, -4), tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
-  // And four of its own, that no other agent has.
-  assert.deepEqual(given.slice(-4).map((t) => t.name), ['show_form', 'choose_video', 'edit_page', 'show_list']);
-  const { description: form } = given.at(-4);
+  assert.deepEqual(given.slice(0, -5), tools.map((t) => ({ name: t.name, description: t.description, input: t.inputSchema })));
+  // And five of its own, that no other agent has.
+  assert.deepEqual(given.slice(-5).map((t) => t.name), ['show_form', 'choose_video', 'edit_page', 'change_settings', 'show_list']);
+  const { description: form } = given.at(-5);
   assert.deepEqual(Object.keys(PARTS_SAID), forms.PARTS, 'it is told of every part');
   for (const name of forms.PARTS) assert.ok(form.includes(name + ' {'), name);
   assert.match(form, /Make or change nothing for it before it is filled in/);
@@ -836,7 +812,7 @@ test('an AI that goes round and round is stopped', () => withChat(() => ({ calls
 
 const SAYS = {
   offline: 'The box can\'t reach Anthropic right now. The TV keeps playing.',
-  key: 'Anthropic no longer accepts the key. Put in a new one.',
+  key: 'Anthropic no longer accepts the box\'s key.',
   credit: 'The Anthropic account is out of credit, or at its own limit. Look there.',
   'own limit': 'The Anthropic account is out of credit, or at its own limit. Look there.',
   slow: 'Anthropic is asking the box to slow down. Try again in a minute.',
@@ -846,9 +822,20 @@ const SAYS = {
 };
 const troubled = (kind) => (kind === 'offline' ? 'offline' : { trouble: kind });
 const TRIES = { offline: 5, slow: 2, busy: 2, broken: 2 };
+// What a phone is told when its question ends so: on the key screen when the
+// company refuses the key also as the box looks at it again.
+async function endsIn(chat, pass, kind) {
+  if (kind !== 'key') return last(await chat.said(pass));
+  chat.ai.state.check = 'key';
+  assert.equal((await chat.ask(pass)).status, 202);
+  await until('the key screen is back', async () => !(await chat.call('/api/chat')).json.ready);
+  const { refused } = (await chat.call('/api/chat')).json;
+  refusal(await chat.call('/api/chat/talk', undefined, pass), 403, refused);
+  return refused;
+}
 async function saysOf(kind) {
   await withChat(() => troubled(kind), async (chat) => {
-    assert.equal(last(await chat.said(await chat.ready())), SAYS[kind]);
+    assert.equal(await endsIn(chat, await chat.ready(), kind), SAYS[kind]);
     assert.equal(chat.ai.sent.length, TRIES[kind] || 1, kind);
     assert.equal(chat.spentToday(), 0, kind + ' costs nothing');
     const word = { offline: 'unreachable', broken: 'other', gone: 'request', 'own limit': 'credit' }[kind] || kind;
@@ -1216,7 +1203,7 @@ test('every provider\'s trouble is said in the same words', async () => {
   };
   for (const [kind, step] of Object.entries(steps)) {
     const seen = [];
-    await everyProvider([step, step], async (chat, pass, p) => { seen.push(last(await chat.said(pass)).replace(p.name, 'IT')); });
+    await everyProvider([step, step], async (chat, pass, p) => { seen.push((await endsIn(chat, pass, kind)).replace(p.name, 'IT')); });
     assert.equal(seen[1], seen[0], kind);
     if (SAYS[kind]) assert.equal(seen[0], SAYS[kind].replace('Anthropic', 'IT'));
   }
@@ -1455,7 +1442,7 @@ test('the AI is told to use the pickers', () => withChat([], async (chat) => {
   assert.match(instructions, /time of day with a DateTimeInput and a day of the year with a DayPicker/);
   assert.match(instructions, /11-4thu, with a TextField/);
   assert.match(instructions, /To make or edit a playlist, ask in the form for all it has, filled in: its name, a MediaPicker for that playlist .*the first and last day, the weekdays, and when it starts and stops/);
-  assert.match(tools.at(-4).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
+  assert.match(tools.at(-5).description, /DateTimeInput \{ label, path, checks \}.*HH:MM.*DayPicker \{ label, path, checks \}.*MM-DD/);
 }));
 
 test('a form isn\'t a Yes', () => withChat([{ calls: [formOf([text('sure', 'Really?')], {}, button('del', 'Delete it'))] }, { calls: [['remove_page', { name: 'menu' }]] }], async (chat) => {

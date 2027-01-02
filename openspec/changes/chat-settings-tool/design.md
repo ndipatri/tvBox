@@ -152,6 +152,17 @@ The **Settings** link, `ChangingSettings`, the change half of `set_up_screen.dar
 - [The phone's browser offers to save the PIN as a password] → Accepted: it is the owner's phone. The fields ask it not to.
 - [The PIN is read on the home network as it is sent] → Accepted, and said in the README, as for the key.
 
+## Decided while building
+
+- **The log hides before it cuts.** A text over 4000 letters is cut in the kept conversation. The key, then the PIN, are taken out of the whole text first, or a cut through one would leave its first digits. The PIN is hidden only as a number of its own, not inside a longer one, also where a tool was given it as a number.
+- **`GET /api/chat`** says `refused` in words (`Anthropic no longer accepts the box's key.`) and the company, so the key screen shows both. No address gives the key's last 4 letters any more.
+- **Taking the chat off** answers `{ off: true, message }`, so the page can say the message once it is on the key screen.
+- **An empty PIN** is refused and not counted as a wrong one.
+- **A key typed in the form** goes only to the company it was typed for, never to one picked afterwards.
+- **A refusal that isn't one.** When a question is refused and `check` then accepts the key, or can't be reached, the chat says `Anthropic refused the question. Try again in a minute, or look at the account there.` and stays.
+- **A picture that didn't come** was asked for again on the way back from the settings page. Now it is whenever the page reads the conversation again, such as when it is opened again.
+- **At a used-up daily limit** nobody can ask for the form, as asking needs the AI. The owner raises it the day after, or over `ssh`.
+
 ## Getting it onto the box
 
 Setup is run again: `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`, on the owner's yes, and tvbox2 on its own. It makes the PIN. The owner reads it themself: `ssh <box> cat video-scheduler/chat-pin`. An agent that runs setup doesn't read that file, and `AGENTS.md` says so.

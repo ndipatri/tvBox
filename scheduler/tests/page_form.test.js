@@ -62,10 +62,10 @@ function withSign(use, { steps = [], pages = { 'mochi-cafe': SIGN_FILES }, video
     pageShot: async () => { const file = path.join(dir, 'shot-' + shots++); fs.writeFileSync(file, 'the page'); return { file }; }, ...more,
   });
 }
-const openPage = (chat, pass, page = 'mochi-cafe') => chat.call('/api/chat/edit', { page }, pass);
+const openPage = (chat, pass, page = 'mochi-cafe') => chat.opens(pass, ['edit_page', { page }]);
 const opened = async (chat, pass, page) => {
   const r = await openPage(chat, pass, page);
-  assert.equal(r.status, 200, json(r.json));
+  assert.equal(r.status, 202, json(r.json));
   return formIn(chat, pass);
 };
 // The open form, by its sections' titles and its fields' labels: at('Decaf', 'Grind') is the part's id.
@@ -182,8 +182,6 @@ test('a page without a form says so', async () => {
       assert.match(got.parts[0], why);
       assert.match(got.parts[0], /Nothing was shown\.$/);
       assert.match(after.parts[0], /^Not done: the form comes first/);
-      assert.ok((await openPage(chat, pass, page)).status >= 400);
-      assert.equal((await chat.talk(pass)).form, null);
     }, { pages, steps: [{ calls: [['edit_page', { page }], ['switch_playlist', { name: 'Family', on: false }]] }] });
   }
 });
@@ -243,30 +241,6 @@ test('a request from no phone opens no form', () => withSign(async (chat, pass) 
   assert.equal((await chat.talk(pass)).form, null);
 }));
 
-test("a page's form doesn't open over another, nor while the box is busy", () => withSign(async (chat, pass) => {
-  const first = await opened(chat, pass);
-  refusal(await openPage(chat, pass), 409, 'Finish the form first, or tap Not now.');
-  assert.equal((await formNow(chat, pass)).id, first.id);
-  const other = await chat.phone();
-  const both = await Promise.all([openPage(chat, other), openPage(chat, other)]);
-  // The other comes while the box looks, or once the form is there.
-  const [one, two] = both.map((r) => r.status).sort();
-  assert.ok(one === 200 && [409, 503].includes(two), 'two at once open one: ' + one + ', ' + two);
-}));
-
-test('what the AI is owed is not lost by a page\'s form', () => withSign(async (chat, pass) => {
-  // A question waits for Yes as the form is opened.
-  await chat.said(pass, 'Delete beach');
-  assert.ok((await chat.talk(pass)).asking);
-  const { id } = await opened(chat, pass);
-  assert.ok((await chat.talk(pass)).messages.some((m) => /You didn't tap Yes/.test(m.text)));
-  await chat.call('/api/chat/form/close', { id }, pass);
-  await chat.said(pass, 'And now?');
-  const turn = chat.ai.sent.at(-1).read.turns.at(-1);
-  assert.match(turn.results[0].parts[0], /didn't say yes/);
-  assert.match(turn.said, /The form of the page mochi-cafe was closed, and nothing was changed\./);
-}, { steps: [{ calls: [['remove_uploads', { names: ['photos/00001-beach.jpg'] }]] }] }));
-
 test("the AI is told of a page's form that a question closed", () => withSign(async (chat, pass) => {
   await opened(chat, pass);
   await chat.said(pass, 'Play Christmas');
@@ -288,16 +262,18 @@ test("a page's form may be the last answer there is room for", () => {
 
 test("a page's form is saved without the AI", () => withSign(async (chat, pass) => {
   const form = await opened(chat, pass);
+  assert.equal((await chat.change({ limit: 0.5 })).status, 200);
+  assert.equal((await chat.ask(chat.phone(), 'Hello')).status, 429, 'nothing is left');
   const talk = await saved(chat, pass, form, [GRIND]);
   assert.deepEqual(dataOf(chat, 'beans.json'), { ...BEANS, decaf: { ...BEANS.decaf, grind: 6.5 } });
   assert.deepEqual(dataOf(chat, 'cafe.json'), CAFE);
-  assert.deepEqual(words(talk), ['Save\nDecaf, grind: 6.5', 'Saved: Decaf, grind.', '']);
+  assert.deepEqual(words(talk).slice(1), ['Save\nDecaf, grind: 6.5', 'Saved: Decaf, grind.', '']);
   const [{ id }] = talk.messages.at(-1).pictures;
   assert.equal((await chat.call('/api/chat/picture/' + id, undefined, pass)).status, 200);
   assert.equal(chat.ai.sent.length, 0);
   assert.ok(chat.lines.includes('Chat: the form of the page mochi-cafe was saved.'));
   assert.ok(!chat.lines.some((l) => /6\.5/.test(l)), 'not what was filled in');
-}, { spent: 2 }));
+}, { spent: 0.45 }));
 
 test("a page's form fills a page with no data", () => withSign(async (chat, pass) => {
   const form = await opened(chat, pass, 'harbor');
@@ -436,7 +412,7 @@ test("a page's form that fails partway changes nothing", () => withSign(async (c
   assert.deepEqual([dataOf(chat, 'beans.json'), dataOf(chat, 'cafe.json')], [BEANS, CAFE]);
   assert.ok(chat.lines.some((l) => /^Chat: the form of the page mochi-cafe wasn't saved/.test(l)));
   // Another can be made after it.
-  assert.equal((await openPage(chat, pass)).status, 200);
+  assert.equal((await openPage(chat, pass)).status, 202);
 }, { videos: film({ script: 'echo half > "$out"; exit 1' }) }));
 
 test("a page that can't be written is as it was", () => withSign(async (chat, pass) => {
@@ -455,7 +431,7 @@ test('a video that takes too long is given up', () => withSign(async (chat, pass
     assert.equal(last(talk), 'That video took the box too long. Try a shorter one. Nothing was changed.');
     assert.deepEqual([dataOf(chat, 'cafe.json'), await photosOn(chat)], [CAFE, ['photos/bag.jpg', 'photos/cafe-1.jpg']]);
     assert.deepEqual(everything(chat).filter((f) => /^\.making./.test(f)), []);
-    assert.equal((await openPage(chat, pass)).status, 200, 'the box is free again');
+    assert.equal((await openPage(chat, pass)).status, 202, 'the box is free again');
   }, { videos: { ...film({ script: 'echo half > "$out"; exec sleep 60' }), timeout: 300 } }));
 
 // ---- A save goes on ----
@@ -473,7 +449,6 @@ test("Start again doesn't stop a save", async () => {
     const BUSY = 'The box is busy with another request. Try again in a moment.';
     const other = await chat.phone();
     refusal(await chat.ask(other), 409, BUSY);
-    refusal(await openPage(chat, other), 503, BUSY);
     refusal(await chat.ask(pass), 409, BUSY);
     videos.go();
     await until('it is saved', () => chat.lines.includes('Chat: the form of the page mochi-cafe was saved.'));
@@ -497,7 +472,7 @@ test('a form closed as it is saved is saved or closed, not both', async () => {
       assert.ok((s.status === 202) !== (c.status === 200), s.status + ' and ' + c.status);
       assert.equal(talk.form, null);
       assert.deepEqual([dataOf(chat, 'beans.json').decaf.grind, dataOf(chat, 'cafe.json').picture], s.status === 202 ? [6.5, 'cafe-' + NOW + '.mp4'] : [7, 'cafe-1.jpg']);
-      assert.equal((await openPage(chat, pass)).status, 200, 'the box is free');
+      assert.equal((await openPage(chat, pass)).status, 202, 'the box is free');
       const again = await formIn(chat, pass);
       assert.equal((await send(chat, pass, again, [['The cafe', 'Picture or video', SNOWY]])).status, 202, 'and can make a video');
       await chat.rest(pass);

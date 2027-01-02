@@ -11,14 +11,12 @@ import 'company.dart';
 final class AccessHub {
   static const _chat = BoxPath('/api/chat');
   static const _setup = BoxPath('/api/chat/setup');
-  static const _off = BoxPath('/api/chat/off');
 
   final Box _box;
   final Kept _kept;
   final PhonePage _page;
   final NoticesHub _notices;
   final StreamController<AccessEvent> _events = StreamController<AccessEvent>.broadcast(sync: true);
-  List<Company> _companies = const [];
   Place _place = const Opening();
   bool _working = false;
 
@@ -38,27 +36,17 @@ final class AccessHub {
       case Given(:final value):
         _notices.quiet();
         _takeNewVersion(value);
-        _companies = List.unmodifiable(value.maps('providers').map(Company.fromMap));
         _go(switch (value) {
           {'ready': true} => const Inside(),
-          _ => FirstSetUp(_companies),
+          _ => _needsKey(value),
         });
     }
   }
 
-  Future<void> setUp(Choices choices) => _once(() async {
+  Future<void> setUp(NewKey given) => _once(() async {
     _notices.say('Checking…');
-    await _enter(await _box.send(_setup, choices.toMap()));
+    await _enter(await _box.send(_setup, given.toMap()));
   });
-
-  Future<void> takeOff() => _once(() async => _enter(await _box.send(_off, const {})));
-
-  void openSettings(Settings settings) {
-    _notices.quiet();
-    _go(ChangingSettings(companies: _companies, settings: settings));
-  }
-
-  Future<void> leaveSettings() => _once(begin);
 
   void open(Uri address) => _page.open(address);
 
@@ -70,7 +58,7 @@ final class AccessHub {
     switch (_place) {
       case Opening():
         await begin();
-      case Inside() || FirstSetUp() || ChangingSettings():
+      case Inside() || NeedsKey():
         if (await _box.read(_chat) case Given(:final value)) {
           _takeNewVersion(value);
           _follow(value);
@@ -81,18 +69,24 @@ final class AccessHub {
   void _follow(Json value) {
     if (_working) return;
     switch ((_place, value)) {
-      case (FirstSetUp(), {'ready': true}):
+      case (NeedsKey(), {'ready': true}):
         _go(const Inside());
-      case (ChangingSettings(), {'ready': false}):
-        _go(FirstSetUp(_companies));
+      case (NeedsKey(:final refused), _) when refused != value.text('refused'):
+        _go(_needsKey(value));
       case _:
         return;
     }
   }
 
+  NeedsKey _needsKey(Json value) {
+    final companies = List<Company>.unmodifiable(value.maps('providers').map(Company.fromMap));
+    final mine = CompanyId(value.text('provider'));
+    return NeedsKey(companies: companies, company: mine.value.isEmpty ? companies.first.id : mine, refused: value.text('refused'));
+  }
+
   Future<void> _enter(BoxAnswer answer) async {
     switch (answer) {
-      case Refused(:final status, :final words) when status == 403 || (status == 409 && _place is FirstSetUp):
+      case Refused(:final status, :final words) when status == 403 || status == 409:
         await begin();
         _notices.wrong(words);
       case Trouble(:final words):

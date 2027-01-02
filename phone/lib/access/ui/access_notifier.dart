@@ -20,13 +20,7 @@ final class AccessNotifier extends ChangeNotifier {
 
   bool get working => _working;
 
-  Future<void> setUp(Choices choices) => _hub.setUp(choices);
-
-  Future<void> takeOff() => _hub.takeOff();
-
-  void openSettings(Settings settings) => _hub.openSettings(settings);
-
-  Future<void> leaveSettings() => _hub.leaveSettings();
+  Future<void> setUp(NewKey given) => _hub.setUp(given);
 
   void open(Uri address) => _hub.open(address);
 

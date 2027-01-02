@@ -103,7 +103,7 @@ if [ $setup_status -ne 0 ]; then
   exit 1
 fi
 check "setup copies the player and website to /opt/tvbox" \
-  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/screen.js -a -f /opt/tvbox/tied.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png -a -f /opt/tvbox/chat-app/files.json
+  test -f /opt/tvbox/player.js -a -f /opt/tvbox/website.js -a -f /opt/tvbox/logic.js -a -f /opt/tvbox/mpv.js -a -f /opt/tvbox/screen.js -a -f /opt/tvbox/tied.js -a -f /opt/tvbox/config.js -a -f /opt/tvbox/media_size.js -a -f /opt/tvbox/tilt.js -a -f /opt/tvbox/power_sensor.js -a -f /opt/tvbox/address_code.js -a -f /opt/tvbox/pages.js -a -f /opt/tvbox/mcp.js -a -f /opt/tvbox/chat.js -a -f /opt/tvbox/chat-port.js -a -f /opt/tvbox/chat-anthropic.js -a -f /opt/tvbox/chat-openai.js -a -f /opt/tvbox/chat-page.js -a -f /opt/tvbox/form.js -a -f /opt/tvbox/chat-form.js -a -f /opt/tvbox/chat-settings.js -a -f /opt/tvbox/list.js -a -f /opt/tvbox/chat-log.js -a -f /opt/tvbox/pages/designs.json -a -f /opt/tvbox/icons/chat-180.png -a -f /opt/tvbox/chat-app/files.json
 check "setup installs and enables the three units" \
   grep -q "systemctl enable tvbox.service tvbox-sync.timer" "$E/calls"
 check "systemd accepts the units" \
@@ -121,14 +121,20 @@ check "setup's first sync brings the GitHub playlists, owned by pi, and no custo
 
 echo "== Adding photos: no PIN"
 check "first boot asks for no upload PIN and saves none" \
-  bash -c "! grep -q 'PIN' '$E/setup.out' && test ! -e '$VIDEOS/upload-pin'"
+  bash -c "! grep -qi 'upload.PIN' '$E/setup.out' && test ! -e '$VIDEOS/upload-pin'"
 check "setup makes the photos folder" test -d "$VIDEOS/photos"
 check "sync skips the repo's playlists/photos" \
   bash -c "logged 'Skipping playlists/photos: that name is kept for uploads from the website.' && test ! -e '$VIDEOS/photos/x.mp4'"
+pin="$(cat "$VIDEOS/chat-pin")"
+check "setup makes a PIN only its user can read" test "$(stat -c '%a %U' "$VIDEOS/chat-pin")" = "600 pi" -a "${#pin}" = 6
+check "setup says where the PIN is and not what it is" \
+  bash -c "grep -qF 'cat ~/video-scheduler/chat-pin' '$E/setup.out' && ! grep -qF '$pin' '$E/setup.out'"
 echo 4321 > "$VIDEOS/upload-pin" # as an older setup left it
 env PATH="/opt/e2e-fakes:$PATH" SUDO_USER=pi bash "$REPO/scheduler/setup.sh" < /dev/null > "$E/setup2.out" 2>&1
 check "setup run again removes an old upload PIN and says so" \
   bash -c "test ! -e '$VIDEOS/upload-pin' && grep -q 'The upload PIN is no longer used, so it was removed.' '$E/setup2.out'"
+check "a second setup keeps the PIN" \
+  bash -c "test \"\$(cat '$VIDEOS/chat-pin')\" = '$pin' && ! grep -qF '$pin' '$E/setup2.out'"
 
 echo "== The player, as tvbox.service runs it (website on 8080 instead of 80)"
 # Keys an older box kept for its pages: gone once the player starts.
@@ -254,7 +260,10 @@ check "and isn't set up" bash -c "curl -fsS $SITE/api/chat | grep -qF '\"ready\"
 # key goes nowhere, and it is as if the internet were down.
 echo "127.0.0.1 api.anthropic.com" >> /etc/hosts
 phone=$(printf 'ab%.0s' {1..32}) # the number a phone made for itself
-chat="$(curl -sS -X POST -d '{"provider":"anthropic","model":"claude-opus-5-6","key":"made-up","limit":2}' -H "X-Chat-Pass: $phone" "$SITE/api/chat/setup")"
+chat="$(curl -sS -X POST -d '{"provider":"anthropic","key":"made-up"}' -H "X-Chat-Pass: $phone" "$SITE/api/chat/setup")"
+echo "   $chat"
+check "a key without the PIN is refused" bash -c "grep -qF PIN <<< '$chat' && [ ! -e '$VIDEOS/chat.json' ]"
+chat="$(curl -sS -X POST -d "{\"provider\":\"anthropic\",\"key\":\"made-up\",\"pin\":\"$pin\"}" -H "X-Chat-Pass: $phone" "$SITE/api/chat/setup")"
 echo "   $chat"
 check "a key that can't be checked is refused in words" test "$chat" = "{\"error\":\"The box can't reach Anthropic right now. Check its internet and try again.\"}"
 check "and isn't kept" test ! -e "$VIDEOS/chat.json"

@@ -19,7 +19,6 @@ const CAFE = { top: 'HARBOR', bottom: 'CAFE', line: 'Good morning', picture: 'ca
 const STRIPES = png(100, 400, (y) => (y < 140 ? [220, 20, 20] : y < 260 ? [20, 220, 20] : [20, 20, 220]));
 const EXACT = png(587, 500); // the shape of the sign's top
 const signOn = (chat) => chat.box.page('mochi-cafe', { 'index.html': SIGN, 'beans.json': JSON.stringify(BEANS), 'cafe.json': JSON.stringify(CAFE), 'photos/cafe-1.png': STRIPES });
-const ADDRESS = '/chat#edit=mochi-cafe';
 const PICTURE = 'Picture or video';
 const MOVE = 'Move the picture';
 const TOP = { smallPicture: async () => STRIPES, pageShot: async () => { throw new Error('no browser here'); } };
@@ -42,7 +41,11 @@ const valueOf = async (page, label) => {
 };
 const opened = async (chat, options = {}) => {
   await signOn(chat);
-  return Object.assign(await chat.page({ at: ADDRESS, ...options }), { chat });
+  const page = Object.assign(await chat.page(options), { chat });
+  await chat.opens(page.pass, ['edit_page', { page: 'mochi-cafe' }]);
+  await page.wake();
+  await page.shows('The page mochi-cafe');
+  return page;
 };
 const colourOf = async (page, name) => {
   const { dots, width, height } = await page.drawn(await page.find('image', name));
@@ -177,7 +180,9 @@ test('another picture starts in the middle', (use) => use([], async (chat) => {
 test('a picture that fits has nothing to move', (use) => use([], async (chat) => {
   const FITS = 'This fits the space exactly.';
   await chat.box.page('mochi-cafe', { 'index.html': SIGN, 'beans.json': JSON.stringify(BEANS), 'cafe.json': JSON.stringify(CAFE), 'photos/cafe-1.png': EXACT });
-  const page = await chat.page({ at: ADDRESS });
+  const page = await chat.page();
+  await chat.opens(page.pass, ['edit_page', { page: 'mochi-cafe' }]);
+  await page.wake();
   await page.shows(FITS);
   assert.deepEqual(await page.all('slider'), []);
   await open(page, 'Added on this box', 2);
@@ -214,52 +219,21 @@ test("a page's form is filled in and saved on the phone", (use) => use([], async
 
 // ---- From an address ----
 
-test("an address opens a page's form", (use) => use(() => { throw new Error('nothing is sent'); }, async (chat) => {
-  const page = await opened(chat);
-  await page.shows('The page mochi-cafe');
-  assert.equal(await page.holds('Small line'), 'Good morning');
-  assert.equal(chat.ai.sent.length, 0);
-  assert.equal(await page.tab.js('location.hash.includes("edit")'), false);
-  assert.equal(await page.kept('tvbox-chat-edit'), null);
-  // Closed, it stays so, also when the page is loaded again.
-  await page.tap('Not now');
-  await page.isGone('The page mochi-cafe');
-  await page.tab.reload();
-  await page.until('the chat opens', async () => (await page.on()) === 'talk');
+test('an old address opens only the chat', (use) => use([], async (chat) => {
+  await signOn(chat);
+  const before = await chat.asked({}, 'Hello');
+  const page = await chat.page({ of: before, at: '/chat#edit=mochi-cafe' });
+  await page.shows('Hello');
   await nap(500);
-  assert.equal(await page.has('The page mochi-cafe'), false);
+  assert.equal((await chat.talk(page.pass)).form, null);
+  assert.equal(await page.tab.js('location.hash.includes("edit")'), false);
   // And in a tab that is open.
   await page.tab.js('location.hash = "#edit=mochi-cafe"');
-  await page.shows('The page mochi-cafe');
+  await nap(500);
+  assert.equal((await chat.talk(page.pass)).form, null);
+  assert.ok(await page.has('Hello'));
   assert.deepEqual(page.tab.errors, []);
+  assert.equal((await chat.call('/api/chat/edit', { page: 'mochi-cafe' }, page.pass)).status, 404);
 }, TOP));
-
-test('an address leaves an open form alone', (use) => use([CHOOSE], async (chat) => {
-  await signOn(chat);
-  const page = await chat.page();
-  await chat.call('/api/chat/edit', { page: 'mochi-cafe' }, page.pass);
-  await page.wake();
-  await page.shows('The page mochi-cafe');
-  await page.type('Small line', 'Snow today');
-  const id = (await chat.talk(page.pass)).form.createSurface.surfaceId;
-  await page.tab.js('location.hash = "#edit=mochi-cafe"');
-  await page.shows('Finish the form first, or tap Not now.');
-  assert.equal((await chat.talk(page.pass)).form.createSurface.surfaceId, id);
-  assert.equal(await page.holds('Small line'), 'Snow today');
-}, TOP));
-
-test('an address waits while the box is busy', (use) => {
-  const answer = held();
-  return use([answer.promise], async (chat) => {
-    const other = await chat.page();
-    await signOn(chat);
-    await chat.ask(other.pass, 'Wait');
-    const page = await chat.page({ new: true, waits: false, at: ADDRESS });
-    await page.shows('The box is busy with another request. Try again in a moment.');
-    answer.go({ words: 'Done.' });
-    await page.shows('The page mochi-cafe');
-    await page.isGone('The box is busy with another request. Try again in a moment.');
-  }, TOP);
-});
 
 run();

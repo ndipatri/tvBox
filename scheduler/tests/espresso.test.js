@@ -198,7 +198,7 @@ const withForm = (use_) => withChat([], async (chat) => {
       return sign;
     },
     save: async (changes, photo) => {
-      assert.equal((await chat.call('/api/chat/edit', { page: 'harbor' }, pass)).status, 200);
+      assert.equal((await chat.opens(pass, ['edit_page', { page: 'harbor' }])).status, 202);
       const form = await formNow(chat, pass);
       const byId = new Map(form.components.map((c) => [c.id, c]));
       const idOf = (title, label) => form.components.find((c) => c.component === 'Column' && c.id !== 'root' && byId.get(c.children[0]).text === title)

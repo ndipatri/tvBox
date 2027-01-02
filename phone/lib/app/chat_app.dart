@@ -39,13 +39,7 @@ final class _PlaceShown extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (context.select((AccessNotifier access) => access.place)) {
     Opening() => const Padding(padding: EdgeInsets.all(16), child: NoticeLine()),
-    FirstSetUp(:final companies) => SetUpScreen.first(companies),
-    ChangingSettings(:final companies, :final settings) => SetUpScreen(
-      key: const ValueKey(SetUpKind.change),
-      kind: SetUpKind.change,
-      companies: companies,
-      settings: settings,
-    ),
+    final NeedsKey needs => SetUpScreen(needs: needs),
     Inside() => const TalkScreen(),
   };
 }

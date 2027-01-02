@@ -14,17 +14,12 @@ final class Opening implements Place {
   const Opening();
 }
 
-final class FirstSetUp implements Place {
+final class NeedsKey implements Place {
   final List<Company> companies;
+  final CompanyId company;
+  final String refused;
 
-  const FirstSetUp(this.companies);
-}
-
-final class ChangingSettings implements Place {
-  final List<Company> companies;
-  final Settings settings;
-
-  const ChangingSettings({required this.companies, required this.settings});
+  const NeedsKey({required this.companies, required this.company, required this.refused});
 }
 
 final class Inside implements Place {

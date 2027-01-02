@@ -14,12 +14,18 @@ const forms = require('../form.js');
 const PROVIDERS = chatAdapters(() => {});
 const [ANTHROPIC, OPENAI] = PROVIDERS;
 const OPUS = ANTHROPIC.models.find((m) => m.id === 'claude-opus-5-6'); // whose prices the sums below are in
+// What the AI answers when it is asked for suggestions, and whether it is.
+const made = (suggestions, more) => ({ calls: [['show_suggestions', { suggestions }]], ...more });
+const isForSuggestions = (read) => read.tools.some((t) => t.name === 'show_suggestions');
 const KEY = 'sk-ant-test-1234';
+const PIN = '482913'; // for the chat's settings
+const FREE = { in: 0, kept: 0, reused: 0, out: 0 };
 const newPass = () => crypto.randomBytes(32).toString('hex'); // a phone's own number
 const evening = [{ from: '12-01', to: '12-31', times: [{ start: '17:00', stop: '23:00' }] }];
 const FAMILY = { name: 'Family', items: ['photos/00001-beach.jpg'], schedule: evening };
 
 const FILES = {
+  'chat-pin': PIN + '\n',
   'christmas/tree.mp4': 'x', 'photos/00001-beach.jpg': 'x', 'photos/00002-cake.jpg': 'x', status: 'Christmas\n',
   'filters.json': JSON.stringify({ filters: [FAMILY] }),
   'github-filters.json': JSON.stringify({ filters: [{ name: 'Christmas', anyOf: ['christmas'], except: [], schedule: evening }] }),
@@ -38,7 +44,9 @@ const BEACH_ASK = 'Delete beach.jpg? This can\'t be undone.';
 async function withChat(steps, use, { files = {}, check = null, chat: forChat = {}, spent, offered = false, ...more } = {}) {
   const lines = [];
   const list = Array.isArray(steps) ? [...steps] : null;
-  const ai = standIn((read, one) => (list ? list.shift() || { words: 'Done.' } : steps(read, one)), { check });
+  const opening = []; // the box's own forms the AI is to open next: see chat.opens()
+  const ai = standIn((read, one) => (opening.length && / Open it$|\nOpen it$/.test(read.turns.at(-1).said || '') ? { calls: [opening.shift()], used: FREE } : list ? list.shift() || { words: 'Done.' } : steps(read, one)), { check });
+  let gone = 0; // of the minutes in later()
   const clock = { ms: 0, day: new Date(2026, 11, 21, 18, 0) };
   const waits = []; // what was waited for: { ms, over() }
   const timers = []; // what the chat does every so often: { ms, work() }
@@ -50,6 +58,8 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
   });
   const given = Object.assign({}, FILES, spent === undefined ? {} : { 'chat-spent.json': JSON.stringify({ [MONDAY]: spent }) }, files);
   await withBox(async (box) => {
+    const keptIn = path.join(box.root, 'chat-log');
+    const keptNow = () => new Map((fs.existsSync(keptIn) ? fs.readdirSync(keptIn) : []).map((f) => [path.join(keptIn, f), fs.readFileSync(path.join(keptIn, f), 'utf8')]));
     const chat = {
       box, ai, lines, waits, clock, timers,
       on: (file) => fs.existsSync(path.join(box.root, file)),
@@ -75,23 +85,55 @@ async function withChat(steps, use, { files = {}, check = null, chat: forChat = 
         if (body !== undefined) req.write(JSON.stringify(body));
         req.end();
       }),
-      setup: (body = {}, pass = newPass()) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', model: OPUS.id, key: KEY, limit: 2 }, body), pass),
-      // Changes only what is given.
-      change: (body, pass = newPass()) => chat.call('/api/chat/setup', body, pass),
+      // What the key screen sends.
+      setup: (body = {}, pass = newPass()) => chat.call('/api/chat/setup', Object.assign({ provider: 'anthropic', pin: PIN, key: KEY }, body), pass),
+      // Has the AI open one of the box's own forms on that phone: `call` is the
+      // tool and its arguments. Nothing of it counts in what the test looks at:
+      // what was sent, spent, logged and kept. What ask() answered, when it is refused.
+      opens: async (pass, call) => {
+        const [logged, kept] = [lines.length, keptNow()];
+        opening.push(call);
+        const r = await chat.ask(pass, 'Open it');
+        if (r.status !== 202) { opening.pop(); return r; }
+        await chat.rest(pass);
+        ai.sent.splice(ai.sent.findIndex((s) => /Open it$/.test(s.read.turns.at(-1).said || '')), 1);
+        lines.splice(logged, lines.length - logged);
+        for (const file of keptNow().keys()) kept.has(file) ? fs.writeFileSync(file, kept.get(file)) : fs.rmSync(file);
+        return r;
+      },
+      // The settings' form on that phone, filled in with `body` and the PIN:
+      // gives what Save sends. `pin` in it is another one.
+      settings: async (body = {}, pass = newPass(), show = 'settings') => {
+        const r = await chat.opens(pass, ['change_settings', { show }]);
+        assert.equal(r.status, 202, JSON.stringify(r.json));
+        const form = await formNow(chat, pass);
+        const { provider, model, ...values } = body;
+        return (more = {}) => chat.call('/api/chat/form', { id: form.id, message: form.message('save', Object.assign({ pin: PIN }, show === 'settings' ? { key: '' } : {}, model ? { model: [(provider || 'anthropic') + '/' + model] } : {}, values, more)) }, pass);
+      },
+      // Changes only what is given, as a person does in the form.
+      change: async (body, pass) => {
+        const mine = pass || newPass();
+        const r = await (await chat.settings(body, mine))();
+        if (!pass) await chat.call('/api/chat/again', {}, mine);
+        return r;
+      },
+      takeOff: async (pass = newPass()) => (await chat.settings({}, pass, 'take_off'))(),
       // Sets it up, and gives the phone's number.
-      ready: async (body) => {
+      ready: async ({ provider = 'anthropic', key = KEY, ...rest } = {}) => {
         const pass = newPass();
-        const r = await chat.setup(body, pass);
+        const r = await chat.setup({ provider, key }, pass);
         assert.equal(r.status, 200, r.status + ' ' + r.bytes);
+        if (Object.keys(rest).length) assert.equal((await chat.change(Object.assign({ provider }, rest))).status, 200);
         return pass;
       },
       phone: newPass,
-      // So many minutes go by, and whatever the chat does every minute is done.
+      // So many minutes go by, and whatever the chat does every so many is done.
       later: async (minutes) => {
         for (let i = 0; i < minutes; i++) {
           clock.ms += MINUTE;
           clock.day = new Date(clock.day.getTime() + MINUTE);
-          for (const t of timers) if (t.ms === MINUTE) await t.work();
+          gone += MINUTE;
+          for (const t of timers) if (gone % t.ms === 0) await t.work();
         }
       },
       ask: (pass, text = 'Do it') => chat.call('/api/chat/ask', { text }, pass),
@@ -256,8 +298,8 @@ const ASKS = 'Delete the playlist Party? This can\'t be undone. ';
 const without = (more) => { const { files, ...rest } = boxOf([FAMILY, TOGO], more); return { ...rest, files }; };
 
 module.exports = {
-  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, newPass, evening, FAMILY, FILES, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
+  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, PIN, newPass, evening, FAMILY, FILES, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
   CAKE, filterNamed, text, button, formOf, NAME, GRIND, BAG, COFFEE, BEANS, JPEG, formNow, mcpUse, CHANGE, beansOf, withCafe, STARTS, STOPS, FIRST_DAY,
   TWO_PHOTOS, PICTURES, PARTY, MB, filesDir, waiting, uploads, sendFile, CLIP, TOO_BIG, FAMILY_ITEM, CHRISTMAS_ITEM, listOf, PLAYLISTS, photosOf,
-  SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT, CAKE_AT, boxOf, TOGO, removing, ASKS, without,
+  SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT, CAKE_AT, boxOf, TOGO, removing, ASKS, without, made, isForSuggestions,
 };

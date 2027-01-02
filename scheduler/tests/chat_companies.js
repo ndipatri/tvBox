@@ -137,7 +137,8 @@ const COMPANIES = { anthropic, openai };
 // A stand-in for fetch, in front of every company.
 //   next(what was sent, as read() gives it) -> an answer as above, a promise of
 //     one, 'offline' (not reached) or 'never' (no answer comes)
-//   checks: the kind of trouble a key gets when it is checked, or null
+//   checks: the kind of trouble a key gets when it is checked, or null, or a
+//   function of the key and the model that gives it, or a promise of it
 // { fetch, sent: [{ url, options, headers, body, read }], checked: [the same], refused: [why] }
 function standIn(next, state = { check: null }) {
   const sent = [];
@@ -153,8 +154,10 @@ function standIn(next, state = { check: null }) {
     if (!company) { sent.push(one); return answer(200, {}); }
     if (options.method !== 'POST') {
       checked.push(one);
-      if (state.check === 'offline') throw offline();
-      return state.check ? company.trouble(state.check, {}) : answer(200, { id: url.split('/').pop() });
+      const model = url.split('/').pop();
+      const kind = typeof state.check === 'function' ? await state.check(one.key, model) : state.check;
+      if (kind === 'offline') throw offline();
+      return kind ? company.trouble(kind, {}) : answer(200, { id: model });
     }
     one.body = JSON.parse(options.body);
     sent.push(one);

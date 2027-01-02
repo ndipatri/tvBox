@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('assert');
 const { suite, png, nap, TEXT } = require('./chat-phone.js');
-const { FAMILY, KEY, text, button, formOf, NAME, GRIND, STARTS, STOPS, FIRST_DAY, PICTURES, PICK, PICK_BOX, photosOf, listOf, FAMILY_ITEM } = require('./chat-box.js');
+const { FAMILY, KEY, PIN, text, button, formOf, NAME, GRIND, STARTS, STOPS, FIRST_DAY, PICTURES, PICK, PICK_BOX, photosOf, listOf, FAMILY_ITEM } = require('./chat-box.js');
 
 const { PARTS } = require('../form.js');
 
@@ -126,6 +126,7 @@ test('a key is pasted', (use) => use([], async (chat) => {
   await page.type('The key', '');
   await hold('v', 'paste');
   assert.equal(await page.holds('The key'), KEY);
+  await page.type('PIN', PIN);
   await page.tap('Set up the chat');
   await page.shows('The chat is set up.');
 }));

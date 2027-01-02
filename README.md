@@ -292,15 +292,22 @@ The box can take requests in your own words by itself, at **http://tvbox.local/c
 To set it up, on your phone at home:
 
 1. Type the box's address, then `/chat`: `http://tvbox.local/chat`, or its number, such as `http://10.0.0.25/chat`.
-2. Pick the model.
-3. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
-4. Back on the box's page, paste the key, and say the most it may spend a day. Tap **Set up the chat**.
+2. Follow the link to Anthropic's page for keys. Make a key for the box alone, with a monthly limit of its own, and copy it.
+3. Read the box's PIN. Setup made it, and only you can see it, on a computer:
+
+   ```bash
+   ssh tvbox.local cat video-scheduler/chat-pin
+   ```
+
+4. Back on the box's page, paste the key, type the PIN, and tap **Set up the chat**.
+
+It starts with Claude Opus 5.6 and at most $2 a day. To change that, ask it: see [Changing its settings](#changing-its-settings).
 
 The chat is an app that the box itself gives your phone, about 4 MB, so its first opening takes a few seconds longer. After that the phone keeps it. A box that was updated gives a new one the next time you open it. It needs a browser of the last few years.
 
 Every QR code the box shows on the TV opens the chat. The page for [adding photos](#put-photos-and-videos-on-the-tv) has a link to it at the bottom, **Ask the box**, and the chat has the link **Add photos**.
 
-**There is no password.** Anyone on your Wi‑Fi can use the chat, and can change its settings: its model, its key, its daily limit, or take it off the box. They can't see the key. The one limit they can't change is the key's own, on Anthropic's page, so always set one there.
+**Anyone on your Wi‑Fi can use the chat**, with no password, up to your daily limit. Only someone with the PIN can change its settings. Nobody can see the key. Give the key a limit of its own on Anthropic's page too.
 
 To keep it as an app, with its own icon and named after the box (such as **Ask tvbox**):
 
@@ -313,7 +320,15 @@ The app works only on your home Wi‑Fi.
 
 <img src="docs/images/chat-suggestions.jpg" width="320" alt="The chat on a phone before anything is asked: five suggestions above the box to type in, such as Change the decaf grind size, and the link Add photos">
 
-The AI makes them from the last 50 questions anyone asked. It does that once nobody has asked anything for 10 minutes, if there was a new question, and each time costs about a cent with Claude Opus 5.6. Everyone on your Wi‑Fi sees the same ones. The AI is told to leave out names and anything private, but it can get that wrong, so don't type in the chat what nobody else at home should see. A new box shows five of its own. In **Settings**, you can change how many questions they are made from: 10 to 200, or 0 for no suggestions.
+The AI makes them from the last 50 questions anyone asked. It does that once nobody has asked anything for 10 minutes, if there was a new question, and each time costs about a cent with Claude Opus 5.6. Everyone on your Wi‑Fi sees the same ones. The AI is told to leave out names and anything private, but it can get that wrong, so don't type in the chat what nobody else at home should see. A new box shows five of its own. You can change how many questions they are made from: 10 to 200, or 0 for no suggestions.
+
+#### Changing its settings
+
+Ask "Change the model", "Change the daily limit" or "Show me your settings". The box shows a form with the model, a place for a new key, the most to spend a day, and how many questions the suggestions are made from. Change what you want, type the PIN, and tap **Save**. To switch the chat off, ask "Take the chat off this box", then delete its key on Anthropic's page too.
+
+The box checks the PIN itself. The AI never gets it, so it can't tell anyone. After five wrong tries, the box makes everyone wait before the next one: a minute at first, up to an hour. The PIN crosses your Wi‑Fi without encryption, like the key, so type it only at home.
+
+#### What you can ask for
 
 **It can show you a list.** Ask "Show me all playlists" or "What photos are on the box?", and you get a list with buttons on each thing:
 
@@ -339,10 +354,9 @@ A tap on any button but **Play** is the same as typing the request, so it takes 
 - **It asks before it deletes anything**, changes a playlist you have, or shows a new website: nothing happens until you tap **Yes**.
 - **What it costs:** in a trial of everyday requests, about 0.2 cents each with Claude Haiku 5.5, 3 cents with Claude Sonnet 5.6 and 8 cents with Claude Opus 5.6. With forms and Claude Opus 5.6, a new cafe sign with three photos came to about 16 cents, and a change to one 8 to 13 cents. The page shows about how much went today, and the box stops at your daily limit. Anthropic's own bill is the true one.
 - **What is sent:** what you type, what the box answers, what you fill in on a form, and, when a request needs them, pictures of the TV, of the photos on the box and of the pages it hosts. The last questions anyone asked are sent too, to make the suggestions. They go to Anthropic. So a photo you put on a sign can be seen by the AI when it checks the sign. Photos and videos you add for the TV stay on the box, unless the AI needs to look at one to do what you ask. Where a photo was taken is removed before it leaves your phone. The setup page links to what it keeps.
-- **Where the key is:** on the box only. The page never shows more than its last 4 characters. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
-- **Changing it:** tap **Settings** for another model, key or limit, or to take the chat off. Then delete the old key on Anthropic's page too.
+- **Where the key is:** on the box only. No page shows it, and the AI isn't given it. It crosses your Wi‑Fi once, when you paste it, without the encryption websites use, which is why it should have a limit of its own.
 - **See what was asked:** the box keeps every conversation for 90 days, without the pictures. Only you can read them, on a computer: `ssh tvbox.local 'node ~/tvBox/scheduler/chat-log.js'` shows the last day with a chat; add a date, such as `2026-12-27`, or `all`, at the end for others, and `full` to see everything the box's tools answered.
-- **Not from a sign's link.** Anyone on your Wi‑Fi can change a page the box hosts, such as a sign (its address has `:8090` in it), so don't type a key after following a link from one. The box's own page, your Home Screen and the address you type are fine.
+- **Not from a sign's link.** Anyone on your Wi‑Fi can change a page the box hosts, such as a sign (its address has `:8090` in it), so don't type a key or the PIN after following a link from one. The box's own page, your Home Screen and the address you type are fine.
 
 ### When tvbox.local doesn't open
 
@@ -517,7 +531,9 @@ Ask your assistant "What's on the TV, and why?" first. It can see the screen and
 | A website shows black, or an old picture | The page can't be loaded: check its address on the box's Wi‑Fi. The log says `Couldn't load <address> for <playlist>: <why>` |
 | The chat says it can't reach Anthropic | The internet dropped out for more than a few seconds. It has already tried again for up to a minute: say "Try again" when it's back |
 | The chat says the account is out of credit | Add credit on the company's page, or raise the limit you gave the key there |
-| The chat says not enough is left of today's limit | It starts again at midnight, or raise it under **Settings**. A form you were filling in stays |
+| The chat says not enough is left of today's limit | It starts again at midnight, or raise it the day after: ask "Change the daily limit". A form you were filling in stays |
+| The chat shows **Set up the chat** again | Anthropic no longer accepts the box's key. Make a new one there, and put it in with the PIN |
+| You forgot the PIN | `ssh tvbox.local cat video-scheduler/chat-pin` shows it. To choose your own, 4 to 12 digits, write it in that file |
 | The chat says a form is closed | An hour went by, or someone tapped **Start again**. Ask for the form again |
 | A playlist won't start: `Nothing in … yet` | It's empty: ask for something to be put in it |
 | Playlists can't be changed: `couldn't change its playlists over from tags yet` | The box's card may be full or damaged. The playlists still play. Its log says why, and it tries again when it starts |

@@ -90,7 +90,7 @@ The page came with a playlist named after it, like **Harbor Coffee**: all day, e
 
 ## 5. The form: their coffees, name and picture
 
-The chat has to be set up first, once: open `http://tvbox.local/chat` on their phone and follow the README's **Ask the box from your phone**. They type the key there themselves: never ask for it. If they don't want a chat, skip this and fill the sign in for them (step 6).
+The chat has to be set up first, once: open `http://tvbox.local/chat` on their phone and follow the README's **Ask the box from your phone**. They type the key and the box's PIN there themselves: never ask for either. If they don't want a chat, skip this and fill the sign in for them (step 6).
 
 They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the chat. "Change the cafe sign", typed there, opens the sign's form.
 

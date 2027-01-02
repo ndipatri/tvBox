@@ -20,6 +20,7 @@ import 'fields/mover_part.dart';
 import 'fields/photo_part.dart';
 import 'fields/picture_choice_part.dart';
 import 'fields/picture_part.dart';
+import 'fields/secret_part.dart';
 import 'fields/text_part.dart';
 import 'fields/time_part.dart';
 import 'forms_notifier.dart';
@@ -54,6 +55,7 @@ final class FormCard extends StatelessWidget {
               parts: {
                 'Button': _button,
                 'TextField': TextPart.new,
+                'SecretField': SecretPart.new,
                 'ChoicePicker': MenuPart.new,
                 'Slider': MoverPart.new,
                 'DateTimeInput': (part) => TimePart(part, form: form.id),
@@ -71,7 +73,12 @@ final class FormCard extends StatelessWidget {
             ),
             WrongWords(form.said),
             OutlinedButton(onPressed: form.canBeClosed ? lettingGo(() => unawaited(forms.notNow())) : null, child: const Text('Not now')),
-            Text("Don't put a password or a key in here: what you fill in goes to the AI.", style: context.letters.bodySmall),
+            Text(
+              form.hasSecrets
+                  ? "What you fill in goes only to the box, over your home Wi-Fi without the encryption websites use. The AI isn't given the key or the PIN."
+                  : "Don't put a password, a key or the PIN in here: what you fill in goes to the AI.",
+              style: context.letters.bodySmall,
+            ),
           ],
         ),
       ),

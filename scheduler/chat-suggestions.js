@@ -19,6 +19,9 @@ const ENOUGH = 5; // questions: with fewer, the box's own stay
 const MOST = 5; // suggestions
 const LETTERS = { least: 3, most: 60 }; // in one
 const MOST_OF_A_QUESTION = 200; // letters: what is asked is in its first words
+// A guess at the PIN for the settings, right (chat-log.js hid it) or wrong. They
+// must look the same here: everyone sees what the AI makes of them.
+const GUESS = /\[the PIN\]|[0-9]{4,}/g;
 const MINUTE = 60 * 1000;
 const QUIET = 10 * MINUTE; // without a question, before any are made
 const AGAIN = 60 * MINUTE; // after a try that cost nothing
@@ -110,7 +113,7 @@ function createSuggestions({ file, logDir, log, note, now, tick, clockIsSet, eve
     if (which !== setups) return; // taken off or changed meanwhile: nothing is sent for it
     const newest = asked.length ? asked[asked.length - 1].at : null;
     if (asked.length < ENOUGH || newest === has.sent) return;
-    const said = JSON.stringify(asked.map(({ text, asked: how }) => Object.assign({ asked: Array.from(text).slice(0, MOST_OF_A_QUESTION).join('') }, how === 'suggestion' ? { tapped: true } : {})));
+    const said = JSON.stringify(asked.map(({ text, asked: how }) => Object.assign({ asked: Array.from(text.replace(GUESS, '[number]')).slice(0, MOST_OF_A_QUESTION).join('') }, how === 'suggestion' ? { tapped: true } : {})));
     const asks = Object.assign({}, model, ANSWER);
     const letters = said.length + INSTRUCTIONS.length + JSON.stringify(SHOW_SUGGESTIONS).length;
     const most = (Math.ceil(letters / 2) * Math.max(model.prices.in, model.prices.keep) + asks.maxTokens * model.prices.out) / 1e6;

@@ -154,6 +154,8 @@ final class OpenForm {
 
   SurfaceId get id => message.id;
 
+  bool get hasSecrets => _secrets.isNotEmpty;
+
   bool get isBusy => going || picking.isNotEmpty;
 
   bool get canBeSent => !isBusy;
@@ -174,6 +176,8 @@ final class OpenForm {
   bool hasNothingToMove(PartId mover) => message.parts.any((part) => part.mover == mover && _fits(part));
 
   OpenForm holding(PartId part, Object? value) => _with(values: {...values, part: value}, wrong: _without(part));
+
+  OpenForm forgettingSecrets() => _with(values: {...values, for (final part in _secrets) part: ''});
 
   OpenForm finding(Map<PartId, String> next) => _with(wrong: next);
 
@@ -198,11 +202,19 @@ final class OpenForm {
 
   Json toMap() => {
     'id': id.value,
-    'values': {for (final MapEntry(:key, :value) in values.entries) key.value: value},
+    'values': {
+      for (final MapEntry(:key, :value) in values.entries)
+        if (!_secrets.contains(key)) key.value: value,
+    },
     'files': {
       for (final line in lines.values.expand((all) => all))
         if (line.stage case OnTheBox(:final name)) name.value: line.toMap(),
     },
+  };
+
+  Set<PartId> get _secrets => {
+    for (final part in message.parts)
+      if (part.isSecret) part.id,
   };
 
   bool _fits(Part part) => switch (measured[part.id]) {

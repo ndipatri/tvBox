@@ -155,22 +155,4 @@ test('a tap on an old page still counts as a tap', (use, browser) => {
   }, withSuggestions(TWO));
 });
 
-const COUNT = 'Questions to make suggestions from';
-test('the number of questions is set on the page', (use) => use([], async (chat) => {
-  const page = await chat.page({ new: true });
-  await offers(page, TWO);
-  await page.tap('Settings');
-  assert.equal(await page.holds(COUNT), '50');
-  for (const wrong of ['9', '']) {
-    await page.type(COUNT, wrong);
-    await page.tap('Save');
-    await page.shows('Choose 10 to 200 questions, or 0 for no suggestions.');
-  }
-  await page.type(COUNT, '0');
-  await page.tap('Save');
-  await page.shows('Saved.');
-  await offers(page, []);
-  assert.equal(JSON.parse(chat.text('chat.json')).questions, 0);
-}, withSuggestions(TWO)));
-
 run();
