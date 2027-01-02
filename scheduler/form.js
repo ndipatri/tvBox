@@ -109,6 +109,9 @@
   // one there is, `shape` the width of its room over the height, and `mover` the
   // id of the slider that moves it there, which `middle` is the start of.
   const OWN_PARTS = {
+    // What is typed in it goes to the box and nowhere else: answerOf() gives
+    // it apart, and the page keeps it nowhere.
+    SecretField: { needs: { label: WORDS, path: PATH } },
     PicturePicker: {
       needs: { label: WORDS, path: PATH, takes: oneOf('photos', 'videos', 'both') },
       may: { now: { is: isShown, must: 'a picture or video on a page' }, shape: { is: (v) => isNumber(v) && v > 0, must: 'a number over 0' }, mover: CHILD, middle: NUMBER, checks: NEEDED },
@@ -257,6 +260,9 @@
     } else if (part.component === 'PhotoPicker') {
       if (!none && given !== '') refuse(part.id + ': a PhotoPicker starts empty. Leave it out of data, and show the picture there is now with an Image.');
       start = '';
+    } else if (part.component === 'SecretField') {
+      if (!none) refuse(part.id + ': a SecretField starts empty.');
+      start = '';
     } else if (part.component === 'PicturePicker') {
       if (!none) refuse(part.id + ': a PicturePicker starts empty. What is there goes in now.');
       start = '';
@@ -376,7 +382,8 @@
     };
   }
 
-  // The box's check of such a message: { button, label, values (as sent),
+  // The box's check of such a message: { button, label, values (as sent), secrets
+  // (what SecretFields hold, which is in none of the others),
   // photos, files, shown (a line for each, for the conversation) }, or { wrong }.
   // `kindSent(part, name)`: whether what was sent for that part under that
   // name is a photo or a video, or null.
@@ -391,10 +398,18 @@
     const photos = [];
     const files = []; // { name, kind }
     const shown = [];
+    const values = {};
+    const secrets = {};
     for (const part of parts) {
-      const value = context[keyOf(pathOf(part))];
+      const at = keyOf(pathOf(part));
+      const value = context[at];
       const why = wrongWith(part, value);
       if (why) return wrong(part.label + ': ' + why);
+      if (part.component === 'SecretField') {
+        secrets[at] = value;
+        continue;
+      }
+      values[at] = value;
       if (part.component === 'PhotoPicker' && value) {
         if (!kindSent(part, value)) return wrong(part.label + ': Pick the photo again.');
         photos.push(value);
@@ -416,7 +431,7 @@
       shown.push(part.label + ': ' + inWords(part, value));
     }
     const label = components.find((p) => p.id === button.child).text;
-    return { button: button.action.event.name, label, values: context, photos, files, shown };
+    return { button: button.action.event.name, label, values, secrets, photos, files, shown };
   }
   function inWords(part, value) {
     if (part.component === 'PhotoPicker') return value ? 'a new photo' : 'no new photo';

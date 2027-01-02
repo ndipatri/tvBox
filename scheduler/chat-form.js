@@ -1,6 +1,6 @@
 // The chat's own tools for forms in the conversation, for the person to fill
-// in, which other agents don't have: one the AI makes itself, and two the box
-// makes. What a form may be is in form.js.
+// in, which other agents don't have: one the AI makes itself, and three the box
+// makes. What a form may be is in form.js, and the settings' in chat-settings.js.
 'use strict';
 const { PARTS, MOST_PARTS } = require('./form.js');
 
@@ -84,4 +84,15 @@ const EDIT_PAGE = {
   },
 };
 
-module.exports = { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, SAYS, videoForm };
+const CHANGE_SETTINGS = {
+  name: 'change_settings',
+  description: 'Shows the person the form of this chat\'s own settings, filled in as they are: the AI model it uses, its key, the most to spend a day, and how many questions the suggestions are made from. Use it whenever they want any of these seen or changed, also when they said what it should be: they fill it in. ' +
+    'With show: take_off, it is a form to take the chat off this box. ' +
+    'The box saves it by itself, with a PIN they type there, so this ends your answer, and nothing asked for after it is done. You are told with the next question what they changed.',
+  inputSchema: {
+    type: 'object',
+    properties: { show: { type: 'string', enum: ['settings', 'take_off'], description: 'settings unless given.' } },
+  },
+};
+
+module.exports = { SHOW_FORM, CHOOSE_VIDEO, EDIT_PAGE, CHANGE_SETTINGS, SAYS, videoForm };

@@ -168,9 +168,18 @@ final class FormsHub {
     _set(form.id, (form) => form.sending(now: true));
     _notices.quiet();
     final answer = await _box.send(const BoxPath('/api/chat/form'), {'id': form.id.value, 'message': _rules.tapped(form.message, button, sent, _clock.now())});
-    _set(form.id, (form) => form.sending(now: false));
+    _set(form.id, (form) => form.sending(now: false).forgettingSecrets());
     await _conversation.read();
-    if (answer case Trouble(:final words)) _isOpen(form.id) ? _set(form.id, (form) => form.sayingBelow(words)) : _notices.wrong(words);
+    switch (answer) {
+      case Trouble(:final words):
+        if (!_isOpen(form.id)) return _notices.wrong(words);
+        _set(form.id, (form) => form.sayingBelow(words));
+        _events.add(LookAtPart(button));
+      case Given(:final value) when value.flag('off'):
+        _notices.say(value.text('message'));
+      case Given():
+        return;
+    }
   }
 
   Future<(BoxFileName name, PhotoStage stage, String words)> _sendPhoto(SurfaceId id, PartId part, PhoneFile file) async {

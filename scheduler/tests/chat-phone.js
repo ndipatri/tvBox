@@ -99,7 +99,7 @@ function phoneOn(tab, folder, more) {
       const { top, bottom } = await room();
       const still = was && Math.abs(was.y - at.y) < 0.5;
       const inside = at.middle.y > top + 8 && at.middle.y < bottom - 8;
-      const fixed = ['Start again', 'Settings', 'Ask', TEXT].includes(thing.name);
+      const fixed = ['Start again', 'Ask', TEXT].includes(thing.name);
       if (still && (inside || fixed)) return at;
       if (still) await tab.wheel(Math.max(-400, Math.min(400, at.middle.y - (top + bottom) / 2)), 195, (top + bottom) / 2);
       was = at;
@@ -295,7 +295,7 @@ function phoneOn(tab, folder, more) {
   const on = async () => {
     const tree = await tab.tree();
     const here = (role, name) => tree.some((x) => x.role === role && x.name === name);
-    if (here('heading', 'Set up the chat') || here('heading', 'Settings')) return 'setup';
+    if (here('heading', 'Set up the chat')) return 'setup';
     return here('textbox', TEXT) ? 'talk' : '';
   };
   return Object.assign(more, {

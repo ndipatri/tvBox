@@ -16,6 +16,7 @@
 #   - installs the video sync as ~/video-scheduler/sync
 #   - sets up adding photos on the website: the photos folder (no PIN:
 #     anyone on the home Wi-Fi can add them; an old upload-pin file goes)
+#   - makes the PIN for the chat's settings, if there is none
 #   - keeps the log from growing forever (/etc/logrotate.d/tvbox)
 #   - installs and starts tvbox.service (player and website) and
 #     tvbox-sync.timer (sync a minute after boot, then hourly)
@@ -74,7 +75,7 @@ timedatectl set-ntp true
 
 say "Copying the player and website to /opt/tvbox"
 mkdir -p "$app"
-for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js tied.js address_code.js overlay.js webshot.js browser.js in_page.js live_page.js page_slots.js small_picture.js page_video.js page_form.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js list.js chat-log.js chat-suggestions.js private_file.js website.js; do
+for f in config.js logic.js mpv.js media_size.js player.js tilt.js power_sensor.js cec.js screen.js tied.js address_code.js overlay.js webshot.js browser.js in_page.js live_page.js page_slots.js small_picture.js page_video.js page_form.js pages.js mcp.js chat.js chat-port.js chat-anthropic.js chat-openai.js chat-page.js form.js chat-form.js chat-settings.js list.js chat-log.js chat-suggestions.js private_file.js website.js; do
   cp "$here/$f" "$app/$f"
 done
 mkdir -p "$app/icons"
@@ -108,6 +109,13 @@ mkdir -p "$videos/photos"
 if [ -f "$videos/upload-pin" ]; then
   rm -f "$videos/upload-pin"
   echo "    The upload PIN is no longer used, so it was removed."
+fi
+
+say "Making the PIN for the chat's settings, if there is none"
+if node "$here/chat-settings.js" "$videos/chat-pin"; then
+  echo "    The PIN is in ~/video-scheduler/chat-pin. To read it: cat ~/video-scheduler/chat-pin"
+else
+  echo "    WARNING: the PIN couldn't be made, so the chat's settings can't be changed. Look at ~/video-scheduler/chat-pin."
 fi
 
 owned "$videos"

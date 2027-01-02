@@ -1675,6 +1675,7 @@ function startWebsite(options, port) {
     now: options.now,
     clockIsSet: options.clockIsSet,
     file: options.videoRoot + '/chat.json',
+    pinFile: options.videoRoot + '/chat-pin',
     spentFile: options.videoRoot + '/chat-spent.json',
     suggestionsFile: options.videoRoot + '/chat-suggestions.json',
     pagePicture: pages.picture,

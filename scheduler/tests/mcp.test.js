@@ -1147,6 +1147,20 @@ test('an agent is told why a file can\'t be read', () => withBox(async (box) => 
   assert.equal(await refused(box, 'read_page', { name: 'a b&file=c' }), "There's no page called a b&file=c.");
 }));
 
+test('an agent is given the chat\'s address for a page\'s form', () => withBox(async (box) => {
+  const { how } = (await done(box, 'list_pages', {}, { Host: '10.0.0.25' })).data;
+  const says = how['change it from a phone'];
+  assert.match(says, /http:\/\/10\.0\.0\.25\/chat: ask there to change that page/);
+  assert.ok(!/#edit=/.test(JSON.stringify(how)));
+}));
+
+test('other agents can\'t change the chat\'s settings', () => withBox(async (box) => {
+  const names = (await toolList(box)).map((t) => t.name);
+  assert.ok(names.includes('see_tv') && !names.includes('change_settings'));
+  const r = await send(box, callOf('change_settings', {}));
+  assert.ok(r.json.error || r.json.result.isError, JSON.stringify(r.json));
+}));
+
 test('an agent changes one number on a sign', () => withBox(async (box) => {
   await box.page('sign', { 'beans.json': JSON.stringify({ regular: { grind: 11.5 }, decaf: { name: 'Colombian', grind: 6.5 } }) });
   const { how } = (await done(box, 'list_pages')).data;

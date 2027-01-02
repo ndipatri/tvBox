@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../access/ui/access_notifier.dart';
 import '../../app/add_photos_link.dart';
 import '../../app/heading.dart';
 import '../../app/let_go.dart';
@@ -34,7 +33,7 @@ final class TalkScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _TopBar(talk: talk),
+            const _TopBar(),
             Expanded(child: _Said(talk: talk)),
             AskBar(talk: talk),
           ],
@@ -45,9 +44,7 @@ final class TalkScreen extends StatelessWidget {
 }
 
 final class _TopBar extends StatelessWidget {
-  final Talk talk;
-
-  const _TopBar({required this.talk});
+  const _TopBar();
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -59,14 +56,11 @@ final class _TopBar extends StatelessWidget {
           onPressed: context.watch<ConversationNotifier>().canStartAgain ? lettingGo(() => _startAgain(context)) : null,
           child: const Text('Start again'),
         ),
-        TextButton(onPressed: () => _settings(context), child: const Text('Settings')),
       ],
     ),
   );
 
   void _startAgain(BuildContext context) => unawaited(context.read<ConversationNotifier>().startAgain());
-
-  void _settings(BuildContext context) => context.read<AccessNotifier>().openSettings(talk.settings);
 }
 
 final class _WhoReads extends StatelessWidget {

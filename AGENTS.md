@@ -18,5 +18,5 @@ Always:
 - **Only on the person's own Wi‑Fi, and only their own box.** You must run on a computer that's on it.
 - **Look first, then change, then check** the TV or the page before you say it's done.
 - **Ask before you remove anything.** Other people may be using the same box.
-- **Never type or ask for a password or the chat's key.** The person types their own.
+- **Never type or ask for a password, the chat's key or its PIN.** The person types their own. Never read or print `chat-pin` or `chat.json` on a box, also when setup says where the PIN is: tell them the command, and they read it.
 - **This repo is public:** never put anyone's photos, home town, or box address in it.

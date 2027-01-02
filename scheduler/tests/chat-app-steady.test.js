@@ -7,11 +7,6 @@ const { held, SEE, formOf, STOPS } = require('./chat-box.js');
 
 const { test, run } = suite();
 const LONG = Array.from({ length: 60 }, (x, i) => 'Line ' + (i + 1)).join('\n');
-const LIMIT = 'The most to spend a day, in dollars';
-const settings = async (page) => {
-  await page.tap('Settings');
-  await page.until('Settings is open', async () => (await page.on()) === 'setup');
-};
 
 test('a conversation with a picture stays where it is read', (use) => {
   const gate = held();
@@ -33,16 +28,6 @@ test('a conversation with a picture stays where it is read', (use) => {
   }, { snapshot: async () => { if (++asked > 1) await gate.promise; return { jpeg: png(96, 54), turned: 0 }; } });
 });
 
-test('a key doesn\'t stay in the page', (use) => use([], async (chat) => {
-  const page = await chat.page();
-  await settings(page);
-  await page.type('The key', 'sk-ant-made-up');
-  await page.tap('Take the chat off this box');
-  await page.tap('Yes');
-  await page.until('it is set up again', async () => (await page.all('heading', 'Set up the chat')).length > 0);
-  assert.equal(await page.holds('The key'), '');
-}));
-
 test('words typed after Ask are kept', (use) => use([{ words: 'Hi.' }], async (chat) => {
   let hold = null;
   const page = await chat.page({ answered: async ({ path }) => { if (hold && path === '/api/chat/talk') await hold.promise; } });
@@ -56,16 +41,6 @@ test('words typed after Ask are kept', (use) => use([{ words: 'Hi.' }], async (c
   late.go();
   await page.shows('Hi.');
   assert.deepEqual([await page.holds(TEXT), await page.kept('tvbox-chat-words')], ['and next', 'and next']);
-}));
-
-test('a limit that is no number is refused', (use) => use([], async (chat) => {
-  const page = await chat.page();
-  await settings(page);
-  await page.type(LIMIT, '1e999');
-  await page.sends('/api/chat/setup', () => page.tap('Save'));
-  await page.until('Save can be tapped again', async () => !(await page.isOff('Save')));
-  await page.shows('Choose a daily limit from $0.50 to $50.');
-  assert.equal(await page.on(), 'setup');
 }));
 
 test('a clock goes with its form', (use) => use([{ calls: [formOf([STOPS], { stops: '21:00' })] }], async (chat) => {
@@ -104,8 +79,7 @@ test('a picture of the TV that was missed is asked for again', (use) => use([{ c
   await nap(300);
   assert.equal((await page.all('image')).length, 0);
   away = false;
-  await settings(page);
-  await page.tap('Back to the chat');
+  await page.wake();
   await page.until('the picture shows', async () => (await page.all('image')).length > 0);
 }));
 

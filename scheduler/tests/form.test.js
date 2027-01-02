@@ -96,7 +96,7 @@ test('only an answer that fits the form is taken', () => {
   const slider = { id: 'size', component: 'Slider', label: 'Size', path: '/size', min: 0, max: 10, steps: 20 };
   const m = fine([name, grind, kind, slider, { id: 'on', component: 'CheckBox', label: 'On', path: '/on' }, { id: 'photo', component: 'PhotoPicker', label: 'Photo', path: '/photo' }], { size: 5 });
   const good = { name: 'Hologram', grind: 11.5, kind: ['a'], size: 5.5, on: true, photo: 'chat-good' };
-  assert.deepEqual(filled(m, good), { button: 'save', label: 'Save', photos: ['chat-good'], files: [],
+  assert.deepEqual(filled(m, good), { button: 'save', label: 'Save', secrets: {}, photos: ['chat-good'], files: [],
     values: { 'decaf.name': 'Hologram', 'decaf.grind': 11.5, kind: ['a'], size: 5.5, on: true, photo: 'chat-good' },
     shown: ['Name: Hologram', 'Grind: 11.5', 'Kind: A', 'Size: 5.5', 'On: yes', 'Photo: a new photo'] });
   for (const odd of [{ name: 'x'.repeat(501) }, { name: 5 }, { name: '' }, { grind: '11.5' }, { grind: 80 }, { grind: Infinity }, { kind: ['z'] }, { kind: ['a', 'b'] }, { kind: 'a' }, { size: 11 }, { size: '' }, { on: 'yes' }, { photo: 'chat-other' }, { photo: 5 }]) {
@@ -116,7 +116,7 @@ test('a button sends only what it names', () => {
   assert.equal(m.wrong, undefined, m.wrong);
   assert.deepEqual(form.sendsOf(m.components, 'skip'), []);
   assert.deepEqual(form.sendsOf(m.components, 'save').map((p) => p.id), ['name']);
-  assert.deepEqual(form.answerOf('f1', m.components, form.tapped('f1', m.components, 'skip', { name: '' }, NOW), () => false), { button: 'skip', label: 'Skip', values: {}, photos: [], files: [], shown: [] });
+  assert.deepEqual(form.answerOf('f1', m.components, form.tapped('f1', m.components, 'skip', { name: '' }, NOW), () => false), { button: 'skip', label: 'Skip', values: {}, secrets: {}, photos: [], files: [], shown: [] });
 });
 
 const starts = { id: 'starts', component: 'DateTimeInput', label: 'Starts', path: '/starts' };
@@ -156,6 +156,17 @@ test('forms work the same in a page', () => {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'form.js'), 'utf8'), page);
   assert.deepEqual(Object.keys(page.tvboxForm).sort(), Object.keys(form).sort());
   assert.ok(!fs.readFileSync(path.join(__dirname, '..', 'form.js'), 'utf8').includes('</script'));
+});
+
+test('a secret is apart from all else that was filled in', () => {
+  const pin = { id: 'pin', component: 'SecretField', label: 'PIN', path: '/pin' };
+  const input = { components: [root('name', 'pin', 'save'), name, pin, save, words], data: {} };
+  assert.match(form.read(input).wrong, /SecretField/, 'no AI can use one');
+  const { components } = form.read(input, undefined, true);
+  const got = form.answerOf('f1', components, form.tapped('f1', components, 'save', { name: 'Milano', pin: '482913' }, NOW), () => false);
+  assert.deepEqual(got.secrets, { pin: '482913' });
+  assert.ok(!JSON.stringify(Object.assign({}, got, { secrets: null })).includes('482913'));
+  assert.ok(got.shown.some((l) => /Milano/.test(l)) && !got.shown.some((l) => /PIN/.test(l)));
 });
 
 (async () => {

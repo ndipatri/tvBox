@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum FieldKind { words, secret, count, amount }
+enum FieldKind { words, secret }
 
 final class PlainField extends StatelessWidget {
   final String label;
@@ -19,11 +19,6 @@ final class PlainField extends StatelessWidget {
     autofillHints: null,
     autocorrect: false,
     enableSuggestions: false,
-    keyboardType: switch (kind) {
-      FieldKind.words || FieldKind.secret => TextInputType.text,
-      FieldKind.count => TextInputType.number,
-      FieldKind.amount => const TextInputType.numberWithOptions(decimal: true),
-    },
     inputFormatters: [LengthLimitingTextInputFormatter(longest)],
     decoration: InputDecoration(labelText: label),
     onSubmitted: onSubmitted,

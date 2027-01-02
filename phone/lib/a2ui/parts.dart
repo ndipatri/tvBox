@@ -48,6 +48,7 @@ List<ComponentImplementation> partsWith(Map<String, PartBuilder> ours, PartSurro
 ];
 
 const Map<String, Json> _more = {
+  'SecretField': {'value': _words},
   'DayPicker': {'value': _words},
   'PhotoPicker': {'value': _words},
   'FilePicker': {'value': _wordsList},

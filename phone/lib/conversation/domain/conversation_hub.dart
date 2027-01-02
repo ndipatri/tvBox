@@ -42,8 +42,6 @@ final class ConversationHub {
   };
 
   void start() {
-    _wants(_page.askedFirst);
-    _page.asked.listen(_askedFor);
     _access.events.listen(_moved);
     _page.returns.listen(_cameBack);
   }
@@ -135,34 +133,6 @@ final class ConversationHub {
     }
   }
 
-  Future<void> _enter() async {
-    await read();
-    await _openWanted();
-  }
-
-  void _askedFor(PageName page) {
-    _wants(page);
-    if (_inside) unawaited(_openWanted());
-  }
-
-  void _wants(PageName page) {
-    if (page.value.isNotEmpty) _kept.keep(KeptName.edit, page.value);
-  }
-
-  Future<void> _openWanted() async {
-    if (!_inside || _working.contains(Work.edit)) return;
-    if (_kept.read(KeptName.edit) case Held(text: final page)) {
-      switch (await _once(Work.edit, () => _box.send(const BoxPath('/api/chat/edit'), {'page': page}))) {
-        case Refused(status: 503) || OutOfReach():
-          _clock.after(_whenLost, _openWanted);
-        case Refused(status: 403):
-          return;
-        case Given() || Refused():
-          _kept.forget(KeptName.edit);
-      }
-    }
-  }
-
   void _show(Talk talk) {
     final had = talk.id == _seen.id ? _seen.messages : 0;
     final more = talk.messages.length > had;
@@ -207,10 +177,8 @@ final class ConversationHub {
     switch (event) {
       case Inside():
         _inside = true;
-        unawaited(_enter());
-      case ChangingSettings():
-        _stop();
-      case Opening() || FirstSetUp():
+        unawaited(read());
+      case Opening() || NeedsKey():
         _stop();
         _question = const QuestionId('');
         _events.add(const NoTalk());

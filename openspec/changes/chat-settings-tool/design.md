@@ -152,6 +152,29 @@ The **Settings** link, `ChangingSettings`, the change half of `set_up_screen.dar
 - [The phone's browser offers to save the PIN as a password] → Accepted: it is the owner's phone. The fields ask it not to.
 - [The PIN is read on the home network as it is sent] → Accepted, and said in the README, as for the key.
 
+## Decided while building
+
+- **The log hides before it cuts.** A text over 4000 letters is cut in the kept conversation. The key, then the PIN, are taken out of the whole text first, or a cut through one would leave its first digits. The PIN is hidden only as a number of its own, not inside a longer one, also where a tool was given it as a number.
+- **`GET /api/chat`** says `refused` in words (`Anthropic no longer accepts the box's key.`) and the company, so the key screen shows both. No address gives the key's last 4 letters any more.
+- **Taking the chat off** answers `{ off: true, message }`, so the page can say the message once it is on the key screen.
+- **An empty PIN** is refused and not counted as a wrong one.
+- **A key typed in the form** can't reach another company: a change of company ends every conversation, so every open form is closed.
+- **An open key screen** goes when the page is opened again or **Set up the chat** is tapped, not by itself when the company accepts the key again. Accepted.
+- **When the model that was saved is gone**, the key screen keeps the limit and the number of questions, as it doesn't show them.
+- **A refusal that isn't one.** When a question is refused and `check` then accepts the key, or can't be reached, the chat says `Anthropic refused the question. Try again in a minute, or look at the account there.` and stays.
+- **A picture that didn't come** was asked for again on the way back from the settings page. Now it is whenever the page reads the conversation again, such as when it is opened again.
+- **At a used-up daily limit** nobody can ask for the form, as asking needs the AI. The owner raises it the day after, or over `ssh`.
+
+## Implementation review
+
+An independent reviewer tried to get at the PIN, the key, or a change without the PIN, on January 2, 2027. Nothing was blocking, and no way in was found. What it found is fixed:
+
+- **The box's log is public, and the AI may repeat a PIN someone typed to it in a tool call.** Every number of 4 digits or more is now `[number]` in the log's lines for the chat's own calls, so a right one looks like a wrong one. Test: "a PIN the AI repeats to a tool isn't in the log for everyone".
+- **Three guards had no test that failed without them:** a key saved while the old one is looked at, or while it is tried again, and a key for another company. The first two have tests now. The last guard could never be reached, and is gone.
+- **Words** in the README and the guide: the way out of the wait, and why the key screen comes back.
+
+Left as it is: the count of wrong PINs is in memory, so a guest who could make the player stop over and over would get 5 tries each time. No way to do that is known.
+
 ## Getting it onto the box
 
 Setup is run again: `cd ~/tvBox && git pull && sudo bash scheduler/setup.sh`, on the owner's yes, and tvbox2 on its own. It makes the PIN. The owner reads it themself: `ssh <box> cat video-scheduler/chat-pin`. An agent that runs setup doesn't read that file, and `AGENTS.md` says so.

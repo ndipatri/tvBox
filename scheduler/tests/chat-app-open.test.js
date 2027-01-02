@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('assert');
 const { suite, TEXT } = require('./chat-phone.js');
-const { KEY, BEACH, BEACH_ASK, SEE } = require('./chat-box.js');
+const { KEY, PIN, BEACH, BEACH_ASK, SEE } = require('./chat-box.js');
 
 const { test, run } = suite();
 
@@ -20,23 +20,14 @@ test('an old page goes to the chat that was set up meanwhile', (use) => use([], 
   assert.equal(JSON.parse(chat.text('chat.json')).limit, 10);
 }));
 
-test('settings change only what was changed on the page', (use) => use([], async (chat) => {
-  const page = await chat.page();
-  await page.tap('Settings');
-  await chat.change({ limit: 5 });
-  await page.type('Questions to make suggestions from', '20');
-  await page.tap('Save');
-  await page.shows('Saved.');
-  const { limit, questions } = JSON.parse(chat.text('chat.json'));
-  assert.deepEqual([limit, questions], [5, 20]);
-}));
-
 test('a page whose chat was taken off says so', (use) => use([], async (chat) => {
   const [asks, settings] = [await chat.page(), await chat.page({ new: true })];
-  await settings.tap('Settings');
-  await settings.tap('Take the chat off this box');
-  await chat.call('/api/chat/off', {}, chat.phone());
-  await settings.tap('Yes');
+  const save = await chat.settings({}, settings.pass);
+  await settings.wake();
+  await settings.type('PIN', PIN);
+  assert.ok(save);
+  assert.equal((await chat.takeOff()).status, 200);
+  await settings.tap('Save');
   await asks.ask('Hello');
   for (const page of [asks, settings]) {
     await setUpIsShown(page);
@@ -73,9 +64,9 @@ test('a box with no key shows how to set the chat up', (use) => use([], async (c
   }
   const page = await chat.page({ new: true });
   assert.equal(await page.picked('Company'), 'Anthropic');
-  assert.deepEqual(await page.offered('Model'), json.providers[0].models.map((m) => m.name));
-  await page.field('The key');
-  assert.equal(await page.holds('The most to spend a day, in dollars'), '2');
+  const fields = (await page.all('textbox')).map((x) => x.name);
+  assert.deepEqual(fields, ['The key', 'PIN'], 'and no model, limit or number to set');
+  for (const name of ['Model', 'Company']) assert.equal((await page.all('button')).some((x) => x.name.startsWith(name)), name === 'Company', name);
   await page.tab.js('window.open = (at) => { window.went = at; }; 1');
   await page.tapThing(await page.find('link', 'Open Anthropic\'s page for keys'));
   await page.until('it goes there', async () => (await page.tab.js('window.went')) === json.providers[0].keysPage);
@@ -119,11 +110,12 @@ test('the page sets the chat up, asks, and waits for Yes', (use) => use([
 ], async (chat) => {
   const page = await chat.page({ new: true });
   await page.type('The key', KEY);
+  await page.type('PIN', PIN);
   await page.tap('Set up the chat');
   await page.until('the conversation opens', async () => (await page.on()) === 'talk');
   await page.shows('The chat is set up.');
   const fields = await page.tab.js('(() => { const all = (at) => [...at.querySelectorAll("*")].flatMap((e) => [e.value || "", ...(e.shadowRoot ? all(e.shadowRoot) : [])]); return all(document).join(); })()');
-  assert.ok(!fields.includes(KEY), 'nothing keeps the key');
+  assert.ok(!fields.includes(KEY) && !fields.includes(PIN), 'nothing keeps the key or the PIN');
   await page.ask('Delete the beach photo');
   await page.shows(BEACH_ASK);
   await page.until('the photo shows', async () => (await page.all('image', 'A picture from the box')).length === 2); // the TV, and the photo
@@ -136,7 +128,7 @@ test('the page sets the chat up, asks, and waits for Yes', (use) => use([
   assert.deepEqual(texts.filter((t) => said.includes(t)), said, 'in order');
   const right = async (text) => { const x = (await page.tab.tree()).find((t) => t.role === 'StaticText' && t.name === text); return (await x.at()).right > 340; };
   assert.deepEqual([await right('Delete the beach photo'), await right('It\'s gone.')], [true, false], 'what the person said is on the right');
-  assert.ok(texts.some((t) => /^About \$0\.\d\d of \$2\.00 today · key …1234$/.test(t)), texts.join(' / '));
+  assert.ok(texts.some((t) => /^About \$0\.\d\d of \$2\.00 today$/.test(t)), texts.join(' / '));
   // Another phone gets in, and has a conversation of its own.
   const other = await chat.page({ new: true });
   assert.match(other.pass, /^[0-9a-f]{64}$/);
@@ -150,24 +142,8 @@ test('a guest finds the way to add photos', (use) => use([], async (chat) => {
     await page.tab.js('window.open = (at) => { window.went = at; }; 1');
     await page.tapThing(await page.find('link', 'Add photos'));
     await page.until('it goes to the easy page', () => page.tab.js('Boolean(window.went) && new URL(window.went, location.href).href === location.origin + "/"'));
-    await chat.ready();
+    if (place === 'setup') await chat.ready();
   }
-}));
-
-const SURE = 'Take the chat off this box? Its key is deleted, and nobody can ask until it is set up again.';
-test('one stray tap doesn\'t take the chat off', (use) => use([], async (chat) => {
-  const page = await chat.page();
-  await page.tap('Settings');
-  await page.tap('Take the chat off this box');
-  await page.shows(SURE);
-  await page.tap('No');
-  await page.isGone(SURE);
-  assert.ok(chat.on('chat.json'));
-  assert.equal(await page.on(), 'setup');
-  await page.tap('Take the chat off this box');
-  await page.sends('/api/chat/off', () => page.tap('Yes'));
-  await page.until('it can be set up again', async () => (await page.all('heading', 'Set up the chat')).length > 0);
-  assert.ok(!chat.on('chat.json'));
 }));
 
 run();

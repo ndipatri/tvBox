@@ -1,4 +1,3 @@
-import '../../access/domain/company.dart';
 import '../../box/domain/file_names.dart';
 import '../../box/domain/json.dart';
 import '../../box/domain/surface_message.dart';
@@ -122,7 +121,6 @@ final class Talk {
   final AskedForm form;
   final bool full;
   final String spent;
-  final Settings settings;
 
   const Talk({
     required this.id,
@@ -133,7 +131,6 @@ final class Talk {
     required this.form,
     required this.full,
     required this.spent,
-    required this.settings,
   });
 
   factory Talk.fromMap(Json map) => Talk(
@@ -150,15 +147,9 @@ final class Talk {
         : BoxForm(message: SurfaceMessage(map.inside('form')), picked: List.unmodifiable(map.maps('picked').map(BoxFile.fromMap))),
     full: map.flag('full'),
     spent: switch (map['today']) {
-      final num today => 'About \$${today.toStringAsFixed(2)} of \$${map.number('limit').toStringAsFixed(2)} today · key …${map.text('key')}',
+      final num today => 'About \$${today.toStringAsFixed(2)} of \$${map.number('limit').toStringAsFixed(2)} today',
       _ => '',
     },
-    settings: Settings(
-      company: CompanyId(map.text('provider')),
-      model: ModelId(map.text('model')),
-      limit: Dollars(map.number('limit')),
-      questions: QuestionCount(map.number('questions').toInt()),
-    ),
   );
 
   bool get isDoing => doing.isNotEmpty;

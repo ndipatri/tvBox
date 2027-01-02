@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { lastAsked, main: readLog } = require('../chat-log.js');
-const { OPUS, KEY, MONDAY, BEACH, BEACH_ASK, PLAYLISTS, COFFEE, withChat, until, last, refusal, held, tapOn, formNow } = require('./chat-box.js');
+const { OPUS, KEY, MONDAY, BEACH, BEACH_ASK, PLAYLISTS, COFFEE, withChat, until, last, refusal, held, tapOn, formNow, made, isForSuggestions } = require('./chat-box.js');
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -19,8 +19,6 @@ const SETUP = { provider: 'anthropic', model: OPUS.id, key: KEY, limit: 2 }; // 
 const EVENING = new Date(2026, 11, 21, 18, 0).getTime();
 const EIGHT = ['Set decaf grind to 8', 'What\'s on?', 'Play Christmas', 'Show me the photos', 'Set decaf grind to 10', 'Turn off Family', 'Play the beach video', 'Is it snowing?'];
 
-const made = (suggestions, more) => ({ calls: [['show_suggestions', { suggestions }]], ...more });
-const isForSuggestions = (read) => read.tools.some((t) => t.name === 'show_suggestions');
 // Answers questions with `words`, and a request for suggestions with what `gives` has.
 const answers = (gives, others = { words: 'Done.' }) => (read) => (isForSuggestions(read) ? (typeof gives === 'function' ? gives(read) : gives) : others);
 const requests = (chat) => chat.ai.sent.filter((s) => isForSuggestions(s.read));
@@ -273,7 +271,7 @@ test('suggestions made for a setup that is gone are dropped', () => {
   return withChat(answers(() => gate.promise), async (chat) => {
     const going = chat.later(10);
     await until('the AI is asked', () => requests(chat).length);
-    await chat.call('/api/chat/off', {}, chat.phone());
+    await chat.takeOff();
     gate.go(made(NEW));
     await going;
     assert.ok(!chat.on('chat-suggestions.json'));
@@ -288,7 +286,7 @@ test('a setup that goes while the questions are read gets no request', () => wit
   const { open } = fs.promises;
   let off = 0;
   fs.promises.open = async (...of) => {
-    if (!off++) assert.equal((await chat.call('/api/chat/off', {}, chat.phone())).status, 200);
+    if (!off++) assert.equal((await chat.takeOff()).status, 200);
     return open(...of);
   };
   try { await chat.later(1); } finally { fs.promises.open = open; }
@@ -353,7 +351,9 @@ test('suggestions are turned off', () => withChat(answers(made(NEW)), async (cha
 
 test('a number the box can\'t use is refused', () => withChat([], async (chat) => {
   const before = chat.text('chat.json');
-  for (const questions of [9, 201, 20.5, 'many', -1, null]) refusal(await chat.change({ questions }), 400, 'Choose 10 to 200 questions, or 0 for no suggestions.');
+  const save = await chat.settings();
+  for (const questions of [9, 201, 20.5, -1]) refusal(await save({ questions }), 400, 'Choose 10 to 200 questions, or 0 for no suggestions.');
+  refusal(await save({ questions: 'many' }), 400, 'Questions to make suggestions from: Type a number.');
   assert.equal(chat.text('chat.json'), before);
   for (const questions of [10, 200]) assert.equal((await chat.change({ questions })).status, 200);
 }, { files: boxWith([]) }));

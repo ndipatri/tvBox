@@ -11,6 +11,7 @@ extension type const Part(Json value) {
   PartId get child => PartId(value.text('child'));
   PartId get mover => PartId(value.text('mover'));
   bool get picksOne => kind == 'PicturePicker';
+  bool get isSecret => kind == 'SecretField';
   bool get hasPicture => kind == 'Image' || value.text('now').isNotEmpty;
   String get eventName => value.inside('action').inside('event').text('name');
 }

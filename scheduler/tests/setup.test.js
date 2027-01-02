@@ -217,11 +217,47 @@ test('setup installs Chromium', () => {
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'webshot.js')), 'webshot.js is copied to /opt/tvbox');
   for (const f of ['browser.js', 'in_page.js', 'live_page.js', 'page_slots.js']) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), 'and ' + f);
   assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'pages.js')), 'pages.js too: the website needs it');
-  for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js', 'form.js', 'chat-form.js', 'list.js', 'chat-log.js', 'chat-suggestions.js', 'private_file.js']) {
+  for (const f of ['mcp.js', 'chat.js', 'chat-port.js', 'chat-anthropic.js', 'chat-openai.js', 'chat-page.js', 'form.js', 'chat-form.js', 'list.js', 'chat-log.js', 'chat-suggestions.js', 'chat-settings.js', 'private_file.js']) {
     assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', f)), 'and ' + f);
   }
   for (const n of [180, 192, 512]) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'icons', 'chat-' + n + '.png')), 'and the chat\'s icons');
   for (const f of ['manifest.json', 'decline.js']) assert.ok(fs.existsSync(path.join(m.root, 'opt', 'tvbox', 'decline_cookies', f)), 'and what declines cookie notices');
+});
+
+const chatPin = (m) => path.join(m.videos, 'chat-pin');
+test('setup makes a PIN once', () => {
+  const m = machine();
+  const first = m.run();
+  assert.equal(first.status, 0, first.out);
+  const pin = fs.readFileSync(chatPin(m), 'utf8').trim();
+  assert.match(pin, /^[0-9]{6}$/);
+  assert.equal(fs.statSync(chatPin(m)).mode & 0o777, 0o600);
+  assert.ok(!first.out.includes(pin), 'it isn\'t printed');
+  assert.match(first.out, /cat ~\/video-scheduler\/chat-pin/);
+  const second = m.run();
+  assert.equal(second.status, 0, second.out);
+  assert.equal(fs.readFileSync(chatPin(m), 'utf8').trim(), pin);
+  assert.ok(!second.out.includes(pin));
+  assert.match(second.out, /cat ~\/video-scheduler\/chat-pin/);
+});
+
+test('setup replaces a PIN that can\'t be used', () => {
+  const m = machine();
+  fs.mkdirSync(m.videos, { recursive: true });
+  for (const bad of ['', 'abc']) {
+    fs.writeFileSync(chatPin(m), bad);
+    const r = m.run();
+    assert.equal(r.status, 0, r.out);
+    assert.match(fs.readFileSync(chatPin(m), 'utf8'), /^[0-9]{6}\n$/);
+  }
+});
+
+test('setup goes on when the PIN can\'t be made', () => {
+  const m = machine();
+  fs.mkdirSync(chatPin(m), { recursive: true });
+  const r = m.run();
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /WARNING: the PIN couldn't be made/);
 });
 
 test('setup adds no playlists of its own', () => {
