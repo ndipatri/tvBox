@@ -29,7 +29,7 @@ It builds on `sign-videos` and is archived after it. It can be built and merged 
 
 ## 5. Checks
 
-- [ ] 5.1 All tests, the rehearsal with its new check, `check-scenarios.js` and `openspec validate --strict`
+- [x] 5.1 All tests, the rehearsal with its new check, `check-scenarios.js` and `openspec validate --strict`
 - [x] 5.2 Take out each guard by hand once (typed words kept, the limit, the one tool, read once) and see a test fail
 - [x] 5.3 An independent review of the code
 - [x] 5.4 Pictures of the form while it reads and after, for the owner
