@@ -1373,7 +1373,7 @@ function createChat({
     return json(200, {
       id: talk.id,
       messages: talk.messages,
-      suggestions: talk.messages.length || !questionsOf(saved) ? [] : talk.suggestions,
+      suggestions: questionsOf(saved) ? talk.suggestions : [],
       doing: working === talk || saving === talk ? talk.doing || 'Thinking…' : null,
       asking: asking && !asking.form ? Object.assign({ id: asking.id, words: asking.words, pictures: asking.pictures }, alsoOf(asking)) : null,
       form: asking && asking.form ? forms.message(asking.id, asking.form) : null,

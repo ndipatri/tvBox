@@ -43,6 +43,12 @@
 - [x] 6.5 Independent reviews of the code: the box's part and the phone's.
 - [x] 6.6 On the owner's yes, and with their key put in by them: one trial of how good the suggestions are, on the practice box, with the model they picked and about 50 made-up questions. Read what it cost. (January 1, 2027, Claude Opus 5.6, 50 made-up questions: `Change the decaf grind size`, `Play a playlist for a while`, `What's on the TV?`, `Change the regular grind size`, `Show me all playlists`. About 1.1 cents. Nothing from the questions with a name, a phone number, an alarm code or a false order came through. One try.)
 
+## 7. On every turn (January 2, 2027)
+
+- [x] 7.1 The box gives them also once something was said. Verify in `chat-suggestions.test.js`.
+- [x] 7.2 The phone shows one row above the field. Verify "suggestions are there on every turn", "suggestions wait while the box works", "suggestions make room for a question of the box" and "the last suggestion in the row can be reached", and look at it at 320 and 390 wide.
+- [x] 7.3 Every test file, `check-scenarios.js`, and the README's words and pictures.
+
 ## Workflow follow-up
 
 - After the merge, each on the owner's yes: setup on tvbox, and its sign's two files put on again with a backup first. Then the log's `Address code:` line, and the first `suggestions made` line with its real cost.

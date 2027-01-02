@@ -68,13 +68,15 @@ What the AI is told, in short: these are the last questions typed to a TV box, o
 
 ### 4. Held still for the phone that looks
 
-`newTalk()` takes the suggestions as they are then, and `/api/chat/talk` gives them with the conversation, as `suggestions`, while it has no messages and the number isn't 0. So new ones can't replace a button as a finger comes down. After an hour without a message a conversation goes, and a phone that comes back has the new ones.
+`newTalk()` takes the suggestions as they are then, and `/api/chat/talk` gives them with the conversation, as `suggestions`, unless the number is 0. So new ones can't replace a button as a finger comes down. After an hour without a message a conversation goes, and a phone that comes back has the new ones.
 
 ### 5. A tap is a question
 
 The phone puts the words in the field and sends them to `/api/chat/ask`, with `suggested: true`. There is no other way in, so the limits, **Yes** and refusals are the same by construction. When it is refused, the words stay in the field as typed ones do. The box takes the phone's word for it: to lie would only make a question count for less. The phone remembers it with the words in the field, and drops it when they are changed, so one that was refused and then asked with **Ask** is still a tap.
 
 Suggestions are hidden while there is something in the field, so a tap never replaces what was typed. They wrap onto more lines, each at least 48 high. They have the phone's own height to share with the field and the keyboard: with the keyboard up they scroll with the conversation, which is empty then.
+
+Once something was said they are one row above the field (the owner's wish of January 2, 2027, after using them: on every turn, not only at the start). All five wrapped would take up to half a phone's screen from the answer. The row is swiped sideways (on a computer: a trackpad, Shift with the wheel, or Tab; dragging with a mouse button stuck in the built app, so it is off), and a long one wraps within 280 so that it fits the smallest phone. It is outside what scrolls, and stays there, grey, while the box works, so that nothing jumps when the answer comes. It goes while the box waits for **Yes** or **No**: a question asked then drops what was waiting. The same suggestions stay for the whole conversation. Making some that follow from the last answer would be a request on each turn, which costs money and time: not done.
 
 ### 6. No PIN: a phone is only told apart
 

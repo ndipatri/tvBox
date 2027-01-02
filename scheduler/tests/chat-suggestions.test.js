@@ -302,7 +302,7 @@ test('a new box has its own suggestions', () => withChat(answers(made(NEW)), asy
   const pass = await chat.ready();
   assert.deepEqual(await shown(chat, pass), OWN);
   for (const q of numbered(4)) await chat.said(pass, q);
-  assert.deepEqual(await shown(chat, pass), [], 'none once something was said');
+  assert.deepEqual(await shown(chat, pass), OWN, 'also once something was said');
   await chat.later(60);
   assert.deepEqual(await shown(chat), OWN);
   assert.equal(requests(chat).length, 0);
