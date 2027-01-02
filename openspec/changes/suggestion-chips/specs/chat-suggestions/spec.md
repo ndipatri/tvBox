@@ -5,8 +5,8 @@ Gives whoever opens the box's chat a few things to ask with one tap, made by the
 
 ## ADDED Requirements
 
-### Requirement: A new conversation starts with suggestions
-Until something is said in a conversation, the chat SHALL show up to five suggestions above the field to type in. They SHALL be hidden while something is typed there and while a form is open, and be back after **Start again**. Those shown SHALL stay the same until the conversation starts again, unless they are turned off, so none changes under a finger.
+### Requirement: The chat has suggestions on every turn
+The chat SHALL show up to five suggestions above the field to type in, before anything is said and after each answer. They SHALL be hidden while something is typed in the field, while a form is open, while the box waits for **Yes** or **No**, and in a conversation that is full. Those shown SHALL stay the same until the conversation starts again, unless they are turned off, so none changes under a finger.
 
 #### Scenario: suggestions are there when the chat is opened
 - **GIVEN** the suggestions `Change the decaf grind size` and `Play Christmas`
@@ -16,7 +16,7 @@ Until something is said in a conversation, the chat SHALL show up to five sugges
 #### Scenario: suggestions make room for the conversation
 - **GIVEN** a new conversation with suggestions
 - **WHEN** something is typed and deleted, and then asked, and then **Start again** is tapped
-- **THEN** they are gone while it is typed, back when it is deleted, gone once it is asked, and back at the end
+- **THEN** they are gone while it is typed, back when it is deleted, in one row under the answer, and all in sight at the end
 
 #### Scenario: suggestions don't change while they are looked at
 - **GIVEN** a phone showing suggestions
@@ -27,6 +27,29 @@ Until something is said in a conversation, the chat SHALL show up to five sugges
 - **GIVEN** five suggestions of 60 letters
 - **WHEN** the chat is opened on a phone 320 wide
 - **THEN** each can be read whole and tapped, and so can the field and **Ask**
+
+### Requirement: Suggestions leave room for the conversation
+Once something was said, the suggestions SHALL be in one row that is swiped sideways and doesn't scroll away with the conversation. While the box works on a question they SHALL stay in place and do nothing.
+
+#### Scenario: suggestions are there on every turn
+- **GIVEN** a conversation with an answer too long for the screen
+- **WHEN** a suggestion is tapped, and after its answer another one
+- **THEN** both are asked, and after each answer the suggestions are in one row above the field, with the end of the answer in sight above them
+
+#### Scenario: suggestions wait while the box works
+- **GIVEN** a conversation where the box works on a question
+- **WHEN** a suggestion is tapped
+- **THEN** it is still in its place and nothing is asked, and once the answer is there it can be tapped
+
+#### Scenario: suggestions make room for a question of the box
+- **GIVEN** a conversation where the box waits for **Yes** or **No**
+- **WHEN** the phone shows it
+- **THEN** no suggestion is there, as asking something else would drop the question, and they are back once it is answered
+
+#### Scenario: the last suggestion in the row can be reached
+- **GIVEN** five suggestions of 60 letters, and a phone 320 wide on which something was said
+- **WHEN** the row is swiped
+- **THEN** each can be read whole and tapped
 
 ### Requirement: A tap on a suggestion asks it
 A tap on a suggestion SHALL put its words in the field and ask them, just as if they had been typed: the same limits, refusals and questions SHALL hold. What is asked SHALL be exactly the words on the button.

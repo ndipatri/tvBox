@@ -35,6 +35,7 @@ final class TalkScreen extends StatelessWidget {
           children: [
             const _TopBar(),
             Expanded(child: _Said(talk: talk)),
+            SuggestionRow(key: ValueKey(talk.id)),
             AskBar(talk: talk),
           ],
         ),
@@ -115,7 +116,7 @@ final class _SaidState extends State<_Said> {
   @override
   Widget build(BuildContext context) {
     final talk = widget.talk;
-    final suggestions = context.watch<ConversationNotifier>().suggestions;
+    final suggestions = context.watch<ConversationNotifier>().firstSuggestions;
     return Viewed(
       child: LayoutBuilder(
         builder: (context, room) => SingleChildScrollView(

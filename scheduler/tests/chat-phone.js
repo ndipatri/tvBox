@@ -107,11 +107,11 @@ function phoneOn(tab, folder, more) {
     }
     throw new Error(thing.name + ' can\'t be reached');
   }
-  // The part of the app that scrolls: in the conversation, what is between the bar at its top and the field at its foot.
+  // The part of the app that scrolls: in the conversation, what is between the bar at its top and the field at its foot, or the row of suggestions over it.
   async function room() {
-    const [bar, field] = await Promise.all([all('heading', 'Ask the box'), all('textbox', TEXT)]);
-    const [above, below] = await Promise.all([bar[0], field[0]].map((x) => x && x.at()));
-    return { top: above ? above.bottom : 0, bottom: below ? below.y : tab.size.height };
+    const [bar, field, row] = await Promise.all([all('heading', 'Ask the box'), all('textbox', TEXT), all('group', 'Suggestions')]);
+    const [above, below, over] = await Promise.all([bar[0], field[0], row[0]].map((x) => x && x.at()));
+    return { top: above ? above.bottom : 0, bottom: over ? over.y : below ? below.y : tab.size.height };
   }
   // As a finger does: nothing happens on something that is off.
   async function tapThing(thing) {

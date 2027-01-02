@@ -50,8 +50,17 @@ final class ConversationNotifier extends ChangeNotifier {
     NotRead() => false,
   };
 
-  List<Suggestion> get suggestions => switch (_state) {
-    TalkOpen(:final talk) when canAsk && !_isAnswerComing && talk.messages.isEmpty && talk.form is NoForm && _hub.typed.isEmpty => talk.suggestions,
+  bool get canAskSuggestion => canAsk && !_isAnswerComing;
+
+  List<Suggestion> get firstSuggestions => switch (_state) {
+    TalkOpen(:final talk) when canAskSuggestion && talk.messages.isEmpty && talk.form is NoForm && _hub.typed.isEmpty => talk.suggestions,
+    _ => const [],
+  };
+
+  List<Suggestion> get nextSuggestions => switch (_state) {
+    TalkOpen(talk: Talk(messages: [_, ...], form: NoForm(), question: NoQuestion(), full: false, :final suggestions))
+        when _hub.typed.isEmpty || _working.contains(Work.ask) =>
+      suggestions,
     _ => const [],
   };
 
