@@ -7,6 +7,8 @@ extension type const TalkId(String value) {}
 
 extension type const QuestionId(String value) {}
 
+extension type const Suggestion(String value) {}
+
 enum Reply { yes, both, no }
 
 enum Speaker { you, box, ai }
@@ -114,6 +116,7 @@ final class BoxForm implements AskedForm {
 final class Talk {
   final TalkId id;
   final List<Message> messages;
+  final List<Suggestion> suggestions;
   final String doing;
   final Question question;
   final AskedForm form;
@@ -124,6 +127,7 @@ final class Talk {
   const Talk({
     required this.id,
     required this.messages,
+    required this.suggestions,
     required this.doing,
     required this.question,
     required this.form,
@@ -135,6 +139,10 @@ final class Talk {
   factory Talk.fromMap(Json map) => Talk(
     id: TalkId('${map['id']}'),
     messages: List.unmodifiable(map.maps('messages').map(messageFrom)),
+    suggestions: switch (map['suggestions']) {
+      final List<Object?> all => List.unmodifiable(all.whereType<String>().map(Suggestion.new)),
+      _ => const [],
+    },
     doing: map.text('doing'),
     question: map['asking'] == null ? const NoQuestion() : OpenQuestion.fromMap(map.inside('asking')),
     form: map['form'] == null
@@ -145,7 +153,12 @@ final class Talk {
       final num today => 'About \$${today.toStringAsFixed(2)} of \$${map.number('limit').toStringAsFixed(2)} today · key …${map.text('key')}',
       _ => '',
     },
-    settings: Settings(company: CompanyId(map.text('provider')), model: ModelId(map.text('model')), limit: Dollars(map.number('limit'))),
+    settings: Settings(
+      company: CompanyId(map.text('provider')),
+      model: ModelId(map.text('model')),
+      limit: Dollars(map.number('limit')),
+      questions: QuestionCount(map.number('questions').toInt()),
+    ),
   );
 
   bool get isDoing => doing.isNotEmpty;

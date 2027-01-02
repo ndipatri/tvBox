@@ -69,7 +69,7 @@ curl -sS -X POST -d "{\"name\":\"$PAGE\",\"hideAddressCode\":true}" http://$BOX/
 node scheduler/page-copy.js put pages/espresso-station http://$BOX:8090/$PAGE/
 ```
 
-`hideAddressCode` is because the sign has its own QR code, for its form, in the same corner as the box's. It should end `Put 3 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
+`hideAddressCode` is because the sign has its own QR code, for the chat, in the same corner as the box's. It should end `Put 3 files on harbor-coffee.` If the second line says there's already a page of that name, stop and pick another, unless it's theirs. If it says `That key can't change the page`, or the box has no `/api/pages`, its software is older than this guide: update it (step 6).
 
 **Check it.** Open `http://tvbox.local:8090/harbor-coffee/`: a sign with two plain paper bags, both "Coming soon", and a QR code. That's a new sign. Show them.
 
@@ -90,9 +90,9 @@ The page came with a playlist named after it, like **Harbor Coffee**: all day, e
 
 ## 5. The form: their coffees, name and picture
 
-The chat has to be set up first, once: open `http://tvbox.local/chat` on their phone and follow the README's **Ask the box from your phone**. They type the key and the PIN there themselves: never ask for either. If they don't want a chat, skip this and fill the sign in for them (step 6).
+The chat has to be set up first, once: open `http://tvbox.local/chat` on their phone and follow the README's **Ask the box from your phone**. They type the key there themselves: never ask for it. If they don't want a chat, skip this and fill the sign in for them (step 6).
 
-They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the sign's form in the chat, after the PIN the first time. "Change the cafe sign", typed in the chat, opens it too.
+They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi. It opens the chat. "Change the cafe sign", typed there, opens the sign's form.
 
 1. For each coffee: **Name**, **Roaster**, **Notes**, **Grind** (empty for not dialed in yet) and **The bag**, a photo from the phone or one on the box.
 2. **The cafe:** the picture or video at the top, **Move the picture**, the two lines of the name, and the small line.
@@ -105,7 +105,7 @@ They scan the QR code on the sign (bottom right) with a phone on the same Wi-Fi.
 - **Photos and videos:** the box makes each afresh, without where it was taken. Anyone on the Wi-Fi can see them.
 - A new sign's picture and words are theirs to choose: the Mochi Cafe pictures in this repo's `docs/images/` aren't for reuse.
 
-Anyone with the PIN can change the sign this way.
+Anyone on their Wi-Fi can change the sign this way.
 
 ## 6. Looking after it
 

@@ -26,7 +26,7 @@ test('a form\'s words are never HTML', (use) => {
     assert.ok((await page.texts()).filter((t) => t === odd).length >= 3, 'the label, the text and the button');
     assert.deepEqual([await page.tab.js('document.querySelectorAll("img").length'), page.tab.errors], [0, []]);
     const texts = await page.texts();
-    assert.ok(texts.some((t) => /Don't put a password, a key or a PIN in here/.test(t)), 'it says what not to put in');
+    assert.ok(texts.some((t) => /Don't put a password or a key in here/.test(t)), 'it says what not to put in');
   });
 });
 

@@ -296,7 +296,7 @@ function phoneOn(tab, folder, more) {
     const tree = await tab.tree();
     const here = (role, name) => tree.some((x) => x.role === role && x.name === name);
     if (here('heading', 'Set up the chat') || here('heading', 'Settings')) return 'setup';
-    return here('textbox', 'PIN') ? 'enter' : here('textbox', TEXT) ? 'talk' : '';
+    return here('textbox', TEXT) ? 'talk' : '';
   };
   return Object.assign(more, {
     tab, until, texts, has, all, find, tap, tapThing, reach, buttons, isOff, field, holds, type, picked, offered, choose, sliderAt, time, setTime, tiles, tick, sections, openSection, pick, files, on, isApp, room,
@@ -315,7 +315,7 @@ const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The tests of a file, with one browser: { test, run }. A test is given
 // `use(steps, does, more)`: withChat, whose `does` gets the chat with `chat.page(options)`
-// (a phone that opens the chat, set up unless `new: true`).
+// (a phone that opens the chat, which is set up first unless `new: true`: then the phone was never there).
 function suite() {
   const tests = [];
   const test = (name, fn) => tests.push([name, fn]);
@@ -347,11 +347,13 @@ function suite() {
         const phone = of ? of.phone : await browser.phone();
         if (!of) phones.push(phone);
         const pass = of ? of.pass : fresh ? null : await chat.ready(setup);
+        const there = chat.on('chat.json');
         const tab = await phone.tab({ first: (pass && !of ? 'try { if (!localStorage.getItem("' + PASS + '")) localStorage.setItem("' + PASS + '", "' + pass + '"); } catch (e) {}\n' : '') + first, ...options });
         tabs.push(tab);
         await tab.go(at);
         const page = phoneOn(tab, folder, { phone, pass });
-        if (waits) await page.until('the chat opens', async () => (await page.on()) === (pass ? 'talk' : 'setup'));
+        if (waits) await page.until('the chat opens', async () => (await page.on()) === (there ? 'talk' : 'setup'));
+        if (waits && !pass) page.pass = await tab.js('localStorage.getItem("' + PASS + '")');
         return page;
       };
       // One whose conversation or form is there: `says` is asked for it first.

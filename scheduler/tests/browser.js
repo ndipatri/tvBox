@@ -104,7 +104,7 @@ async function openBrowser() {
 // `meet(request)`: what happens to a request the page makes of the box's /api or
 // app, before it goes: nothing, 'fail', or { status, body, type } in its place.
 // `answered(request)` is waited for once the box has answered, before the page hears.
-async function openTab(ask_, listeners, browserContextId, { first, meet, answered } = {}) {
+async function openTab(ask_, listeners, browserContextId, { first, meet, answered, size = SIZE } = {}) {
   const { targetId } = await ask_('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await ask_('Target.attachToTarget', { targetId, flatten: true });
   const ask = (method, params) => ask_(method, params, sessionId);
@@ -151,7 +151,7 @@ async function openTab(ask_, listeners, browserContextId, { first, meet, answere
     if (method === 'Network.loadingFailed') Object.assign(one, { failed: p.errorText || p.blockedReason, over: true });
   });
   for (const d of ['Page', 'Runtime', 'Log', 'Network', 'DOM', 'Accessibility']) await ask(d + '.enable');
-  await ask('Emulation.setDeviceMetricsOverride', { ...SIZE, deviceScaleFactor: 1, mobile: true });
+  await ask('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: true });
   await ask('Emulation.setTouchEmulationEnabled', { enabled: true });
   await ask('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36', platform: 'Linux armv81' });
   await ask('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' });
@@ -213,11 +213,11 @@ async function openTab(ask_, listeners, browserContextId, { first, meet, answere
     await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
   };
   return {
-    ask, js, tree, where, touch, key, asked, errors, size: SIZE,
+    ask, js, tree, where, touch, key, asked, errors, size,
     go: (at) => ask('Page.navigate', { url: 'http://' + NAME + at }),
     reload: () => ask('Page.reload'),
     // The wheel, over a place on the page: down when `by` is over 0.
-    wheel: (by, x = SIZE.width / 2, y = 300) => ask('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: by }),
+    wheel: (by, x = size.width / 2, y = 300) => ask('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: by }),
     drag: async (from, to) => {
       const mouse = (type, p, more) => ask('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: 1, clickCount: 1, ...more });
       await mouse('mousePressed', from);

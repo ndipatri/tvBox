@@ -71,7 +71,7 @@ final class FormCard extends StatelessWidget {
             ),
             WrongWords(form.said),
             OutlinedButton(onPressed: form.canBeClosed ? lettingGo(() => unawaited(forms.notNow())) : null, child: const Text('Not now')),
-            Text("Don't put a password, a key or a PIN in here: what you fill in goes to the AI.", style: context.letters.bodySmall),
+            Text("Don't put a password or a key in here: what you fill in goes to the AI.", style: context.letters.bodySmall),
           ],
         ),
       ),

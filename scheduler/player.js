@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createScheduler } = require('./logic.js');
-const { addressUrl, codeCorner } = require('./address_code.js');
+const { chatUrl, codeCorner } = require('./address_code.js');
 const overlay = require('./overlay.js');
 const { uprightSize, howEnded } = require('./screen.js');
 const { PICTURE_SIZE } = require('./webshot.js');
@@ -508,7 +508,7 @@ function createPlayer(options) {
   async function showCode() {
     code.lastShow = now().getTime(); // tried now: the next try is CODE_RETRY_MS on
     if (!logic.addressCodeOn()) return;
-    const url = addressUrl(options.readAddress(), options.config.box.webPort);
+    const url = chatUrl(options.readAddress(), options.config.box.webPort);
     if (!url) return;
     if (!(await makeCode(url))) return;
     const { width, height } = code.size = size;
@@ -542,7 +542,7 @@ function createPlayer(options) {
     // nothing plays at all. The code stays up, drawn only when needed.
     if (!active || !logic.playlistItems(active).items.length) {
       code.entry = null;
-      const url = addressUrl(options.readAddress(), options.config.box.webPort);
+      const url = chatUrl(options.readAddress(), options.config.box.webPort);
       if (!url) return hideCode();
       if (code.shownAt !== null && url === code.url) return;
       if (code.shownAt !== null || code.lastShow === null || now().getTime() - code.lastShow >= CODE_RETRY_MS) await showCode();
@@ -556,7 +556,7 @@ function createPlayer(options) {
       code.entry = entry;
       code.hiding = pageHidesCode(entries[at].filename);
       if (code.hiding) return hideCode();
-      const url = addressUrl(options.readAddress(), options.config.box.webPort);
+      const url = chatUrl(options.readAddress(), options.config.box.webPort);
       if (code.shownAt !== null && url === code.url) return;
       return showCode();
     }
@@ -1120,7 +1120,7 @@ function createPlayer(options) {
     if (codeUsed) await followCode();
     if (codeUsed && slots && active && logic.addressCodeOn()) {
       // Ready before the first page that has it comes up.
-      const url = addressUrl(options.readAddress(), options.config.box.webPort);
+      const url = chatUrl(options.readAddress(), options.config.box.webPort);
       if (url && url !== code.url && (code.lastMade === null || now().getTime() - code.lastMade >= CODE_RETRY_MS)) await makeCode(url);
     }
     await followStrip();

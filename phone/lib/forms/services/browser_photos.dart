@@ -7,8 +7,8 @@ import 'package:web/web.dart' as web;
 
 import '../../box/domain/box.dart';
 import '../../box/domain/json.dart';
-import '../../box/domain/kept.dart';
 import '../../box/domain/file_names.dart';
+import '../../box/services/own_number.dart';
 import '../domain/photos.dart';
 
 final class _BrowserFile implements PhoneFile {
@@ -28,9 +28,9 @@ final class _BrowserFile implements PhoneFile {
 final class BrowserPhotos implements Photos {
   static const _longestLook = Duration(seconds: 5);
 
-  final Kept _kept;
+  final OwnNumber _number;
 
-  const BrowserPhotos(this._kept);
+  const BrowserPhotos(this._number);
 
   @override
   Future<List<PhoneFile>> pick(Picking what) {
@@ -101,15 +101,7 @@ final class BrowserPhotos implements Photos {
   }
 
   @override
-  Sending send(PhoneFile file, {required BoxPath to, required String type}) => _BrowserSending(
-    blob: _blobOf(file),
-    to: to,
-    type: type,
-    pass: switch (_kept.read(KeptName.pass)) {
-      Held(:final text) => text,
-      NothingHeld() => '',
-    },
-  );
+  Sending send(PhoneFile file, {required BoxPath to, required String type}) => _BrowserSending(blob: _blobOf(file), to: to, type: type, pass: _number.read());
 
   List<PhoneFile> _filesOf(web.HTMLInputElement input) => switch (input.files) {
     final web.FileList files => [

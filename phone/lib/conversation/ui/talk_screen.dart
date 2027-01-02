@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../access/ui/access_notifier.dart';
+import '../../app/add_photos_link.dart';
 import '../../app/heading.dart';
 import '../../app/let_go.dart';
 import '../../app/look.dart';
@@ -18,6 +20,7 @@ import 'conversation_notifier.dart';
 import 'copying_area.dart';
 import 'message_view.dart';
 import 'question_card.dart';
+import 'suggestion_buttons.dart';
 
 final class TalkScreen extends StatelessWidget {
   const TalkScreen({super.key});
@@ -66,6 +69,24 @@ final class _TopBar extends StatelessWidget {
   void _settings(BuildContext context) => context.read<AccessNotifier>().openSettings(talk.settings);
 }
 
+final class _WhoReads extends StatelessWidget {
+  const _WhoReads();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 12,
+    children: [
+      Expanded(
+        child: Text(
+          "The box's owner can read what is said here, for 90 days. The suggestions everyone sees are made from what was asked.",
+          style: context.letters.bodySmall,
+        ),
+      ),
+      const AddPhotosLink(),
+    ],
+  );
+}
+
 final class _Said extends StatefulWidget {
   final Talk talk;
 
@@ -76,6 +97,8 @@ final class _Said extends StatefulWidget {
 }
 
 final class _SaidState extends State<_Said> {
+  static const double _below = 16;
+
   final ScrollController _scroll = ScrollController();
   final GlobalKey _formAt = GlobalKey();
   final GlobalKey _lastAt = GlobalKey();
@@ -98,42 +121,59 @@ final class _SaidState extends State<_Said> {
   @override
   Widget build(BuildContext context) {
     final talk = widget.talk;
+    final suggestions = context.watch<ConversationNotifier>().suggestions;
     return Viewed(
-      child: SingleChildScrollView(
-        controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Text("The box's owner can read what is said here, for 90 days.", style: context.letters.bodySmall),
-            CopyingArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  for (final (index, message) in talk.messages.indexed)
-                    Column(
-                      key: ValueKey((talk.id, index)),
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (index == talk.messages.length - 1) SizedBox(key: _lastAt),
-                        MessageView(key: const ValueKey('message'), message: message, isLast: index == talk.messages.length - 1, onGrew: _grew),
-                      ],
+      child: LayoutBuilder(
+        builder: (context, room) => SingleChildScrollView(
+          controller: _scroll,
+          reverse: _isNew,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, _below),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: max(0, room.maxHeight - _below)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    const _WhoReads(),
+                    CopyingArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 12,
+                        children: [
+                          for (final (index, message) in talk.messages.indexed)
+                            Column(
+                              key: ValueKey((talk.id, index)),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (index == talk.messages.length - 1) SizedBox(key: _lastAt),
+                                MessageView(key: const ValueKey('message'), message: message, isLast: index == talk.messages.length - 1, onGrew: _grew),
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
+                    if (talk.question case final OpenQuestion question) QuestionCard(key: ValueKey(question.id), question: question, onGrew: _grew),
+                    switch (context.watch<FormsNotifier>().state) {
+                      FormNow(:final form) => FormCard(key: _formAt, form: form),
+                      NoFormNow() => const SizedBox.shrink(),
+                    },
+                  ],
+                ),
+                if (suggestions.isNotEmpty) SuggestionButtons(suggestions),
+              ],
             ),
-            if (talk.question case final OpenQuestion question) QuestionCard(key: ValueKey(question.id), question: question, onGrew: _grew),
-            switch (context.watch<FormsNotifier>().state) {
-              FormNow(:final form) => FormCard(key: _formAt, form: form),
-              NoFormNow() => const SizedBox.shrink(),
-            },
-          ],
+          ),
         ),
       ),
     );
   }
+
+  bool get _isNew => widget.talk.messages.isEmpty && widget.talk.form is NoForm;
 
   News get _first => switch (widget.talk) {
     Talk(form: BoxForm()) => News.form,
@@ -158,6 +198,6 @@ final class _SaidState extends State<_Said> {
       News.words || News.nothing => null,
     };
     if (at case final BuildContext at when at.mounted) return Scrollable.ensureVisible(at);
-    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    _scroll.jumpTo(_isNew ? _scroll.position.minScrollExtent : _scroll.position.maxScrollExtent);
   }
 }

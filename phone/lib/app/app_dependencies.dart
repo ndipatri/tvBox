@@ -6,6 +6,7 @@ import '../box/services/browser_box.dart';
 import '../box/services/browser_clock.dart';
 import '../box/services/browser_kept.dart';
 import '../box/services/browser_page.dart';
+import '../box/services/own_number.dart';
 import '../conversation/domain/conversation_hub.dart';
 import '../conversation/ui/conversation_notifier.dart';
 import '../forms/domain/forms_hub.dart';
@@ -44,7 +45,8 @@ final class AppDependencies {
     const clock = BrowserClock();
     final kept = BrowserKept();
     final page = BrowserPage(clock);
-    final box = BrowserBox(kept);
+    final number = OwnNumber(kept);
+    final box = BrowserBox(number);
     final notices = NoticesHub();
     final access = AccessHub(box: box, kept: kept, page: page, notices: notices);
     final conversation = ConversationHub(box: box, kept: kept, clock: clock, page: page, access: access, notices: notices);
@@ -52,7 +54,7 @@ final class AppDependencies {
       box: box,
       kept: kept,
       clock: clock,
-      photos: BrowserPhotos(kept),
+      photos: BrowserPhotos(number),
       rules: const PageFormRules(),
       notices: notices,
       conversation: conversation,

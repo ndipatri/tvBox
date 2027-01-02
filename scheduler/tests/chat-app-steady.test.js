@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('assert');
 const { suite, nap, png, TEXT } = require('./chat-phone.js');
-const { held, SEE, PIN, formOf, STOPS } = require('./chat-box.js');
+const { held, SEE, formOf, STOPS } = require('./chat-box.js');
 
 const { test, run } = suite();
 const LONG = Array.from({ length: 60 }, (x, i) => 'Line ' + (i + 1)).join('\n');
@@ -33,15 +33,14 @@ test('a conversation with a picture stays where it is read', (use) => {
   }, { snapshot: async () => { if (++asked > 1) await gate.promise; return { jpeg: png(96, 54), turned: 0 }; } });
 });
 
-test('a key and a PIN don\'t stay in the page', (use) => use([], async (chat) => {
+test('a key doesn\'t stay in the page', (use) => use([], async (chat) => {
   const page = await chat.page();
   await settings(page);
   await page.type('The key', 'sk-ant-made-up');
-  await page.type('The PIN now', PIN);
-  await page.type('A new PIN, 6 to 12 digits, or empty to keep it', '999111');
   await page.tap('Take the chat off this box');
+  await page.tap('Yes');
   await page.until('it is set up again', async () => (await page.all('heading', 'Set up the chat')).length > 0);
-  assert.deepEqual([await page.holds('The key'), await page.holds('PIN, 6 to 12 digits')], ['', '']);
+  assert.equal(await page.holds('The key'), '');
 }));
 
 test('words typed after Ask are kept', (use) => use([{ words: 'Hi.' }], async (chat) => {
@@ -62,7 +61,6 @@ test('words typed after Ask are kept', (use) => use([{ words: 'Hi.' }], async (c
 test('a limit that is no number is refused', (use) => use([], async (chat) => {
   const page = await chat.page();
   await settings(page);
-  await page.type('The PIN now', PIN);
   await page.type(LIMIT, '1e999');
   await page.sends('/api/chat/setup', () => page.tap('Save'));
   await page.until('Save can be tapped again', async () => !(await page.isOff('Save')));

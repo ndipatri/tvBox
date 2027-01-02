@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../access/domain/access_event.dart';
 import '../access/ui/access_notifier.dart';
-import '../access/ui/pin_screen.dart';
 import '../access/ui/set_up_screen.dart';
 import '../conversation/ui/talk_screen.dart';
 import '../notices/ui/notice_line.dart';
@@ -47,7 +46,6 @@ final class _PlaceShown extends StatelessWidget {
       companies: companies,
       settings: settings,
     ),
-    AskingPin() => const PinScreen(),
     Inside() => const TalkScreen(),
   };
 }

@@ -20,6 +20,8 @@ const DAYS = 90;
 const MOST_BYTES = 50 * 1024 * 1024; // all the days together
 const LONGEST = 4000; // letters of one text: a tool can answer with a whole page
 const START = 200; // letters of a tool's answer, when it is read
+const MOST_READ = 5 * 1024 * 1024; // bytes, to find the last questions
+const CHUNK = 256 * 1024;
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
 const ANY_KEY = /\bsk-[A-Za-z0-9_-]{16,}/g; // one typed in the chat by mistake
 
@@ -70,6 +72,53 @@ function createChatLog({ dir, now, log }) {
   };
 }
 
+// ---- The last questions ----
+
+// The last `most` questions that were typed, or tapped as a suggestion, none
+// from before `since`, oldest first: { asked: [{ at, text, asked }], bytes (read) }.
+// Each day is read from its end, and no more than is needed, without holding up
+// the player.
+async function lastAsked(dir, { most, since = '' }) {
+  const asked = [];
+  let bytes = 0;
+  // Whether that was enough.
+  function take(line) {
+    if (!line.includes('"asked":"')) return false;
+    let one;
+    try { one = JSON.parse(line); } catch (e) { return false; } // the power went while it was written
+    if (one.who !== 'you' || !['typed', 'suggestion'].includes(one.asked) || typeof one.text !== 'string' || typeof one.at !== 'string') return false;
+    if (one.at < since) return true;
+    asked.push({ at: one.at, text: one.text, asked: one.asked });
+    return asked.length >= most;
+  }
+  async function readDay(name) {
+    let file;
+    try { file = await fs.promises.open(path.join(dir, name)); } catch (e) {
+      if (e.code === 'ENOENT') return false; // just tidied away
+      throw e;
+    }
+    try {
+      let left = (await file.stat()).size;
+      let rest = Buffer.alloc(0); // of a line that starts further up
+      while (left > 0) {
+        const size = Math.min(CHUNK, left, MOST_READ - bytes);
+        if (!size) return true;
+        const { buffer, bytesRead } = await file.read(Buffer.alloc(size), 0, size, left - size);
+        bytes += bytesRead;
+        left -= size;
+        const all = Buffer.concat([buffer, rest]);
+        const from = left ? all.indexOf('\n') + 1 : 0;
+        rest = left && !from ? all : all.subarray(0, from);
+        if (left && !from) continue;
+        if (all.toString('utf8', from).split('\n').reverse().some(take)) return true;
+      }
+      return false;
+    } finally { await file.close(); }
+  }
+  for (const name of dir ? daysIn(dir).reverse() : []) if (await readDay(name)) break;
+  return { asked: asked.reverse(), bytes };
+}
+
 // ---- Reading it ----
 
 // The lines of a day as text, one conversation after the other.
@@ -88,8 +137,10 @@ function inWords(lines, full) {
   const said = (o) => {
     if (o.tool) return 'AI used ' + o.tool + ' ' + JSON.stringify(o.args);
     if (o.answered !== undefined) return (o.wrong ? 'The box refused: ' : 'The box answered: ') + start(o.answered);
+    if (o.suggested) return 'AI suggested, from ' + o.questions + ' questions: ' + o.suggested.join(' / ') + ' (' + o.model + ', $' + o.cost.toFixed(4) + ')';
     if (o.cost !== undefined) return '(' + o.model + ', ' + o.answers + (o.answers === 1 ? ' answer' : ' answers') + ', $' + o.cost.toFixed(4) + ', ' + o.seconds + ' s)';
     if (o.list) return 'Box showed a list: ' + o.list + ': ' + o.items.join(', ');
+    if (o.asked === 'suggestion') return 'Person tapped the suggestion: ' + o.text;
     if (o.tapped) return 'Person tapped: ' + o.text;
     if (o.trouble) return '(' + o.trouble + ')';
     return { you: 'Person: ', ai: 'AI: ', box: 'Box: ' }[o.who] + o.text + (o.pictures ? ' [' + o.pictures + (o.pictures === 1 ? ' picture]' : ' pictures]') : '');
@@ -110,5 +161,5 @@ function main(asked, dir = path.join(os.homedir(), 'video-scheduler', 'chat-log'
   return inWords(picked.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean)), full);
 }
 
-module.exports = { createChatLog, main };
+module.exports = { createChatLog, lastAsked, main };
 if (require.main === module) console.log(main(process.argv.slice(2)));

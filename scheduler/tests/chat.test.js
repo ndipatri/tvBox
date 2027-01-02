@@ -16,7 +16,7 @@ const forms = require('../form.js');
 const { SAYS: PARTS_SAID } = require('../chat-form.js');
 const { SHOW_LIST } = require('../list.js');
 const {
-  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, PIN, evening, FAMILY, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
+  PROVIDERS, ANTHROPIC, OPENAI, OPUS, KEY, newPass, evening, FAMILY, MONDAY, BEACH, SEE, BEACH_ASK, withChat, until, words, last, refusal, held,
   filterNamed, text, button, formOf, NAME, BAG, COFFEE, JPEG, formNow, mcpUse, CHANGE, beansOf, withCafe, STARTS, FIRST_DAY, PARTY, MB, waiting,
   uploads, sendFile, CLIP, CHRISTMAS_ITEM, listOf, PLAYLISTS, photosOf, SHAPED, shownIn, buttonOf, tapOn, versionIn, PICK, PICK_BOX, toldOf, BEACH_AT,
   CAKE_AT, boxOf, TOGO, removing, ASKS, without,
@@ -52,14 +52,6 @@ test('a company that hasn\'t been tried isn\'t offered', () => withChat([], asyn
   refusal(await chat.setup({ provider: 'openai', model: OPENAI.models[0].id }), 400, 'The box doesn\'t know that AI. Pick one from the list.');
   assert.equal(chat.ai.checked.length, 0);
 }, { offered: true }));
-
-test('a phone without the PIN is asked for it', () => withChat([], async (chat) => {
-  await chat.said(await chat.ready(), 'Play Christmas');
-  const { json } = await chat.call('/api/chat');
-  assert.deepEqual([json.ready, json.allowed], [true, false]);
-  assert.deepEqual(Object.keys(json).sort(), ['allowed', 'app', 'providers', 'ready']);
-  assert.ok(!JSON.stringify(json).includes('1234'));
-}));
 
 test('the chat can\'t be shown in a frame', () => withChat([], async (chat) => {
   const { headers, bytes } = await chat.call('/chat');
@@ -116,17 +108,24 @@ test('visitors aren\'t sent to the chat', () => withChat([], async (chat) => {
   assert.equal(await askLink(chat, async () => { throw new TypeError('Failed to fetch'); }), false);
 }));
 
+test('a phone that is new to the box can ask at once', () => withChat([], async (chat) => {
+  await chat.said(await chat.ready(), 'Play Christmas');
+  const { json } = await chat.call('/api/chat');
+  assert.deepEqual([json.ready, json.allowed], [true, true], 'an app from before asks for no PIN either');
+  assert.deepEqual(Object.keys(json).sort(), ['allowed', 'app', 'providers', 'ready']);
+  assert.ok(!JSON.stringify(json).includes('1234'));
+  assert.equal(last(await chat.said(chat.phone())), 'Done.');
+}));
+
 // ---- Setting it up ----
 
 test('a key Anthropic accepts is saved', () => withChat([], async (chat) => {
   const r = await chat.setup();
-  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.status, r.json], [200, { message: 'The chat is set up.' }]);
   assert.deepEqual(chat.ai.checked.map((s) => [s.url, s.key]), [['https://api.anthropic.com/v1/models/claude-opus-5-6', KEY]]);
-  assert.deepEqual((({ ready, allowed }) => [ready, allowed])((await chat.call('/api/chat', undefined, r.json.pass)).json), [true, true]);
-  assert.equal(last(await chat.said(r.json.pass)), 'Done.');
+  assert.deepEqual((({ ready, allowed }) => [ready, allowed])((await chat.call('/api/chat')).json), [true, true]);
+  assert.equal(last(await chat.said(chat.phone())), 'Done.');
   assert.ok(chat.lines.includes('The chat was set up.'));
-  // Nobody can set it up again without a pass.
-  refusal(await chat.setup({ was: PIN }), 403, 'Give the PIN first.');
 }));
 
 test('a key Anthropic refuses isn\'t saved', () => withChat([], async (chat) => {
@@ -203,8 +202,7 @@ test('a connection that never got to the company costs nothing', async () => {
   }
 });
 
-test('a PIN or a limit the box can\'t use is refused', () => withChat([], async (chat) => {
-  for (const pin of ['1234', '48291a', 482913, null, '1234567890123']) refusal(await chat.setup({ pin }), 400, 'Choose a PIN of 6 to 12 digits.');
+test('a limit the box can\'t use is refused', () => withChat([], async (chat) => {
   for (const limit of [0.1, 51, '2', null, -1]) refusal(await chat.setup({ limit }), 400, 'Choose a daily limit from $0.50 to $50.');
   assert.equal(chat.ai.checked.length, 0);
   assert.ok(!chat.on('chat.json'));
@@ -233,7 +231,6 @@ test('nobody can read the key back', () => withChat([], async (chat) => {
   for (const at of ['/chat.json', '/photos/..%2fchat.json', '/api/log', '/api/status', '/api/chat/../chat.json']) answers.push((await chat.call(at)).bytes.toString());
   assert.ok(answers.length > 10);
   for (const text of [...answers, ...chat.lines]) assert.ok(!text.includes('sk-ant-test'), text.slice(0, 200));
-  assert.ok(!chat.text('chat.json').includes(PIN), 'nor is the PIN kept');
 }));
 
 test('only the box\'s own user can read the key\'s file', () => withChat([], async (chat) => {
@@ -242,48 +239,41 @@ test('only the box\'s own user can read the key\'s file', () => withChat([], asy
   assert.ok(chat.text('chat.json').includes(KEY), 'this is the file');
 }));
 
-// ---- The PIN ----
+// ---- Any phone on the Wi-Fi ----
 
-test('the right PIN lets a phone ask', () => withChat([], async (chat) => {
-  await chat.ready();
-  const pass = await chat.phone();
-  assert.match(pass, /^[0-9a-f]{64}$/);
-  assert.equal(last(await chat.said(pass)), 'Done.');
-}));
-
-test('a phone without a pass is refused', () => withChat([], async (chat) => {
-  await chat.ready();
-  for (const pass of [undefined, 'made-up', '0'.repeat(64)]) {
-    for (const [at, body] of [['ask', { text: 'x' }], ['answer', { id: 'x', yes: true }], ['setup', { key: 'x', was: PIN }], ['again', {}], ['off', { pin: PIN }], ['talk'], ['picture/0123456789abcdef']]) {
-      refusal(await chat.call('/api/chat/' + at, body, pass), 403, 'Give the PIN first.');
-    }
+test('a request that doesn\'t say which phone it is from is refused', () => withChat([], async (chat) => {
+  const before = await chat.ready() && chat.text('chat.json');
+  const asks = [['ask', { text: 'x' }], ['answer', { id: 'x', yes: true }], ['setup', { limit: 5 }], ['again', {}], ['off', {}], ['tap', {}], ['form', {}], ['edit', { page: 'x' }], ['talk'], ['picture/0123456789abcdef'], ['form/picture/0'], ['photo?form=x&part=x', {}], ['file?form=x&part=x&name=x', {}]];
+  for (const pass of [undefined, 'made-up', '0'.repeat(63), 'G'.repeat(64)]) {
+    for (const [at, body] of asks) refusal(await chat.call('/api/chat/' + at, body, pass), 400, 'That didn\'t say which phone it is from. Open the chat again.');
   }
   assert.equal(chat.ai.sent.length, 0);
+  assert.equal(chat.text('chat.json'), before);
 }));
 
-test('guessing the PIN is stopped', () => withChat([], async (chat) => {
-  await chat.ready();
-  for (let i = 0; i < 5; i++) refusal(await chat.call('/api/chat/pin', { pin: '00000' + i }), 403, 'That isn\'t the PIN.');
-  refusal(await chat.call('/api/chat/pin', { pin: PIN }), 429, 'Too many wrong PINs. Try again in 10 minutes.');
-  chat.clock.ms += 10 * 60000 - 1;
-  assert.equal((await chat.call('/api/chat/pin', { pin: PIN })).status, 429);
-  chat.clock.ms += 1;
-  assert.ok(await chat.phone());
-  // A right one starts the count again.
-  for (let i = 0; i < 4; i++) await chat.call('/api/chat/pin', { pin: '000000' });
-  assert.ok(await chat.phone());
-  assert.equal((await chat.call('/api/chat/pin', { pin: '000000' })).status, 403);
-}));
-
-test('many guesses at once count one by one', () => withChat([], async (chat) => {
+test('another site\'s name for the box can\'t read the chat', () => withChat([{ words: 'A secret Zanzibar' }], async (chat) => {
   const pass = await chat.ready();
-  const tries = Array.from({ length: 50 }, (_, i) => (i % 5 === 1
-    ? chat.setup({ was: '000000', key: undefined, pin: undefined }, pass) : chat.call('/api/chat/pin', { pin: '000000' })));
-  const got = (await Promise.all(tries)).map((r) => r.status);
-  assert.equal(got.filter((s) => s === 403).length, 5, got.join());
-  assert.equal(got.filter((s) => s === 429 || s === 409).length, 45, got.join());
-  assert.equal((await chat.call('/api/chat/pin', { pin: PIN })).status, 429);
+  await chat.said(pass);
+  for (const at of ['/api/chat', '/api/chat/talk', '/api/chat/picture/0123456789abcdef']) {
+    const r = await chat.call(at, undefined, pass, { Host: 'evil.example' });
+    assert.equal(r.status, 403, at);
+    assert.deepEqual(Object.keys(r.json), ['error']);
+    assert.equal((await chat.call(at, undefined, pass, { Origin: 'http://evil.example' })).status, 403, at);
+  }
+  assert.equal((await chat.call('/api/chat', undefined, pass)).status, 200, 'its own page can');
 }));
+
+// As the version before wrote it, with the PIN 482913 and two phones.
+const BEFORE_NO_PIN = {
+  provider: 'anthropic', model: OPUS.id, key: KEY, limit: 3, pin: { salt: 'a1'.repeat(16), hash: 'b2'.repeat(32) }, passes: ['c3'.repeat(32), 'd4'.repeat(32)],
+};
+test('a box that had a PIN keeps its chat', () => withChat([], async (chat) => {
+  assert.deepEqual(JSON.parse(chat.text('chat.json')), { provider: 'anthropic', model: OPUS.id, key: KEY, limit: 3 });
+  assert.equal(fs.statSync(path.join(chat.box.root, 'chat.json')).mode & 0o777, 0o600);
+  const talk = await chat.said(chat.phone());
+  assert.deepEqual([last(talk), talk.limit, talk.model, talk.key], ['Done.', 3, OPUS.id, '1234']);
+  assert.equal(chat.ai.sent[0].key, KEY);
+}, { files: { 'chat.json': JSON.stringify(BEFORE_NO_PIN) } }));
 
 test('a page the box hosts can\'t ask', () => withChat([], async (chat) => {
   const pass = await chat.ready();
@@ -293,19 +283,26 @@ test('a page the box hosts can\'t ask', () => withChat([], async (chat) => {
   assert.equal(chat.ai.sent.length, 0);
 }));
 
-test('the 20 phones used last keep their passes', () => withChat([], async (chat) => {
-  const first = await chat.ready();
-  const second = await chat.phone();
-  for (let i = 0; i < 18; i++) await chat.phone();
-  await chat.talk(first); // used again
-  await chat.phone();
-  await chat.talk(first);
-  assert.equal((await chat.call('/api/chat/talk', undefined, second)).status, 403);
-}));
+test('two phones can\'t both set it up at once', async () => {
+  const gate = held();
+  let checks = 0;
+  const slow = Object.assign({}, ANTHROPIC, { check: async () => { checks += 1; await gate.promise; return { ok: true }; } });
+  await withChat([], async (chat) => {
+    const first = chat.setup();
+    await until('the key is being checked', () => checks === 1);
+    assert.equal((await chat.setup({ limit: 9 })).status, 409);
+    gate.go();
+    assert.equal((await first).status, 200);
+    assert.equal(JSON.parse(chat.text('chat.json')).limit, 2);
+  }, { chat: { adapters: [slow] } });
+});
 
-test('two phones can\'t both set it up', () => withChat([], async (chat) => {
-  const both = await Promise.all([chat.setup(), chat.setup({ pin: '111111' })]);
-  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+test('an old page can\'t set the chat up over another', () => withChat([], async (chat) => {
+  const pass = await chat.ready({ limit: 10 });
+  await chat.said(pass);
+  refusal(await chat.setup({ first: true, limit: 2, key: undefined }), 409, 'The chat was set up meanwhile, so nothing was changed.');
+  const talk = await chat.talk(pass);
+  assert.deepEqual([talk.limit, last(talk)], [10, 'Done.']);
 }));
 
 // ---- Changing it ----
@@ -313,65 +310,36 @@ test('two phones can\'t both set it up', () => withChat([], async (chat) => {
 test('only the limit is changed', () => withChat([], async (chat) => {
   const pass = await chat.ready();
   const before = JSON.parse(chat.text('chat.json'));
-  refusal(await chat.call('/api/chat/setup', { was: '000000', limit: 5 }, pass), 403, 'That isn\'t the PIN.');
-  const r = await chat.call('/api/chat/setup', { was: PIN, limit: 5 }, pass);
+  const r = await chat.change({ limit: 5 });
   assert.deepEqual([r.status, r.json], [200, { message: 'Saved.' }]);
   assert.deepEqual(JSON.parse(chat.text('chat.json')), Object.assign(before, { limit: 5 }));
   assert.equal(chat.ai.checked.length, 1, 'only when it was set up');
   assert.equal((await chat.talk(pass)).limit, 5);
+  assert.ok(chat.lines.includes('The chat\'s daily limit was changed from $2.00 to $5.00.'), chat.lines.join('\n'));
+  assert.ok(!chat.lines.includes('The chat\'s key was changed.'));
+}));
+
+test('another key is noticed in the log', () => withChat([], async (chat) => {
+  await chat.ready();
+  assert.equal((await chat.change({ key: 'sk-ant-other-5678' })).status, 200);
+  assert.ok(chat.lines.includes('The chat\'s key was changed.'), chat.lines.join('\n'));
+  assert.ok(!chat.lines.some((l) => /sk-ant|1234|5678|daily limit/.test(l)), chat.lines.join('\n'));
 }));
 
 test('a new provider without a key is refused', () => withChat([], async (chat) => {
   const pass = await chat.ready();
-  refusal(await chat.call('/api/chat/setup', { was: PIN, provider: 'openai', model: OPENAI.models[0].id }, pass), 400, 'Put in a key from OpenAI.');
+  refusal(await chat.change({ provider: 'openai', model: OPENAI.models[0].id }, pass), 400, 'Put in a key from OpenAI.');
   assert.equal(chat.ai.checked.length + chat.ai.sent.length, 1, 'only when it was set up');
-}));
-
-test('a new PIN ends the other phones\' passes', () => withChat([], async (chat) => {
-  const first = await chat.ready();
-  const second = await chat.phone();
-  assert.equal((await chat.call('/api/chat/setup', { was: PIN, pin: '777777' }, first)).status, 200);
-  assert.equal(last(await chat.said(first)), 'Done.');
-  assert.equal((await chat.ask(second)).status, 403);
-  assert.equal((await chat.call('/api/chat', undefined, second)).json.allowed, false);
-  assert.equal((await chat.call('/api/chat/pin', { pin: PIN })).status, 403, 'the old PIN is no good');
-  assert.equal((await chat.call('/api/chat/pin', { pin: '777777' })).status, 200);
-}));
-
-test('a new PIN stops what the other phones were doing', async () => {
-  const gate = held();
-  await withChat([gate.promise], async (chat) => {
-    const first = await chat.ready();
-    await chat.ask(await chat.phone(), 'Play Christmas');
-    await until('Anthropic is asked', () => chat.ai.sent.length);
-    assert.equal((await chat.call('/api/chat/setup', { was: PIN, pin: '777777' }, first)).status, 200);
-    gate.go({ calls: [PLAY] });
-    await until('it is logged', () => chat.lines.some((l) => l.startsWith('Chat: 1 answer,')));
-    assert.equal(chat.picked(), null);
-    assert.equal(chat.ai.sent.length, 1);
-  });
-});
-
-test('a phone that loses its pass deletes nothing more', () => withChat([{ calls: [BEACH] }], async (chat) => {
-  const first = await chat.ready();
-  const second = await chat.phone();
-  const { asking } = await chat.said(second, 'Delete the beach photo');
-  await chat.call('/api/chat/setup', { was: PIN, pin: '777777' }, first);
-  assert.equal((await chat.call('/api/chat/answer', { id: asking.id, yes: true }, second)).status, 403);
-  // Nor can the first, whose question it wasn't.
-  assert.equal((await chat.call('/api/chat/answer', { id: asking.id, yes: true }, first)).status, 409);
-  assert.ok(chat.on('photos/00001-beach.jpg'));
 }));
 
 test('taking the chat off deletes the key', () => withChat([], async (chat) => {
   const pass = await chat.ready();
-  refusal(await chat.call('/api/chat/off', { pin: '000000' }, pass), 403, 'That isn\'t the PIN.');
-  const r = await chat.call('/api/chat/off', { pin: PIN }, pass);
+  const r = await chat.call('/api/chat/off', {}, chat.phone());
   assert.equal(r.status, 200);
   assert.match(r.json.message, /Delete the key at Anthropic too/);
   assert.ok(!chat.on('chat.json'));
   assert.equal((await chat.call('/api/chat', undefined, pass)).json.ready, false);
-  assert.equal((await chat.ask(pass)).status, 403);
+  refusal(await chat.ask(pass), 403, 'The chat isn\'t set up yet.');
 }));
 
 test('a chat taken off while a key is checked stays off', async () => {
@@ -380,9 +348,9 @@ test('a chat taken off while a key is checked stays off', async () => {
   const slow = Object.assign({}, ANTHROPIC, { check: async () => { checks += 1; if (checks > 1) await gate.promise; return { ok: true }; } });
   await withChat([], async (chat) => {
     const pass = await chat.ready();
-    const change = chat.call('/api/chat/setup', { was: PIN, key: 'another-key' }, pass);
+    const change = chat.change({ key: 'another-key' }, pass);
     await until('the key is being checked', () => checks === 2);
-    assert.equal((await chat.call('/api/chat/off', { pin: PIN }, pass)).status, 200);
+    assert.equal((await chat.call('/api/chat/off', {}, pass)).status, 200);
     gate.go();
     assert.equal((await change).status, 403);
     assert.ok(!chat.on('chat.json'));
@@ -394,7 +362,7 @@ test('changing the provider starts conversations again', () => withChat([], asyn
   await chat.said(pass, 'What\'s on?');
   const spent = chat.spentToday();
   assert.ok(spent > 0);
-  const r = await chat.call('/api/chat/setup', { was: PIN, provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, pass);
+  const r = await chat.change({ provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, pass);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.match(r.json.message, /Delete the old key at Anthropic too/);
   assert.ok(!chat.text('chat.json').includes(KEY));
@@ -413,7 +381,7 @@ test('a request running when the provider changes stops', async () => {
     await chat.ask(first, 'Play Christmas');
     await until('Anthropic is asked', () => chat.ai.sent.length);
     const aside = chat.spentToday();
-    await chat.call('/api/chat/setup', { was: PIN, provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, second);
+    await chat.change({ provider: 'openai', model: OPENAI.models[0].id, key: 'sk-openai-5678' }, second);
     gate.go({ calls: [PLAY] });
     await until('its cost is counted', () => chat.spentToday() !== aside);
     assert.equal(Math.round(chat.spentToday() * 1e6), 6000);
@@ -483,7 +451,7 @@ test('the picture of the TV shows in the chat', () => withChat([{ calls: [SEE] }
   assert.equal(turned, 90);
   const r = await chat.call('/api/chat/picture/' + id, undefined, pass);
   assert.deepEqual([r.status, r.headers['content-type'], r.bytes.toString()], [200, 'image/jpeg', 'the TV']);
-  assert.equal((await chat.call('/api/chat/picture/' + id)).status, 403);
+  assert.equal((await chat.call('/api/chat/picture/' + id)).status, 400);
   assert.equal((await chat.call('/api/chat/picture/' + id, undefined, await chat.phone())).status, 404, 'nor another phone\'s');
 }));
 
@@ -1364,7 +1332,7 @@ test('a form shows the picture a page has now', () => withChat([{ calls: [formOf
   const r = await chat.call('/api/chat/form/picture/0', undefined, pass);
   assert.deepEqual([r.status, r.headers['content-type'], r.bytes.toString()], [200, 'image/jpeg', 'the decaf']);
   for (const n of [1, 2]) assert.equal((await chat.call('/api/chat/form/picture/' + n, undefined, pass)).status, 404);
-  assert.equal((await chat.call('/api/chat/form/picture/0')).status, 403);
+  assert.equal((await chat.call('/api/chat/form/picture/0')).status, 400);
 }));
 
 test('a form sent twice counts once', () => withChat([{ calls: [COFFEE] }], async (chat) => {
@@ -1393,7 +1361,7 @@ test('an answer that doesn\'t fit the form is refused', () => withChat([{ calls:
     assert.equal(r.status, 400, JSON.stringify(message));
     assert.ok(r.json.error);
   }
-  assert.equal((await chat.call('/api/chat/form', { id: form.id, message: good })).status, 403, 'nor without a pass');
+  assert.equal((await chat.call('/api/chat/form', { id: form.id, message: good })).status, 400, 'nor from no phone');
   assert.equal((await formNow(chat, pass)).id, form.id);
   assert.equal(chat.ai.sent.length, 1);
 }));
@@ -1568,7 +1536,7 @@ test('a photo the box can\'t take is refused', () => withChat([{ calls: [EIGHT] 
   const pass = await chat.ready();
   await chat.said(pass);
   const { id } = await formNow(chat, pass);
-  refusal(await sendPhoto(chat, null, id, 'p0'), 403, 'Give the PIN first.');
+  assert.equal((await sendPhoto(chat, null, id, 'p0')).status, 400);
   refusal(await sendPhoto(chat, pass, id, 'p0', Buffer.alloc(3 * 1024 * 1024 + 1, 0xff)), 413, 'That photo is too big. Pick another.');
   refusal(await sendPhoto(chat, pass, id, 'p0', Buffer.from('\x89PNG not a photo')), 400, 'The box can\'t read that photo. Pick another.');
   assert.equal((await sendPhoto(chat, pass, id, 'save')).status, 400, 'nor for a part that takes none');
@@ -1700,7 +1668,7 @@ test('a file the chat can\'t take is refused', async () => {
     refusal(await sendFile(chat, pass, id, 'a.jpg', Buffer.from('not a photo')), 400, 'The box can\'t read that photo. Pick another.');
     refusal(await sendFile(chat, pass, id, 'a.jpg', JPEG, { said: 20 * MB + 1 }), 413, 'Too big: a photo here can be at most 20 MB.');
     refusal(await sendFile(chat, pass, 'f'.repeat(32), 'a.jpg'), 409, 'That form is closed. Ask for it again.');
-    refusal(await sendFile(chat, null, id, 'a.jpg'), 403, 'Give the PIN first.');
+    assert.equal((await sendFile(chat, null, id, 'a.jpg')).status, 400);
     refusal(await sendFile(chat, pass, id, 'a.jpg', JPEG, { part: 'save' }), 400, 'Bad request.');
     room.free = 100;
     refusal(await sendFile(chat, pass, id, 'clip.mp4', CLIP, { said: 101 }), 507, 'Not enough room on the box for clip.mp4: 2 GB must stay free.');
@@ -1900,7 +1868,7 @@ test('the log of conversations has no key and no picture', () => withChat([{ cal
   const pass = await chat.ready();
   await chat.said(pass, 'My key is ' + KEY + ' and the new one sk-ant-api03-abcdefghijklmnopqrstuvwx. ' + 'x'.repeat(1700));
   const text = chat.text('chat-log/' + MONDAY + '.jsonl');
-  assert.ok(!text.includes(KEY) && !text.includes('sk-ant-api03') && !text.includes(PIN) && !text.includes(pass));
+  assert.ok(!text.includes(KEY) && !text.includes('sk-ant-api03') && !text.includes(pass));
   assert.ok(text.includes('My key is [the key] and the new one [a key]'));
   assert.ok(text.includes('[picture]') && !text.includes(Buffer.from('the TV').toString('base64')));
 }));
@@ -2043,7 +2011,7 @@ test('a tap that isn\'t on the list is refused', () => withChat([{ calls: [PLAYL
     const r = await chat.call('/api/chat/tap', body, from);
     assert.deepEqual([r.status, r.json.error], [409, 'That list is gone. Ask for it again.'], JSON.stringify(body));
   }
-  assert.equal((await chat.call('/api/chat/tap', good)).status, 403);
+  assert.equal((await chat.call('/api/chat/tap', good)).status, 400);
   assert.equal(chat.ai.sent.length, 1);
 }));
 
@@ -2389,7 +2357,7 @@ test('Play on a list puts on one photo', () => withChat([{ calls: [photosOf('pho
 test('Play on a list works at the daily limit', () => withFamily()(async (chat) => {
   const pass = await chat.ready();
   await chat.said(pass, 'Show me all playlists');
-  await chat.setup({ limit: 0.5, was: PIN, key: undefined, pin: undefined }, pass);
+  await chat.change({ limit: 0.5 }, pass);
   assert.equal((await chat.ask(pass, 'Hello')).status, 429, 'nothing is left');
   await tapOn(chat, pass, 'Play the playlist Christmas');
   assert.deepEqual(chat.picked().filters, ['Christmas']);

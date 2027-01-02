@@ -104,7 +104,7 @@ The tests load `chat.js` with a stand-in provider, clock and files, and the buil
 | When, from what, checks, cost, file | `chat-suggestions.test.js` (new) | the chat with its stand-in provider, and its clock and `every` moved by hand; what was sent is read back |
 | No PIN, phones, settings, other sites | `chat.test.js`, `website.test.js` | through `route()`, and for hosts and origins through the real server |
 | Shown, hidden, tapped, held still, small phone, **Add photos**, taking off | `chat-app-suggestions.test.js` (new), `chat-app-open.test.js` | the built app in a browser |
-| The two codes alike | `player.test.js`, `espresso_station.test.js` | the player's address and the sign's function, compared |
+| The two codes alike | `player.test.js`, `espresso.test.js` | the player's address and the sign's function, compared |
 
 `chat-phone.js` and `chat-box.js` give a PIN today in nearly every test. That step goes from both, so the whole suite runs as a phone new to the box.
 
@@ -148,3 +148,14 @@ An independent reviewer read the plan against the code on January 1, 2027, and h
 - **Settled by measuring:** the reviewer worked out a finer code for the longest address with the sign's `qr.js`. The box's `qrencode` packs it better, and its size stays as it is.
 - **For the owner to know:** what anyone on the Wi‑Fi can do with the settings now, in the proposal's assumed decisions.
 
+## Code review
+
+Two independent reviewers read the code on January 1, 2027, the box's part and the phone's. Neither found a way to stop the TV or lose a conversation. Settled, each with a test that failed first:
+
+- The chat taken off, or its key changed, while the questions were read: one request still went out with the key from before.
+- A setup page open since before there was a chat could write over it. **Settings** sent back every value it opened with, and so undid what another phone had changed.
+- A page whose chat was taken off stayed on **Settings**, or changed without saying why.
+- With the keyboard up on a small phone, suggestions came back out of sight.
+- With the box's clock behind, a new key could have been sent the questions from before it.
+
+**Left as it is:** after a change of the setup, suggestions may be made again, and paid for, from the same questions. The daily limit holds.

@@ -13,7 +13,7 @@ The sign by the espresso machine is a vintage racing poster, named for Mochi, th
 - **On the TV:** the website playlist `Mochi Cafe`, which takes turns with the Christmas village videos in season. The TV follows the espresso machine's power (roboPower), so it is off, on purpose, while the machine is.
 - **Turn it on and off** with its playlist's switch: `curl -sS -X POST -d '{"name":"Mochi Cafe","on":true}' http://$BOX/api/github-filters`, or the tool `switch_playlist`. It is all day, at the top of the list, so while it is on Christmas doesn't play. Something picked by hand still goes first. If it was picked until the schedule changes, it stays for as long as the sign's playlist is on, since nothing changes: **Back to the schedule** ends it.
 - **Nothing the player runs is cafe-specific: keep it that way.** New behaviour for the sign goes in `pages/espresso-station/`, then onto the page (step 5).
-- **The user's own way** is the sign's form in the box's chat; the QR code in the sign's corner opens it (`/chat#edit=mochi-cafe`). With it they change everything here themselves, a video at the top too. Suggest it for quick changes.
+- **The user's own way** is the sign's form in the box's chat; the QR code in the sign's corner opens the chat, where "Change the cafe sign" opens the form. With it they change everything here themselves, a video at the top too. Suggest it for quick changes.
 - It all works only from the home Wi-Fi.
 
 ```bash

@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('assert');
 const { suite, png, nap, TEXT } = require('./chat-phone.js');
-const { FAMILY, KEY, PIN, text, button, formOf, NAME, GRIND, STARTS, STOPS, FIRST_DAY, PICTURES, PICK, PICK_BOX, photosOf, listOf, FAMILY_ITEM } = require('./chat-box.js');
+const { FAMILY, KEY, text, button, formOf, NAME, GRIND, STARTS, STOPS, FIRST_DAY, PICTURES, PICK, PICK_BOX, photosOf, listOf, FAMILY_ITEM } = require('./chat-box.js');
 
 const { PARTS } = require('../form.js');
 
@@ -77,8 +77,8 @@ test('a screen reader finds everything by name', (use) => use(everything, async 
   const first = await chat.page({ new: true });
   await nameless(first);
   const page = await fullForm(chat);
-  const other = await chat.page({ new: true, waits: false });
-  await other.until('it asks for the PIN', async () => (await other.on()) === 'enter');
+  const other = await chat.page({ new: true });
+  await other.find('button', 'Show me the playlists');
   await nameless(other);
   await page.reach(await page.find('checkbox', 'party.mp4')); // those in view are asked for
   await page.until('the pictures are there', async () => (await page.all('image')).length >= 6);
@@ -126,7 +126,6 @@ test('a key is pasted', (use) => use([], async (chat) => {
   await page.type('The key', '');
   await hold('v', 'paste');
   assert.equal(await page.holds('The key'), KEY);
-  await page.type('PIN, 6 to 12 digits', PIN);
   await page.tap('Set up the chat');
   await page.shows('The chat is set up.');
 }));

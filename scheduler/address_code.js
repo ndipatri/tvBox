@@ -1,4 +1,4 @@
-// The QR code of the box's website address that the TV shows as each item
+// The QR code of the box's chat that the TV shows as each item
 // starts (see player.js). Made with qrencode (setup installs it) and drawn
 // here as raw BGRA pixels, which mpv's overlay-add takes.
 'use strict';
@@ -21,6 +21,12 @@ function boxAddress(interfaces = os.networkInterfaces()) {
 function addressUrl(address, port = 80) {
   if (!address) return null;
   return 'http://' + address + (port === 80 ? '' : ':' + port) + '/';
+}
+
+// The chat there, which is what the code opens.
+function chatUrl(address, port) {
+  const url = addressUrl(address, port);
+  return url && url + 'chat';
 }
 
 // qrencode's text output (-t ASCII: "##" for a dark module, two spaces for a
@@ -79,4 +85,4 @@ async function makeAddressCode(url, maxSize = 120, runner = run) {
   return drawCode(readGrid(text), maxSize);
 }
 
-module.exports = { boxAddress, addressUrl, readGrid, drawCode, codeCorner, makeAddressCode };
+module.exports = { boxAddress, addressUrl, chatUrl, readGrid, drawCode, codeCorner, makeAddressCode };

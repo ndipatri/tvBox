@@ -48,7 +48,10 @@ final class ConversationHub {
     _page.returns.listen(_cameBack);
   }
 
-  void holdTyped(String words) => words.isEmpty ? _kept.forget(KeptName.words) : _kept.keep(KeptName.words, words);
+  void holdTyped(String words) {
+    if (words != _suggested) _kept.forget(KeptName.suggested);
+    _holdWords(words);
+  }
 
   Copying copy(String words) => _page.copy(words);
 
@@ -72,8 +75,16 @@ final class ConversationHub {
     }
   }
 
+  Future<void> askSuggestion(Suggestion suggestion) async {
+    if (_working.contains(Work.ask) || typed.isNotEmpty) return;
+    _kept.keep(KeptName.suggested, suggestion.value);
+    _holdWords(suggestion.value);
+    _events.add(WordsPut(suggestion.value));
+    await ask(suggestion.value);
+  }
+
   Future<void> ask(String words) => _once(Work.ask, () async {
-    final answer = await _box.send(const BoxPath('/api/chat/ask'), {'text': words});
+    final answer = await _box.send(const BoxPath('/api/chat/ask'), {'text': words, if (words == _suggested) 'suggested': true});
     if (answer is Given) {
       if (typed == words) holdTyped('');
       _events.add(WordsTaken(words));
@@ -93,12 +104,28 @@ final class ConversationHub {
 
   Future<void> startAgain() => _once(Work.again, () => _box.send(const BoxPath('/api/chat/again'), const {}));
 
+  String get _suggested => switch (_kept.read(KeptName.suggested)) {
+    Held(:final text) => text,
+    NothingHeld() => '',
+  };
+
+  void _holdWords(String words) {
+    final had = typed.isNotEmpty;
+    words.isEmpty ? _kept.forget(KeptName.words) : _kept.keep(KeptName.words, words);
+    if (had != words.isNotEmpty) _events.add(const TypingChanged());
+  }
+
   Future<BoxAnswer> _once(Work work, Future<BoxAnswer> Function() does) async {
     if (!_working.add(work)) return const Given({});
     _events.add(WorkChanged(Set.unmodifiable(_working)));
     _notices.quiet();
     try {
       final answer = await does();
+      if (answer case Refused(status: 403, :final words)) {
+        await _access.begin();
+        _notices.wrong(words);
+        return answer;
+      }
       if (answer case Trouble(:final words)) _notices.wrong(words);
       if (answer is Given || work == Work.list || work == Work.answer) await read();
       return answer;
@@ -183,7 +210,7 @@ final class ConversationHub {
         unawaited(_enter());
       case ChangingSettings():
         _stop();
-      case Opening() || FirstSetUp() || AskingPin():
+      case Opening() || FirstSetUp():
         _stop();
         _question = const QuestionId('');
         _events.add(const NoTalk());

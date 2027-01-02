@@ -1227,10 +1227,10 @@ test('a box that never checked GitHub says so', () => withBox(async (box) => {
 test('the chat\'s secrets are in no tool', () => withBox(async (box) => {
   await box.page('menu', { 'index.html': 'x' });
   const said = [];
-  for (const name of LOOK) said.push((await use(box, name, { see_uploads: { names: ['chat.json'] }, read_page: { name: 'menu', file: '../../chat.json' } }[name] || {})).text);
+  for (const name of LOOK) said.push((await use(box, name, { see_uploads: { names: ['chat.json', 'chat-suggestions.json'] }, read_page: { name: 'menu', file: '../../chat.json' } }[name] || {})).text);
   said.push(await refused(box, 'see_uploads', { names: ['./chat.json'] }), await refused(box, 'play', { items: ['../chat.json'], until: 5 }));
   assert.ok(said.length === LOOK.length + 2 && !/SECRET/.test(said.join('\n')), said.join('\n'));
-}, { files: { 'chat.json': '{"key":"SECRET1","pin":"SECRET2"}', 'chat-spent.json': '{"SECRET3":1}' } }));
+}, { files: { 'chat.json': '{"key":"SECRET1"}', 'chat-suggestions.json': '{"suggestions":["SECRET2"]}', 'chat-spent.json': '{"SECRET3":1}' } }));
 
 test('an agent reads a section of the guide', () => withBox(async (box) => {
   assert.deepEqual((await done(box, 'read_guide')).data.sections, ['tvBox', 'Set it up', 'What you need']);
